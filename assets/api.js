@@ -1,0 +1,95 @@
+// Small Supabase client: sign-in, session refresh and read-only REST calls. No dependencies.
+(function () {
+  const CFG = window.ADONAI_CONFIG;
+  const STORE = "adonai.session.v1";
+  let session = null;
+  try { session = JSON.parse(localStorage.getItem(STORE) || "null"); } catch (_) { session = null; }
+
+  const save = (s) => {
+    session = s;
+    if (s) localStorage.setItem(STORE, JSON.stringify(s)); else localStorage.removeItem(STORE);
+  };
+
+  async function authCall(path, body) {
+    const res = await fetch(CFG.supabaseUrl + "/auth/v1/" + path, {
+      method: "POST",
+      headers: { apikey: CFG.supabaseKey, "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data.error_description || data.msg || data.message || "auth_error");
+      err.code = data.error_code || data.error || res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  const fromToken = (d) => ({
+    access_token: d.access_token,
+    refresh_token: d.refresh_token,
+    expires_at: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600),
+    user: d.user ? { id: d.user.id, email: d.user.email } : (session && session.user)
+  });
+
+  let refreshing = null;
+  async function refresh() {
+    if (!session || !session.refresh_token) throw new Error("no_session");
+    if (!refreshing) {
+      refreshing = authCall("token?grant_type=refresh_token", { refresh_token: session.refresh_token })
+        .then((d) => { save(fromToken(d)); return session; })
+        .catch((e) => { save(null); throw e; })
+        .finally(() => { refreshing = null; });
+    }
+    return refreshing;
+  }
+
+  async function token() {
+    if (!session) throw new Error("no_session");
+    if (session.expires_at - 60 < Date.now() / 1000) await refresh();
+    return session.access_token;
+  }
+
+  async function request(path, { method = "GET", query, body, range, count } = {}, retried) {
+    const url = new URL(CFG.supabaseUrl + "/rest/v1/" + path);
+    if (query) for (const [k, v] of query) url.searchParams.append(k, v);
+    const headers = {
+      apikey: CFG.supabaseKey,
+      Authorization: "Bearer " + (await token()),
+      Accept: "application/json"
+    };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (range) { headers["Range-Unit"] = "items"; headers.Range = range[0] + "-" + range[1]; }
+    if (count) headers.Prefer = "count=exact";
+    const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    if (res.status === 401 && !retried) { await refresh(); return request(path, { method, query, body, range, count }, true); }
+    if (!res.ok && res.status !== 206) {
+      const d = await res.json().catch(() => ({}));
+      throw new Error(d.message || "request_failed_" + res.status);
+    }
+    const data = await res.json();
+    let total = null;
+    const cr = res.headers.get("Content-Range");
+    if (cr && cr.includes("/")) { const t = cr.split("/")[1]; total = t === "*" ? null : Number(t); }
+    return { data, total };
+  }
+
+  window.Api = {
+    get user() { return session && session.user; },
+    get signedIn() { return !!session; },
+    async signIn(email, password) {
+      save(fromToken(await authCall("token?grant_type=password", { email, password })));
+      return session.user;
+    },
+    async signOut() {
+      try {
+        if (session) await fetch(CFG.supabaseUrl + "/auth/v1/logout", {
+          method: "POST", headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + session.access_token }
+        });
+      } catch (_) { /* offline: still sign out locally */ }
+      save(null);
+    },
+    select: (view, query, opts) => request(view, Object.assign({ query }, opts || {})),
+    rpc: async (fn, args) => (await request("rpc/" + fn, { method: "POST", body: args || {} })).data
+  };
+})();

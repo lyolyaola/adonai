@@ -1,0 +1,710 @@
+// Адонай — учёт. Single-page app: login, sections menu with roles, bank balances and statements.
+(function () {
+  "use strict";
+
+  /* ---------------- helpers ---------------- */
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const root = $("#root");
+  const KYIV = "Europe/Kyiv";
+  const nf = new Intl.NumberFormat("uk-UA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const nf0 = new Intl.NumberFormat("uk-UA", { maximumFractionDigits: 0 });
+  const money = (n) => nf.format(Number(n) || 0);
+  const CUR = { UAH: "₴", USD: "$", EUR: "€", PLN: "zł", GBP: "£" };
+  const cur = (c) => CUR[c] || c || "₴";
+  const isoToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: KYIV }).format(new Date());
+  const addDays = (iso, d) => { const t = new Date(iso + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() + d); return t.toISOString().slice(0, 10); };
+  const dayLabel = (iso) => {
+    const t = isoToday();
+    if (iso === t) return "Сегодня";
+    if (iso === addDays(t, -1)) return "Вчера";
+    const d = new Date(iso + "T12:00:00Z");
+    const s = d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: iso.slice(0, 4) === t.slice(0, 4) ? undefined : "numeric", timeZone: "UTC" });
+    const w = d.toLocaleDateString("ru-RU", { weekday: "short", timeZone: "UTC" });
+    return s + ", " + w;
+  };
+  const longDate = (iso) => new Date(iso + "T12:00:00Z").toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  const timeOf = (ts) => ts ? new Date(ts).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: KYIV }) : "";
+  const ago = (ts) => {
+    if (!ts) return "ещё не было";
+    const m = Math.round((Date.now() - new Date(ts).getTime()) / 60000);
+    if (m < 1) return "только что";
+    if (m < 60) return m + " мин назад";
+    const h = Math.round(m / 60);
+    if (h < 24) return h + " ч назад";
+    return new Date(ts).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: KYIV });
+  };
+  const ibanTail = (a) => a ? "•••• " + String(a).slice(-4) : "";
+  const initials = (name) => {
+    const clean = String(name || "").replace(/["«»'“”]/g, " ").replace(/\b(ФОП|ТОВ|ТзОВ|ПП|ПрАТ|АТ|КП|ФІЗИЧНА ОСОБА|ПІДПРИЄМЕЦЬ)\b/gi, " ").trim();
+    const w = clean.split(/\s+/).filter((x) => /[\p{L}\p{N}]/u.test(x));
+    if (!w.length) return "₴";
+    return (w[0][0] + (w[1] ? w[1][0] : "")).toUpperCase();
+  };
+  let toastTimer;
+  function toast(text) {
+    let t = $(".toast");
+    if (!t) { t = document.createElement("div"); t.className = "toast"; document.body.appendChild(t); }
+    t.innerHTML = I.check + esc(text);
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("show"), 1800);
+  }
+  async function copyText(v) {
+    try { await navigator.clipboard.writeText(v); toast("Скопировано"); } catch (_) { toast("Не получилось скопировать"); }
+  }
+
+  /* ---------------- icons ---------------- */
+  const ic = (paths) => '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + paths + "</svg>";
+  const I = {
+    logo: ic('<path d="M4 20 12 4l8 16"/><path d="M8 14h8"/>'),
+    bank: ic('<path d="M12 3 3 8h18z"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 21h18"/>'),
+    cash: ic('<rect x="2" y="6" width="20" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6 10v.01M18 14v.01"/>'),
+    store: ic('<path d="M3 9 4.5 4h15L21 9"/><path d="M4 9v11h16V9"/><path d="M3 9c0 1.7 1.3 3 3 3s3-1.3 3-3c0 1.7 1.3 3 3 3s3-1.3 3-3c0 1.7 1.3 3 3 3s3-1.3 3-3"/><path d="M10 20v-5h4v5"/>'),
+    warehouse: ic('<path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-9h10v9"/><path d="M7 15h10M7 18h10"/>'),
+    swap: ic('<path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 20 4-4-4-4"/><path d="M21 16H7"/>'),
+    factory: ic('<path d="M2 20V10l6 3.5V10l6 3.5V6h3l1 0V4h2v16z"/><path d="M2 20h20"/><path d="M7 17h2M12 17h2"/>'),
+    truck: ic('<path d="M2 6h12v10H2z"/><path d="M14 9h4l3.5 3.5V16H14"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/>'),
+    route: ic('<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H17a3.5 3.5 0 0 0 0-7H7a3.5 3.5 0 0 1 0-7h8.5"/>'),
+    building: ic('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1"/><path d="M10 21v-3h4v3"/>'),
+    users: ic('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.4 2.9-5.6 6.5-5.6s6.5 2.2 6.5 5.6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8"/><path d="M21.5 20c0-2.6-1.5-4.5-3.8-5.3"/>'),
+    box: ic('<path d="M12 3 3 7.5v9L12 21l9-4.5v-9z"/><path d="m3 7.5 9 4.5 9-4.5"/><path d="M12 12v9"/>'),
+    handshake: ic('<path d="m11 17 2 2a1.4 1.4 0 0 0 2-2"/><path d="m14 14 2.5 2.5a1.4 1.4 0 0 0 2-2l-3.9-3.9a3 3 0 0 0-4.2 0l-.9.9a1.4 1.4 0 0 1-2-2l2.8-2.8a5 5 0 0 1 6 -.8l.5.3a2 2 0 0 0 1.5.2L21 6"/><path d="m21 3 1 11h-2"/><path d="M3 3 2 14l6.5 6.5a1.4 1.4 0 0 0 2-2"/><path d="M3 4h8"/>'),
+    chart: ic('<path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/>'),
+    search: ic('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+    download: ic('<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>'),
+    sun: ic('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
+    moon: ic('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'),
+    logout: ic('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>'),
+    menu: ic('<path d="M4 7h16M4 12h16M4 17h10"/>'),
+    x: ic('<path d="M6 6l12 12M18 6 6 18"/>'),
+    copy: ic('<rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'),
+    check: ic('<path d="m5 12 5 5 9-10"/>'),
+    inArrow: ic('<path d="M17 7 7 17"/><path d="M17 17H7V7"/>'),
+    outArrow: ic('<path d="M7 17 17 7"/><path d="M7 7h10v10"/>'),
+    eye: ic('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+    filter: ic('<path d="M3 5h18l-7 8v6l-4-2v-4z"/>'),
+    lock: ic('<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+    receipt: ic('<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>'),
+    key: ic('<circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3"/><path d="m17 6 2.5 2.5M14.5 8.5 17 11"/>'),
+    layers: ic('<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>'),
+    clock: ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+    wallet: ic('<path d="M3 7a2 2 0 0 1 2-2h13v4"/><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M16 13.5h2"/>'),
+    sparkle: ic('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17v4M17 19h4"/>')
+  };
+
+  /* ---------------- sections & roles ---------------- */
+  // ERP-style structure: documents and movements grouped by area, reference books, reports.
+  const NAV = [
+    { title: "Финансы", items: [
+      { id: "bank", name: "Банк", icon: "bank", ready: true },
+      { id: "cash", name: "Касса", icon: "cash" }
+    ]},
+    { title: "Продажи", items: [
+      { id: "shops", name: "Магазины и точки", icon: "store" }
+    ]},
+    { title: "Склад", items: [
+      { id: "stock", name: "Остатки товаров", icon: "warehouse" },
+      { id: "transfers", name: "Перемещения", icon: "swap" }
+    ]},
+    { title: "Производство", items: [
+      { id: "production", name: "Производство", icon: "factory" }
+    ]},
+    { title: "Транспорт", items: [
+      { id: "fleet", name: "Автопарк", icon: "truck" },
+      { id: "trips", name: "Путевые листы", icon: "route" }
+    ]},
+    { title: "Справочники", items: [
+      { id: "companies", name: "Предприятия", icon: "building", ready: true },
+      { id: "counterparties", name: "Контрагенты", icon: "handshake" },
+      { id: "items", name: "Номенклатура", icon: "box" },
+      { id: "staff", name: "Сотрудники", icon: "users" }
+    ]},
+    { title: "Аналитика", items: [
+      { id: "reports", name: "Отчёты", icon: "chart" }
+    ]}
+  ];
+  const ROLES = {
+    owner: { name: "Владелец", sections: "*" },
+    accountant: { name: "Бухгалтер", sections: ["bank", "cash", "companies", "counterparties", "reports"] },
+    shop: { name: "Точка продаж", sections: ["shops", "cash"] },
+    warehouse: { name: "Склад", sections: ["stock", "transfers", "production", "items"] },
+    driver: { name: "Водитель", sections: ["fleet", "trips"] }
+  };
+  const SOON = {
+    cash: { lead: "Наличные по всем точкам в одном месте, вместе с безналом из банка.", list: [["Приход и расход", "по каждой точке и кассиру"], ["Инкассация", "сдача выручки и её путь до банка"], ["Сверка с терминалами", "наличные плюс оплаты картой за день"]] },
+    shops: { lead: "Продажи, выручка и смены по каждой точке. У каждой точки свой вход и только свои данные.", list: [["Смены и выручка", "открытие и закрытие дня"], ["План и факт", "по точкам и месяцам"], ["Возвраты", "и списания"]] },
+    stock: { lead: "Сколько чего лежит на каждом складе и в каждой точке прямо сейчас.", list: [["Остатки", "по складам и точкам"], ["Приход товара", "от поставщиков"], ["Инвентаризация", "с телефона"]] },
+    transfers: { lead: "Перемещения товара между складами и точками: кто отправил, кто принял, что в пути.", list: [["Накладная перемещения", "со сканом и подписью"], ["В пути", "что ещё не принято"], ["Расхождения", "недостачи при приёмке"]] },
+    production: { lead: "Что произвели, из какого сырья и во что это обошлось.", list: [["Рецептуры", "нормы сырья на продукт"], ["Выпуск", "по дням и сменам"], ["Себестоимость", "по каждому продукту"]] },
+    fleet: { lead: "Все машины, документы и расходы. Водители вносят данные со своего телефона.", list: [["Машины", "документы, страховки, сроки"], ["Топливо и пробег", "по каждой машине"], ["Ремонты", "и плановое ТО"]] },
+    trips: { lead: "Путевые листы, которые водитель заполняет с телефона, и сразу видно в базе.", list: [["Выезд и возврат", "время, пробег, маршрут"], ["Чеки на топливо", "фото с телефона"], ["Доставки", "какие точки объехал"]] },
+    counterparties: { lead: "Единый список покупателей и поставщиков с реквизитами из банковских выписок.", list: [["Карточка контрагента", "реквизиты, счета, история"], ["Обороты", "сколько пришло и ушло"], ["Долги", "кто кому должен"]] },
+    items: { lead: "Единый список товаров, сырья и продукции с единицами и ценами.", list: [["Товары и сырьё", "с артикулами и единицами"], ["Цены", "закупка и продажа"], ["Группы", "для отчётов"]] },
+    staff: { lead: "Сотрудники, их роли и доступ к сайту: точкам, складу и водителям свой вход.", list: [["Сотрудники", "контакты и должности"], ["Доступ", "кто какие разделы видит"], ["Точки", "кто где работает"]] },
+    reports: { lead: "Управленческие отчёты по всей фирме: деньги, продажи, склад, производство.", list: [["Движение денег", "по предприятиям и статьям"], ["Прибыль", "по точкам и месяцам"], ["Сводка дня", "главное на одном экране"]] }
+  };
+  const allSections = NAV.flatMap((g) => g.items);
+  const canSee = (role, id) => { const r = ROLES[role]; return !!r && (r.sections === "*" || r.sections.includes(id)); };
+
+  /* ---------------- app state ---------------- */
+  const state = { role: null, companies: [], route: null, companiesReady: null };
+
+  /* ---------------- theme ---------------- */
+  const theme = () => document.documentElement.getAttribute("data-theme");
+  function toggleTheme() {
+    const t = theme() === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", t);
+    try { localStorage.setItem("adonai.theme", t); } catch (_) {}
+    $$("[data-theme-ico]").forEach((el) => { el.innerHTML = t === "dark" ? I.sun : I.moon; });
+  }
+
+  /* ---------------- boot ---------------- */
+  async function boot() {
+    if (!Api.signedIn) { renderLogin(); hideSplash(); return; }
+    try {
+      state.role = await Api.rpc("app_my_role");
+    } catch (e) {
+      await Api.signOut(); renderLogin(); hideSplash(); return;
+    }
+    if (!state.role) { renderNoAccess(); hideSplash(); return; }
+    renderShell();
+    hideSplash();
+    window.addEventListener("hashchange", route);
+    route();
+  }
+  const hideSplash = () => { const s = $("#splash"); if (s) { s.classList.add("gone"); setTimeout(() => s.remove(), 450); } };
+
+  /* ---------------- login ---------------- */
+  function renderLogin(message) {
+    root.innerHTML = `
+      <div class="login">
+        <section class="login-art">
+          <div class="brand"><div class="logo-mark">${I.logo}</div><div class="brand-name">Адонай</div></div>
+          <div>
+            <h1>Вся фирма на одном экране</h1>
+            <p>Счета и выписки всех предприятий, а дальше касса, склады, производство и автопарк. Данные обновляются сами.</p>
+            <div class="login-tags"><span>Банк</span><span>Касса</span><span>Магазины</span><span>Склады</span><span>Производство</span><span>Автопарк</span></div>
+          </div>
+          <div class="faint">© Адонай</div>
+        </section>
+        <section class="login-form-wrap">
+          <form class="login-card fade-in" id="loginForm" novalidate>
+            <h2>Вход</h2>
+            <p class="lead">Войдите, чтобы увидеть данные.</p>
+            ${message ? `<div class="form-error">${esc(message)}</div>` : ""}
+            <div class="form-error hidden" id="loginError"></div>
+            <div class="field"><label for="email">Почта</label>
+              <input class="input" id="email" type="email" autocomplete="username" inputmode="email" required></div>
+            <div class="field"><label for="password">Пароль</label>
+              <div class="pw-wrap"><input class="input" id="password" type="password" autocomplete="current-password" required>
+              <button type="button" class="pw-eye" id="pwEye" aria-label="Показать пароль">${I.eye}</button></div></div>
+            <button class="btn btn-primary" id="loginBtn" type="submit">Войти</button>
+            <div class="login-foot">${I.lock}<span>Доступ только для сотрудников, которым его открыли.</span></div>
+          </form>
+        </section>
+      </div>`;
+    $("#pwEye").onclick = () => { const p = $("#password"); p.type = p.type === "password" ? "text" : "password"; };
+    $("#loginForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const email = $("#email").value.trim(), password = $("#password").value;
+      const err = $("#loginError"), btn = $("#loginBtn");
+      if (!email || !password) { err.textContent = "Введите почту и пароль."; err.classList.remove("hidden"); return; }
+      btn.disabled = true; btn.textContent = "Входим…"; err.classList.add("hidden");
+      try {
+        await Api.signIn(email, password);
+        location.hash = "#/bank";
+        boot();
+      } catch (ex) {
+        const m = String(ex.message || "");
+        err.textContent = /invalid/i.test(m) ? "Неверная почта или пароль." : /confirm/i.test(m) ? "Почта ещё не подтверждена." : /fetch|network/i.test(m) ? "Нет связи с сервером. Проверьте интернет." : "Не получилось войти. Попробуйте ещё раз.";
+        err.classList.remove("hidden");
+        btn.disabled = false; btn.textContent = "Войти";
+      }
+    };
+  }
+
+  function renderNoAccess() {
+    const email = (Api.user && Api.user.email) || "";
+    root.innerHTML = `
+      <div class="login"><section class="login-art">
+        <div class="brand"><div class="logo-mark">${I.logo}</div><div class="brand-name">Адонай</div></div>
+        <div><h1>Почти готово</h1><p>Вход сработал. Осталось открыть доступ к данным.</p></div><div></div></section>
+        <section class="login-form-wrap"><div class="login-card fade-in">
+          <div class="empty"><div class="big">${I.lock}</div><h3>Доступ ещё не открыт</h3>
+          <p>Вы вошли как <b>${esc(email)}</b>. Владелец должен открыть доступ этому входу, после этого обновите страницу.</p></div>
+          <button class="btn btn-primary" id="reload">Обновить</button>
+          <div class="login-foot"><button class="link-btn" id="out">${I.logout} Выйти</button></div>
+        </div></section></div>`;
+    $("#reload").onclick = () => location.reload();
+    $("#out").onclick = async () => { await Api.signOut(); renderLogin(); };
+  }
+
+  /* ---------------- shell ---------------- */
+  function renderShell() {
+    const email = (Api.user && Api.user.email) || "";
+    const nav = NAV.map((g) => {
+      const items = g.items.filter((it) => canSee(state.role, it.id));
+      if (!items.length) return "";
+      return `<div class="nav-group"><div class="nav-title">${esc(g.title)}</div>${items.map((it) => `
+        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.ready ? (it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : "") : '<span class="soon">скоро</span>'}</a>`).join("")}</div>`;
+    }).join("");
+    root.innerHTML = `
+      <div class="app">
+        <aside class="sidebar" id="sidebar">
+          <div class="brand"><div class="logo-mark">${I.logo}</div><div><div class="brand-name">Адонай</div><div class="brand-sub">Управленческий учёт</div></div></div>
+          <nav class="nav">${nav}</nav>
+          <div class="side-foot">
+            <div class="me"><div class="avatar">${esc(email.slice(0, 2).toUpperCase())}</div><div><div class="me-name">${esc(email)}</div><div class="me-role">${esc(ROLES[state.role].name)}</div></div></div>
+            <div class="side-actions">
+              <button class="icon-btn" data-act="theme" title="Тема"><span data-theme-ico>${theme() === "dark" ? I.sun : I.moon}</span>Тема</button>
+              <button class="icon-btn" data-act="logout" title="Выйти">${I.logout}Выйти</button>
+            </div>
+          </div>
+        </aside>
+        <div class="col">
+          <header class="topbar">
+            <button class="icon-btn" data-act="menu" aria-label="Меню">${I.menu}</button>
+            <div class="brand"><div class="logo-mark">${I.logo}</div><div class="brand-name">Адонай</div></div>
+            <button class="icon-btn" data-act="theme" aria-label="Тема"><span data-theme-ico>${theme() === "dark" ? I.sun : I.moon}</span></button>
+          </header>
+          <main class="main" id="main"></main>
+        </div>
+      </div>
+      <div class="scrim" id="scrim"></div>
+      <aside class="drawer" id="drawer" aria-hidden="true"><div class="drawer-head"><div></div><button class="icon-btn" data-act="close">${I.x}</button></div><div class="drawer-body" id="drawerBody"></div></aside>`;
+    root.addEventListener("click", onShellClick);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeDrawer(); closeMenu(); } });
+    state.companiesReady = loadCompanies();
+  }
+  async function onShellClick(e) {
+    const a = e.target.closest("[data-act]");
+    if (a) {
+      const act = a.dataset.act;
+      if (act === "theme") toggleTheme();
+      if (act === "logout") { await Api.signOut(); location.hash = ""; location.reload(); }
+      if (act === "menu") openMenu();
+      if (act === "close") closeDrawer();
+      return;
+    }
+    if (e.target.id === "scrim") { closeDrawer(); closeMenu(); }
+    if (e.target.closest(".nav-item")) closeMenu();
+  }
+  const openMenu = () => { $("#sidebar").classList.add("open"); $("#scrim").classList.add("show"); };
+  const closeMenu = () => { const s = $("#sidebar"); if (s && s.classList.contains("open")) { s.classList.remove("open"); if (!$("#drawer").classList.contains("show")) $("#scrim").classList.remove("show"); } };
+  function openDrawer(html) { $("#drawerBody").innerHTML = html; $("#drawer").classList.add("show"); $("#drawer").setAttribute("aria-hidden", "false"); $("#scrim").classList.add("show"); }
+  function closeDrawer() { const d = $("#drawer"); if (!d) return; d.classList.remove("show"); d.setAttribute("aria-hidden", "true"); if (!$("#sidebar").classList.contains("open")) $("#scrim").classList.remove("show"); }
+
+  async function loadCompanies() {
+    try {
+      const { data } = await Api.select("site_companies", [["select", "*"], ["order", "name.asc"]]);
+      state.companies = data;
+      const bad = data.some((c) => c.token_status === "нужен новый токен" || c.token_status === "нет токена");
+      $$("[data-token-dot]").forEach((d) => d.classList.toggle("hidden", !bad));
+    } catch (_) { /* shown later on the page */ }
+  }
+
+  /* ---------------- router ---------------- */
+  let pageTimer = null;
+  function route() {
+    clearInterval(pageTimer);
+    closeDrawer();
+    let id = (location.hash.match(/^#\/([a-z]+)/) || [])[1];
+    const first = allSections.find((s) => canSee(state.role, s.id) && s.ready) || allSections.find((s) => canSee(state.role, s.id));
+    if (!id || !allSections.some((s) => s.id === id) || !canSee(state.role, id)) { location.replace("#/" + first.id); return; }
+    state.route = id;
+    $$(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.nav === id));
+    const main = $("#main");
+    main.scrollTop = 0; window.scrollTo(0, 0);
+    if (id === "bank") return Bank.render(main);
+    if (id === "companies") return Companies.render(main);
+    renderSoon(main, allSections.find((s) => s.id === id));
+  }
+
+  function renderSoon(main, sec) {
+    const info = SOON[sec.id] || { lead: "", list: [] };
+    main.innerHTML = `
+      <div class="page-head fade-in"><div><h1 class="page-title">${esc(sec.name)}</h1><div class="page-sub">Раздел готовится</div></div></div>
+      <div class="card soon-hero fade-in"><div class="soon-ico">${I[sec.icon]}</div><h2>Скоро здесь</h2><p>${esc(info.lead)}</p></div>
+      <div class="soon-list stagger">${info.list.map(([b, s]) => `<div class="card soon-item"><div class="acc-ico">${I.sparkle}</div><div><b>${esc(b)}</b><span>${esc(s)}</span></div></div>`).join("")}</div>`;
+  }
+
+  /* ================= BANK ================= */
+  const Bank = (() => {
+    const PERIODS = [
+      ["today", "Сегодня"], ["yesterday", "Вчера"], ["7d", "7 дней"], ["30d", "30 дней"],
+      ["month", "Этот месяц"], ["prev", "Прошлый месяц"], ["year", "Этот год"], ["all", "Всё время"]
+    ];
+    const f = { q: "", company: "", account: "", dir: "", period: "30d", from: "", to: "" };
+    let balances = [], showZero = false, ops = [], total = 0, page = 0, loading = false, reqId = 0, expanded = false;
+    const PAGE = 50;
+
+    function periodRange(p) {
+      const t = isoToday(), y = t.slice(0, 4), m = t.slice(0, 7);
+      switch (p) {
+        case "today": return [t, t];
+        case "yesterday": return [addDays(t, -1), addDays(t, -1)];
+        case "7d": return [addDays(t, -6), t];
+        case "30d": return [addDays(t, -29), t];
+        case "month": return [m + "-01", t];
+        case "prev": { const first = addDays(m + "-01", -1).slice(0, 7) + "-01"; return [first, addDays(m + "-01", -1)]; }
+        case "year": return [y + "-01-01", t];
+        default: return ["", ""];
+      }
+    }
+    function applyPeriod(p) { f.period = p; [f.from, f.to] = periodRange(p); }
+    applyPeriod(f.period);
+
+    function render(main) {
+      main.innerHTML = `
+        <div class="page-head fade-in">
+          <div><h1 class="page-title">Банк</h1><div class="page-sub"><span class="live"></span><span id="updated">Загружаем…</span></div></div>
+          <button class="btn" id="exportBtn">${I.download}Скачать выписку</button>
+        </div>
+        <div class="hero-grid">
+          <div class="hero fade-in" id="hero"><div class="hero-label">${I.wallet} Деньги на счетах</div><div><div class="sk sk-hero"></div></div><div></div></div>
+          <div class="stats stagger" id="stats">${[1, 2, 3, 4].map(() => '<div class="card stat"><div class="sk sk-line"></div><div class="sk sk-sum"></div></div>').join("")}</div>
+        </div>
+        <section class="section"><div class="section-head"><h2 class="section-title">Счета</h2><span class="faint" id="accCount"></span></div><div class="accounts stagger" id="accounts"></div><div id="moreAcc"></div></section>
+        <section class="section"><div class="card chart-card"><div class="section-head"><h2 class="section-title">Приход и расход по месяцам</h2><div class="legend"><span><i class="lg-in"></i>Приход</span><span><i class="lg-out"></i>Расход</span></div></div><div class="chart" id="chart"></div></div></section>
+        <section class="section" id="opsSection">
+          <div class="section-head"><h2 class="section-title">Операции</h2></div>
+          <div class="card filters" id="filters"></div>
+          <div class="totals" id="totals"></div>
+          <div class="card ops" id="ops"></div>
+        </section>`;
+      $("#exportBtn").onclick = exportCsv;
+      renderFilters();
+      loadTop();
+      reload();
+      pageTimer = setInterval(() => { if (document.visibilityState === "visible") { loadTop(true); reload(true); } }, 5 * 60 * 1000);
+    }
+
+    async function loadTop(silent) {
+      try {
+        const [bal, months] = await Promise.all([
+          Api.select("site_balances", [["select", "*"], ["order", "balance.desc.nullslast"]]),
+          Api.select("site_monthly", [["select", "month,company_code,currency,income,expense,operations"], ["month", "gte." + addDays(isoToday().slice(0, 7) + "-01", -340).slice(0, 7) + "-01"]])
+        ]);
+        balances = bal.data;
+        await state.companiesReady;
+        renderHero(); renderAccounts(); renderChart(months.data); renderStats();
+        const last = state.companies.map((c) => c.last_success_at).filter(Boolean).sort().pop();
+        $("#updated").textContent = "Обновляется само каждые 5 минут · последнее " + ago(last);
+        if (!silent) renderFilters();
+      } catch (e) {
+        $("#hero").innerHTML = `<div class="hero-label">${I.wallet} Деньги на счетах</div><div class="hero-meta">Не удалось загрузить. Обновите страницу.</div><div></div>`;
+      }
+    }
+
+    function visibleBalances() { return balances.filter((b) => !f.company || b.company_code === f.company); }
+
+    function renderHero() {
+      const list = visibleBalances();
+      const byCur = {};
+      list.forEach((b) => { byCur[b.currency] = (byCur[b.currency] || 0) + Number(b.balance || 0); });
+      const main = byCur.UAH != null ? "UAH" : Object.keys(byCur)[0] || "UAH";
+      const total = byCur[main] || 0;
+      const [int, cents] = money(total).split(",");
+      const date = list.map((b) => b.balance_date).sort().pop();
+      const inToday = list.reduce((s, b) => s + Number(b.day_income || 0), 0);
+      const outToday = list.reduce((s, b) => s + Number(b.day_expense || 0), 0);
+      const others = Object.keys(byCur).filter((c) => c !== main).map((c) => `<span class="pill">${money(byCur[c])} ${esc(cur(c))}</span>`).join("");
+      const company = f.company ? (state.companies.find((c) => c.code === f.company) || {}).name : "";
+      $("#hero").innerHTML = `
+        <div class="hero-label">${I.wallet} ${company ? esc(company) : "Деньги на всех счетах"}</div>
+        <div><div class="hero-amount num">${esc(int)}<span class="cents">,${esc(cents)}</span><span class="cur">${esc(cur(main))}</span></div>
+        <div class="hero-meta">${date ? "на " + esc(longDate(date)) : ""} · ${list.length} ${plural(list.length, "счёт", "счёта", "счетов")}</div></div>
+        <div class="hero-row"><span class="pill">Сегодня</span><span class="pill">${I.inArrow} +${money(inToday)}</span><span class="pill">${I.outArrow} −${money(outToday)}</span>${others}</div>`;
+    }
+
+    function renderAccounts() {
+      const list = visibleBalances();
+      const nonZero = list.filter((b) => Number(b.balance) !== 0 || Number(b.day_income) || Number(b.day_expense));
+      const zero = list.filter((b) => !nonZero.includes(b));
+      const shown = showZero ? list : nonZero;
+      $("#accCount").textContent = list.length ? list.length + " " + plural(list.length, "счёт", "счёта", "счетов") : "";
+      $("#accounts").innerHTML = shown.map((b) => `
+        <button class="card acc ${Number(b.balance) === 0 ? "zero" : ""} ${f.account === b.account ? "selected" : ""}" data-acc="${esc(b.account)}" title="Показать операции этого счёта">
+          <div class="acc-top"><div class="acc-ico">${I.bank}</div><div><div class="acc-name">${esc(b.account_name || "Счёт")}</div><div class="acc-iban num">${esc(ibanTail(b.account))} · ${esc(b.currency)}</div></div></div>
+          <div class="acc-bal num">${money(b.balance)}<span class="cur">${esc(cur(b.currency))}</span></div>
+          <div class="acc-day num">${Number(b.day_income) ? `<span class="muted">+${money(b.day_income)}</span>` : ""}${Number(b.day_expense) ? `<span class="muted">−${money(b.day_expense)}</span>` : ""}${!Number(b.day_income) && !Number(b.day_expense) ? '<span class="faint">Сегодня без движений</span>' : ""}</div>
+        </button>`).join("") || `<div class="card empty"><h3>Счетов пока нет</h3><p>Они появятся после первой загрузки из банка.</p></div>`;
+      $("#moreAcc").innerHTML = zero.length ? `<div class="more-acc"><button class="link-btn" id="toggleZero">${showZero ? "Скрыть счета с нулём" : "Показать ещё " + zero.length + " " + plural(zero.length, "счёт", "счёта", "счетов") + " с нулём"}</button></div>` : "";
+      const tz = $("#toggleZero"); if (tz) tz.onclick = () => { showZero = !showZero; renderAccounts(); };
+      $$("#accounts [data-acc]").forEach((el) => el.onclick = () => {
+        f.account = f.account === el.dataset.acc ? "" : el.dataset.acc;
+        renderAccounts(); renderFilters(); reload();
+        if (f.account) $("#opsSection").scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+
+    let monthsCache = [];
+    function monthTotals(k) {
+      return monthsCache.filter((r) => (!f.company || r.company_code === f.company) && r.currency === "UAH" && r.month.slice(0, 7) === k)
+        .reduce((a, r) => ({ i: a.i + Number(r.income || 0), e: a.e + Number(r.expense || 0), n: a.n + Number(r.operations || 0) }), { i: 0, e: 0, n: 0 });
+    }
+    function renderStats() {
+      const box = $("#stats"); if (!box) return;
+      const k = isoToday().slice(0, 7), pk = addDays(k + "-01", -1).slice(0, 7);
+      const cm = monthTotals(k), pm = monthTotals(pk);
+      const NOM = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
+      const PREP = ["январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре"];
+      const mName = (x) => NOM[Number(x.slice(5, 7)) - 1];
+      const prevName = PREP[Number(pk.slice(5, 7)) - 1];
+      const net = cm.i - cm.e;
+      const cos = f.company ? 1 : state.companies.length;
+      const accs = visibleBalances().length;
+      box.innerHTML = `
+        <div class="card stat"><div class="stat-label"><span class="stat-ico in">${I.inArrow}</span>Приход за ${esc(mName(k))}</div><div><div class="stat-value num">${money(cm.i)}</div><div class="stat-foot">в ${esc(prevName)}: ${money(pm.i)}</div></div></div>
+        <div class="card stat"><div class="stat-label"><span class="stat-ico out">${I.outArrow}</span>Расход за ${esc(mName(k))}</div><div><div class="stat-value num">${money(cm.e)}</div><div class="stat-foot">в ${esc(prevName)}: ${money(pm.e)}</div></div></div>
+        <div class="card stat"><div class="stat-label"><span class="stat-ico ac">${I.layers}</span>Итог месяца</div><div><div class="stat-value num ${net >= 0 ? "in-text" : "out-text"}">${net >= 0 ? "+" : "−"}${money(Math.abs(net))}</div><div class="stat-foot">${nf0.format(cm.n)} ${plural(cm.n, "операция", "операции", "операций")}</div></div></div>
+        <div class="card stat"><div class="stat-label"><span class="stat-ico ac">${I.building}</span>Предприятия</div><div><div class="stat-value num">${cos}</div><div class="stat-foot">${accs} ${plural(accs, "счёт", "счёта", "счетов")} в банке</div></div></div>`;
+    }
+    let chartResize = null;
+    function renderChart(rows) {
+      if (rows) monthsCache = rows;
+      const box = $("#chart"); if (!box) return;
+      if (!chartResize) { let t; chartResize = () => { clearTimeout(t); t = setTimeout(() => { if ($("#chart")) renderChart(); }, 150); }; window.addEventListener("resize", chartResize); }
+      const map = new Map();
+      monthsCache.filter((r) => (!f.company || r.company_code === f.company) && r.currency === "UAH").forEach((r) => {
+        const k = r.month.slice(0, 7); const v = map.get(k) || { i: 0, e: 0 };
+        v.i += Number(r.income) || 0; v.e += Number(r.expense) || 0; map.set(k, v);
+      });
+      const months = []; let m = isoToday().slice(0, 7) + "-01";
+      for (let k = 0; k < 12; k++) { months.unshift(m.slice(0, 7)); m = addDays(m, -1).slice(0, 7) + "-01"; }
+      const data = months.map((k) => ({ k, ...(map.get(k) || { i: 0, e: 0 }) }));
+      const max = Math.max(1, ...data.map((d) => Math.max(d.i, d.e)));
+      const nice = niceMax(max);
+      const W = Math.max(300, box.clientWidth), H = Math.max(160, box.clientHeight), pl = 52, pb = 26, pt = 8, cw = (W - pl) / data.length, bw = Math.max(4, Math.min(22, cw / 3.4));
+      const y = (v) => pt + (H - pt - pb) * (1 - v / nice);
+      const grid = [0, .25, .5, .75, 1].map((t) => `<line class="grid" x1="${pl}" x2="${W}" y1="${y(nice * t)}" y2="${y(nice * t)}"/><text class="axis" x="${pl - 8}" y="${y(nice * t) + 4}" text-anchor="end">${shortNum(nice * t)}</text>`).join("");
+      const cols = data.map((d, i) => {
+        const cx = pl + cw * i + cw / 2;
+        const lab = new Date(d.k + "-15T12:00:00Z").toLocaleDateString("ru-RU", { month: "short", timeZone: "UTC" }).replace(".", "");
+        return `<g class="col" data-i="${i}"><rect class="hit" x="${cx - cw / 2 + 2}" y="${pt}" width="${cw - 4}" height="${H - pt - pb}" rx="8"/>
+          <rect class="bar-in" x="${cx - bw - 2}" y="${y(d.i)}" width="${bw}" height="${Math.max(0, H - pb - y(d.i))}" rx="${Math.min(6, bw / 2)}"/>
+          <rect class="bar-out" x="${cx + 2}" y="${y(d.e)}" width="${bw}" height="${Math.max(0, H - pb - y(d.e))}" rx="${Math.min(6, bw / 2)}"/>
+          <text class="axis" x="${cx}" y="${H - 6}" text-anchor="middle">${esc(lab)}</text></g>`;
+      }).join("");
+      box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Приход и расход по месяцам">${grid}${cols}</svg><div class="tip" id="tip"></div>`;
+      const tip = $("#tip");
+      $$(".col", box).forEach((g) => {
+        const show = () => {
+          const d = data[+g.dataset.i];
+          const name = new Date(d.k + "-15T12:00:00Z").toLocaleDateString("ru-RU", { month: "long", year: "numeric", timeZone: "UTC" });
+          tip.innerHTML = `<b>${esc(name)}</b><br>Приход: ${money(d.i)} ₴<br>Расход: ${money(d.e)} ₴<br>Итог: ${d.i - d.e >= 0 ? "+" : "−"}${money(Math.abs(d.i - d.e))} ₴`;
+          const r = g.getBoundingClientRect(), br = box.getBoundingClientRect();
+          tip.style.left = Math.min(Math.max(r.left - br.left + r.width / 2, 90), br.width - 90) + "px";
+          tip.style.top = "40px";
+          tip.classList.add("show");
+        };
+        g.addEventListener("mouseenter", show);
+        g.addEventListener("click", show);
+        g.addEventListener("mouseleave", () => tip.classList.remove("show"));
+      });
+    }
+    const niceMax = (v) => { const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; };
+    const shortNum = (v) => v >= 1e6 ? nf0.format(v / 1e6) + " млн" : v >= 1e3 ? nf0.format(v / 1e3) + " тыс" : nf0.format(v);
+    const plural = (n, a, b, c) => { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? a : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? b : c; };
+
+    function activeAdv() { return [f.company, f.account, f.dir].filter(Boolean).length + (f.period === "custom" ? 1 : 0); }
+
+    function renderFilters() {
+      const box = $("#filters"); if (!box) return;
+      const companies = state.companies;
+      const accs = balances.filter((b) => !f.company || b.company_code === f.company);
+      const n = activeAdv();
+      box.classList.toggle("expanded", expanded);
+      box.innerHTML = `
+        <div class="filter-row">
+          <div class="search">${I.search}<input class="input" id="q" type="search" placeholder="Поиск: контрагент, назначение, код" value="${esc(f.q)}" autocomplete="off"></div>
+          <div class="seg" id="dir">${[["", "Все"], ["C", "Приход"], ["D", "Расход"]].map(([v, t]) => `<button type="button" data-v="${v}" class="${f.dir === v ? "on" : ""}">${t}</button>`).join("")}</div>
+          <button class="btn filters-toggle" id="fToggle" type="button">${I.filter}Фильтры${n ? ` <span class="badge-count">${n}</span>` : ""}</button>
+        </div>
+        <div class="chips">${PERIODS.map(([v, t]) => `<button type="button" class="chip ${f.period === v ? "on" : ""}" data-p="${v}">${t}</button>`).join("")}</div>
+        <div class="filter-row adv">
+          ${companies.length > 1 ? `<select class="select" id="company"><option value="">Все предприятия</option>${companies.map((c) => `<option value="${esc(c.code)}" ${f.company === c.code ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>` : ""}
+          <select class="select" id="account"><option value="">Все счета</option>${accs.map((b) => `<option value="${esc(b.account)}" ${f.account === b.account ? "selected" : ""}>${esc((b.account_name || "Счёт") + " · " + ibanTail(b.account))}</option>`).join("")}</select>
+          <input class="date" type="date" id="from" value="${esc(f.from)}" aria-label="С даты">
+          <span class="faint">—</span>
+          <input class="date" type="date" id="to" value="${esc(f.to)}" aria-label="По дату">
+          ${n || f.q ? `<button class="link-btn" id="reset" type="button">Сбросить</button>` : ""}
+        </div>`;
+      let t;
+      $("#q").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { f.q = e.target.value.trim(); reload(); }, 300); };
+      $$("#dir button").forEach((b) => b.onclick = () => { f.dir = b.dataset.v; renderFilters(); reload(); });
+      $$(".chips .chip").forEach((b) => b.onclick = () => { applyPeriod(b.dataset.p); renderFilters(); reload(); });
+      $("#fToggle").onclick = () => { expanded = !expanded; box.classList.toggle("expanded", expanded); };
+      const co = $("#company"); if (co) co.onchange = (e) => { f.company = e.target.value; f.account = ""; renderHero(); renderStats(); renderAccounts(); renderChart(); renderFilters(); reload(); };
+      $("#account").onchange = (e) => { f.account = e.target.value; renderAccounts(); renderFilters(); reload(); };
+      $("#from").onchange = (e) => { f.from = e.target.value; f.period = "custom"; renderFilters(); reload(); };
+      $("#to").onchange = (e) => { f.to = e.target.value; f.period = "custom"; renderFilters(); reload(); };
+      const r = $("#reset"); if (r) r.onclick = () => { Object.assign(f, { q: "", company: "", account: "", dir: "" }); applyPeriod("30d"); renderHero(); renderStats(); renderAccounts(); renderChart(); renderFilters(); reload(); };
+    }
+
+    function queryParams() {
+      const q = [];
+      if (f.from) q.push(["op_date", "gte." + f.from]);
+      if (f.to) q.push(["op_date", "lte." + f.to]);
+      if (f.company) q.push(["company_code", "eq." + f.company]);
+      if (f.account) q.push(["account", "eq." + f.account]);
+      if (f.dir) q.push(["direction", "eq." + f.dir]);
+      if (f.q) {
+        const s = f.q.replace(/[",()\\*%]/g, " ").trim();
+        if (s) q.push(["or", `(counterparty.ilike."*${s}*",purpose.ilike."*${s}*",counterparty_code.ilike."*${s}*")`]);
+      }
+      return q;
+    }
+    const LIST_COLS = "id,op_date,op_at,company,account,account_name,currency,direction,amount,income,expense,counterparty,counterparty_code,purpose,doc_number";
+
+    async function reload(silent) {
+      const id = ++reqId; page = 0;
+      if (!silent) $("#ops").innerHTML = skeletonRows();
+      const s = f.q.replace(/[",()\\*%]/g, " ").trim();
+      try {
+        const [list, sum] = await Promise.all([
+          Api.select("site_operations", [["select", LIST_COLS], ...queryParams(), ["order", "op_at.desc.nullslast,id.desc"]], { range: [0, PAGE - 1] }),
+          Api.rpc("site_operations_summary", { p_from: f.from || null, p_to: f.to || null, p_company: f.company || null, p_account: f.account || null, p_direction: f.dir || null, p_q: s || null })
+        ]);
+        if (id !== reqId) return;
+        ops = list.data; total = sum.count;
+        renderTotals(sum); renderOps();
+      } catch (e) {
+        if (id !== reqId) return;
+        $("#ops").innerHTML = `<div class="empty"><div class="big">${I.x}</div><h3>Не удалось загрузить операции</h3><p>Проверьте интернет и обновите страницу.</p></div>`;
+      }
+    }
+    async function more(btn) {
+      if (loading) return; loading = true; btn.disabled = true; btn.textContent = "Загружаем…";
+      const id = reqId; page++;
+      try {
+        const { data } = await Api.select("site_operations", [["select", LIST_COLS], ...queryParams(), ["order", "op_at.desc.nullslast,id.desc"]], { range: [page * PAGE, page * PAGE + PAGE - 1] });
+        if (id === reqId) { ops = ops.concat(data); renderOps(); }
+      } finally { loading = false; }
+    }
+
+    function renderTotals(s) {
+      const net = Number(s.income) - Number(s.expense);
+      $("#totals").innerHTML = `
+        <div><div class="k">Приход</div><div class="v num">+${money(s.income)}</div></div>
+        <div><div class="k">Расход</div><div class="v num">−${money(s.expense)}</div></div>
+        <div><div class="k">Итог</div><div class="v num">${net >= 0 ? "+" : "−"}${money(Math.abs(net))}</div></div>
+        <div><div class="k">Операций</div><div class="v num">${nf0.format(s.count)}</div></div>`;
+      const v = $$("#totals .v"); v[0].classList.add("in-text"); v[1].classList.add("out-text");
+    }
+
+    function skeletonRows() {
+      return Array.from({ length: 6 }, () => `<div class="op"><div class="sk op-ava"></div><div><div class="sk sk-line"></div><div class="sk sk-line short"></div></div><div class="sk sk-sum"></div></div>`).join("");
+    }
+
+    function renderOps() {
+      const box = $("#ops");
+      if (!ops.length) {
+        box.innerHTML = `<div class="empty"><div class="big">${I.search}</div><h3>Операций не нашлось</h3><p>Попробуйте другой период или уберите часть фильтров.</p></div>`;
+        return;
+      }
+      const days = new Map();
+      ops.forEach((o) => { const k = o.op_date; if (!days.has(k)) days.set(k, []); days.get(k).push(o); });
+      let html = "";
+      days.forEach((list, day) => {
+        const net = list.reduce((s, o) => s + Number(o.income || 0) - Number(o.expense || 0), 0);
+        html += `<div class="day-head"><span>${esc(dayLabel(day))}</span><span class="num">${net >= 0 ? "+" : "−"}${money(Math.abs(net))}</span></div>`;
+        html += list.map((o) => {
+          const inc = o.direction === "C";
+          return `<button class="op" data-op="${esc(o.id)}">
+            <div class="op-ava ${inc ? "in" : "out"}">${esc(initials(o.counterparty))}</div>
+            <div class="op-main"><div class="op-name">${esc(o.counterparty || "Без контрагента")}</div><div class="op-purpose">${esc(o.purpose || "")}</div>
+              <div class="op-meta"><span>${esc(o.account_name || "")} ${esc(ibanTail(o.account))}</span>${o.doc_number ? `<span>№ ${esc(o.doc_number)}</span>` : ""}</div></div>
+            <div><div class="op-sum num ${inc ? "in" : ""}">${inc ? "+" : "−"}${money(o.amount)}<span class="cur">${esc(cur(o.currency))}</span></div><div class="op-time num">${esc(timeOf(o.op_at))}</div></div>
+          </button>`;
+        }).join("");
+      });
+      if (ops.length < total) html += `<div class="list-foot"><button class="btn" id="moreOps">Показать ещё · осталось ${nf0.format(total - ops.length)}</button></div>`;
+      box.innerHTML = html;
+      $$("[data-op]", box).forEach((el) => el.onclick = () => detail(el.dataset.op));
+      const mb = $("#moreOps"); if (mb) mb.onclick = () => more(mb);
+    }
+
+    async function detail(id) {
+      openDrawer(`<div class="d-hero"><div class="sk op-ava"></div><div class="sk sk-line"></div></div>`);
+      try {
+        const { data } = await Api.select("site_operations", [["select", "*"], ["id", "eq." + id]]);
+        const o = data[0]; if (!o) { closeDrawer(); return; }
+        const inc = o.direction === "C";
+        const row = (k, v, copy) => v ? `<dl class="kv"><dt>${esc(k)}</dt><dd><span>${esc(v)}</span>${copy ? `<button class="copy" data-copy="${esc(v)}" title="Скопировать">${I.copy}</button>` : ""}</dd></dl>` : "";
+        $("#drawerBody").innerHTML = `
+          <div class="d-hero">
+            <div class="op-ava ${inc ? "in" : "out"}">${esc(initials(o.counterparty))}</div>
+            <div class="d-amount num ${inc ? "in" : ""}">${inc ? "+" : "−"}${money(o.amount)} ${esc(cur(o.currency))}</div>
+            <div class="d-sub">${inc ? "Приход" : "Расход"} · ${esc(longDate(o.op_date))}${o.op_at ? ", " + esc(timeOf(o.op_at)) : ""}</div>
+            ${o.purpose ? `<div class="d-purpose">${esc(o.purpose)}</div>` : ""}
+          </div>
+          <div class="d-section">Контрагент</div>
+          ${row("Название", o.counterparty, true)}
+          ${row("Код ЕДРПОУ / ИНН", o.counterparty_code, true)}
+          ${row("Счёт", o.counterparty_account, true)}
+          ${row("Банк", o.counterparty_bank)}
+          <div class="d-section">Наш счёт</div>
+          ${row("Предприятие", o.company)}
+          ${row("Счёт", o.account, true)}
+          ${row("Название счёта", o.account_name)}
+          <div class="d-section">Документ</div>
+          ${row("Номер", o.doc_number, true)}
+          ${row("Сумма в гривнах", o.amount_uah != null && o.currency !== "UAH" ? money(o.amount_uah) + " ₴" : "")}
+          ${row("Статус", o.status === "r" ? "Проведена" : o.status)}`;
+        $$("[data-copy]", $("#drawerBody")).forEach((b) => b.onclick = () => copyText(b.dataset.copy));
+      } catch (e) {
+        $("#drawerBody").innerHTML = `<div class="empty"><h3>Не удалось открыть операцию</h3></div>`;
+      }
+    }
+
+    async function exportCsv() {
+      const btn = $("#exportBtn"); btn.disabled = true; const old = btn.innerHTML; btn.innerHTML = I.download + "Готовим файл…";
+      try {
+        let rows = [], from = 0;
+        while (from < 20000) {
+          const { data } = await Api.select("site_operations", [["select", "*"], ...queryParams(), ["order", "op_at.asc.nullsfirst,id.asc"]], { range: [from, from + 999] });
+          rows = rows.concat(data); if (data.length < 1000) break; from += 1000;
+        }
+        const cell = (v) => { let s = String(v == null ? "" : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+        const n2 = (v) => v == null ? "" : Number(v).toFixed(2).replace(".", ",");
+        const head = ["Дата", "Время", "Предприятие", "Код предприятия", "Счёт", "Название счёта", "Контрагент", "Код контрагента", "Счёт контрагента", "Банк контрагента", "Назначение платежа", "Приход", "Расход", "Валюта", "Номер документа"];
+        const lines = [head.map(cell).join(";")].concat(rows.map((o) => [
+          o.op_date ? o.op_date.split("-").reverse().join(".") : "", timeOf(o.op_at), o.company, o.company_code, o.account, o.account_name,
+          o.counterparty, o.counterparty_code, o.counterparty_account, o.counterparty_bank, o.purpose
+        ].map(cell).concat([n2(o.income), n2(o.expense), cell(o.currency), cell(o.doc_number)]).join(";")));
+        const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "vypiska_" + (f.from || "nachalo") + "_" + (f.to || isoToday()) + ".csv";
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        toast("Файл готов: " + rows.length + " операций");
+      } catch (e) { toast("Не получилось скачать"); }
+      btn.disabled = false; btn.innerHTML = old;
+    }
+
+    return { render };
+  })();
+
+  /* ================= COMPANIES ================= */
+  const Companies = {
+    async render(main) {
+      main.innerHTML = `<div class="page-head fade-in"><div><h1 class="page-title">Предприятия</h1><div class="page-sub">ФОП и ТОВ, подключённые к банку</div></div></div><div class="companies stagger" id="cos"></div>`;
+      await loadCompanies();
+      const list = state.companies;
+      const cls = (s) => s === "работает" ? "ok" : s === "не проверен" ? "wait" : "bad";
+      $("#cos").innerHTML = list.map((c) => `
+        <div class="card co">
+          <div class="co-top"><div class="acc-ico">${I.building}</div><div><div class="co-name">${esc(c.name)}</div><div class="co-code num">Код ${esc(c.code)}</div></div></div>
+          <span class="status ${cls(c.token_status)}">${esc(c.token_status === "работает" ? "Банк подключён" : c.token_status === "не проверен" ? "Проверяем токен" : c.token_status === "нет токена" ? "Нет токена" : "Нужен новый токен")}</span>
+          <div class="co-facts"><div><b class="num">${esc(c.accounts)}</b>счетов</div><div><b>${esc(ago(c.last_success_at))}</b>последняя загрузка</div></div>
+          ${cls(c.token_status) === "bad" ? `<div class="hint">${I.key} Банк не принимает токен. Вставьте новый токен в Supabase: Integrations → Vault, секрет этого предприятия. Загрузка продолжится сама.</div>` : ""}
+        </div>`).join("") || `<div class="card empty"><div class="big">${I.building}</div><h3>Предприятий пока нет</h3><p>Предприятие появится, когда для него добавят токен банка.</p></div>`;
+    }
+  };
+
+  boot();
+})();
