@@ -608,6 +608,20 @@
   }
 
   /* ================= BANK ================= */
+  /* Bank account helpers, shared by «Банк» and «Заявки». */
+  const BANKS = { "305299": t("ПриватБанк"), "307770": "А-Банк", "334851": t("ПУМБ"), "320478": t("Укргазбанк"), "322001": "monobank", "300465": t("Ощадбанк"), "380805": t("Райффайзен Банк"), "300528": t("ОТП Банк"), "351005": t("УкрСиббанк") };
+  const bankOf = (iban) => BANKS[String(iban || "").slice(4, 10)] || t("Банк");
+  const ibanFull = (a) => String(a || "").replace(/(.{4})/g, "$1 ").trim();
+  const accKind = (name) => {
+    const n = String(name || "");
+    if (/ЗП|зарплат/i.test(n)) return t("Зарплатный");
+    if (/Мас\.?\s*вип/i.test(n)) return t("Массовые выплаты");
+    if (/Ціл|цільов/i.test(n)) return t("Целевые зачисления");
+    if (/депоз/i.test(n)) return t("Депозит");
+    if (/Соц\.?\s*страх/i.test(n)) return t("Соцстрах");
+    if (/карт/i.test(n)) return t("Карточный");
+    return t("Текущий счёт");
+  };
   const Bank = (() => {
     const PERIODS = [
       ["today", t("Сегодня")], ["yesterday", t("Вчера")], ["7d", t("7 дней")], ["30d", t("30 дней")],
@@ -634,19 +648,6 @@
     function applyPeriod(p) { f.period = p; [f.from, f.to] = periodRange(p); }
     applyPeriod(f.period);
 
-    const BANKS = { "305299": t("ПриватБанк"), "307770": "А-Банк", "334851": t("ПУМБ"), "320478": t("Укргазбанк"), "322001": "monobank", "300465": t("Ощадбанк"), "380805": t("Райффайзен Банк"), "300528": t("ОТП Банк"), "351005": t("УкрСиббанк") };
-    const bankOf = (iban) => BANKS[String(iban || "").slice(4, 10)] || t("Банк");
-    const ibanFull = (a) => String(a || "").replace(/(.{4})/g, "$1 ").trim();
-    const accKind = (name) => {
-      const n = String(name || "");
-      if (/ЗП|зарплат/i.test(n)) return t("Зарплатный");
-      if (/Мас\.?\s*вип/i.test(n)) return t("Массовые выплаты");
-      if (/Ціл|цільов/i.test(n)) return t("Целевые зачисления");
-      if (/депоз/i.test(n)) return t("Депозит");
-      if (/Соц\.?\s*страх/i.test(n)) return t("Соцстрах");
-      if (/карт/i.test(n)) return t("Карточный");
-      return t("Текущий счёт");
-    };
     const accHref = (a) => "#/bank/" + encodeURIComponent(a);
     const companyOf = (code) => state.companies.find((c) => c.code === code) || {};
     const subPath = () => { const m = location.hash.match(/^#\/bank\/([^?#]+)/); return m ? decodeURIComponent(m[1]) : ""; };
@@ -1351,7 +1352,7 @@
       main.innerHTML = `
         <div class="page-head fade-in">
           <div><h1 class="page-title">${t("Заявки на расходы")}</h1><div class="page-sub">${pay ? t("Сколько денег, сколько заявок и что можно оплатить") : t("Ваши заявки на оплату")}</div></div>
-          <div class="head-btns">${pay ? `<button class="btn" id="desksBtn">${I.cash}${t("Кассы")}</button>` : ""}<button class="btn btn-primary btn-auto" id="newReq">${I.plus}${t("Новая заявка")}</button></div>
+          <div class="head-btns"><button class="btn btn-primary btn-auto" id="newReq">${I.plus}${t("Новая заявка")}</button></div>
         </div>
         ${pay ? `<section class="section" id="money"><div class="card totals-bar"><div class="sk sk-line"></div></div></section>` : ""}
         <section class="section">
@@ -1360,7 +1361,6 @@
           <div class="r-list stagger" id="rList"><div class="card sk sk-line"></div><div class="card sk sk-line"></div></div>
         </section>`;
       $("#newReq").onclick = () => openForm(null);
-      if (pay) $("#desksBtn").onclick = openDesks;
       $("#rTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; drawList(); } };
       $("#rList").onclick = (e) => { const c = e.target.closest("[data-rq]"); if (c) openDetail(Number(c.dataset.rq)); };
       try { await loadAll(); }
@@ -1392,8 +1392,9 @@
           <div class="mt-cell"><span>${t("Одобрено к оплате")}</span><b class="num">${money(sum(a, "approved"))}<i>${esc(cur(c))}</i></b></div>
           <div class="mt-cell mt-free"><span>${t("Свободно")}</span><b class="num">${money(sum(a, "free"))}<i>${esc(cur(c))}</i></b></div></div>`;
       }).join("") || `<div class="mt-row"><div class="mt-cell"><span>${t("Деньги")}</span><b class="num">${money(0)}<i>₴</i></b></div></div>`;
-      const shown = over.filter((s) => s.kind === "cash" || Number(s.balance) !== 0 || Number(s.pending) || Number(s.approved));
-      const nHidden = over.length - shown.length;
+      const banks = over.filter((s) => s.kind === "bank");
+      const shown = banks.filter((s) => Number(s.balance) !== 0 || Number(s.pending) || Number(s.approved));
+      const nHidden = banks.length - shown.length;
       const groups = new Map();
       shown.forEach((s) => { const k = s.company || t("Без предприятия"); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s); });
       const card = (s) => {
@@ -1422,11 +1423,8 @@
         html += `<div class="acc-group"><div class="group-head"><div class="acc-ico">${I.building}</div><div><div class="group-name">${esc(name)}</div></div></div>
           <div class="accounts2">${arr.map(card).join("")}</div></div>`;
       });
-      if (!over.some((s) => s.kind === "cash")) html += `<button type="button" class="card all-acc add-desk" id="addDesk"><div class="acc-ico">${I.cash}</div><div><b>${t("Добавить кассу")}</b><span>${t("Наличные тоже можно учитывать: введите остаток, и заявки из кассы будут его уменьшать.")}</span></div><span class="acc2-go">${I.plus}</span></button>`;
       if (nHidden) html += `<div class="faint small-note">${esc(t("Счета без денег и без заявок скрыты: {n}", { n: nHidden }))}</div>`;
       box.innerHTML = html;
-      $$("[data-desk]", box).forEach((b) => b.onclick = () => openDesks(b.dataset.desk));
-      const ad = $("#addDesk"); if (ad) ad.onclick = () => openDesks("new");
     }
 
     function row(r) {
@@ -1606,11 +1604,13 @@
       if (!src) return;
       const pay = canPay();
       const kind0 = r ? r.source_kind : "bank";
-      const accOpts = src.companies.map((c) => {
-        const accs = src.accounts.filter((a) => a.company_id === c.id);
-        if (!accs.length) return "";
-        return `<optgroup label="${esc(c.name)}">${accs.map((a) => `<option value="${esc(a.account)}" ${r && r.source_account === a.account ? "selected" : ""}>${esc(a.name)} ${esc(tail(a.account))} · ${esc(a.currency || "UAH")}${a.balance != null ? " · " + money(a.balance) : ""}</option>`).join("")}</optgroup>`;
-      }).join("");
+      // Only accounts with money and movement in the last half year; an edited request keeps its own account.
+      const accsOk = src.accounts.filter((a) => a.usable || (r && r.source_account === a.account));
+      const acc0 = r && r.source_kind === "bank" ? accOf(r.source_account) : null;
+      const cos = src.companies.filter((c) => accsOk.some((a) => a.company_id === c.id));
+      const co0 = acc0 ? acc0.company_id : cos.length === 1 ? cos[0].id : "";
+      const coOpts = (cos.length > 1 ? `<option value="">${t("Выберите")}</option>` : "") + cos.map((c) => `<option value="${esc(c.id)}" ${c.id === co0 ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+      const accLabel = (a) => [accKind(a.name) + " " + tail(a.account), a.balance != null ? money(a.balance) + " " + cur(a.currency || "UAH") : a.currency !== "UAH" ? a.currency : ""].filter(Boolean).join(" · ");
       const deskOpts = src.cash.map((d) => `<option value="${esc(d.id)}" ${r && r.cash_desk_id === d.id ? "selected" : ""}>${esc(d.name)}${d.company_id ? " · " + esc(coName(d.company_id)) : ""} · ${esc(d.currency)}</option>`).join("");
       const itemOpts = `<option value="">${t("Выберите")}</option>` + src.items.map((i) => `<option value="${i.id}" ${r && r.expense_item_id === i.id ? "selected" : ""}>${esc(i[L.lang] || i.ru)}</option>`).join("");
       const recips = new Map();
@@ -1619,17 +1619,18 @@
         <form class="rq-form" id="rqForm" novalidate>
           <h2 class="d-title">${r ? t("Заявка №{n}", { n: r.id }) : t("Новая заявка")}</h2>
           <div class="form-error hidden" id="fErr"></div>
-          <div class="field"><label>${t("Откуда платим")}</label>
-            <div class="seg seg-wide" id="fKind"><button type="button" data-k="bank" class="${kind0 === "bank" ? "on" : ""}">${I.bank}${t("Банк")}</button><button type="button" data-k="cash" class="${kind0 === "cash" ? "on" : ""}">${I.cash}${t("Касса")}</button></div></div>
-          <div class="field" data-for="bank"><label for="fAcc">${t("Счёт предприятия")}</label><select class="select input" id="fAcc">${accOpts}</select></div>
-          <div class="field" data-for="cash"><label for="fDesk">${t("Касса")}</label>${deskOpts ? `<select class="select input" id="fDesk">${deskOpts}</select>` : `<div class="hint">${t("Касс пока нет.")} ${pay ? t("Добавьте кассу кнопкой «Кассы» вверху страницы.") : t("Попросите бухгалтера добавить кассу.")}</div>`}</div>
-          <div class="field"><label for="fAmount">${t("Сумма")}</label>
-            <div class="amount-wrap"><input class="input num" id="fAmount" inputmode="decimal" autocomplete="off" placeholder="0${esc(L.decimal)}00" value="${r ? esc(String(r.amount).replace(".", L.decimal)) : ""}"><span class="amount-cur" id="fCur">₴</span></div>
-            <div class="field-note" id="fFree"></div></div>
-          <div class="field"><label for="fName" id="fNameLbl">${t("Получатель")}</label><div class="cp-pick"><input class="input" id="fName" maxlength="140" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fSug" placeholder="${esc(t("Начните писать название или код"))}" value="${r ? esc(r.recipient_name) : pre ? esc(pre.name) : ""}">
+          <div class="field"><div class="seg seg-wide" id="fKind" role="radiogroup" aria-label="${esc(t("Как платим"))}"><button type="button" data-k="bank" class="${kind0 === "bank" ? "on" : ""}">${I.bank}${t("Безнал")}</button><button type="button" data-k="cash" class="${kind0 === "cash" ? "on" : ""}">${I.cash}${t("Нал")}</button></div></div>
+          <div class="field two" data-for="bank">
+            <div><label for="fCo">${t("Организация")}</label>${cos.length ? `<select class="select input" id="fCo">${coOpts}</select>` : `<div class="hint">${t("Нет счетов с деньгами.")}</div>`}</div>
+            <div><label for="fAcc">${t("Счёт")}</label><select class="select input" id="fAcc"></select></div></div>
+          <div class="field" data-for="cash"><label for="fDesk">${t("Касса")}${pay ? `<button type="button" class="link-btn lbl-link" id="fDesks">${deskOpts ? t("Изменить") : t("Добавить кассу")}</button>` : ""}</label>${deskOpts ? `<select class="select input" id="fDesk">${deskOpts}</select>` : `<div class="hint">${t("Касс пока нет.")} ${pay ? "" : t("Попросите бухгалтера добавить кассу.")}</div>`}</div>
+          <div class="field"><label for="fName" id="fNameLbl">${t("Контрагент")}</label><div class="cp-pick"><input class="input" id="fName" maxlength="140" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fSug" placeholder="${esc(t("Начните писать название или код"))}" value="${r ? esc(r.recipient_name) : pre ? esc(pre.name) : ""}">
             <div class="cp-sug hidden" id="fSug" role="listbox"></div></div><div class="field-note" id="fNameNote"></div></div>
           <div class="field" data-req="bank"><label for="fCode">${t("Код ЄДРПОУ / ІПН получателя")}<span class="opt" data-opt>${t("необязательно")}</span></label><input class="input num" id="fCode" inputmode="numeric" maxlength="10" autocomplete="off" value="${r && r.recipient_code ? esc(r.recipient_code) : pre && pre.code ? esc(pre.code) : ""}"></div>
           <div class="field" data-req="bank"><label for="fIban">${t("IBAN получателя")}<span class="opt" data-opt>${t("необязательно")}</span></label><input class="input num" id="fIban" autocomplete="off" spellcheck="false" placeholder="UA00 0000 0000 0000 0000 0000 0000 0" value="${r && r.recipient_iban ? esc(String(r.recipient_iban).replace(/(.{4})/g, "$1 ").trim()) : pre && pre.ibans && pre.ibans[0] ? esc(String(pre.ibans[0]).replace(/(.{4})/g, "$1 ").trim()) : ""}"><div class="field-note" id="fIbanNote"></div><div class="iban-chips" id="fIbanChips"></div></div>
+          <div class="field"><label for="fAmount">${t("Сумма")}</label>
+            <div class="amount-wrap"><input class="input num" id="fAmount" inputmode="decimal" autocomplete="off" placeholder="0${esc(L.decimal)}00" value="${r ? esc(String(r.amount).replace(".", L.decimal)) : ""}"><span class="amount-cur" id="fCur">₴</span></div>
+            <div class="field-note" id="fFree"></div></div>
           <div class="field"><label for="fItem">${t("Статья расходов")}</label><select class="select input" id="fItem">${itemOpts}</select></div>
           <div class="field"><label for="fPurpose">${t("Назначение платежа")}</label><textarea class="input textarea" id="fPurpose" maxlength="420" rows="3" placeholder="${esc(t("Например: Оплата за товар згідно рахунку № 125 від 10.12.2026, у т.ч. ПДВ"))}">${r ? esc(r.purpose) : ""}</textarea>
             <div class="field-note"><span id="fPurposeNote">${t("Так его увидят банк и получатель.")}</span><span class="cnt" id="fPurposeCnt"></span></div></div>
@@ -1650,11 +1651,17 @@
       const srcNow = () => over.find((s) => kind === "bank" ? s.kind === "bank" && s.id === ($f("fAcc") || {}).value : s.kind === "cash" && s.id === ($f("fDesk") || {}).value);
       const amountNow = () => Number(String($f("fAmount").value || "").replace(/\s/g, "").replace(",", "."));
       const ibanNorm = () => String($f("fIban").value || "").toUpperCase().replace(/\s/g, "");
+      function fillAccs() {
+        const co = ($f("fCo") || {}).value || "", sel = $f("fAcc"), keep = sel.value || (acc0 && acc0.account) || "";
+        const accs = accsOk.filter((a) => String(a.company_id) === co);
+        sel.innerHTML = (accs.length > 1 ? `<option value="">${t("Выберите")}</option>` : "") + accs.map((a) => `<option value="${esc(a.account)}" ${a.account === keep ? "selected" : ""}>${esc(accLabel(a))}</option>`).join("");
+        sel.disabled = !accs.length;
+      }
       function sync() {
         $$("#fKind button").forEach((b) => b.classList.toggle("on", b.dataset.k === kind));
         $$("[data-for]").forEach((el) => el.classList.toggle("hidden", el.dataset.for !== kind));
         $$("[data-req] [data-opt]").forEach((el) => el.classList.toggle("hidden", kind === "bank"));
-        $f("fNameLbl").textContent = kind === "cash" ? t("Кому выдать") : t("Получатель");
+        $f("fNameLbl").textContent = kind === "cash" ? t("Кому выдать") : t("Контрагент");
         $f("fPurposeNote").textContent = kind === "bank" ? t("Так его увидят банк и получатель.") : t("За что выдаются деньги.");
         $f("fCur").textContent = cur(curNow());
         const s = srcNow(), a = amountNow(), out = $f("fFree");
@@ -1669,6 +1676,9 @@
         $f("fPurposeCnt").textContent = ($f("fPurpose").value || "").length + " / 420";
       }
       $f("fKind").onclick = (e) => { const b = e.target.closest("[data-k]"); if (b) { kind = b.dataset.k; sync(); } };
+      if ($f("fCo")) $f("fCo").onchange = () => { $f("fAcc").value = ""; fillAccs(); sync(); };
+      fillAccs();
+      const fd = $f("fDesks"); if (fd) fd.onclick = () => openDesks(src.cash.length ? "" : "new", () => openForm(r, pre));
       ["fAcc", "fDesk", "fAmount", "fIban", "fPurpose"].forEach((id) => { const el = $f(id); if (el) el.addEventListener("input", sync); if (el) el.addEventListener("change", sync); });
       // Recipient picker: the counterparty directory, filled from bank statements.
       const spaced = (v) => String(v || "").replace(/(.{4})/g, "$1 ").trim();
@@ -1760,7 +1770,7 @@
     }
 
     /* ---------- cash desks ---------- */
-    function openDesks(focus) {
+    function openDesks(focus, back) {
       touched = Date.now();
       const desks = over.filter((s) => s.kind === "cash");
       const coOpts = (sel) => `<option value="">${t("Без предприятия")}</option>` + (src ? src.companies : []).map((c) => `<option value="${esc(c.id)}" ${sel === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("");
@@ -1786,7 +1796,7 @@
         const b = $("button[type=submit]", f); b.disabled = true;
         try {
           await Api.rpc("cash_desk_save", { p: { id, name: el("dname").value, company_id: el("company").value || null, currency: el("currency").value, balance: bal === "" ? (id ? null : 0) : Number(bal) } });
-          await refresh(); toast(t("Касса сохранена")); openDesks();
+          await refresh(); toast(t("Касса сохранена")); if (back) back(); else openDesks();
         } catch (ex) { b.disabled = false; toast(errText(ex)); }
       });
       if (focus === "new") setTimeout(() => { const n = $('[data-desk-form="new"] input[name=dname]'); if (n) n.focus(); }, 350);
