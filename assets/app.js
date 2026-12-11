@@ -692,7 +692,7 @@
     const store = () => { try { sessionStorage.setItem(KEY, JSON.stringify(msgs.slice(-30))); } catch (_) {} };
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const canSay = "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance === "function";
-    let speak = false; try { speak = canSay && localStorage.getItem(SPK) === "1"; } catch (_) {}
+    let speak = false; // reading answers aloud was taken out (Dec 12): she found it confusing
     const fmt = (s) => esc(s).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
     const box = () => $("#aiBox");
     function draw() {
@@ -713,13 +713,10 @@
       el.innerHTML = `<div class="ai-grab" data-ai="grow" aria-hidden="true"></div><div class="ai-head">${I.sparkle}<b>${t("ИИ-помощник")}</b>
         <button type="button" class="chip ai-fb" data-ai="fb" title="${t("Сообщить о проблеме или идее")}">${I.pen}<span>${t("Замечание")}</span></button>
         <button type="button" class="icon-btn ai-grow" data-ai="grow" title="${t("Развернуть")}" aria-label="${t("Развернуть")}">${I.chevron || "↕"}</button>
-        ${canSay ? `<button type="button" class="icon-btn ${speak ? "on" : ""}" data-ai="speak" aria-pressed="${speak}" title="${t("Читать ответы вслух")}" aria-label="${t("Читать ответы вслух")}">${I.speaker}</button>` : ""}
-        <button type="button" class="icon-btn" data-ai="clear" title="${t("Очистить")}" aria-label="${t("Очистить")}">${I.trash}</button>
         <button type="button" class="icon-btn" data-ai="close" aria-label="${t("Закрыть")}">${I.x}</button></div>
         <div class="ai-log" id="aiLog" aria-live="polite"></div>
         <div class="ai-st hidden" id="aiSt" role="status"></div>
         <form class="ai-form" id="aiForm"><textarea class="input" id="aiIn" rows="1" maxlength="1000" placeholder="${esc(t("Спросите про деньги, операции, заявки…"))}" aria-label="${esc(t("Вопрос"))}"></textarea>
-          <button type="button" class="icon-btn" data-ai="mic" title="${t("Сказать голосом")}" aria-label="${t("Сказать голосом")}">${I.mic}</button>
           <button type="submit" class="icon-btn ai-send" aria-label="${t("Отправить")}">${I.send}</button></form>`;
       document.body.appendChild(el);
       document.body.classList.add("ai-open");
@@ -782,7 +779,6 @@
         <div class="fb-tip">${t("Опишите проблему или идею. Сайт сам запомнит, кто, когда и на какой странице.")}${h.name ? ` <b>${esc(h.name)}</b>` : ""}</div>
         <textarea class="input" id="fbText" rows="4" maxlength="4000" placeholder="${esc(t("Что не так или что улучшить?"))}" aria-label="${esc(t("Текст замечания"))}">${esc(fb.text)}</textarea>
         <div class="fb-acts">
-          <button type="button" class="icon-btn" data-ai="mic" title="${t("Сказать голосом")}" aria-label="${t("Сказать голосом")}">${I.mic}</button>
           <button type="button" class="chip" data-ai="fbcam">${I.camera}<span>${t("Фото")}</span></button>
           <button type="button" class="chip" data-ai="fbfile">${I.clip}<span>${t("Скриншот")}</span></button>
           ${fb.preview ? `<span class="fb-thumb"><img src="${fb.preview}" alt=""><button type="button" data-ai="fbnophoto" aria-label="${t("Убрать фото")}">${I.x}</button></span>` : ""}
@@ -1320,7 +1316,7 @@
       ["today", t("Сегодня")], ["yesterday", t("Вчера")], ["7d", t("7 дней")], ["30d", t("30 дней")],
       ["month", t("Этот месяц")], ["prev", t("Прошлый месяц")], ["year", t("Этот год")], ["all", t("Всё время")]
     ];
-    const f = { q: "", company: "", account: "", dir: "", period: "30d", from: "", to: "" };
+    const f = { q: "", company: "", account: "", dir: "", period: "today", from: "", to: "" };
     let balances = [], accStats = {}, showZero = false, ops = [], total = 0, page = 0, loading = false, reqId = 0, expanded = false;
     let mode = "list", listCo = "", monthsCache = []; // list: account cards (all or one company); all: every operation; acc: one account
     const PAGE = 50;
@@ -1683,7 +1679,7 @@
       const co = $("#company"); if (co) co.onchange = (e) => { f.company = e.target.value; f.account = ""; renderHero(); renderStats(); renderAccounts(); renderChart(); renderFilters(); reload(); };
       const ac = $("#account"); if (ac) ac.onchange = (e) => { f.account = e.target.value; renderFilters(); reload(); };
       wireRange("opDates", (k, v) => { f[k] = v; f.period = "custom"; renderFilters(); reload(); });
-      const r = $("#reset"); if (r) r.onclick = () => { Object.assign(f, { q: "", company: "", account: mode === "acc" ? f.account : "", dir: "" }); applyPeriod("30d"); renderHero(); renderStats(); renderAccounts(); renderChart(); renderFilters(); reload(); };
+      const r = $("#reset"); if (r) r.onclick = () => { Object.assign(f, { q: "", company: "", account: mode === "acc" ? f.account : "", dir: "" }); applyPeriod("today"); renderHero(); renderStats(); renderAccounts(); renderChart(); renderFilters(); reload(); };
     }
 
     function queryParams() {
@@ -2019,7 +2015,7 @@
   /* ---------------- «Журнал регистрации»: every change, who and when (owner only) ---------------- */
   const Audit = (() => {
     let list = [], users = [], open = null, more = false, busy = false;
-    const flt = { user: "", section: "", action: "", from: "", to: "", q: "" };
+    const flt = { user: "", section: "", action: "", from: isoToday(), to: isoToday(), q: "" };
     let rid = 0;
     const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания") };
     const ACTS = { insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"),
@@ -2130,7 +2126,7 @@
   })();
   const Spend = (() => {
     let src = null, list = [], over = [], tab = "", busy = false, touched = 0;
-    const flt = { kind: "", co: "", acc: "", cp: "", from: "", to: "", who: "" };
+    const flt = { kind: "", co: "", acc: "", cp: "", from: isoToday(), to: isoToday(), who: "" };
     const canPay = () => isBoss() || state.sections.includes("payments");
     const isOwner = () => isBoss();
     const myId = () => Api.user && Api.user.id;
@@ -2763,7 +2759,7 @@
   // Each row is a cash order (ПКО in, РКО out) with the desk balance after it. Rows are never deleted, only cancelled.
   const Cash = (() => {
     const PER = [["today", t("Сегодня")], ["7d", t("7 дней")], ["month", t("Этот месяц")], ["prev", t("Прошлый месяц")], ["all", t("Всё время")]];
-    const flt = { period: "month", from: "", to: "", dir: "", company: "", q: "" };
+    const flt = { period: "today", from: "", to: "", dir: "", company: "", q: "" };
     const KEY = "adonai.cash.desk";
     let desks = [], desk = "", data = null, rid = 0, companies = [];
     const range = (p) => {
