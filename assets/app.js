@@ -256,7 +256,7 @@
           <div class="brand"><div class="logo-mark">${I.logo}</div><div><div class="brand-name">Адонай</div><div class="brand-sub">Управленческий учёт</div></div></div>
           <nav class="nav">${nav}</nav>
           <div class="side-foot">
-            <div class="me"><div class="avatar">${esc(email.slice(0, 2).toUpperCase())}</div><div><div class="me-name">${esc(email)}</div><div class="me-role">${esc(ROLES[state.role].name)}</div></div></div>
+            <button class="me" data-act="profile" title="Мой профиль"><div class="avatar">${esc(email.slice(0, 2).toUpperCase())}</div><div class="me-text"><div class="me-name">${esc(email)}</div><div class="me-role">${esc(ROLES[state.role].name)}</div></div>${I.key}</button>
             <div class="side-actions">
               <button class="icon-btn" data-act="theme" title="Тема"><span data-theme-ico>${theme() === "dark" ? I.sun : I.moon}</span>Тема</button>
               <button class="icon-btn" data-act="logout" title="Выйти">${I.logout}Выйти</button>
@@ -286,6 +286,7 @@
       if (act === "logout") { await Api.signOut(); location.hash = ""; location.reload(); }
       if (act === "menu") openMenu();
       if (act === "close") closeDrawer();
+      if (act === "profile") { closeMenu(); openProfile(); }
       return;
     }
     if (e.target.id === "scrim") { closeDrawer(); closeMenu(); }
@@ -295,6 +296,61 @@
   const closeMenu = () => { const s = $("#sidebar"); if (s && s.classList.contains("open")) { s.classList.remove("open"); if (!$("#drawer").classList.contains("show")) $("#scrim").classList.remove("show"); } };
   function openDrawer(html) { $("#drawerBody").innerHTML = html; $("#drawer").classList.add("show"); $("#drawer").setAttribute("aria-hidden", "false"); $("#scrim").classList.add("show"); }
   function closeDrawer() { const d = $("#drawer"); if (!d) return; d.classList.remove("show"); d.setAttribute("aria-hidden", "true"); if (!$("#sidebar").classList.contains("open")) $("#scrim").classList.remove("show"); }
+
+  /* ---------------- profile: change password ---------------- */
+  function openProfile() {
+    const email = (Api.user && Api.user.email) || "";
+    openDrawer(`
+      <div class="d-hero">
+        <div class="avatar avatar-lg">${esc(email.slice(0, 2).toUpperCase())}</div>
+        <div class="d-amount d-name">${esc(email)}</div>
+        <div class="d-sub">${esc(ROLES[state.role].name)}</div>
+      </div>
+      <form class="pw-form" id="pwForm" novalidate>
+        <div class="d-section">Сменить пароль</div>
+        <p class="muted pw-note">Новый пароль вводится только здесь. Никому его не отправляйте.</p>
+        <div class="form-error hidden" id="pwError"></div>
+        <div class="field"><label for="pw1">Новый пароль</label>
+          <div class="pw-wrap"><input class="input" id="pw1" type="password" autocomplete="new-password" minlength="8" required>
+          <button type="button" class="pw-eye" data-eye="pw1" aria-label="Показать пароль">${I.eye}</button></div></div>
+        <div class="field"><label for="pw2">Повторите пароль</label>
+          <div class="pw-wrap"><input class="input" id="pw2" type="password" autocomplete="new-password" minlength="8" required>
+          <button type="button" class="pw-eye" data-eye="pw2" aria-label="Показать пароль">${I.eye}</button></div></div>
+        <ul class="pw-rules"><li data-rule="len">Не короче 8 символов</li><li data-rule="mix">Буквы и цифры</li><li data-rule="same">Оба поля совпадают</li></ul>
+        <button class="btn btn-primary" id="pwSave" type="submit">Сохранить пароль</button>
+      </form>`);
+    const p1 = $("#pw1"), p2 = $("#pw2"), err = $("#pwError"), btn = $("#pwSave");
+    $$("[data-eye]").forEach((b) => b.onclick = () => { const i = $("#" + b.dataset.eye); i.type = i.type === "password" ? "text" : "password"; });
+    const check = () => {
+      const a = p1.value, b = p2.value;
+      const ok = { len: a.length >= 8, mix: /\p{L}/u.test(a) && /\d/.test(a), same: a.length > 0 && a === b };
+      $$(".pw-rules li").forEach((li) => li.classList.toggle("ok", ok[li.dataset.rule]));
+      return ok.len && ok.mix && ok.same;
+    };
+    p1.oninput = check; p2.oninput = check;
+    setTimeout(() => p1.focus(), 350);
+    $("#pwForm").onsubmit = async (e) => {
+      e.preventDefault();
+      err.classList.add("hidden");
+      if (!check()) { err.textContent = "Пароль должен быть не короче 8 символов, с буквами и цифрами, и совпадать в обоих полях."; err.classList.remove("hidden"); return; }
+      btn.disabled = true; btn.textContent = "Сохраняем…";
+      try {
+        await Api.updatePassword(p1.value);
+        p1.value = ""; p2.value = "";
+        closeDrawer();
+        toast("Пароль изменён");
+      } catch (ex) {
+        const c = String(ex.code || "") + " " + String(ex.message || "");
+        err.textContent = /same_password|different from the old/i.test(c) ? "Новый пароль совпадает со старым. Придумайте другой."
+          : /weak|pwned|leaked/i.test(c) ? "Пароль слишком простой. Придумайте посложнее."
+          : /reauth/i.test(c) ? "Для смены пароля нужно войти заново. Выйдите и войдите, потом повторите."
+          : /fetch|network/i.test(c) ? "Нет связи с сервером. Проверьте интернет."
+          : "Не получилось сменить пароль. Попробуйте ещё раз.";
+        err.classList.remove("hidden");
+      }
+      btn.disabled = false; btn.textContent = "Сохранить пароль";
+    };
+  }
 
   async function loadCompanies() {
     try {

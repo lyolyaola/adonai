@@ -89,6 +89,20 @@
       } catch (_) { /* offline: still sign out locally */ }
       save(null);
     },
+    async updatePassword(password) {
+      const res = await fetch(CFG.supabaseUrl + "/auth/v1/user", {
+        method: "PUT",
+        headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + (await token()), "Content-Type": "application/json" },
+        body: JSON.stringify({ password })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err = new Error(data.msg || data.message || data.error_description || "update_failed");
+        err.code = data.error_code || data.code || res.status;
+        throw err;
+      }
+      return true;
+    },
     select: (view, query, opts) => request(view, Object.assign({ query }, opts || {})),
     rpc: async (fn, args) => (await request("rpc/" + fn, { method: "POST", body: args || {} })).data
   };
