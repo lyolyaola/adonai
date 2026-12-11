@@ -672,6 +672,13 @@
       pageTimer = setInterval(() => { if (document.visibilityState === "visible") loadTop(true); }, 5 * 60 * 1000);
     }
 
+    const HIDE_KEY = "adonai.bank.hide";
+    const hide = (() => { try { return Object.assign({ zero: true, idle: true }, JSON.parse(localStorage.getItem(HIDE_KEY) || "{}")); } catch (_) { return { zero: true, idle: true }; } })();
+    const saveHide = () => { try { localStorage.setItem(HIDE_KEY, JSON.stringify(hide)); } catch (_) { /* private mode */ } };
+    const isZero = (b) => Number(b.balance || 0) === 0;
+    const isIdle = (b) => { const st = accStats[b.account] || {}; return (b.state && b.state !== "a") || !st.last_op_date || st.last_op_date < addDays(isoToday(), -180); };
+    const hidden = (b) => (hide.zero && isZero(b)) || (hide.idle && isIdle(b));
+
     function monthOf(account, k) {
       return monthsCache.filter((r) => r.account === account && r.month.slice(0, 7) === k)
         .reduce((a, r) => ({ i: a.i + Number(r.income || 0), e: a.e + Number(r.expense || 0) }), { i: 0, e: 0 });
@@ -685,8 +692,13 @@
       $("#curTotals").innerHTML = `<div class="tb-label">${I.wallet} Всего на счетах</div>
         <div class="tb-sums">${curs.map((c) => `<div class="tb-sum num">${money(byCur[c])}<span class="cur">${esc(cur(c))}</span></div>`).join("") || '<div class="tb-sum num">0,00<span class="cur">₴</span></div>'}</div>
         <div class="tb-meta">${balances.length} ${plural(balances.length, "счёт", "счёта", "счетов")} · ${state.companies.length} ${plural(state.companies.length, "предприятие", "предприятия", "предприятий")}</div>`;
+      const shown = balances.filter((b) => !hidden(b));
+      const nHidden = balances.length - shown.length;
+      const tgl = (key, label) => `<button type="button" class="tgl ${hide[key] ? "on" : ""}" data-hide="${key}" role="switch" aria-checked="${hide[key]}"><span class="tgl-track"><span class="tgl-dot"></span></span>${label}</button>`;
+      const bar = `<div class="acc-filter">${tgl("zero", "Скрыть нулевые")}${tgl("idle", "Скрыть неактивные")}
+        ${nHidden ? `<button type="button" class="link-btn hidden-count" id="showAllAcc">Скрыто ${nHidden} · показать</button>` : ""}</div>`;
       const groups = new Map();
-      balances.forEach((b) => { const g = b.company_code || "—"; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(b); });
+      shown.forEach((b) => { const g = b.company_code || "—"; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(b); });
       const card = (b) => {
         const st = accStats[b.account] || {};
         const m = monthOf(b.account, k);
@@ -713,7 +725,7 @@
       let html = "";
       groups.forEach((list, code) => {
         const co = companyOf(code);
-        const sum = list.filter((b) => b.currency === "UAH").reduce((a, b) => a + Number(b.balance || 0), 0);
+        const sum = balances.filter((b) => (b.company_code || "—") === code && b.currency === "UAH").reduce((a, b) => a + Number(b.balance || 0), 0);
         html += `<section class="acc-group">
           <div class="group-head"><div class="acc-ico">${I.building}</div><div><div class="group-name">${esc(co.name || list[0].company || "Предприятие")}</div><div class="group-code num">ЄДРПОУ / ІПН ${esc(code)}</div></div>
             <div class="group-sum num">${money(sum)}<span class="cur">₴</span></div></div>
@@ -721,7 +733,12 @@
         </section>`;
       });
       html += balances.length > 1 ? `<a class="card all-acc" href="#/bank/all"><div class="acc-ico">${I.layers}</div><div><b>Все счета вместе</b><span>Все операции по всем счетам в одном списке</span></div><span class="acc2-go">${I.chevron}</span></a>` : "";
-      box.innerHTML = html || `<div class="card empty"><div class="big">${I.bank}</div><h3>Счетов пока нет</h3><p>Они появятся после первой загрузки из банка.</p></div>`;
+      const none = balances.length
+        ? `<div class="card empty"><div class="big">${I.eye}</div><h3>Все счета скрыты</h3><p>Нажмите «показать», чтобы увидеть нулевые и неактивные счета.</p></div>`
+        : `<div class="card empty"><div class="big">${I.bank}</div><h3>Счетов пока нет</h3><p>Они появятся после первой загрузки из банка.</p></div>`;
+      box.innerHTML = bar + (shown.length ? html : none + html);
+      $$("[data-hide]", box).forEach((b) => b.onclick = () => { hide[b.dataset.hide] = !hide[b.dataset.hide]; saveHide(); drawList(); });
+      const sa = $("#showAllAcc"); if (sa) sa.onclick = () => { hide.zero = false; hide.idle = false; saveHide(); drawList(); };
       $$("[data-copy]", box).forEach((b) => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); copyText(b.dataset.copy); });
     }
 
