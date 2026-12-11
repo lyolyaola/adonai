@@ -92,6 +92,8 @@
     layers: ic('<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>'),
     clock: ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
     wallet: ic('<path d="M3 7a2 2 0 0 1 2-2h13v4"/><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M16 13.5h2"/>'),
+    back: ic('<path d="M15 18l-6-6 6-6"/>'),
+    chevron: ic('<path d="M9 18l6-6-6-6"/>'),
     sparkle: ic('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17v4M17 19h4"/>')
   };
 
@@ -573,7 +575,8 @@
       ["month", "Этот месяц"], ["prev", "Прошлый месяц"], ["year", "Этот год"], ["all", "Всё время"]
     ];
     const f = { q: "", company: "", account: "", dir: "", period: "30d", from: "", to: "" };
-    let balances = [], showZero = false, ops = [], total = 0, page = 0, loading = false, reqId = 0, expanded = false;
+    let balances = [], accStats = {}, showZero = false, ops = [], total = 0, page = 0, loading = false, reqId = 0, expanded = false;
+    let mode = "list", monthsCache = []; // list: account cards; all: every account together; acc: one account
     const PAGE = 50;
 
     function periodRange(p) {
@@ -592,17 +595,57 @@
     function applyPeriod(p) { f.period = p; [f.from, f.to] = periodRange(p); }
     applyPeriod(f.period);
 
+    const BANKS = { "305299": "ПриватБанк", "322001": "monobank", "300465": "Ощадбанк", "380805": "Райффайзен Банк", "300528": "ОТП Банк", "351005": "УкрСиббанк" };
+    const bankOf = (iban) => BANKS[String(iban || "").slice(4, 10)] || "Банк";
+    const ibanFull = (a) => String(a || "").replace(/(.{4})/g, "$1 ").trim();
+    const accKind = (name) => {
+      const n = String(name || "");
+      if (/ЗП|зарплат/i.test(n)) return "Зарплатный";
+      if (/Мас\.?\s*вип/i.test(n)) return "Массовые выплаты";
+      if (/Ціл|цільов/i.test(n)) return "Целевые зачисления";
+      if (/депоз/i.test(n)) return "Депозит";
+      if (/карт/i.test(n)) return "Карточный";
+      return "Текущий счёт";
+    };
+    const accHref = (a) => "#/bank/" + encodeURIComponent(a);
+    const companyOf = (code) => state.companies.find((c) => c.code === code) || {};
+    const subPath = () => { const m = location.hash.match(/^#\/bank\/([^?#]+)/); return m ? decodeURIComponent(m[1]) : ""; };
+    // What a card should warn about: closed, idle, or a statement that stopped loading.
+    function accFlags(b) {
+      const out = [];
+      const st = accStats[b.account] || {};
+      const co = companyOf(b.company_code);
+      if (b.state && b.state !== "a") out.push(["bad", "Счёт закрыт"]);
+      if (co.token_status && co.token_status !== "работает" && co.token_status !== "не проверен") out.push(["bad", "Выписка не загружается"]);
+      else if (b.balance_date && b.balance_date < addDays(isoToday(), -2)) out.push(["wait", "Остаток на " + longDate(b.balance_date)]);
+      if (!st.last_op_date) out.push(["idle", "Операций не было"]);
+      else if (st.last_op_date < addDays(isoToday(), -180)) out.push(["idle", "Без движений полгода"]);
+      return out;
+    }
+
     function render(main) {
-      main.innerHTML = `
-        <div class="page-head fade-in">
-          <div><h1 class="page-title">Банк</h1><div class="page-sub"><span class="live"></span><span id="updated">Загружаем…</span></div></div>
-          <button class="btn" id="exportBtn">${I.download}Скачать выписку</button>
-        </div>
+      const sub = subPath();
+      mode = !sub ? "list" : sub === "all" ? "all" : "acc";
+      f.account = mode === "acc" ? sub : "";
+      if (mode !== "all") f.company = "";
+      if (mode === "list") return renderList(main);
+      const head = mode === "acc"
+        ? `<div class="page-head fade-in acc-head">
+             <div><a class="back-link" href="#/bank">${I.back}Все счета</a>
+               <h1 class="page-title" id="accTitle">Счёт</h1><div class="page-sub" id="accSub"></div></div>
+             <button class="btn" id="exportBtn">${I.download}Скачать выписку</button>
+           </div>`
+        : `<div class="page-head fade-in">
+             <div><a class="back-link" href="#/bank">${I.back}Все счета</a>
+               <h1 class="page-title">Все счета вместе</h1><div class="page-sub"><span class="live"></span><span id="updated">Загружаем…</span></div></div>
+             <button class="btn" id="exportBtn">${I.download}Скачать выписку</button>
+           </div>`;
+      main.innerHTML = `${head}
         <div class="hero-grid">
           <div class="hero fade-in" id="hero"><div class="hero-label">${I.wallet} Деньги на счетах</div><div><div class="sk sk-hero"></div></div><div></div></div>
           <div class="stats stagger" id="stats">${[1, 2, 3, 4].map(() => '<div class="card stat"><div class="sk sk-line"></div><div class="sk sk-sum"></div></div>').join("")}</div>
         </div>
-        <section class="section"><div class="section-head"><h2 class="section-title">Счета</h2><span class="faint" id="accCount"></span></div><div class="accounts stagger" id="accounts"></div><div id="moreAcc"></div></section>
+        ${mode === "all" ? `<section class="section"><div class="section-head"><h2 class="section-title">Счета</h2><span class="faint" id="accCount"></span></div><div class="accounts stagger" id="accounts"></div><div id="moreAcc"></div></section>` : ""}
         <section class="section"><div class="card chart-card"><div class="section-head"><h2 class="section-title">Приход и расход по месяцам</h2><div class="legend"><span><i class="lg-in"></i>Приход</span><span><i class="lg-out"></i>Расход</span></div></div><div class="chart" id="chart"></div></div></section>
         <section class="section" id="opsSection">
           <div class="section-head"><h2 class="section-title">Операции</h2></div>
@@ -617,24 +660,106 @@
       pageTimer = setInterval(() => { if (document.visibilityState === "visible") { loadTop(true); reload(true); } }, 5 * 60 * 1000);
     }
 
+    // First screen of «Банк»: every account as a card, grouped by company.
+    function renderList(main) {
+      main.innerHTML = `
+        <div class="page-head fade-in">
+          <div><h1 class="page-title">Банк</h1><div class="page-sub"><span class="live"></span><span id="updated">Загружаем…</span></div></div>
+        </div>
+        <div class="card totals-bar fade-in" id="curTotals"><div class="sk sk-line"></div></div>
+        <div id="accGroups" class="stagger">${[1, 2, 3].map(() => '<div class="card acc2 sk-card"><div class="sk sk-line"></div><div class="sk sk-sum"></div></div>').join("")}</div>`;
+      loadTop();
+      pageTimer = setInterval(() => { if (document.visibilityState === "visible") loadTop(true); }, 5 * 60 * 1000);
+    }
+
+    function monthOf(account, k) {
+      return monthsCache.filter((r) => r.account === account && r.month.slice(0, 7) === k)
+        .reduce((a, r) => ({ i: a.i + Number(r.income || 0), e: a.e + Number(r.expense || 0) }), { i: 0, e: 0 });
+    }
+    function drawList() {
+      const box = $("#accGroups"); if (!box) return;
+      const k = isoToday().slice(0, 7);
+      const byCur = {};
+      balances.forEach((b) => { byCur[b.currency] = (byCur[b.currency] || 0) + Number(b.balance || 0); });
+      const curs = Object.keys(byCur).sort((a, b) => (a === "UAH" ? -1 : b === "UAH" ? 1 : a.localeCompare(b)));
+      $("#curTotals").innerHTML = `<div class="tb-label">${I.wallet} Всего на счетах</div>
+        <div class="tb-sums">${curs.map((c) => `<div class="tb-sum num">${money(byCur[c])}<span class="cur">${esc(cur(c))}</span></div>`).join("") || '<div class="tb-sum num">0,00<span class="cur">₴</span></div>'}</div>
+        <div class="tb-meta">${balances.length} ${plural(balances.length, "счёт", "счёта", "счетов")} · ${state.companies.length} ${plural(state.companies.length, "предприятие", "предприятия", "предприятий")}</div>`;
+      const groups = new Map();
+      balances.forEach((b) => { const g = b.company_code || "—"; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(b); });
+      const card = (b) => {
+        const st = accStats[b.account] || {};
+        const m = monthOf(b.account, k);
+        const flags = accFlags(b);
+        const zero = Number(b.balance) === 0;
+        return `<a class="card acc2 ${zero ? "zero" : ""}" href="${esc(accHref(b.account))}">
+          <div class="acc2-top">
+            <div class="acc-ico">${I.bank}</div>
+            <div class="acc2-id"><div class="acc2-kind">${esc(accKind(b.account_name))}</div><div class="acc2-name">${esc(b.account_name || "Счёт")}</div></div>
+            <span class="acc2-go">${I.chevron}</span>
+          </div>
+          <div class="acc2-iban"><span class="num">${esc(ibanFull(b.account))}</span><button type="button" class="copy" data-copy="${esc(b.account)}" title="Скопировать номер счёта">${I.copy}</button></div>
+          <div class="acc2-bank">${esc(bankOf(b.account))} · ${esc(b.currency)}</div>
+          <div class="acc2-bal num">${money(b.balance)}<span class="cur">${esc(cur(b.currency))}</span></div>
+          <div class="acc2-month">
+            <div><span>Пришло за месяц</span><b class="num in-text">+${money(m.i)}</b></div>
+            <div><span>Ушло за месяц</span><b class="num out-text">−${money(m.e)}</b></div>
+          </div>
+          <div class="acc2-foot"><span>${st.last_op_date ? "Последняя операция: " + esc(dayLabel(st.last_op_date).toLowerCase()) + (st.last_op_at ? ", " + esc(timeOf(st.last_op_at)) : "") : "Операций ещё не было"}</span>
+            ${flags.map(([t, x]) => `<span class="flag ${t}">${esc(x)}</span>`).join("")}</div>
+        </a>`;
+      };
+      const order = (a, b) => (Number(b.balance) !== 0) - (Number(a.balance) !== 0) || String((accStats[b.account] || {}).last_op_at || "").localeCompare(String((accStats[a.account] || {}).last_op_at || ""));
+      let html = "";
+      groups.forEach((list, code) => {
+        const co = companyOf(code);
+        const sum = list.filter((b) => b.currency === "UAH").reduce((a, b) => a + Number(b.balance || 0), 0);
+        html += `<section class="acc-group">
+          <div class="group-head"><div class="acc-ico">${I.building}</div><div><div class="group-name">${esc(co.name || list[0].company || "Предприятие")}</div><div class="group-code num">ЄДРПОУ / ІПН ${esc(code)}</div></div>
+            <div class="group-sum num">${money(sum)}<span class="cur">₴</span></div></div>
+          <div class="accounts2">${list.slice().sort(order).map(card).join("")}</div>
+        </section>`;
+      });
+      html += balances.length > 1 ? `<a class="card all-acc" href="#/bank/all"><div class="acc-ico">${I.layers}</div><div><b>Все счета вместе</b><span>Все операции по всем счетам в одном списке</span></div><span class="acc2-go">${I.chevron}</span></a>` : "";
+      box.innerHTML = html || `<div class="card empty"><div class="big">${I.bank}</div><h3>Счетов пока нет</h3><p>Они появятся после первой загрузки из банка.</p></div>`;
+      $$("[data-copy]", box).forEach((b) => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); copyText(b.dataset.copy); });
+    }
+
+    function drawAccHead() {
+      const b = balances.find((x) => x.account === f.account);
+      if (!b) { $("#accTitle").textContent = "Счёт не найден"; return; }
+      const co = companyOf(b.company_code);
+      $("#accTitle").textContent = accKind(b.account_name) + " · " + (b.account_name || "");
+      $("#accSub").innerHTML = `<span>${esc(co.name || b.company || "")}</span><span class="dot-sep"></span><span>${esc(bankOf(b.account))}</span><span class="dot-sep"></span>
+        <span class="num">${esc(ibanFull(b.account))}</span><button type="button" class="copy" id="copyIban" title="Скопировать номер счёта">${I.copy}</button>
+        ${accFlags(b).map(([t, x]) => `<span class="flag ${t}">${esc(x)}</span>`).join("")}`;
+      $("#copyIban").onclick = () => copyText(b.account);
+    }
+
     async function loadTop(silent) {
       try {
-        const [bal, months] = await Promise.all([
+        const [bal, months, stats] = await Promise.all([
           Api.select("site_balances", [["select", "*"], ["order", "balance.desc.nullslast"]]),
-          Api.select("site_monthly", [["select", "month,company_code,currency,income,expense,operations"], ["month", "gte." + addDays(isoToday().slice(0, 7) + "-01", -340).slice(0, 7) + "-01"]])
+          Api.select("site_monthly_accounts", [["select", "month,account,company_code,currency,income,expense,operations"], ["month", "gte." + addDays(isoToday().slice(0, 7) + "-01", -340).slice(0, 7) + "-01"]]),
+          Api.select("site_account_stats", [["select", "*"]])
         ]);
         balances = bal.data;
+        accStats = Object.fromEntries(stats.data.map((x) => [x.account, x]));
+        monthsCache = months.data;
         await state.companiesReady;
-        renderHero(); renderAccounts(); renderChart(months.data); renderStats();
+        if (!$("#main") || state.route !== "bank") return;
+        if (mode === "list") { drawList(); }
+        else { if (mode === "acc") drawAccHead(); renderHero(); renderAccounts(); renderChart(); renderStats(); }
         const last = state.companies.map((c) => c.last_success_at).filter(Boolean).sort().pop();
-        $("#updated").textContent = "Обновляется само каждые 5 минут · последнее " + ago(last);
-        if (!silent) renderFilters();
+        const up = $("#updated"); if (up) up.textContent = "Обновляется само каждые 5 минут · последнее " + ago(last);
+        if (!silent && mode !== "list") renderFilters();
       } catch (e) {
+        if (mode === "list") { const g = $("#accGroups"); if (g) g.innerHTML = `<div class="card empty"><div class="big">${I.x}</div><h3>Не удалось загрузить счета</h3><p>Проверьте интернет и обновите страницу.</p></div>`; return; }
         $("#hero").innerHTML = `<div class="hero-label">${I.wallet} Деньги на счетах</div><div class="hero-meta">Не удалось загрузить. Обновите страницу.</div><div></div>`;
       }
     }
 
-    function visibleBalances() { return balances.filter((b) => !f.company || b.company_code === f.company); }
+    function visibleBalances() { return balances.filter((b) => (!f.company || b.company_code === f.company) && (!f.account || mode !== "acc" || b.account === f.account)); }
 
     function renderHero() {
       const list = visibleBalances();
@@ -649,36 +774,32 @@
       const others = Object.keys(byCur).filter((c) => c !== main).map((c) => `<span class="pill">${money(byCur[c])} ${esc(cur(c))}</span>`).join("");
       const company = f.company ? (state.companies.find((c) => c.code === f.company) || {}).name : "";
       $("#hero").innerHTML = `
-        <div class="hero-label">${I.wallet} ${company ? esc(company) : "Деньги на всех счетах"}</div>
+        <div class="hero-label">${I.wallet} ${mode === "acc" ? "Остаток на счёте" : company ? esc(company) : "Деньги на всех счетах"}</div>
         <div><div class="hero-amount num">${esc(int)}<span class="cents">,${esc(cents)}</span><span class="cur">${esc(cur(main))}</span></div>
-        <div class="hero-meta">${date ? "на " + esc(longDate(date)) : ""} · ${list.length} ${plural(list.length, "счёт", "счёта", "счетов")}</div></div>
+        <div class="hero-meta">${date ? "на " + esc(longDate(date)) : ""}${mode === "acc" ? "" : " · " + list.length + " " + plural(list.length, "счёт", "счёта", "счетов")}</div></div>
         <div class="hero-row"><span class="pill">Сегодня</span><span class="pill">${I.inArrow} +${money(inToday)}</span><span class="pill">${I.outArrow} −${money(outToday)}</span>${others}</div>`;
     }
 
     function renderAccounts() {
+      if (!$("#accounts")) return;
       const list = visibleBalances();
       const nonZero = list.filter((b) => Number(b.balance) !== 0 || Number(b.day_income) || Number(b.day_expense));
       const zero = list.filter((b) => !nonZero.includes(b));
       const shown = showZero ? list : nonZero;
       $("#accCount").textContent = list.length ? list.length + " " + plural(list.length, "счёт", "счёта", "счетов") : "";
       $("#accounts").innerHTML = shown.map((b) => `
-        <button class="card acc ${Number(b.balance) === 0 ? "zero" : ""} ${f.account === b.account ? "selected" : ""}" data-acc="${esc(b.account)}" title="Показать операции этого счёта">
+        <button class="card acc ${Number(b.balance) === 0 ? "zero" : ""}" data-acc="${esc(b.account)}" title="Открыть счёт">
           <div class="acc-top"><div class="acc-ico">${I.bank}</div><div><div class="acc-name">${esc(b.account_name || "Счёт")}</div><div class="acc-iban num">${esc(ibanTail(b.account))} · ${esc(b.currency)}</div></div></div>
           <div class="acc-bal num">${money(b.balance)}<span class="cur">${esc(cur(b.currency))}</span></div>
           <div class="acc-day num">${Number(b.day_income) ? `<span class="muted">+${money(b.day_income)}</span>` : ""}${Number(b.day_expense) ? `<span class="muted">−${money(b.day_expense)}</span>` : ""}${!Number(b.day_income) && !Number(b.day_expense) ? '<span class="faint">Сегодня без движений</span>' : ""}</div>
         </button>`).join("") || `<div class="card empty"><h3>Счетов пока нет</h3><p>Они появятся после первой загрузки из банка.</p></div>`;
       $("#moreAcc").innerHTML = zero.length ? `<div class="more-acc"><button class="link-btn" id="toggleZero">${showZero ? "Скрыть счета с нулём" : "Показать ещё " + zero.length + " " + plural(zero.length, "счёт", "счёта", "счетов") + " с нулём"}</button></div>` : "";
       const tz = $("#toggleZero"); if (tz) tz.onclick = () => { showZero = !showZero; renderAccounts(); };
-      $$("#accounts [data-acc]").forEach((el) => el.onclick = () => {
-        f.account = f.account === el.dataset.acc ? "" : el.dataset.acc;
-        renderAccounts(); renderFilters(); reload();
-        if (f.account) $("#opsSection").scrollIntoView({ behavior: "smooth", block: "start" });
-      });
+      $$("#accounts [data-acc]").forEach((el) => el.onclick = () => { location.hash = accHref(el.dataset.acc); });
     }
 
-    let monthsCache = [];
     function monthTotals(k) {
-      return monthsCache.filter((r) => (!f.company || r.company_code === f.company) && r.currency === "UAH" && r.month.slice(0, 7) === k)
+      return monthsCache.filter((r) => (!f.company || r.company_code === f.company) && (!f.account || r.account === f.account) && r.currency === "UAH" && r.month.slice(0, 7) === k)
         .reduce((a, r) => ({ i: a.i + Number(r.income || 0), e: a.e + Number(r.expense || 0), n: a.n + Number(r.operations || 0) }), { i: 0, e: 0, n: 0 });
     }
     function renderStats() {
@@ -696,7 +817,9 @@
         <div class="card stat"><div class="stat-label"><span class="stat-ico in">${I.inArrow}</span>Приход за ${esc(mName(k))}</div><div><div class="stat-value num">${money(cm.i)}</div><div class="stat-foot">в ${esc(prevName)}: ${money(pm.i)}</div></div></div>
         <div class="card stat"><div class="stat-label"><span class="stat-ico out">${I.outArrow}</span>Расход за ${esc(mName(k))}</div><div><div class="stat-value num">${money(cm.e)}</div><div class="stat-foot">в ${esc(prevName)}: ${money(pm.e)}</div></div></div>
         <div class="card stat"><div class="stat-label"><span class="stat-ico ac">${I.layers}</span>Итог месяца</div><div><div class="stat-value num ${net >= 0 ? "in-text" : "out-text"}">${net >= 0 ? "+" : "−"}${money(Math.abs(net))}</div><div class="stat-foot">${nf0.format(cm.n)} ${plural(cm.n, "операция", "операции", "операций")}</div></div></div>
-        <div class="card stat"><div class="stat-label"><span class="stat-ico ac">${I.building}</span>Предприятия</div><div><div class="stat-value num">${cos}</div><div class="stat-foot">${accs} ${plural(accs, "счёт", "счёта", "счетов")} в банке</div></div></div>`;
+        ${mode === "acc"
+          ? `<div class="card stat"><div class="stat-label"><span class="stat-ico ac">${I.clock}</span>Последняя операция</div><div><div class="stat-value stat-small">${esc((accStats[f.account] || {}).last_op_date ? dayLabel(accStats[f.account].last_op_date) : "не было")}</div><div class="stat-foot">${nf0.format((accStats[f.account] || {}).operations || 0)} ${plural(Number((accStats[f.account] || {}).operations || 0), "операция", "операции", "операций")} за всё время</div></div></div>`
+          : `<div class="card stat"><div class="stat-label"><span class="stat-ico ac">${I.building}</span>Предприятия</div><div><div class="stat-value num">${cos}</div><div class="stat-foot">${accs} ${plural(accs, "счёт", "счёта", "счетов")} в банке</div></div></div>`}`;
     }
     let chartResize = null;
     function renderChart(rows) {
@@ -704,7 +827,7 @@
       const box = $("#chart"); if (!box) return;
       if (!chartResize) { let t; chartResize = () => { clearTimeout(t); t = setTimeout(() => { if ($("#chart")) renderChart(); }, 150); }; window.addEventListener("resize", chartResize); }
       const map = new Map();
-      monthsCache.filter((r) => (!f.company || r.company_code === f.company) && r.currency === "UAH").forEach((r) => {
+      monthsCache.filter((r) => (!f.company || r.company_code === f.company) && (!f.account || r.account === f.account) && r.currency === "UAH").forEach((r) => {
         const k = r.month.slice(0, 7); const v = map.get(k) || { i: 0, e: 0 };
         v.i += Number(r.income) || 0; v.e += Number(r.expense) || 0; map.set(k, v);
       });
@@ -745,7 +868,7 @@
     const shortNum = (v) => v >= 1e6 ? nf0.format(v / 1e6) + " млн" : v >= 1e3 ? nf0.format(v / 1e3) + " тыс" : nf0.format(v);
     const plural = (n, a, b, c) => { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? a : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? b : c; };
 
-    function activeAdv() { return [f.company, f.account, f.dir].filter(Boolean).length + (f.period === "custom" ? 1 : 0); }
+    function activeAdv() { return [f.company, mode === "acc" ? "" : f.account, f.dir].filter(Boolean).length + (f.period === "custom" ? 1 : 0); }
 
     function renderFilters() {
       const box = $("#filters"); if (!box) return;
@@ -761,8 +884,8 @@
         </div>
         <div class="chips">${PERIODS.map(([v, t]) => `<button type="button" class="chip ${f.period === v ? "on" : ""}" data-p="${v}">${t}</button>`).join("")}</div>
         <div class="filter-row adv">
-          ${companies.length > 1 ? `<select class="select" id="company"><option value="">Все предприятия</option>${companies.map((c) => `<option value="${esc(c.code)}" ${f.company === c.code ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>` : ""}
-          <select class="select" id="account"><option value="">Все счета</option>${accs.map((b) => `<option value="${esc(b.account)}" ${f.account === b.account ? "selected" : ""}>${esc((b.account_name || "Счёт") + " · " + ibanTail(b.account))}</option>`).join("")}</select>
+          ${companies.length > 1 && mode !== "acc" ? `<select class="select" id="company"><option value="">Все предприятия</option>${companies.map((c) => `<option value="${esc(c.code)}" ${f.company === c.code ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>` : ""}
+          ${mode === "acc" ? "" : `<select class="select" id="account"><option value="">Все счета</option>${accs.map((b) => `<option value="${esc(b.account)}" ${f.account === b.account ? "selected" : ""}>${esc((b.account_name || "Счёт") + " · " + ibanTail(b.account))}</option>`).join("")}</select>`}
           <input class="date" type="date" id="from" value="${esc(f.from)}" aria-label="С даты">
           <span class="faint">—</span>
           <input class="date" type="date" id="to" value="${esc(f.to)}" aria-label="По дату">
@@ -774,10 +897,10 @@
       $$(".chips .chip").forEach((b) => b.onclick = () => { applyPeriod(b.dataset.p); renderFilters(); reload(); });
       $("#fToggle").onclick = () => { expanded = !expanded; box.classList.toggle("expanded", expanded); };
       const co = $("#company"); if (co) co.onchange = (e) => { f.company = e.target.value; f.account = ""; renderHero(); renderStats(); renderAccounts(); renderChart(); renderFilters(); reload(); };
-      $("#account").onchange = (e) => { f.account = e.target.value; renderAccounts(); renderFilters(); reload(); };
+      const ac = $("#account"); if (ac) ac.onchange = (e) => { f.account = e.target.value; renderFilters(); reload(); };
       $("#from").onchange = (e) => { f.from = e.target.value; f.period = "custom"; renderFilters(); reload(); };
       $("#to").onchange = (e) => { f.to = e.target.value; f.period = "custom"; renderFilters(); reload(); };
-      const r = $("#reset"); if (r) r.onclick = () => { Object.assign(f, { q: "", company: "", account: "", dir: "" }); applyPeriod("30d"); renderHero(); renderStats(); renderAccounts(); renderChart(); renderFilters(); reload(); };
+      const r = $("#reset"); if (r) r.onclick = () => { Object.assign(f, { q: "", company: "", account: mode === "acc" ? f.account : "", dir: "" }); applyPeriod("30d"); renderHero(); renderStats(); renderAccounts(); renderChart(); renderFilters(); reload(); };
     }
 
     function queryParams() {
@@ -914,7 +1037,7 @@
         const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = "vypiska_" + (f.from || "nachalo") + "_" + (f.to || isoToday()) + ".csv";
+        a.download = "vypiska_" + (f.account ? f.account.slice(-4) + "_" : "") + (f.from || "nachalo") + "_" + (f.to || isoToday()) + ".csv";
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 2000);
         toast("Файл готов: " + rows.length + " операций");

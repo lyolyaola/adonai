@@ -508,3 +508,62 @@ button.me > svg.i { margin-left: auto; width: 18px; height: 18px; color: var(--t
 .u-edit[open] summary::after { content: "Свернуть"; }
 .u-edit .picker { margin-top: 10px; }
 .u-actions .btn[disabled] { opacity: .5; cursor: default; }
+
+/* ---------- bank: account cards first ---------- */
+.back-link { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; font-size: 14px; margin-bottom: 10px; padding: 6px 10px 6px 4px; border-radius: 10px; }
+.back-link:hover { background: var(--accent-soft); }
+.back-link .i { width: 18px; height: 18px; }
+.acc-head .page-sub { flex-wrap: wrap; row-gap: 6px; }
+.dot-sep { width: 4px; height: 4px; border-radius: 50%; background: var(--text-3); flex: none; }
+.stat-small { font-size: 18px; }
+.flag { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.flag.bad { background: var(--out-soft); color: var(--out); }
+.flag.wait { background: var(--warn-soft); color: var(--warn); }
+.flag.idle { background: var(--bg-soft); color: var(--text-3); }
+.totals-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; padding: 20px 24px; margin-bottom: 26px;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; border: 0; box-shadow: var(--shadow-md); }
+.tb-label { display: flex; align-items: center; gap: 8px; font-weight: 600; opacity: .9; }
+.tb-label .i { width: 18px; height: 18px; }
+.tb-sums { display: flex; flex-wrap: wrap; gap: 6px 24px; }
+.tb-sum { font-size: clamp(26px, 3.4vw, 36px); font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
+.tb-sum .cur { font-size: .55em; font-weight: 600; opacity: .75; margin-left: 5px; }
+.tb-meta { margin-left: auto; font-size: 13px; opacity: .85; }
+.totals-bar .sk { background: rgba(255,255,255,.25); }
+.acc-group { margin-bottom: 28px; }
+.group-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.group-name { font-weight: 800; font-size: 17px; letter-spacing: -.01em; }
+.group-code { font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
+.group-sum { margin-left: auto; font-weight: 800; font-size: 18px; }
+.group-sum .cur { font-size: 13px; color: var(--text-3); margin-left: 4px; }
+.accounts2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.acc2 { display: grid; gap: 12px; padding: 18px; color: inherit; text-decoration: none; transition: transform .25s var(--ease), box-shadow .25s var(--ease), border-color .2s; }
+a.acc2:hover, a.all-acc:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--accent); }
+.acc2.zero .acc2-bal { color: var(--text-3); }
+.acc2.sk-card { min-height: 180px; }
+.acc2-top { display: flex; gap: 12px; align-items: center; }
+.acc2-id { min-width: 0; flex: 1; }
+.acc2-kind { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--accent-text); }
+.acc2-name { font-weight: 700; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+.acc2-go { color: var(--text-3); display: grid; place-items: center; flex: none; }
+.acc2-go .i { width: 20px; height: 20px; }
+.acc2-iban { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.acc2-iban .num { overflow-wrap: anywhere; letter-spacing: .02em; }
+.acc2-bank { font-size: 12.5px; color: var(--text-3); margin-top: -6px; }
+.acc2-bal { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
+.acc2-bal .cur { font-size: 14px; color: var(--text-3); font-weight: 600; margin-left: 4px; }
+.acc2-month { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--bg-soft); }
+.acc2-month div { display: grid; gap: 2px; min-width: 0; }
+.acc2-month span { font-size: 11.5px; color: var(--text-3); font-weight: 600; }
+.acc2-month b { font-size: 14px; }
+.acc2-foot { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 12.5px; color: var(--text-2); }
+.acc2-foot > span:first-child { margin-right: auto; }
+.all-acc { display: flex; align-items: center; gap: 14px; padding: 18px 20px; color: inherit; text-decoration: none; transition: transform .25s var(--ease), box-shadow .25s var(--ease), border-color .2s; }
+.all-acc > div:nth-child(2) { display: grid; gap: 2px; flex: 1; }
+.all-acc span { color: var(--text-2); font-size: 13px; }
+@media (max-width: 640px) {
+  .totals-bar { padding: 18px; margin-bottom: 20px; }
+  .tb-meta { margin-left: 0; width: 100%; }
+  .accounts2 { grid-template-columns: 1fr; }
+  .group-sum { font-size: 16px; }
+  .acc-head .page-title { font-size: 22px; }
+}
