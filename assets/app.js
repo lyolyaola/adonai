@@ -1399,6 +1399,12 @@
       draft: ["idle", t("Черновик")], pending: ["wait", t("На согласовании")], approved: ["info", t("Одобрена")],
       sent: ["info", t("Создан в Привате")], paid: ["ok", t("Оплачена")], rejected: ["bad", t("Отклонена")], cancelled: ["idle", t("Отменена")]
     };
+    // What Privat says about a payment it accepted, read back from the bank.
+    const BST = { new: t("В Привате: сохранён, ждёт подписи"), prepared: t("В Привате: готов к отправке"), part_sign: t("В Привате: подписан частично"),
+      signed: t("В Привате: подписан"), in_processing: t("Банк проводит платёж"), success: t("Банк провёл платёж"),
+      zabrakovan: t("Банк отклонил платёж"), canceled: t("Платёж отменён в банке"), deleted: t("Банк удалил платёж") };
+    const bankBad = (r) => ["deleted", "zabrakovan", "canceled"].includes(r.bank_status);
+    const stOf = (r) => r.status === "sent" && bankBad(r) ? ["bad", BST[r.bank_status]] : (ST[r.status] || ["idle", r.status]);
     const TABS_PAY = [["pending", t("На согласовании")], ["topay", t("К оплате")], ["paid", t("Оплачены")], ["draft", t("Черновики")], ["closed", t("Отклонены и отменены")], ["all", t("Все")]];
     const TABS_MY = [["active", t("В работе")], ["paid", t("Оплачены")], ["closed", t("Отклонены и отменены")], ["all", t("Все")]];
     const inTab = (r, k) => k === "all" ? true
@@ -1520,7 +1526,7 @@
     const fltOn = () => Object.values(flt).some(Boolean);
 
     function row(r) {
-      const st = ST[r.status] || ["idle", r.status];
+      const st = stOf(r);
       const late = r.pay_by && r.pay_by < isoToday() && !["paid", "cancelled", "rejected"].includes(r.status);
       const cash = r.source_kind === "cash";
       const item = itemName(r.expense_item_id);
@@ -1599,7 +1605,7 @@
     /* ---------- detail ---------- */
     const ACT = { created: t("Создал(а) черновик"), submitted: t("Отправил(а) на согласование"), edited: t("Изменил(а)"), approved: t("Одобрил(а)"),
       rejected: t("Отклонил(а)"), cancelled: t("Отменил(а)"), paid: t("Отметил(а) оплату"), sent: t("Создал(а) платёж в Привате"),
-      bank_error: t("Банк не принял платёж"), matched: t("Оплата найдена в выписке"), file_added: t("Приложил(а) файл"), file_removed: t("Убрал(а) файл") };
+      bank_error: t("Банк не принял платёж"), matched: t("Оплата найдена в выписке"), file_added: t("Приложил(а) файл"), file_removed: t("Убрал(а) файл"), bank_status: t("Статус в банке") };
     async function openDetail(id) {
       touched = Date.now();
       let r = list.find((x) => x.id === id);
@@ -1607,7 +1613,7 @@
         try { const { data } = await Api.select("spend_requests", [["select", "*"], ["id", "eq." + id]]); r = data && data[0]; } catch (_) { r = null; }
         if (!r) { toast(t("Заявка не найдена")); return; }
       }
-      const st = ST[r.status] || ["idle", r.status];
+      const st = stOf(r);
       const mine = r.created_by === myId();
       const pay = canPay();
       const kv = (k, v, copy) => v ? `<dl class="kv"><dt>${esc(k)}</dt><dd><span>${esc(v)}</span>${copy ? `<button class="copy" data-copy="${esc(copy === true ? v : copy)}" title="${t("Скопировать")}">${I.copy}</button>` : ""}</dd></dl>` : "";
@@ -1620,7 +1626,8 @@
       if (r.status === "draft" && (mine || pay)) btn.push(`<button class="btn btn-primary" data-do="submit">${I.send}${t("Отправить на согласование")}</button>`);
       if (r.status === "approved" && pay && r.source_kind === "bank") btn.push(`<button class="btn btn-primary" data-do="bank">${I.bank}${t("Создать платёж в Привате")}</button>`, `<button class="btn" data-do="paid">${t("Уже оплачено")}</button>`);
       if (r.status === "approved" && pay && r.source_kind === "cash") btn.push(`<button class="btn btn-primary" data-do="paid">${I.cash}${t("Выдано наличными")}</button>`);
-      if (r.status === "sent" && pay) btn.push(`<button class="btn" data-do="paid">${t("Отметить оплаченной")}</button>`);
+      if (r.status === "sent" && pay) btn.push(`<button class="btn" data-do="bstatus">${I.bank}${t("Проверить в банке")}</button>`);
+      if (r.status === "sent" && pay && !bankBad(r)) btn.push(`<button class="btn" data-do="paid">${t("Отметить оплаченной")}</button>`);
       if (editable) btn.push(`<button class="btn" data-do="edit">${t("Изменить")}</button>`);
       if (cancellable) btn.push(`<button class="btn btn-danger" data-do="cancel">${t("Отменить заявку")}</button>`);
       const warnOver = s && ((r.status === "pending" && Number(r.amount) > Number(s.free)) || (["approved", "sent"].includes(r.status) && Number(s.free) < 0));
@@ -1634,7 +1641,8 @@
         </div>
         ${r.status === "rejected" && r.decision_note ? `<div class="hint hint-bad">${esc(t("Причина отказа: {why}", { why: r.decision_note }))}</div>` : ""}
         ${r.bank_error && r.status === "approved" ? `<div class="hint hint-bad">${I.bank} ${esc(BANK_ERR(r.bank_error))}</div>` : ""}
-        ${r.status === "sent" ? `<div class="hint">${I.bank} ${t("Платёж создан в Приват24 для бизнеса и ждёт подписи. Подпишите и отправьте его там. Когда деньги уйдут, заявка сама станет «Оплачена».")}</div>` : ""}
+        ${r.status === "sent" && bankBad(r) ? `<div class="hint hint-bad">${I.bank} ${esc(BST[r.bank_status])}. ${t("В Приват24 его нет, деньги не ушли. Проверьте, что у токена включены платежи.")}</div>`
+          : r.status === "sent" ? `<div class="hint">${I.bank} ${t("Платёж создан в Приват24 для бизнеса и ждёт подписи. Подпишите и отправьте его там. Когда деньги уйдут, заявка сама станет «Оплачена».")}</div>` : ""}
         ${warnOver ? `<div class="hint hint-warn">${esc(r.status === "pending" ? t("На источнике свободно {free} {cur}, это меньше суммы заявки.", { free: money(s.free), cur: cur(s.currency) }) : t("Одобренных заявок на этом источнике больше, чем денег: не хватает {sum} {cur}.", { sum: money(-Number(s.free)), cur: cur(s.currency) }))}</div>` : ""}
         ${s ? `<div class="d-section">${t("Деньги на источнике")}</div>
           <div class="mini-money"><div><span>${t("Деньги")}</span><b class="num">${money(s.balance)}</b></div><div><span>${t("Одобрено к оплате")}</span><b class="num">${money(s.approved)}</b></div><div><span>${t("Свободно")}</span><b class="num ${Number(s.free) < 0 ? "out-text" : ""}">${money(s.free)}</b></div></div>` : ""}
@@ -1654,6 +1662,7 @@
         ${kv(t("Решение"), r.decided_by_name ? (r.decided_by_name + " · " + when(r.decided_at)) : "")}
         ${r.status !== "rejected" ? kv(t("Комментарий к решению"), r.decision_note) : ""}
         ${r.bank_payment_ref ? kv(t("Платёж в Привате"), r.bank_document_number + " · " + when(r.bank_sent_at)) : ""}
+        ${r.bank_status ? kv(t("Статус в банке"), (BST[r.bank_status] || r.bank_status) + " · " + t("проверено {when}", { when: when(r.bank_status_at) })) : ""}
         ${r.status === "paid" ? kv(t("Оплачена"), when(r.paid_at) + " · " + (r.paid_tx_id ? t("найдено в выписке") : (r.paid_by_name || ""))) : ""}
         ${kv(t("Отметка об оплате"), r.paid_note)}
         <div class="d-section">${t("Счёт или чек")}</div>
@@ -1670,7 +1679,7 @@
       try {
         const { data } = await Api.select("spend_request_events", [["select", "at,by_name,action,note"], ["request_id", "eq." + r.id], ["order", "at.asc"]]);
         const tl = $("#tl"); if (!tl) return;
-        tl.innerHTML = (data || []).map((e) => `<div class="tl-row"><i></i><div><b>${esc(ACT[e.action] || e.action)}</b><span>${esc([e.by_name || (e.action === "matched" ? t("Автоматически") : ""), when(e.at)].filter(Boolean).join(" · "))}</span>${e.note && !["sent", "matched", "bank_error"].includes(e.action) ? `<em>${esc(e.note)}</em>` : ""}</div></div>`).join("") || `<span class="muted">—</span>`;
+        tl.innerHTML = (data || []).map((e) => `<div class="tl-row"><i></i><div><b>${esc(ACT[e.action] || e.action)}</b><span>${esc([e.by_name || (e.action === "matched" ? t("Автоматически") : ""), when(e.at)].filter(Boolean).join(" · "))}</span>${e.action === "bank_status" ? `<em>${esc(BST[e.note] || e.note || "")}</em>` : e.note && !["sent", "matched", "bank_error"].includes(e.action) ? `<em>${esc(e.note)}</em>` : ""}</div></div>`).join("") || `<span class="muted">—</span>`;
       } catch (_) { const tl = $("#tl"); if (tl) tl.innerHTML = ""; }
     }
 
@@ -1682,6 +1691,16 @@
       if (busy) return;
       if (what === "edit") return openForm(r);
       if (what === "file") return openFile(r);
+      if (what === "bstatus") {
+        busy = true; b.disabled = true;
+        try {
+          const res = await Api.rpc("spend_bank_status", { p_id: r.id });
+          busy = false; await refresh();
+          toast(res && res.ok ? (BST[res.status] || res.status) : BANK_ERR((res && res.error) || ""));
+          openDetail(r.id);
+        } catch (e) { busy = false; b.disabled = false; toast(errText(e)); }
+        return;
+      }
       let call = null, done = "";
       if (what === "approve") { call = () => Api.rpc("spend_decide", { p_id: r.id, p_approve: true, p_note: null }); done = t("Заявка одобрена"); }
       if (what === "reject") {
@@ -1709,7 +1728,8 @@
           const res = await Api.rpc("spend_send_to_bank", { p_id: r.id });
           busy = false;
           await refresh();
-          if (res && res.ok) toast(t("Платёж создан в Приват24. Подпишите его там."));
+          if (res && res.ok && ["deleted", "zabrakovan", "canceled"].includes(res.bank_status)) toast(BST[res.bank_status]);
+          else if (res && res.ok) toast(t("Платёж создан в Приват24. Подпишите его там."));
           else toast(BANK_ERR((res && res.error) || ""));
           openDetail(r.id);
         } catch (e) { busy = false; toast(errText(e)); b.disabled = false; b.innerHTML = I.bank + t("Создать платёж в Привате"); }
