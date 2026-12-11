@@ -705,7 +705,7 @@
             <div><span>Пришло за месяц</span><b class="num in-text">+${money(m.i)}</b></div>
             <div><span>Ушло за месяц</span><b class="num out-text">−${money(m.e)}</b></div>
           </div>
-          <div class="acc2-foot"><span>${st.last_op_date ? "Последняя операция: " + esc(dayLabel(st.last_op_date).toLowerCase()) + (st.last_op_at ? ", " + esc(timeOf(st.last_op_at)) : "") : "Операций ещё не было"}</span>
+          <div class="acc2-foot"><span>${st.last_op_date ? "Последняя операция: " + esc(st.last_op_date === isoToday() ? "сегодня" : st.last_op_date === addDays(isoToday(), -1) ? "вчера" : longDate(st.last_op_date)) + (st.last_op_at ? ", " + esc(timeOf(st.last_op_at)) : "") : "Операций ещё не было"}</span>
             ${flags.map(([t, x]) => `<span class="flag ${t}">${esc(x)}</span>`).join("")}</div>
         </a>`;
       };
