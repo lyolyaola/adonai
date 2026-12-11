@@ -818,5 +818,10 @@ a.al-row:hover { background: var(--bg-hover); }
 .src .acc-ico { width: 30px; height: 30px; border-radius: 9px; }
 .src .acc-ico .i { width: 16px; height: 16px; }
 .al-name .al-co { flex: none; max-width: 55%; color: var(--text); font-weight: 800; font-size: 14px; }
-.al-acc-name { min-width: 0; font-size: 13px; font-weight: 600; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-acc-name { min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1100px) { .al-name { flex-wrap: wrap; row-gap: 0; } .al-name .al-co { max-width: 100%; } }
+.al-name { align-items: baseline; }
+.al-name .al-co { font-size: 15px; }
+.al-tail { flex: none; font-size: 15px; font-weight: 800; color: var(--accent-text); letter-spacing: .02em; }
+.al-tail::before { content: "··"; color: var(--text-3); font-weight: 600; margin-right: 1px; }
+.al-iban { font-size: 11.5px; letter-spacing: .02em; color: var(--text-3); }

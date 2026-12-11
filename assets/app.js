@@ -634,7 +634,7 @@
     function applyPeriod(p) { f.period = p; [f.from, f.to] = periodRange(p); }
     applyPeriod(f.period);
 
-    const BANKS = { "305299": t("ПриватБанк"), "322001": "monobank", "300465": t("Ощадбанк"), "380805": t("Райффайзен Банк"), "300528": t("ОТП Банк"), "351005": t("УкрСиббанк") };
+    const BANKS = { "305299": t("ПриватБанк"), "307770": "А-Банк", "334851": t("ПУМБ"), "320478": t("Укргазбанк"), "322001": "monobank", "300465": t("Ощадбанк"), "380805": t("Райффайзен Банк"), "300528": t("ОТП Банк"), "351005": t("УкрСиббанк") };
     const bankOf = (iban) => BANKS[String(iban || "").slice(4, 10)] || t("Банк");
     const ibanFull = (a) => String(a || "").replace(/(.{4})/g, "$1 ").trim();
     const accKind = (name) => {
@@ -643,6 +643,7 @@
       if (/Мас\.?\s*вип/i.test(n)) return t("Массовые выплаты");
       if (/Ціл|цільов/i.test(n)) return t("Целевые зачисления");
       if (/депоз/i.test(n)) return t("Депозит");
+      if (/Соц\.?\s*страх/i.test(n)) return t("Соцстрах");
       if (/карт/i.test(n)) return t("Карточный");
       return t("Текущий счёт");
     };
@@ -772,8 +773,8 @@
         const inc = Number(p.income || 0), exp = Number(p.expense || 0);
         return `<a class="al-row ${Number(b.balance) === 0 ? "zero" : ""}" href="${esc(accHref(b.account))}">
           <div class="al-acc">
-            <div class="al-name"><b class="al-co">${esc(co.name || b.company || "")}</b><span class="al-kind">${esc(accKind(b.account_name))}</span><span class="al-acc-name">${esc(b.account_name || t("Счёт"))}</span></div>
-            <div class="al-sub"><span class="num" title="${esc(ibanFull(b.account))}">${esc(ibanTail(b.account))}</span><button type="button" class="copy" data-copy="${esc(b.account)}" title="${t("Скопировать номер счёта")}">${I.copy}</button><span>${esc(bankOf(b.account))} · ${esc(b.currency)}</span>${flags.map(([k, x]) => `<span class="flag ${k}">${esc(x)}</span>`).join("")}</div>
+            <div class="al-name"><b class="al-co">${esc(co.name || b.company || "")}</b><b class="al-tail num">${esc(String(b.account || "").slice(-4))}</b></div>
+            <div class="al-sub"><span class="num al-iban">${esc(ibanFull(b.account))}</span><button type="button" class="copy" data-copy="${esc(b.account)}" title="${t("Скопировать номер счёта")}">${I.copy}</button><span>${esc(bankOf(b.account))} · ${esc(accKind(b.account_name))}${b.currency !== "UAH" ? " · " + esc(b.currency) : ""}</span>${flags.map(([k, x]) => `<span class="flag ${k}">${esc(x)}</span>`).join("")}</div>
           </div>
           <div class="al-num al-open" data-l="${esc(t("На начало"))}">${hasP ? amt(p.opening) : `<span class="faint">…</span>`}</div>
           <div class="al-num" data-l="${esc(t("Пришло"))}">${hasP ? (inc ? amt(inc, "+", "in-text") : `<span class="faint">0</span>`) : `<span class="faint">…</span>`}</div>
