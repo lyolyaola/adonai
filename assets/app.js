@@ -124,15 +124,23 @@
     ]},
     { title: "Аналитика", items: [
       { id: "reports", name: "Отчёты", icon: "chart" }
+    ]},
+    { title: "Администрирование", items: [
+      { id: "users", name: "Пользователи", icon: "users", ready: true }
     ]}
   ];
+  // Who sees what. Only the owner manages users; the database enforces the same rules.
   const ROLES = {
-    owner: { name: "Владелец", sections: "*" },
-    accountant: { name: "Бухгалтер", sections: ["bank", "cash", "companies", "counterparties", "reports"] },
-    shop: { name: "Точка продаж", sections: ["shops", "cash"] },
-    warehouse: { name: "Склад", sections: ["stock", "transfers", "production", "items"] },
-    driver: { name: "Водитель", sections: ["fleet", "trips"] }
+    owner: { name: "Владелец", sections: "*", about: "Видит всё и одобряет новых пользователей" },
+    manager: { name: "Управляющий", sections: "*", about: "Все разделы: банк, касса, склады, магазины, транспорт" },
+    accountant: { name: "Бухгалтер", sections: ["bank", "cash", "companies", "counterparties", "reports"], about: "Банк, касса, предприятия, контрагенты, отчёты" },
+    shop: { name: "Магазин / точка", sections: ["shops", "cash"], about: "Продажи и касса своей точки" },
+    warehouse: { name: "Склад", sections: ["stock", "transfers", "items"], about: "Остатки, приход и перемещения товара" },
+    production: { name: "Производство", sections: ["production", "items", "stock"], about: "Выпуск продукции, сырьё, рецептуры" },
+    driver: { name: "Водитель", sections: ["fleet", "trips"], about: "Свои рейсы, топливо и пробег с телефона" }
   };
+  const ASKABLE = ["manager", "accountant", "shop", "warehouse", "production", "driver"];
+  const ROLE_ICON = { owner: "sparkle", manager: "layers", accountant: "receipt", shop: "store", warehouse: "warehouse", production: "factory", driver: "truck" };
   const SOON = {
     cash: { lead: "Наличные по всем точкам в одном месте, вместе с безналом из банка.", list: [["Приход и расход", "по каждой точке и кассиру"], ["Инкассация", "сдача выручки и её путь до банка"], ["Сверка с терминалами", "наличные плюс оплаты картой за день"]] },
     shops: { lead: "Продажи, выручка и смены по каждой точке. У каждой точки свой вход и только свои данные.", list: [["Смены и выручка", "открытие и закрытие дня"], ["План и факт", "по точкам и месяцам"], ["Возвраты", "и списания"]] },
@@ -147,7 +155,12 @@
     reports: { lead: "Управленческие отчёты по всей фирме: деньги, продажи, склад, производство.", list: [["Движение денег", "по предприятиям и статьям"], ["Прибыль", "по точкам и месяцам"], ["Сводка дня", "главное на одном экране"]] }
   };
   const allSections = NAV.flatMap((g) => g.items);
-  const canSee = (role, id) => { const r = ROLES[role]; return !!r && (r.sections === "*" || r.sections.includes(id)); };
+  const canSee = (role, id) => {
+    const r = ROLES[role];
+    if (!r) return false;
+    if (id === "users") return role === "owner";
+    return r.sections === "*" || r.sections.includes(id);
+  };
 
   /* ---------------- app state ---------------- */
   const state = { role: null, companies: [], route: null, companiesReady: null };
@@ -163,13 +176,13 @@
 
   /* ---------------- boot ---------------- */
   async function boot() {
-    if (!Api.signedIn) { renderLogin(); hideSplash(); return; }
+    if (!Api.signedIn) { renderLogin(null, /^#\/register/.test(location.hash) ? "register" : "login"); hideSplash(); return; }
     try {
       state.role = await Api.rpc("app_my_role");
     } catch (e) {
       await Api.signOut(); renderLogin(); hideSplash(); return;
     }
-    if (!state.role) { renderNoAccess(); hideSplash(); return; }
+    if (!state.role) { await renderWaiting(); hideSplash(); return; }
     renderShell();
     hideSplash();
     window.addEventListener("hashchange", route);
@@ -177,8 +190,14 @@
   }
   const hideSplash = () => { const s = $("#splash"); if (s) { s.classList.add("gone"); setTimeout(() => s.remove(), 450); } };
 
-  /* ---------------- login ---------------- */
-  function renderLogin(message) {
+  /* ---------------- login and registration ---------------- */
+  const eyeBtn = (id) => `<button type="button" class="pw-eye" data-eye="${id}" aria-label="Показать пароль">${I.eye}</button>`;
+  const wireEyes = (scope) => $$("[data-eye]", scope).forEach((b) => b.onclick = () => { const i = $("#" + b.dataset.eye); i.type = i.type === "password" ? "text" : "password"; });
+  const pwState = (a, b) => ({ len: a.length >= 8, mix: /\p{L}/u.test(a) && /\d/.test(a), same: a.length > 0 && a === b });
+
+  function renderLogin(message, mode) {
+    mode = mode === "register" ? "register" : "login";
+    const reg = mode === "register";
     root.innerHTML = `
       <div class="login">
         <section class="login-art">
@@ -191,22 +210,38 @@
           <div class="faint">© Адонай</div>
         </section>
         <section class="login-form-wrap">
-          <form class="login-card fade-in" id="loginForm" novalidate>
-            <h2>Вход</h2>
-            <p class="lead">Войдите, чтобы увидеть данные.</p>
-            ${message ? `<div class="form-error">${esc(message)}</div>` : ""}
-            <div class="form-error hidden" id="loginError"></div>
-            <div class="field"><label for="email">Почта</label>
-              <input class="input" id="email" type="email" autocomplete="username" inputmode="email" required></div>
-            <div class="field"><label for="password">Пароль</label>
-              <div class="pw-wrap"><input class="input" id="password" type="password" autocomplete="current-password" required>
-              <button type="button" class="pw-eye" id="pwEye" aria-label="Показать пароль">${I.eye}</button></div></div>
-            <button class="btn btn-primary" id="loginBtn" type="submit">Войти</button>
-            <div class="login-foot">${I.lock}<span>Доступ только для сотрудников, которым его открыли.</span></div>
-          </form>
+          <div class="login-card${reg ? " reg-card" : ""} fade-in">
+            <div class="seg auth-tabs" role="tablist">
+              <button type="button" data-mode="login" class="${reg ? "" : "on"}" role="tab" aria-selected="${!reg}">Вход</button>
+              <button type="button" data-mode="register" class="${reg ? "on" : ""}" role="tab" aria-selected="${reg}">Регистрация</button>
+            </div>
+            ${reg ? registerForm() : loginForm(message)}
+          </div>
         </section>
       </div>`;
-    $("#pwEye").onclick = () => { const p = $("#password"); p.type = p.type === "password" ? "text" : "password"; };
+    $$("[data-mode]").forEach((b) => b.onclick = () => {
+      history.replaceState(null, "", b.dataset.mode === "register" ? "#/register" : location.pathname + location.search);
+      renderLogin(null, b.dataset.mode);
+    });
+    wireEyes(root);
+    if (reg) wireRegister(); else wireLogin();
+  }
+
+  function loginForm(message) {
+    return `<form id="loginForm" novalidate>
+      <h2>Вход</h2>
+      <p class="lead">Войдите, чтобы увидеть данные.</p>
+      ${message ? `<div class="form-error">${esc(message)}</div>` : ""}
+      <div class="form-error hidden" id="loginError"></div>
+      <div class="field"><label for="email">Почта</label>
+        <input class="input" id="email" type="email" autocomplete="username" inputmode="email" required></div>
+      <div class="field"><label for="password">Пароль</label>
+        <div class="pw-wrap"><input class="input" id="password" type="password" autocomplete="current-password" required>${eyeBtn("password")}</div></div>
+      <button class="btn btn-primary" id="loginBtn" type="submit">Войти</button>
+      <div class="login-foot">${I.lock}<span>Нет доступа? Откройте «Регистрация» и отправьте заявку.</span></div>
+    </form>`;
+  }
+  function wireLogin() {
     $("#loginForm").onsubmit = async (e) => {
       e.preventDefault();
       const email = $("#email").value.trim(), password = $("#password").value;
@@ -215,31 +250,124 @@
       btn.disabled = true; btn.textContent = "Входим…"; err.classList.add("hidden");
       try {
         await Api.signIn(email, password);
-        location.hash = "#/bank";
+        history.replaceState(null, "", location.pathname + location.search);
         boot();
       } catch (ex) {
-        const m = String(ex.message || "");
-        err.textContent = /invalid/i.test(m) ? "Неверная почта или пароль." : /confirm/i.test(m) ? "Почта ещё не подтверждена." : /fetch|network/i.test(m) ? "Нет связи с сервером. Проверьте интернет." : "Не получилось войти. Попробуйте ещё раз.";
+        const m = String(ex.code || "") + " " + String(ex.message || "");
+        err.textContent = /invalid/i.test(m) ? "Неверная почта или пароль." : /confirm/i.test(m) ? "Почта ещё не подтверждена. Откройте письмо от сайта и нажмите ссылку." : /fetch|network/i.test(m) ? "Нет связи с сервером. Проверьте интернет." : "Не получилось войти. Попробуйте ещё раз.";
         err.classList.remove("hidden");
         btn.disabled = false; btn.textContent = "Войти";
       }
     };
   }
 
-  function renderNoAccess() {
-    const email = (Api.user && Api.user.email) || "";
+  function registerForm() {
+    return `<form id="regForm" novalidate>
+      <h2>Заявка на доступ</h2>
+      <p class="lead">Заполните форму. Владелец проверит заявку и откроет доступ.</p>
+      <div class="form-error hidden" id="regError"></div>
+      <div class="field"><label for="rName">Имя и фамилия</label>
+        <input class="input" id="rName" type="text" autocomplete="name" maxlength="120" required></div>
+      <div class="field"><label for="rEmail">Почта</label>
+        <input class="input" id="rEmail" type="email" autocomplete="email" inputmode="email" required></div>
+      <div class="field"><label for="rPhone">Телефон <span class="opt">необязательно</span></label>
+        <input class="input" id="rPhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="40"></div>
+      <div class="field"><label>Какой доступ нужен</label>
+        <div class="role-pick" id="rRole">${ASKABLE.map((r) => `
+          <label class="role-opt"><input type="radio" name="role" value="${r}">
+            <span class="role-ico">${I[ROLE_ICON[r]]}</span>
+            <span class="role-txt"><b>${esc(ROLES[r].name)}</b><span>${esc(ROLES[r].about)}</span></span>
+          </label>`).join("")}</div></div>
+      <div class="field"><label for="rComment">Где работаете <span class="opt">точка, склад или машина</span></label>
+        <input class="input" id="rComment" type="text" maxlength="300" placeholder="Например: магазин на Центральной"></div>
+      <div class="field"><label for="rPw1">Придумайте пароль</label>
+        <div class="pw-wrap"><input class="input" id="rPw1" type="password" autocomplete="new-password" required>${eyeBtn("rPw1")}</div></div>
+      <div class="field"><label for="rPw2">Повторите пароль</label>
+        <div class="pw-wrap"><input class="input" id="rPw2" type="password" autocomplete="new-password" required>${eyeBtn("rPw2")}</div></div>
+      <ul class="pw-rules"><li data-rule="len">Не короче 8 символов</li><li data-rule="mix">Буквы и цифры</li><li data-rule="same">Оба поля совпадают</li></ul>
+      <button class="btn btn-primary" id="regBtn" type="submit">Отправить заявку</button>
+      <div class="login-foot">${I.lock}<span>Пароль вводится только здесь. Никому его не отправляйте.</span></div>
+    </form>`;
+  }
+  function wireRegister() {
+    const p1 = $("#rPw1"), p2 = $("#rPw2"), err = $("#regError"), btn = $("#regBtn");
+    const check = () => {
+      const ok = pwState(p1.value, p2.value);
+      $$(".pw-rules li").forEach((li) => li.classList.toggle("ok", ok[li.dataset.rule]));
+      return ok.len && ok.mix && ok.same;
+    };
+    p1.oninput = check; p2.oninput = check;
+    const fail = (t) => { err.textContent = t; err.classList.remove("hidden"); err.scrollIntoView({ block: "center", behavior: "smooth" }); };
+    $("#regForm").onsubmit = async (e) => {
+      e.preventDefault();
+      err.classList.add("hidden");
+      const name = $("#rName").value.trim(), email = $("#rEmail").value.trim(), phone = $("#rPhone").value.trim(), comment = $("#rComment").value.trim();
+      const picked = $("input[name=role]:checked");
+      if (!name) return fail("Напишите имя и фамилию.");
+      if (!/^\S+@\S+\.\S+$/.test(email)) return fail("Проверьте почту.");
+      if (!picked) return fail("Выберите, какой доступ нужен.");
+      if (!check()) return fail("Пароль должен быть не короче 8 символов, с буквами и цифрами, и совпадать в обоих полях.");
+      btn.disabled = true; btn.textContent = "Отправляем…";
+      try {
+        const r = await Api.signUp(email, p1.value, { full_name: name, phone, comment, requested_role: picked.value });
+        p1.value = ""; p2.value = "";
+        history.replaceState(null, "", location.pathname + location.search);
+        if (r.session) { boot(); return; }
+        renderCheckMail(email);
+      } catch (ex) {
+        const c = String(ex.code || "") + " " + String(ex.message || "");
+        fail(/already|exists|registered/i.test(c) ? "Эта почта уже зарегистрирована. Откройте «Вход»."
+          : /weak|pwned|leaked/i.test(c) ? "Пароль слишком простой. Придумайте посложнее."
+          : /rate|limit|429/i.test(c) ? "Сейчас слишком много заявок. Попробуйте через час."
+          : /disabled|not allowed/i.test(c) ? "Регистрация сейчас закрыта. Обратитесь к владельцу."
+          : /fetch|network/i.test(c) ? "Нет связи с сервером. Проверьте интернет."
+          : "Не получилось отправить заявку. Попробуйте ещё раз.");
+        btn.disabled = false; btn.textContent = "Отправить заявку";
+      }
+    };
+  }
+
+  function statusScreen({ icon, title, text, art, extra = "" }) {
     root.innerHTML = `
       <div class="login"><section class="login-art">
         <div class="brand"><div class="logo-mark">${I.logo}</div><div class="brand-name">Адонай</div></div>
-        <div><h1>Почти готово</h1><p>Вход сработал. Осталось открыть доступ к данным.</p></div><div></div></section>
+        <div><h1>${esc(art[0])}</h1><p>${esc(art[1])}</p></div><div></div></section>
         <section class="login-form-wrap"><div class="login-card fade-in">
-          <div class="empty"><div class="big">${I.lock}</div><h3>Доступ ещё не открыт</h3>
-          <p>Вы вошли как <b>${plainEmail(email)}</b>. Владелец должен открыть доступ этому входу, после этого обновите страницу.</p></div>
-          <button class="btn btn-primary" id="reload">Обновить</button>
+          <div class="empty"><div class="big">${I[icon]}</div><h3>${esc(title)}</h3><p>${text}</p></div>
+          ${extra}
+          <button class="btn btn-primary" id="reload">Проверить ещё раз</button>
           <div class="login-foot"><button class="link-btn" id="out">${I.logout} Выйти</button></div>
         </div></section></div>`;
     $("#reload").onclick = () => location.reload();
     $("#out").onclick = async () => { await Api.signOut(); renderLogin(); };
+  }
+  function renderCheckMail(email) {
+    root.innerHTML = `
+      <div class="login"><section class="login-art">
+        <div class="brand"><div class="logo-mark">${I.logo}</div><div class="brand-name">Адонай</div></div>
+        <div><h1>Заявка создана</h1><p>Осталось подтвердить почту.</p></div><div></div></section>
+        <section class="login-form-wrap"><div class="login-card fade-in">
+          <div class="empty"><div class="big">${I.check}</div><h3>Проверьте почту</h3>
+          <p>На <b>${plainEmail(email)}</b> придёт письмо. Нажмите в нём ссылку, потом войдите на сайт.</p></div>
+          <button class="btn btn-primary" id="toLogin">Ко входу</button>
+        </div></section></div>`;
+    $("#toLogin").onclick = () => renderLogin();
+  }
+  async function renderWaiting() {
+    const email = (Api.user && Api.user.email) || "";
+    let me = null;
+    try { const { data } = await Api.select("app_users", [["select", "status,requested_role,full_name"], ["user_id", "eq." + Api.user.id]]); me = data[0] || null; } catch (_) { /* show generic */ }
+    const st = me ? me.status : "pending";
+    const who = `<b>${esc((me && me.full_name) || "")}</b>${me && me.full_name ? ", " : ""}${plainEmail(email)}`;
+    if (st === "rejected") return statusScreen({ icon: "x", title: "Заявка отклонена", text: `${who}. Если это ошибка, свяжитесь с владельцем.`, art: ["Доступ не открыт", "Владелец отклонил заявку."] });
+    if (st === "disabled") return statusScreen({ icon: "lock", title: "Доступ отключён", text: `${who}. Владелец отключил этот вход. Если это ошибка, свяжитесь с ним.`, art: ["Доступ отключён", "Данные сейчас недоступны."] });
+    const asked = me && me.requested_role && ROLES[me.requested_role] ? ROLES[me.requested_role].name : "";
+    statusScreen({
+      icon: "clock", title: "Заявка на рассмотрении",
+      text: `${who}. Владелец увидит заявку и откроет доступ. После этого нажмите «Проверить ещё раз».`,
+      art: ["Почти готово", "Заявка отправлена владельцу."],
+      extra: asked ? `<div class="hint wait-role">${I[ROLE_ICON[me.requested_role]]} Запрошен доступ: <b>${esc(asked)}</b></div>` : ""
+    });
   }
 
   /* ---------------- shell ---------------- */
@@ -249,7 +377,7 @@
       const items = g.items.filter((it) => canSee(state.role, it.id));
       if (!items.length) return "";
       return `<div class="nav-group"><div class="nav-title">${esc(g.title)}</div>${items.map((it) => `
-        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.ready ? (it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : "") : '<span class="soon">скоро</span>'}</a>`).join("")}</div>`;
+        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.ready ? (it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : "") : '<span class="soon">скоро</span>'}</a>`).join("")}</div>`;
     }).join("");
     root.innerHTML = `
       <div class="app">
@@ -280,6 +408,7 @@
     root.addEventListener("click", onShellClick);
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeDrawer(); closeMenu(); } });
     state.companiesReady = loadCompanies();
+    if (state.role === "owner") Users.count();
   }
   async function onShellClick(e) {
     const a = e.target.closest("[data-act]");
@@ -378,6 +507,7 @@
     main.scrollTop = 0; window.scrollTo(0, 0);
     if (id === "bank") return Bank.render(main);
     if (id === "companies") return Companies.render(main);
+    if (id === "users") return Users.render(main);
     renderSoon(main, allSections.find((s) => s.id === id));
   }
 
@@ -764,6 +894,106 @@
         </div>`).join("") || `<div class="card empty"><div class="big">${I.building}</div><h3>Предприятий пока нет</h3><p>Предприятие появится, когда для него добавят токен банка.</p></div>`;
     }
   };
+
+  /* ================= USERS (owner only) ================= */
+  const Users = (() => {
+    let list = [], tab = "pending";
+    const TABS = [["pending", "Заявки"], ["active", "Активные"], ["off", "Отключённые"]];
+    const inTab = (u, t) => t === "off" ? (u.status === "rejected" || u.status === "disabled") : u.status === t;
+    const signupLink = () => location.origin + location.pathname + "#/register";
+    const myId = () => Api.user && Api.user.id;
+    const badge = (n) => $$("[data-users-badge]").forEach((b) => { b.textContent = n; b.classList.toggle("hidden", !n); });
+
+    async function load() {
+      const { data } = await Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,requested_role,created_at,decided_at"], ["order", "created_at.desc"]]);
+      list = data || [];
+      badge(list.filter((u) => u.status === "pending").length);
+    }
+    async function count() { try { await load(); } catch (_) { /* badge stays hidden */ } }
+
+    const roleSelect = (u) => {
+      const current = u.role || u.requested_role || "manager";
+      return `<select class="select role-sel" data-sel="${esc(u.user_id)}" aria-label="Роль">${[...ASKABLE, "owner"].map((r) => `<option value="${r}"${r === current ? " selected" : ""}>${esc(ROLES[r].name)}</option>`).join("")}</select>`;
+    };
+    const when = (ts) => ts ? new Date(ts).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: KYIV }) : "";
+    function card(u) {
+      const self = u.user_id === myId();
+      const role = u.role && ROLES[u.role] ? ROLES[u.role].name : "";
+      const asked = u.requested_role && ROLES[u.requested_role] ? ROLES[u.requested_role].name : "";
+      const st = { pending: ["wait", "Ждёт решения"], active: ["ok", "Доступ открыт"], rejected: ["bad", "Отклонена"], disabled: ["bad", "Отключён"] }[u.status] || ["wait", u.status];
+      const uid = esc(u.user_id);
+      let actions = "";
+      if (self) actions = `<div class="u-self">${I.sparkle} Это вы</div>`;
+      else if (u.status === "pending") actions = `${roleSelect(u)}<button class="btn btn-primary" data-do="approve" data-id="${uid}">${I.check}Одобрить</button><button class="btn" data-do="reject" data-id="${uid}">Отклонить</button>`;
+      else if (u.status === "active") actions = `${roleSelect(u)}<button class="btn" data-do="role" data-id="${uid}">Сменить роль</button><button class="btn btn-danger" data-do="disable" data-id="${uid}">Отключить</button>`;
+      else actions = `${roleSelect(u)}<button class="btn btn-primary" data-do="enable" data-id="${uid}">Открыть доступ</button>`;
+      return `<div class="card u-card">
+        <div class="u-top">
+          <div class="avatar u-ava">${esc(initials(u.full_name || u.email))}</div>
+          <div class="u-id"><div class="u-name">${esc(u.full_name || "Без имени")}</div><div class="u-mail">${plainEmail(u.email)}</div></div>
+          <span class="status ${st[0]}">${esc(st[1])}</span>
+        </div>
+        <div class="u-facts">
+          ${role ? `<div><span>Роль</span><b>${esc(role)}</b></div>` : ""}
+          ${asked && u.requested_role !== u.role ? `<div><span>Просит</span><b>${esc(asked)}</b></div>` : ""}
+          ${u.phone ? `<div><span>Телефон</span><b class="num">${esc(u.phone)}</b></div>` : ""}
+          <div><span>Заявка</span><b>${esc(when(u.created_at))}</b></div>
+        </div>
+        ${u.comment ? `<div class="u-comment">${esc(u.comment)}</div>` : ""}
+        <div class="u-actions">${actions}</div>
+      </div>`;
+    }
+    function draw() {
+      const shown = list.filter((u) => inTab(u, tab));
+      const counts = Object.fromEntries(TABS.map(([t]) => [t, list.filter((u) => inTab(u, t)).length]));
+      $("#uTabs").innerHTML = TABS.map(([t, n]) => `<button type="button" data-tab="${t}" class="${t === tab ? "on" : ""}">${n}${counts[t] ? ` <span class="u-cnt">${counts[t]}</span>` : ""}</button>`).join("");
+      const empty = { pending: ["Новых заявок нет", "Отправьте человеку ссылку выше. Его заявка появится здесь."], active: ["Пока никого", "Одобренные пользователи появятся здесь."], off: ["Пусто", "Здесь будут отклонённые заявки и отключённые пользователи."] }[tab];
+      $("#uList").innerHTML = shown.map(card).join("") || `<div class="card empty"><div class="big">${I.users}</div><h3>${esc(empty[0])}</h3><p>${esc(empty[1])}</p></div>`;
+    }
+    async function act(btn) {
+      const id = btn.dataset.id, what = btn.dataset.do;
+      const u = list.find((x) => x.user_id === id);
+      if (!u) return;
+      const sel = $(`[data-sel="${CSS.escape(id)}"]`);
+      const role = sel ? sel.value : u.role;
+      const who = u.full_name || u.email;
+      let body = null, done = "";
+      if (what === "approve" || what === "enable") { body = { status: "active", role }; done = "Доступ открыт: " + who; }
+      if (what === "role") { if (role === u.role) { toast("Роль не изменилась"); return; } body = { role }; done = "Роль изменена"; }
+      if (what === "reject") { if (!confirm("Отклонить заявку: " + who + "?")) return; body = { status: "rejected" }; done = "Заявка отклонена"; }
+      if (what === "disable") { if (!confirm("Отключить доступ: " + who + "? Человек сразу перестанет видеть данные.")) return; body = { status: "disabled" }; done = "Доступ отключён"; }
+      if (!body) return;
+      if (body.role === "owner" && u.role !== "owner" && !confirm("Сделать владельцем: " + who + "? Владелец видит всё и одобряет других.")) return;
+      btn.disabled = true;
+      try {
+        const saved = await Api.patch("app_users", [["user_id", "eq." + id]], body);
+        if (!saved || !saved.length) throw new Error("not_allowed");
+        await load(); draw(); toast(done);
+      } catch (_) {
+        toast("Не получилось сохранить. Обновите страницу.");
+        btn.disabled = false;
+      }
+    }
+    async function render(main) {
+      main.innerHTML = `
+        <div class="page-head fade-in"><div><h1 class="page-title">Пользователи</h1><div class="page-sub">Заявки на доступ и роли сотрудников</div></div></div>
+        <div class="card invite fade-in">
+          <div class="acc-ico">${I.handshake}</div>
+          <div class="invite-txt"><b>Ссылка для новых сотрудников</b><span>Человек открывает её, заполняет заявку и ждёт, пока вы откроете доступ. До этого он не видит никаких данных.</span>
+          <code class="invite-link">${esc(signupLink())}</code></div>
+          <button class="btn btn-primary" id="copyLink">${I.copy}Копировать</button>
+        </div>
+        <div class="seg u-tabs fade-in" id="uTabs" role="tablist"></div>
+        <div class="u-list stagger" id="uList"><div class="card sk sk-line"></div><div class="card sk sk-line"></div></div>`;
+      $("#copyLink").onclick = () => copyText(signupLink());
+      $("#uTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; draw(); } };
+      $("#uList").onclick = (e) => { const b = e.target.closest("[data-do]"); if (b) act(b); };
+      try { await load(); draw(); }
+      catch (_) { $("#uList").innerHTML = `<div class="card empty"><div class="big">${I.users}</div><h3>Не получилось загрузить</h3><p>Проверьте интернет и обновите страницу.</p></div>`; }
+      pageTimer = setInterval(async () => { try { await load(); if (state.route === "users") draw(); } catch (_) { /* next tick */ } }, 60000);
+    }
+    return { render, count };
+  })();
 
   boot();
 })();

@@ -1,4 +1,4 @@
-// Small Supabase client: sign-in, session refresh and read-only REST calls. No dependencies.
+// Small Supabase client: sign-in, sign-up, session refresh and REST calls. No dependencies.
 (function () {
   const CFG = window.ADONAI_CONFIG;
   const STORE = "adonai.session.v1";
@@ -50,7 +50,7 @@
     return session.access_token;
   }
 
-  async function request(path, { method = "GET", query, body, range, count } = {}, retried) {
+  async function request(path, { method = "GET", query, body, range, count, prefer } = {}, retried) {
     const url = new URL(CFG.supabaseUrl + "/rest/v1/" + path);
     if (query) for (const [k, v] of query) url.searchParams.append(k, v);
     const headers = {
@@ -60,14 +60,16 @@
     };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (range) { headers["Range-Unit"] = "items"; headers.Range = range[0] + "-" + range[1]; }
-    if (count) headers.Prefer = "count=exact";
+    const pref = [count ? "count=exact" : "", prefer || ""].filter(Boolean).join(",");
+    if (pref) headers.Prefer = pref;
     const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-    if (res.status === 401 && !retried) { await refresh(); return request(path, { method, query, body, range, count }, true); }
+    if (res.status === 401 && !retried) { await refresh(); return request(path, { method, query, body, range, count, prefer }, true); }
     if (!res.ok && res.status !== 206) {
       const d = await res.json().catch(() => ({}));
       throw new Error(d.message || "request_failed_" + res.status);
     }
-    const data = await res.json();
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : null;
     let total = null;
     const cr = res.headers.get("Content-Range");
     if (cr && cr.includes("/")) { const t = cr.split("/")[1]; total = t === "*" ? null : Number(t); }
@@ -80,6 +82,12 @@
     async signIn(email, password) {
       save(fromToken(await authCall("token?grant_type=password", { email, password })));
       return session.user;
+    },
+    // Self-registration. Profile fields go to user metadata; the database turns them into a pending request.
+    async signUp(email, password, data) {
+      const d = await authCall("signup", { email, password, data });
+      if (d.access_token) { save(fromToken(d)); return { session: true }; }
+      return { session: false };
     },
     async signOut() {
       try {
@@ -104,6 +112,7 @@
       return true;
     },
     select: (view, query, opts) => request(view, Object.assign({ query }, opts || {})),
+    patch: async (table, query, body) => (await request(table, { method: "PATCH", query, body, prefer: "return=representation" })).data,
     rpc: async (fn, args) => (await request("rpc/" + fn, { method: "POST", body: args || {} })).data
   };
 })();

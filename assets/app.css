@@ -424,3 +424,58 @@ button.me > svg.i { margin-left: auto; width: 18px; height: 18px; color: var(--t
 .pw-btn svg.i { width: 18px; height: 18px; color: var(--accent-text); }
 .top-actions { display: flex; gap: 8px; }
 .me-name a, a[x-apple-data-detectors], a[href^="mailto"] { color: inherit !important; text-decoration: none !important; pointer-events: none; }
+
+/* ---------- auth tabs & registration ---------- */
+.auth-tabs { display: flex; width: 100%; margin-bottom: 26px; }
+.auth-tabs button { flex: 1; padding: 9px 13px; font-size: 14px; }
+.reg-card { max-width: 440px; }
+.reg-card .lead { margin-bottom: 22px; }
+.field .opt { font-weight: 500; color: var(--text-3); margin-left: 4px; }
+.role-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.role-opt { position: relative; display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: var(--radius-md); border: 1px solid var(--line-strong); background: var(--bg-elev); cursor: pointer; transition: border-color .2s, box-shadow .2s, background .2s; }
+.role-opt:hover { background: var(--bg-hover); }
+.role-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.role-opt:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); background: var(--bg-elev); }
+.role-opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.role-ico { width: 32px; height: 32px; flex: none; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); }
+.role-ico .i { width: 17px; height: 17px; }
+.role-txt { display: grid; gap: 2px; min-width: 0; }
+.role-txt b { font-size: 14px; }
+.role-txt span { font-size: 12px; line-height: 1.35; color: var(--text-2); }
+.wait-role { margin-bottom: 14px; text-align: center; }
+@media (max-width: 420px) { .role-pick { grid-template-columns: 1fr; } }
+
+/* ---------- users ---------- */
+.btn-danger { color: var(--out); border-color: color-mix(in srgb, var(--out) 35%, transparent); }
+.btn-danger:hover { background: var(--out-soft); }
+.invite { display: flex; gap: 14px; align-items: center; padding: 18px 20px; margin-bottom: 18px; }
+.invite-txt { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.invite-txt span { color: var(--text-2); font-size: 13px; line-height: 1.45; }
+.invite-link { margin-top: 4px; font-size: 12.5px; color: var(--accent-text); background: var(--accent-soft); padding: 6px 10px; border-radius: 9px; width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
+.u-tabs { margin-bottom: 16px; }
+.u-cnt { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; margin-left: 4px; }
+.u-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+.u-card { padding: 18px 20px; display: grid; gap: 14px; }
+.u-top { display: flex; gap: 12px; align-items: center; }
+.u-ava { width: 44px; height: 44px; border-radius: 14px; font-size: 15px; }
+.u-id { flex: 1; min-width: 0; }
+.u-name { font-weight: 700; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.u-mail { color: var(--text-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.u-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+.u-facts div { display: grid; gap: 2px; min-width: 0; }
+.u-facts span { font-size: 11.5px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; }
+.u-facts b { font-size: 14px; overflow-wrap: anywhere; }
+.u-comment { font-size: 13.5px; color: var(--text-2); background: var(--bg-soft); border-radius: 12px; padding: 10px 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.u-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 2px; }
+.u-actions .select { height: 44px; flex: 1 1 150px; }
+.u-actions .btn { flex: 0 1 auto; }
+.u-self { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; font-weight: 600; color: var(--text-3); }
+.u-self .i { width: 15px; height: 15px; }
+.nav-item .badge-count { margin-left: auto; }
+@media (max-width: 640px) {
+  .invite { flex-wrap: wrap; padding: 16px; }
+  .invite .btn { width: 100%; }
+  .u-list { grid-template-columns: 1fr; }
+  .u-card { padding: 16px; }
+  .u-actions .btn { flex: 1 1 auto; }
+}
