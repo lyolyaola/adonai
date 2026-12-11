@@ -126,7 +126,7 @@
     ]},
     { title: t("Справочники"), items: [
       { id: "companies", name: t("Предприятия"), icon: "building", ready: true, perm: ["bank"] },
-      { id: "counterparties", name: t("Контрагенты"), icon: "handshake", perm: ["bank", "sales"] },
+      { id: "counterparties", name: t("Контрагенты"), icon: "handshake", ready: true, perm: ["bank", "payments"] },
       { id: "items", name: t("Номенклатура"), icon: "box", perm: ["stock", "production", "sales"] },
       { id: "staff", name: t("Сотрудники"), icon: "users" }
     ]},
@@ -599,6 +599,7 @@
     if (id === "companies") return Companies.render(main);
     if (id === "users") return Users.render(main);
     if (id === "spend") return Spend.render(main);
+    if (id === "counterparties") return Cps.render(main);
     renderSoon(main, allSections.find((s) => s.id === id));
   }
 
@@ -1344,6 +1345,7 @@
       drawMoney(); drawList();
       const m = location.hash.match(/^#\/spend\/(\d+)/);
       if (m) openDetail(Number(m[1]));
+      else if (state.spendPrefill) { const pre = state.spendPrefill; state.spendPrefill = null; openForm(null, pre); }
       pageTimer = setInterval(async () => {
         if (state.route !== "spend" || Date.now() - touched < 90000 || $("#drawer").classList.contains("show")) return;
         try { await loadAll(); drawMoney(); drawList(); } catch (_) { /* next tick */ }
@@ -1575,7 +1577,7 @@
     }
 
     /* ---------- form ---------- */
-    function openForm(r) {
+    function openForm(r, pre) {
       touched = Date.now();
       if (!src) return;
       const pay = canPay();
@@ -1600,10 +1602,10 @@
           <div class="field"><label for="fAmount">${t("Сумма")}</label>
             <div class="amount-wrap"><input class="input num" id="fAmount" inputmode="decimal" autocomplete="off" placeholder="0${esc(L.decimal)}00" value="${r ? esc(String(r.amount).replace(".", L.decimal)) : ""}"><span class="amount-cur" id="fCur">₴</span></div>
             <div class="field-note" id="fFree"></div></div>
-          <div class="field"><label for="fName" id="fNameLbl">${t("Получатель")}</label><input class="input" id="fName" list="fRecips" maxlength="140" autocomplete="off" value="${r ? esc(r.recipient_name) : ""}">
-            <datalist id="fRecips">${[...recips.keys()].map((n) => `<option value="${esc(n)}">`).join("")}</datalist></div>
-          <div class="field" data-req="bank"><label for="fCode">${t("Код ЄДРПОУ / ІПН получателя")}<span class="opt" data-opt>${t("необязательно")}</span></label><input class="input num" id="fCode" inputmode="numeric" maxlength="10" autocomplete="off" value="${r && r.recipient_code ? esc(r.recipient_code) : ""}"></div>
-          <div class="field" data-req="bank"><label for="fIban">${t("IBAN получателя")}<span class="opt" data-opt>${t("необязательно")}</span></label><input class="input num" id="fIban" autocomplete="off" spellcheck="false" placeholder="UA00 0000 0000 0000 0000 0000 0000 0" value="${r && r.recipient_iban ? esc(String(r.recipient_iban).replace(/(.{4})/g, "$1 ").trim()) : ""}"><div class="field-note" id="fIbanNote"></div></div>
+          <div class="field"><label for="fName" id="fNameLbl">${t("Получатель")}</label><div class="cp-pick"><input class="input" id="fName" maxlength="140" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fSug" placeholder="${esc(t("Начните писать название или код"))}" value="${r ? esc(r.recipient_name) : pre ? esc(pre.name) : ""}">
+            <div class="cp-sug hidden" id="fSug" role="listbox"></div></div><div class="field-note" id="fNameNote"></div></div>
+          <div class="field" data-req="bank"><label for="fCode">${t("Код ЄДРПОУ / ІПН получателя")}<span class="opt" data-opt>${t("необязательно")}</span></label><input class="input num" id="fCode" inputmode="numeric" maxlength="10" autocomplete="off" value="${r && r.recipient_code ? esc(r.recipient_code) : pre && pre.code ? esc(pre.code) : ""}"></div>
+          <div class="field" data-req="bank"><label for="fIban">${t("IBAN получателя")}<span class="opt" data-opt>${t("необязательно")}</span></label><input class="input num" id="fIban" autocomplete="off" spellcheck="false" placeholder="UA00 0000 0000 0000 0000 0000 0000 0" value="${r && r.recipient_iban ? esc(String(r.recipient_iban).replace(/(.{4})/g, "$1 ").trim()) : pre && pre.ibans && pre.ibans[0] ? esc(String(pre.ibans[0]).replace(/(.{4})/g, "$1 ").trim()) : ""}"><div class="field-note" id="fIbanNote"></div><div class="iban-chips" id="fIbanChips"></div></div>
           <div class="field"><label for="fItem">${t("Статья расходов")}</label><select class="select input" id="fItem">${itemOpts}</select></div>
           <div class="field"><label for="fPurpose">${t("Назначение платежа")}</label><textarea class="input textarea" id="fPurpose" maxlength="420" rows="3" placeholder="${esc(t("Например: Оплата за товар згідно рахунку № 125 від 10.12.2026, у т.ч. ПДВ"))}">${r ? esc(r.purpose) : ""}</textarea>
             <div class="field-note"><span id="fPurposeNote">${t("Так его увидят банк и получатель.")}</span><span class="cnt" id="fPurposeCnt"></span></div></div>
@@ -1644,6 +1646,53 @@
       }
       $f("fKind").onclick = (e) => { const b = e.target.closest("[data-k]"); if (b) { kind = b.dataset.k; sync(); } };
       ["fAcc", "fDesk", "fAmount", "fIban", "fPurpose"].forEach((id) => { const el = $f(id); if (el) el.addEventListener("input", sync); if (el) el.addEventListener("change", sync); });
+      // Recipient picker: the counterparty directory, filled from bank statements.
+      const spaced = (v) => String(v || "").replace(/(.{4})/g, "$1 ").trim();
+      const KLBL = { own: t("Наше предприятие"), budget: t("Бюджет и налоги"), nocode: t("Без кода") };
+      let sugTimer = null, sugReq = 0, sugRows = [], sugAt = -1;
+      const sug = $f("fSug");
+      const hideSug = () => { sug.classList.add("hidden"); $f("fName").setAttribute("aria-expanded", "false"); sugAt = -1; };
+      function ibanChips(ibans) {
+        const box = $f("fIbanChips");
+        box.innerHTML = ibans && ibans.length > 1 ? `<span>${t("Другие счета:")}</span>` + ibans.map((i) => `<button type="button" class="chip" data-iban="${esc(i)}">··${esc(String(i).slice(-6))}</button>`).join("") : "";
+      }
+      function pick(c) {
+        $f("fName").value = c.name;
+        if (c.code) $f("fCode").value = c.code;
+        const ibans = (c.accounts || []).map((a) => a.iban);
+        if (ibans[0]) $f("fIban").value = spaced(ibans[0]);
+        ibanChips(ibans);
+        $f("fNameNote").textContent = t("Из справочника контрагентов");
+        hideSug(); sync();
+      }
+      function drawSug() {
+        if (!sugRows.length) { hideSug(); return; }
+        sug.innerHTML = sugRows.map((c, i) => `<button type="button" class="cp-sug-row ${i === sugAt ? "on" : ""}" role="option" data-i="${i}">
+          <b>${esc(c.name)}</b><span class="num">${c.code ? esc((String(c.code).length === 10 ? "ІПН " : "ЄДРПОУ ") + c.code) : ""}${KLBL[c.kind] ? " · " + esc(KLBL[c.kind]) : ""}${c.accounts && c.accounts[0] ? " · ··" + esc(String(c.accounts[0].iban).slice(-4)) : ""}${c.accounts && c.accounts.length > 1 ? " · " + c.accounts.length + " " + esc(pl("счёт|счёта|счетов", c.accounts.length)) : ""}</span></button>`).join("");
+        sug.classList.remove("hidden"); $f("fName").setAttribute("aria-expanded", "true");
+      }
+      sug.addEventListener("mousedown", (e) => e.preventDefault());
+      sug.onclick = (e) => { const b = e.target.closest("[data-i]"); if (b) pick(sugRows[Number(b.dataset.i)]); };
+      $f("fIbanChips").onclick = (e) => { const b = e.target.closest("[data-iban]"); if (b) { $f("fIban").value = spaced(b.dataset.iban); sync(); } };
+      $f("fName").addEventListener("input", () => {
+        $f("fNameNote").textContent = "";
+        clearTimeout(sugTimer);
+        const v = $f("fName").value.trim();
+        if (v.length < 2) { sugRows = []; hideSug(); return; }
+        sugTimer = setTimeout(async () => {
+          const my = ++sugReq;
+          try { const res = await Api.rpc("spend_recipients", { q: v }); if (my !== sugReq) return; sugRows = Array.isArray(res) ? res : []; sugAt = -1; drawSug(); }
+          catch (_) { sugRows = []; hideSug(); }
+        }, 250);
+      });
+      $f("fName").addEventListener("keydown", (e) => {
+        if (sug.classList.contains("hidden")) return;
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sugAt = (sugAt + (e.key === "ArrowDown" ? 1 : -1) + sugRows.length) % sugRows.length; drawSug(); }
+        else if (e.key === "Enter" && sugAt >= 0) { e.preventDefault(); pick(sugRows[sugAt]); }
+        else if (e.key === "Escape") { e.stopPropagation(); hideSug(); }
+      });
+      $f("fName").addEventListener("blur", () => setTimeout(hideSug, 150));
+      if (pre) { ibanChips(pre.ibans); $f("fNameNote").textContent = t("Из справочника контрагентов"); }
       $f("fName").addEventListener("change", () => {
         const p = recips.get($f("fName").value);
         if (p) { if (!$f("fCode").value && p.recipient_code) $f("fCode").value = p.recipient_code; if (!$f("fIban").value && p.recipient_iban) $f("fIban").value = String(p.recipient_iban).replace(/(.{4})/g, "$1 ").trim(); if (!$f("fItem").value && p.expense_item_id) $f("fItem").value = p.expense_item_id; sync(); }
@@ -1721,6 +1770,189 @@
     }
 
     return { render, count };
+  })();
+
+  /* ================= COUNTERPARTIES ================= */
+  // A directory that fills itself from bank statements: one card per ЄДРПОУ / ІПН, all its accounts and operations.
+  const Cps = (() => {
+    let all = [], q = "", kind = "", sort = "last", loaded = false;
+    const canEdit = () => state.role === "owner" || state.sections.includes("bank");
+    const canSpend = () => canSee(state.role, "spend");
+    const KINDS = {
+      external: ["", t("Покупатель или поставщик")], own: ["info", t("Наше предприятие")],
+      bank: ["idle", t("Банк")], budget: ["wait", t("Бюджет и налоги")], nocode: ["idle", t("Без кода")]
+    };
+    const CHIPS = [["", t("Все")], ["external", t("Покупатели и поставщики")], ["own", t("Наши предприятия")], ["budget", t("Бюджет и налоги")], ["bank", t("Банк")]];
+    const inKind = (c, k) => !k || (k === "external" ? c.kind === "external" || c.kind === "nocode" : c.kind === k);
+    const codeLabel = (code) => !code ? "" : (String(code).length === 10 ? "ІПН " : "ЄДРПОУ ") + code;
+    const ibanFull = (a) => String(a || "").replace(/(.{4})/g, "$1 ").trim();
+    const shortDate = (iso) => iso ? new Date(String(iso).slice(0, 10) + "T12:00:00Z").toLocaleDateString(L.locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "";
+    const flag = (k) => { const f = KINDS[k]; return f && k !== "external" ? `<span class="flag ${f[0]}">${esc(f[1])}</span>` : ""; };
+    const coNames = (codes) => (codes || []).map((c) => (state.companies.find((x) => x.code === c) || {}).name || c);
+    const norm = (s) => String(s || "").toLowerCase().replace(/\s/g, "");
+
+    async function load() {
+      const { data } = await Api.select("site_counterparties", [["select", "*"], ["order", "last_op.desc.nullslast"]], { range: [0, 4999] });
+      all = data || []; loaded = true;
+    }
+
+    async function render(main) {
+      main.innerHTML = `
+        <div class="page-head fade-in">
+          <div><h1 class="page-title">${t("Контрагенты")}</h1><div class="page-sub" id="cpSub">${t("Справочник сам пополняется из банковских выписок")}</div></div>
+        </div>
+        <div class="card filters cp-filters fade-in">
+          <label class="search">${I.search}<input class="input" id="cpQ" type="search" autocomplete="off" placeholder="${esc(t("Название, ЄДРПОУ, ІПН или IBAN"))}" value="${esc(q)}"></label>
+          <div class="cp-bar"><div class="chips" id="cpKinds"></div>
+            <select class="select" id="cpSort" aria-label="${esc(t("Сортировка"))}">
+              <option value="last">${t("Сначала недавние")}</option><option value="turn">${t("По обороту")}</option><option value="name">${t("По названию")}</option>
+            </select></div>
+        </div>
+        <div class="card cp-list" id="cpList"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`;
+      $("#cpSort").value = sort;
+      let tm;
+      $("#cpQ").oninput = (e) => { clearTimeout(tm); tm = setTimeout(() => { q = e.target.value; draw(); }, 150); };
+      $("#cpSort").onchange = (e) => { sort = e.target.value; draw(); };
+      $("#cpKinds").onclick = (e) => { const b = e.target.closest("[data-k]"); if (b) { kind = b.dataset.k; draw(); } };
+      $("#cpList").onclick = (e) => { const r = e.target.closest("[data-cp]"); if (r) openCard(Number(r.dataset.cp)); };
+      try { await load(); }
+      catch (_) { $("#cpList").innerHTML = `<div class="empty"><div class="big">${I.handshake}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; return; }
+      draw();
+      const m = location.hash.match(/^#\/counterparties\/(\d+)/);
+      if (m) openCard(Number(m[1]));
+    }
+
+    function draw() {
+      const box = $("#cpList"); if (!box) return;
+      $("#cpSub").textContent = t("Справочник сам пополняется из банковских выписок") + " · " + nf0.format(all.length) + " " + pl("контрагент|контрагента|контрагентов", all.length);
+      $("#cpKinds").innerHTML = CHIPS.map(([k, n]) => {
+        const c = all.filter((x) => inKind(x, k)).length;
+        return k && !c ? "" : `<button class="chip ${kind === k ? "on" : ""}" data-k="${k}">${esc(n)} <span class="chip-n">${nf0.format(c)}</span></button>`;
+      }).join("");
+      const nq = norm(q), qd = nq.replace(/^ua/, "");
+      let rows = all.filter((c) => inKind(c, kind) && (!nq
+        || norm(c.name).includes(nq) || (c.code || "").startsWith(qd)
+        || (c.names || []).some((n) => norm(n).includes(nq))
+        || (nq.length >= 4 && (c.accounts || []).some((a) => norm(a).includes(nq)))));
+      const turn = (c) => Number(c.income || 0) + Number(c.expense || 0);
+      if (sort === "turn") rows.sort((a, b) => turn(b) - turn(a));
+      else if (sort === "name") rows.sort((a, b) => String(a.name).localeCompare(String(b.name), L.locale));
+      else rows.sort((a, b) => String(b.last_op || "").localeCompare(String(a.last_op || "")));
+      if (!rows.length) {
+        box.innerHTML = `<div class="empty"><div class="big">${I.search}</div><h3>${t("Никого не нашлось")}</h3><p>${t("Попробуйте другое название или код.")}</p></div>`;
+        return;
+      }
+      const shown = rows.slice(0, 300);
+      box.innerHTML = shown.map((c) => {
+        const inc = Number(c.income || 0), exp = Number(c.expense || 0);
+        return `<button class="op cp-row" data-cp="${c.id}">
+          <div class="op-ava ${c.kind === "own" ? "in" : c.kind === "external" || c.kind === "nocode" ? "cp" : "out"}">${esc(initials(c.name))}</div>
+          <div class="op-main"><div class="op-name">${esc(c.name)}</div>
+            <div class="op-meta">${c.code ? `<span class="num">${esc(codeLabel(c.code))}</span>` : ""}${flag(c.kind)}<span>${nf0.format(c.ops || 0)} ${esc(pl("операция|операции|операций", c.ops || 0))}</span>${c.last_op ? `<span>${esc(t("последняя {d}", { d: shortDate(c.last_op) }))}</span>` : ""}</div></div>
+          <div class="cp-sums">${inc ? `<div class="op-sum num in">+${money(inc)}</div>` : ""}${exp ? `<div class="op-sum num">−${money(exp)}</div>` : ""}</div>
+        </button>`;
+      }).join("") + (rows.length > shown.length ? `<div class="list-foot hint">${esc(t("Показаны первые {n}. Уточните поиск.", { n: shown.length }))}</div>` : "");
+    }
+
+    /* ---------- card ---------- */
+    async function openCard(id) {
+      openDrawer(`<div class="d-hero"><div class="sk op-ava"></div><div class="sk sk-line"></div></div>`);
+      const c = all.find((x) => x.id === id);
+      if (!c) { closeDrawer(); return; }
+      let accs = [], ops = [], total = 0;
+      try {
+        const [a, o] = await Promise.all([
+          Api.select("counterparty_accounts", [["select", "*"], ["counterparty_id", "eq." + id], ["order", "last_op.desc.nullslast"]]),
+          Api.select("site_operations", [["select", "*"], ["counterparty_id", "eq." + id], ["order", "op_at.desc.nullslast,id.desc"]], { count: true, range: [0, 29] })
+        ]);
+        accs = a.data || []; ops = o.data || []; total = o.total || ops.length;
+      } catch (_) {
+        $("#drawerBody").innerHTML = `<div class="empty"><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`;
+        return;
+      }
+      const row = (k, v, copy) => v ? `<dl class="kv"><dt>${esc(k)}</dt><dd><span>${esc(v)}</span>${copy ? `<button class="copy" data-copy="${esc(copy === true ? v : copy)}" title="${t("Скопировать")}">${I.copy}</button>` : ""}</dd></dl>` : "";
+      const others = (c.names || []).filter((n) => n && n !== c.name);
+      const cos = coNames(c.companies);
+      $("#drawerBody").innerHTML = `
+        <div class="d-hero">
+          <div class="op-ava ${c.kind === "own" ? "in" : "cp"}">${esc(initials(c.name))}</div>
+          <h2 class="d-title cp-title">${esc(c.name)}</h2>
+          <div class="d-badges">${c.code ? `<span class="flag idle num">${esc(codeLabel(c.code))}</span>` : ""}${flag(c.kind) || `<span class="flag idle">${esc(KINDS.external[1])}</span>`}</div>
+          <div class="mini-money">
+            <div><span>${t("Получили от них")}</span><b class="num in-text">+${money(c.income)}</b></div>
+            <div><span>${t("Заплатили им")}</span><b class="num">−${money(c.expense)}</b></div>
+            <div><span>${t("Операций")}</span><b class="num">${nf0.format(c.ops || 0)}</b></div>
+          </div>
+        </div>
+        ${canSpend() && c.kind !== "bank" && c.kind !== "own" ? `<button class="btn btn-primary cp-pay" id="cpPay">${I.clipboard}${t("Новая заявка на оплату")}</button>` : ""}
+        <div class="d-section">${t("Реквизиты")}</div>
+        ${row(t("Название"), c.name, true)}
+        ${row(c.code && String(c.code).length === 10 ? "ІПН" : "ЄДРПОУ", c.code, true)}
+        ${row(t("Первая операция"), c.first_op ? longDate(c.first_op) : "")}
+        ${row(t("Последняя операция"), c.last_op ? longDate(c.last_op) : "")}
+        ${cos.length ? row(t("Работали с нами"), cos.join(", ")) : ""}
+        ${c.note ? row(t("Заметка"), c.note) : ""}
+        <div class="d-section">${t("Счета")} · ${accs.length}</div>
+        <div class="cp-accs">${accs.length ? accs.map((a) => `
+          <div class="cp-acc"><div class="cp-acc-main"><div class="num cp-iban">${esc(ibanFull(a.iban))}</div>
+            <div class="op-meta">${a.bank_name ? `<span>${esc(a.bank_name)}</span>` : ""}${a.last_op ? `<span>${esc(t("последняя {d}", { d: shortDate(a.last_op) }))}</span>` : ""}</div></div>
+            <button class="copy" data-copy="${esc(a.iban)}" title="${t("Скопировать")}">${I.copy}</button></div>`).join("") : `<div class="hint">${t("Счетов в выписках не было.")}</div>`}</div>
+        ${others.length ? `<div class="d-section">${t("Как ещё называли в выписках")}</div><div class="cp-names">${others.map((n) => `<span class="flag idle">${esc(n)}</span>`).join("")}</div>` : ""}
+        <div class="d-section">${t("Операции")} · ${nf0.format(total)}</div>
+        <div class="cp-ops" id="cpOps"></div>
+        ${canEdit() ? `<div class="d-section">${t("Изменить карточку")}</div>
+        <form class="cp-edit" id="cpEdit" novalidate>
+          <div class="form-error hidden" id="cpErr"></div>
+          <div class="field"><label for="cpName">${t("Название")}</label><input class="input" id="cpName" maxlength="200" value="${esc(c.name)}"></div>
+          <div class="field"><label for="cpKind">${t("Тип")}</label><select class="select input" id="cpKind">${Object.keys(KINDS).map((k) => `<option value="${k}" ${c.kind === k ? "selected" : ""}>${esc(KINDS[k][1])}</option>`).join("")}</select></div>
+          <div class="field"><label for="cpNote">${t("Заметка")}<span class="opt">${t("необязательно")}</span></label><textarea class="input textarea" id="cpNote" maxlength="1000" rows="2">${esc(c.note || "")}</textarea></div>
+          <button class="btn" type="submit">${t("Сохранить")}</button>
+        </form>` : ""}`;
+      drawOps(ops, total, id);
+      $$("[data-copy]", $("#drawerBody")).forEach((b) => b.onclick = () => copyText(b.dataset.copy));
+      const pay = $("#cpPay");
+      if (pay) pay.onclick = () => {
+        state.spendPrefill = { name: c.name, code: c.code || "", ibans: accs.map((a) => a.iban), counterparty_id: c.id };
+        closeDrawer();
+        location.hash = "#/spend";
+      };
+      const fm = $("#cpEdit");
+      if (fm) fm.onsubmit = async (e) => {
+        e.preventDefault();
+        const err = $("#cpErr"); err.classList.add("hidden");
+        const p = { id: c.id, name: $("#cpName").value.trim(), kind: $("#cpKind").value, note: $("#cpNote").value.trim() };
+        if (!p.name) { err.textContent = t("Укажите название."); err.classList.remove("hidden"); return; }
+        const btn = $("button[type=submit]", fm); btn.disabled = true;
+        try {
+          await Api.rpc("counterparty_save", { p });
+          Object.assign(c, { name: p.name, kind: p.kind, note: p.note || null });
+          toast(t("Сохранено")); draw(); openCard(c.id);
+        } catch (e2) {
+          err.textContent = /not_allowed/.test(String(e2.message)) ? t("Нет прав на это действие.") : t("Не получилось. Попробуйте ещё раз.");
+          err.classList.remove("hidden"); btn.disabled = false;
+        }
+      };
+    }
+
+    function drawOps(ops, total, id) {
+      const box = $("#cpOps"); if (!box) return;
+      if (!ops.length) { box.innerHTML = `<div class="hint">${t("Операций пока нет.")}</div>`; return; }
+      box.innerHTML = ops.map((o) => {
+        const inc = o.direction === "C";
+        return `<div class="cp-op"><div class="cp-op-main"><div class="cp-op-date">${esc(shortDate(o.op_date))} · ${esc(o.company || "")} ${esc(ibanTail(o.account))}</div><div class="op-purpose">${esc(o.purpose || "")}</div></div>
+          <div class="op-sum num ${inc ? "in" : ""}">${inc ? "+" : "−"}${money(o.amount)}<span class="cur">${esc(cur(o.currency))}</span></div></div>`;
+      }).join("") + (ops.length < total ? `<div class="list-foot"><button class="btn" id="cpMore">${t("Показать ещё · осталось {n}", { n: nf0.format(total - ops.length) })}</button></div>` : "");
+      const mb = $("#cpMore");
+      if (mb) mb.onclick = async () => {
+        mb.disabled = true;
+        try {
+          const { data } = await Api.select("site_operations", [["select", "*"], ["counterparty_id", "eq." + id], ["order", "op_at.desc.nullslast,id.desc"]], { range: [ops.length, ops.length + 29] });
+          drawOps(ops.concat(data || []), total, id);
+        } catch (_) { mb.disabled = false; toast(t("Не получилось. Попробуйте ещё раз.")); }
+      };
+    }
+
+    return { render, get loaded() { return loaded; } };
   })();
 
   boot();
