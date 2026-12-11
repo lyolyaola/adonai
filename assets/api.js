@@ -76,6 +76,9 @@
     return { data, total };
   }
 
+  const storageUrl = (p) => CFG.supabaseUrl + "/storage/v1/" + p;
+  const encPath = (p) => String(p).split("/").map(encodeURIComponent).join("/");
+
   window.Api = {
     get user() { return session && session.user; },
     get signedIn() { return !!session; },
@@ -113,6 +116,35 @@
     },
     select: (view, query, opts) => request(view, Object.assign({ query }, opts || {})),
     patch: async (table, query, body) => (await request(table, { method: "PATCH", query, body, prefer: "return=representation" })).data,
-    rpc: async (fn, args) => (await request("rpc/" + fn, { method: "POST", body: args || {} })).data
+    rpc: async (fn, args) => (await request("rpc/" + fn, { method: "POST", body: args || {} })).data,
+    // Private file storage (request invoices and receipts).
+    async upload(bucket, path, file) {
+      const res = await fetch(storageUrl("object/" + bucket + "/" + encPath(path)), {
+        method: "POST",
+        headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + (await token()), "Content-Type": file.type || "application/octet-stream", "x-upsert": "false" },
+        body: file
+      });
+      if (!res.ok) throw new Error("upload_failed_" + res.status);
+      return true;
+    },
+    async signedUrl(bucket, path, seconds) {
+      const res = await fetch(storageUrl("object/sign/" + bucket + "/" + encPath(path)), {
+        method: "POST",
+        headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + (await token()), "Content-Type": "application/json" },
+        body: JSON.stringify({ expiresIn: seconds || 300 })
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.signedURL) throw new Error("sign_failed_" + res.status);
+      return CFG.supabaseUrl + "/storage/v1" + d.signedURL;
+    },
+    async removeFile(bucket, path) {
+      const res = await fetch(storageUrl("object/" + bucket), {
+        method: "DELETE",
+        headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + (await token()), "Content-Type": "application/json" },
+        body: JSON.stringify({ prefixes: [path] })
+      });
+      if (!res.ok) throw new Error("remove_failed_" + res.status);
+      return true;
+    }
   };
 })();

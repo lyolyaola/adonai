@@ -94,6 +94,10 @@
     wallet: ic('<path d="M3 7a2 2 0 0 1 2-2h13v4"/><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M16 13.5h2"/>'),
     back: ic('<path d="M15 18l-6-6 6-6"/>'),
     chevron: ic('<path d="M9 18l6-6-6-6"/>'),
+    clipboard: ic('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M9 10h6M9 14h6M9 18h3"/>'),
+    plus: ic('<path d="M12 5v14M5 12h14"/>'),
+    send: ic('<path d="M21 3 10 14"/><path d="M21 3 14.5 21 10 14 3 9.5z"/>'),
+    clip: ic('<path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7"/>'),
     sparkle: ic('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17v4M17 19h4"/>')
   };
 
@@ -102,6 +106,7 @@
   const NAV = [
     { title: t("Финансы"), items: [
       { id: "bank", name: t("Банк"), icon: "bank", ready: true, perm: ["bank"] },
+      { id: "spend", name: t("Заявки на расходы"), icon: "clipboard", ready: true, perm: ["requests", "payments"] },
       { id: "cash", name: t("Касса"), icon: "cash", perm: ["cash"] }
     ]},
     { title: t("Продажи"), items: [
@@ -135,6 +140,8 @@
   // Access is given by sections (checkboxes). The database checks the same sections.
   const PERMS = [
     { id: "bank", name: t("Банк"), icon: "bank", about: t("Счета, выписки, предприятия") },
+    { id: "requests", name: t("Заявки на расходы"), icon: "clipboard", about: t("Подавать заявки на оплату и видеть свои") },
+    { id: "payments", name: t("Платежи"), icon: "wallet", about: t("Все заявки, кассы, платежи в Приват") },
     { id: "sales", name: t("Продажи"), icon: "receipt", about: t("Заказы, покупатели, выручка") },
     { id: "cash", name: t("Касса"), icon: "cash", about: t("Наличные и инкассация") },
     { id: "shops", name: t("Магазины и точки"), icon: "store", about: t("Смены и выручка точек") },
@@ -145,12 +152,12 @@
   ];
   const PERM_NAME = Object.fromEntries(PERMS.map((x) => [x.id, x.name]));
   const TEMPLATES = [
-    { name: t("Бухгалтерия"), perms: ["bank", "cash", "reports"] },
-    { name: t("Менеджер продаж"), perms: ["sales", "shops"] },
-    { name: t("Магазин / точка"), perms: ["shops", "cash"] },
-    { name: t("Кладовщик"), perms: ["stock"] },
-    { name: t("Производство"), perms: ["production", "stock"] },
-    { name: t("Водитель"), perms: ["fleet"] },
+    { name: t("Бухгалтерия"), perms: ["bank", "cash", "reports", "requests", "payments"] },
+    { name: t("Менеджер продаж"), perms: ["sales", "shops", "requests"] },
+    { name: t("Магазин / точка"), perms: ["shops", "cash", "requests"] },
+    { name: t("Кладовщик"), perms: ["stock", "requests"] },
+    { name: t("Производство"), perms: ["production", "stock", "requests"] },
+    { name: t("Водитель"), perms: ["fleet", "requests"] },
     { name: t("Управляющий"), perms: PERMS.map((x) => x.id) }
   ];
   const permList = (arr) => (arr || []).filter((x) => PERM_NAME[x]).map((x) => PERM_NAME[x]);
@@ -443,7 +450,7 @@
       const items = g.items.filter((it) => canSee(state.role, it.id));
       if (!items.length) return "";
       return `<div class="nav-group"><div class="nav-title">${esc(g.title)}</div>${items.map((it) => `
-        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.ready ? (it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : "") : `<span class="soon">${t("скоро")}</span>`}</a>${it.id === "bank" ? '<div class="nav-sub hidden" data-bank-sub></div>' : ""}`).join("")}</div>`;
+        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.ready ? (it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : "") : `<span class="soon">${t("скоро")}</span>`}</a>${it.id === "bank" ? '<div class="nav-sub hidden" data-bank-sub></div>' : ""}`).join("")}</div>`;
     }).join("");
     root.innerHTML = `
       <div class="app">
@@ -476,6 +483,7 @@
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeDrawer(); closeMenu(); } });
     state.companiesReady = loadCompanies();
     if (state.role === "owner") Users.count();
+    if (state.role === "owner" || state.sections.includes("payments")) Spend.count();
   }
   async function onShellClick(e) {
     const a = e.target.closest("[data-act]");
@@ -590,6 +598,7 @@
     if (id === "bank") return Bank.render(main);
     if (id === "companies") return Companies.render(main);
     if (id === "users") return Users.render(main);
+    if (id === "spend") return Spend.render(main);
     renderSoon(main, allSections.find((s) => s.id === id));
   }
 
@@ -1234,6 +1243,483 @@
         try { await load(); draw(); } catch (_) { /* next tick */ }
       }, 60000);
     }
+    return { render, count };
+  })();
+
+  /* ================= SPEND REQUESTS (заявки на расходы) ================= */
+  const Spend = (() => {
+    let src = null, list = [], over = [], tab = "", busy = false, touched = 0;
+    const canPay = () => state.role === "owner" || state.sections.includes("payments");
+    const isOwner = () => state.role === "owner";
+    const myId = () => Api.user && Api.user.id;
+    const ST = {
+      draft: ["idle", t("Черновик")], pending: ["wait", t("На согласовании")], approved: ["info", t("Одобрена")],
+      sent: ["info", t("Создан в Привате")], paid: ["ok", t("Оплачена")], rejected: ["bad", t("Отклонена")], cancelled: ["idle", t("Отменена")]
+    };
+    const TABS_PAY = [["pending", t("На согласовании")], ["topay", t("К оплате")], ["paid", t("Оплачены")], ["draft", t("Черновики")], ["closed", t("Отклонены и отменены")], ["all", t("Все")]];
+    const TABS_MY = [["active", t("В работе")], ["paid", t("Оплачены")], ["closed", t("Отклонены и отменены")], ["all", t("Все")]];
+    const inTab = (r, k) => k === "all" ? true
+      : k === "topay" ? r.status === "approved" || r.status === "sent"
+      : k === "closed" ? r.status === "rejected" || r.status === "cancelled"
+      : k === "active" ? ["draft", "pending", "approved", "sent"].includes(r.status)
+      : r.status === k;
+    const shortDate = (iso) => iso ? new Date(String(iso).slice(0, 10) + "T12:00:00Z").toLocaleDateString(L.locale, { day: "numeric", month: "short", timeZone: "UTC" }) : "";
+    const when = (ts) => ts ? new Date(ts).toLocaleString(L.locale, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: KYIV }) : "";
+    const itemName = (id) => { const it = src && src.items.find((x) => x.id === id); return it ? (it[L.lang] || it.ru) : ""; };
+    const accOf = (a) => src && src.accounts.find((x) => x.account === a);
+    const deskOf = (id) => src && src.cash.find((x) => x.id === id);
+    const coName = (id) => { const c = src && src.companies.find((x) => x.id === id); return c ? c.name : ""; };
+    const tail = (a) => "··" + String(a || "").slice(-4);
+    const sourceLabel = (r) => r.source_kind === "cash"
+      ? t("Касса") + " · " + ((deskOf(r.cash_desk_id) || {}).name || "")
+      : [coName(r.company_id), tail(r.source_account)].filter(Boolean).join(" · ");
+    const overOf = (r) => over.find((s) => r.source_kind === "cash" ? s.kind === "cash" && s.id === r.cash_desk_id : s.kind === "bank" && s.id === r.source_account);
+    const ibanOk = (v) => {
+      if (!/^UA\d{27}$/.test(v)) return false;
+      const s = (v.slice(4) + v.slice(0, 4)).replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));
+      let m = 0; for (const ch of s) m = (m * 10 + Number(ch)) % 97;
+      return m === 1;
+    };
+    const ERR = {
+      bad_iban: t("Проверьте IBAN получателя: UA и 27 цифр. Похоже, в номере ошибка."),
+      bad_code: t("Код ЄДРПОУ — 8 цифр, ІПН — 10 цифр."),
+      bad_amount: t("Укажите сумму больше нуля."),
+      bad_recipient: t("Укажите получателя."),
+      bad_purpose: t("Назначение платежа: от 5 до 420 символов."),
+      bad_item: t("Выберите статью расходов."),
+      bad_source: t("Выберите, откуда платить."),
+      not_editable: t("Эту заявку уже нельзя изменить."),
+      not_allowed: t("Нет прав на это действие."),
+      owner_only: t("Одобряет только владелец."),
+      wrong_status: t("Заявка уже в другом статусе. Обновите страницу."),
+      missing_details: t("Для банка нужны IBAN, код и назначение платежа.")
+    };
+    const errText = (e) => { const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
+    const BANK_ERR = (code) => /HTTP_403/.test(code) ? t("Банк не разрешил создать платёж. В Приват24 для бизнеса у токена этого предприятия нужно включить сервис платежей (Інтеграція → Автоклієнт → настройки → Обмеження по сервісам).")
+      : /HTTP_401|NO_TOKEN/.test(code) ? t("Банк не принял токен предприятия. Проверьте токен в Supabase.")
+      : /NETWORK/.test(code) ? t("Банк не ответил. Попробуйте ещё раз через минуту.")
+      : /PMTMDL016|PMTMDL116/.test(code) ? t("Такой платёж в банке уже есть. Проверьте Приват24.")
+      : t("Банк вернул ошибку: {code}", { code });
+
+    async function loadAll() {
+      const jobs = [Api.rpc("spend_sources"), Api.select("spend_requests", [["select", "*"], ["order", "created_at.desc"], ["limit", "500"]])];
+      if (canPay()) jobs.push(Api.rpc("spend_overview"));
+      const [s, l, o] = await Promise.all(jobs);
+      src = s; list = (l && l.data) || []; over = o || [];
+      badge();
+    }
+    function badge() {
+      const n = isOwner() ? list.filter((r) => r.status === "pending").length : canPay() ? list.filter((r) => r.status === "approved").length : 0;
+      $$("[data-spend-badge]").forEach((b) => { b.textContent = n; b.classList.toggle("hidden", !n); });
+    }
+    async function count() {
+      try {
+        const st = isOwner() ? "pending" : "approved";
+        const { total } = await Api.select("spend_requests", [["select", "id"], ["status", "eq." + st]], { count: true, range: [0, 0] });
+        $$("[data-spend-badge]").forEach((b) => { b.textContent = total || 0; b.classList.toggle("hidden", !total); });
+      } catch (_) { /* badge stays hidden */ }
+    }
+
+    /* ---------- page ---------- */
+    async function render(main) {
+      const pay = canPay();
+      main.innerHTML = `
+        <div class="page-head fade-in">
+          <div><h1 class="page-title">${t("Заявки на расходы")}</h1><div class="page-sub">${pay ? t("Сколько денег, сколько заявок и что можно оплатить") : t("Ваши заявки на оплату")}</div></div>
+          <div class="head-btns">${pay ? `<button class="btn" id="desksBtn">${I.cash}${t("Кассы")}</button>` : ""}<button class="btn btn-primary btn-auto" id="newReq">${I.plus}${t("Новая заявка")}</button></div>
+        </div>
+        ${pay ? `<section class="section" id="money"><div class="card totals-bar"><div class="sk sk-line"></div></div></section>` : ""}
+        <section class="section">
+          <div class="section-head"><h2 class="section-title">${t("Заявки")}</h2></div>
+          <div class="seg r-tabs fade-in" id="rTabs" role="tablist"></div>
+          <div class="r-list stagger" id="rList"><div class="card sk sk-line"></div><div class="card sk sk-line"></div></div>
+        </section>`;
+      $("#newReq").onclick = () => openForm(null);
+      if (pay) $("#desksBtn").onclick = openDesks;
+      $("#rTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; drawList(); } };
+      $("#rList").onclick = (e) => { const c = e.target.closest("[data-rq]"); if (c) openDetail(Number(c.dataset.rq)); };
+      try { await loadAll(); }
+      catch (_) { $("#rList").innerHTML = `<div class="card empty"><div class="big">${I.clipboard}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; return; }
+      if (!tab) tab = pay ? (list.some((r) => r.status === "pending") ? "pending" : "topay") : "active";
+      drawMoney(); drawList();
+      const m = location.hash.match(/^#\/spend\/(\d+)/);
+      if (m) openDetail(Number(m[1]));
+      pageTimer = setInterval(async () => {
+        if (state.route !== "spend" || Date.now() - touched < 90000 || $("#drawer").classList.contains("show")) return;
+        try { await loadAll(); drawMoney(); drawList(); } catch (_) { /* next tick */ }
+      }, 60000);
+    }
+    async function refresh() { try { await loadAll(); drawMoney(); drawList(); } catch (_) { /* keep what is shown */ } }
+
+    // Money by source: balance, waiting for approval, approved but not paid, free.
+    function drawMoney() {
+      const box = $("#money"); if (!box) return;
+      const sum = (arr, k) => arr.reduce((a, s) => a + Number(s[k] || 0), 0);
+      const byCur = {};
+      over.forEach((s) => { (byCur[s.currency] = byCur[s.currency] || []).push(s); });
+      const curs = Object.keys(byCur).sort((a, b) => (a === "UAH" ? -1 : b === "UAH" ? 1 : a.localeCompare(b)));
+      const tot = curs.map((c) => {
+        const a = byCur[c];
+        return `<div class="mt-row"><span class="mt-cur">${esc(c)}</span>
+          <div class="mt-cell"><span>${t("Деньги")}</span><b class="num">${money(sum(a, "balance"))}<i>${esc(cur(c))}</i></b></div>
+          <div class="mt-cell"><span>${t("На согласовании")}</span><b class="num">${money(sum(a, "pending"))}<i>${esc(cur(c))}</i></b></div>
+          <div class="mt-cell"><span>${t("Одобрено к оплате")}</span><b class="num">${money(sum(a, "approved"))}<i>${esc(cur(c))}</i></b></div>
+          <div class="mt-cell mt-free"><span>${t("Свободно")}</span><b class="num">${money(sum(a, "free"))}<i>${esc(cur(c))}</i></b></div></div>`;
+      }).join("") || `<div class="mt-row"><div class="mt-cell"><span>${t("Деньги")}</span><b class="num">${money(0)}<i>₴</i></b></div></div>`;
+      const shown = over.filter((s) => s.kind === "cash" || Number(s.balance) !== 0 || Number(s.pending) || Number(s.approved));
+      const nHidden = over.length - shown.length;
+      const groups = new Map();
+      shown.forEach((s) => { const k = s.company || t("Без предприятия"); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s); });
+      const card = (s) => {
+        const bal = Number(s.balance || 0), pend = Number(s.pending || 0), appr = Number(s.approved || 0), free = Number(s.free || 0);
+        const base = Math.max(bal, appr + pend, 1);
+        const pa = Math.min(100, appr / base * 100), pp = Math.min(100 - pa, pend / base * 100);
+        const overflow = appr + pend > bal;
+        const acc = s.kind === "bank" ? accOf(s.id) : null;
+        return `<div class="card src ${overflow ? "src-over" : ""}">
+          <div class="src-top"><div class="acc-ico">${s.kind === "cash" ? I.cash : I.bank}</div>
+            <div class="src-id"><div class="acc2-kind">${s.kind === "cash" ? t("Касса") : t("Счёт") + " " + esc(tail(s.id))}</div><div class="acc2-name">${esc(s.name || (acc && acc.name) || "")}</div></div>
+            ${s.kind === "cash" ? `<button type="button" class="link-btn" data-desk="${esc(s.id)}">${t("Остаток")}</button>` : ""}</div>
+          <div class="src-bal num">${money(bal)}<span class="cur">${esc(cur(s.currency))}</span></div>
+          <div class="src-bar" title="${esc(t("Одобрено и на согласовании от остатка"))}"><i class="b-appr" style="width:${pa.toFixed(1)}%"></i><i class="b-pend" style="width:${pp.toFixed(1)}%"></i></div>
+          <div class="src-rows">
+            <div><span><i class="dot-pend"></i>${t("На согласовании")}${s.pending_n ? ` · ${s.pending_n}` : ""}</span><b class="num">${money(pend)}</b></div>
+            <div><span><i class="dot-appr"></i>${t("Одобрено к оплате")}${s.approved_n ? ` · ${s.approved_n}` : ""}</span><b class="num">${money(appr)}</b></div>
+            <div class="src-free ${free < 0 ? "neg" : ""}"><span>${t("Свободно")}</span><b class="num">${money(free)}</b></div>
+          </div>
+          ${overflow ? `<div class="flag bad">${t("Заявок больше, чем денег")}</div>` : ""}
+          ${s.kind === "cash" ? `<div class="src-foot">${esc(t("Пересчитано {when}", { when: when(s.balance_at) }))}</div>` : ""}
+        </div>`;
+      };
+      let html = `<div class="card money-tot fade-in"><div class="tb-label">${I.wallet} ${t("Деньги и заявки")}</div>${tot}</div>`;
+      groups.forEach((arr, name) => {
+        html += `<div class="acc-group"><div class="group-head"><div class="acc-ico">${I.building}</div><div><div class="group-name">${esc(name)}</div></div></div>
+          <div class="accounts2">${arr.map(card).join("")}</div></div>`;
+      });
+      if (!over.some((s) => s.kind === "cash")) html += `<button type="button" class="card all-acc add-desk" id="addDesk"><div class="acc-ico">${I.cash}</div><div><b>${t("Добавить кассу")}</b><span>${t("Наличные тоже можно учитывать: введите остаток, и заявки из кассы будут его уменьшать.")}</span></div><span class="acc2-go">${I.plus}</span></button>`;
+      if (nHidden) html += `<div class="faint small-note">${esc(t("Счета без денег и без заявок скрыты: {n}", { n: nHidden }))}</div>`;
+      box.innerHTML = html;
+      $$("[data-desk]", box).forEach((b) => b.onclick = () => openDesks(b.dataset.desk));
+      const ad = $("#addDesk"); if (ad) ad.onclick = () => openDesks("new");
+    }
+
+    function row(r) {
+      const st = ST[r.status] || ["idle", r.status];
+      const late = r.pay_by && r.pay_by < isoToday() && !["paid", "cancelled", "rejected"].includes(r.status);
+      return `<button type="button" class="card rq" data-rq="${r.id}">
+        <div class="op-ava out">${esc(initials(r.recipient_name))}</div>
+        <div class="rq-main">
+          <div class="rq-top"><b class="rq-name">${esc(r.recipient_name)}</b><span class="rq-sum num">${money(r.amount)}<span class="cur">${esc(cur(r.currency))}</span></span></div>
+          <div class="rq-purpose">${esc(r.purpose)}</div>
+          <div class="rq-meta"><span class="status ${st[0]}">${esc(st[1])}</span>
+            ${r.urgent ? `<span class="flag bad">${t("Срочно")}</span>` : ""}
+            ${r.pay_by ? `<span class="flag ${late ? "bad" : "idle"}">${esc(t("до {date}", { date: shortDate(r.pay_by) }))}</span>` : ""}
+            <span class="faint">№${r.id} · ${esc(sourceLabel(r))}${itemName(r.expense_item_id) ? " · " + esc(itemName(r.expense_item_id)) : ""}${canPay() && r.created_by_name ? " · " + esc(r.created_by_name) : ""}</span>
+            ${r.file_path ? `<span class="faint">${I.clip}</span>` : ""}</div>
+        </div>
+      </button>`;
+    }
+    function drawList() {
+      const tabs = canPay() ? TABS_PAY : TABS_MY;
+      if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
+      const counts = Object.fromEntries(tabs.map(([k]) => [k, list.filter((r) => inTab(r, k)).length]));
+      $("#rTabs").innerHTML = tabs.map(([k, n]) => `<button type="button" data-tab="${k}" class="${k === tab ? "on" : ""}">${n}${counts[k] && k !== "all" ? ` <span class="u-cnt">${counts[k]}</span>` : ""}</button>`).join("");
+      const shown = list.filter((r) => inTab(r, tab));
+      const sums = {};
+      shown.forEach((r) => { sums[r.currency] = (sums[r.currency] || 0) + Number(r.amount || 0); });
+      const head = shown.length ? `<div class="r-sum faint">${shown.length} · ${Object.keys(sums).map((c) => `<b class="num">${money(sums[c])} ${esc(cur(c))}</b>`).join(" · ")}</div>` : "";
+      $("#rList").innerHTML = head + (shown.map(row).join("") || `<div class="card empty"><div class="big">${I.clipboard}</div><h3>${t("Здесь пусто")}</h3><p>${tab === "pending" || tab === "active" ? t("Нажмите «Новая заявка», чтобы попросить оплату.") : t("Заявок с таким статусом нет.")}</p></div>`);
+    }
+
+    /* ---------- detail ---------- */
+    const ACT = { created: t("Создал(а) черновик"), submitted: t("Отправил(а) на согласование"), edited: t("Изменил(а)"), approved: t("Одобрил(а)"),
+      rejected: t("Отклонил(а)"), cancelled: t("Отменил(а)"), paid: t("Отметил(а) оплату"), sent: t("Создал(а) платёж в Привате"),
+      bank_error: t("Банк не принял платёж"), matched: t("Оплата найдена в выписке"), file_added: t("Приложил(а) файл"), file_removed: t("Убрал(а) файл") };
+    async function openDetail(id) {
+      touched = Date.now();
+      let r = list.find((x) => x.id === id);
+      if (!r) {
+        try { const { data } = await Api.select("spend_requests", [["select", "*"], ["id", "eq." + id]]); r = data && data[0]; } catch (_) { r = null; }
+        if (!r) { toast(t("Заявка не найдена")); return; }
+      }
+      const st = ST[r.status] || ["idle", r.status];
+      const mine = r.created_by === myId();
+      const pay = canPay();
+      const kv = (k, v, copy) => v ? `<dl class="kv"><dt>${esc(k)}</dt><dd><span>${esc(v)}</span>${copy ? `<button class="copy" data-copy="${esc(copy === true ? v : copy)}" title="${t("Скопировать")}">${I.copy}</button>` : ""}</dd></dl>` : "";
+      const acc = r.source_kind === "bank" ? accOf(r.source_account) : null;
+      const s = pay ? overOf(r) : null;
+      const editable = ["draft", "pending", "rejected"].includes(r.status) && (mine || pay);
+      const cancellable = (pay && ["draft", "pending", "approved", "rejected", "sent"].includes(r.status)) || (mine && ["draft", "pending", "rejected"].includes(r.status));
+      const btn = [];
+      if (r.status === "pending" && isOwner()) btn.push(`<button class="btn btn-primary" data-do="approve">${I.check}${t("Одобрить")}</button>`, `<button class="btn" data-do="reject">${t("Отклонить")}</button>`);
+      if (r.status === "draft" && (mine || pay)) btn.push(`<button class="btn btn-primary" data-do="submit">${I.send}${t("Отправить на согласование")}</button>`);
+      if (r.status === "approved" && pay && r.source_kind === "bank") btn.push(`<button class="btn btn-primary" data-do="bank">${I.bank}${t("Создать платёж в Привате")}</button>`, `<button class="btn" data-do="paid">${t("Уже оплачено")}</button>`);
+      if (r.status === "approved" && pay && r.source_kind === "cash") btn.push(`<button class="btn btn-primary" data-do="paid">${I.cash}${t("Выдано наличными")}</button>`);
+      if (r.status === "sent" && pay) btn.push(`<button class="btn" data-do="paid">${t("Отметить оплаченной")}</button>`);
+      if (editable) btn.push(`<button class="btn" data-do="edit">${t("Изменить")}</button>`);
+      if (cancellable) btn.push(`<button class="btn btn-danger" data-do="cancel">${t("Отменить заявку")}</button>`);
+      const warnOver = s && ((r.status === "pending" && Number(r.amount) > Number(s.free)) || (["approved", "sent"].includes(r.status) && Number(s.free) < 0));
+      openDrawer(`
+        <div class="d-hero">
+          <div class="op-ava out">${esc(initials(r.recipient_name))}</div>
+          <div class="d-amount num">${money(r.amount)} ${esc(cur(r.currency))}</div>
+          <div class="d-sub">${esc(r.recipient_name)}</div>
+          <div class="d-badges"><span class="status ${st[0]}">${esc(st[1])}</span>${r.urgent ? `<span class="flag bad">${t("Срочно")}</span>` : ""}<span class="faint">№${r.id}</span></div>
+          <div class="d-purpose">${esc(r.purpose)}</div>
+        </div>
+        ${r.status === "rejected" && r.decision_note ? `<div class="hint hint-bad">${esc(t("Причина отказа: {why}", { why: r.decision_note }))}</div>` : ""}
+        ${r.bank_error && r.status === "approved" ? `<div class="hint hint-bad">${I.bank} ${esc(BANK_ERR(r.bank_error))}</div>` : ""}
+        ${r.status === "sent" ? `<div class="hint">${I.bank} ${t("Платёж создан в Приват24 для бизнеса и ждёт подписи. Подпишите и отправьте его там. Когда деньги уйдут, заявка сама станет «Оплачена».")}</div>` : ""}
+        ${warnOver ? `<div class="hint hint-warn">${esc(r.status === "pending" ? t("На источнике свободно {free} {cur}, это меньше суммы заявки.", { free: money(s.free), cur: cur(s.currency) }) : t("Одобренных заявок на этом источнике больше, чем денег: не хватает {sum} {cur}.", { sum: money(-Number(s.free)), cur: cur(s.currency) }))}</div>` : ""}
+        ${s ? `<div class="d-section">${t("Деньги на источнике")}</div>
+          <div class="mini-money"><div><span>${t("Деньги")}</span><b class="num">${money(s.balance)}</b></div><div><span>${t("Одобрено к оплате")}</span><b class="num">${money(s.approved)}</b></div><div><span>${t("Свободно")}</span><b class="num ${Number(s.free) < 0 ? "out-text" : ""}">${money(s.free)}</b></div></div>` : ""}
+        <div class="d-section">${t("Получатель")}</div>
+        ${kv(t("Название"), r.recipient_name, true)}
+        ${kv(t("Код ЕДРПОУ / ИНН"), r.recipient_code, true)}
+        ${kv(t("IBAN"), r.recipient_iban ? String(r.recipient_iban).replace(/(.{4})/g, "$1 ").trim() : "", r.recipient_iban)}
+        <div class="d-section">${t("Откуда платим")}</div>
+        ${kv(t("Предприятие"), coName(r.company_id))}
+        ${r.source_kind === "cash" ? kv(t("Касса"), (deskOf(r.cash_desk_id) || {}).name || "") : kv(t("Счёт"), (acc ? acc.name + " · " : "") + String(r.source_account || "").replace(/(.{4})/g, "$1 ").trim(), r.source_account)}
+        <div class="d-section">${t("О заявке")}</div>
+        ${kv(t("Статья расходов"), itemName(r.expense_item_id))}
+        ${kv(t("Оплатить до"), r.pay_by ? longDate(r.pay_by) : "")}
+        ${kv(t("Подал(а)"), r.created_by_name)}
+        ${kv(t("Создана"), when(r.created_at))}
+        ${kv(t("Комментарий"), r.note)}
+        ${kv(t("Решение"), r.decided_by_name ? (r.decided_by_name + " · " + when(r.decided_at)) : "")}
+        ${r.status !== "rejected" ? kv(t("Комментарий к решению"), r.decision_note) : ""}
+        ${r.bank_payment_ref ? kv(t("Платёж в Привате"), r.bank_document_number + " · " + when(r.bank_sent_at)) : ""}
+        ${r.status === "paid" ? kv(t("Оплачена"), when(r.paid_at) + " · " + (r.paid_tx_id ? t("найдено в выписке") : (r.paid_by_name || ""))) : ""}
+        ${kv(t("Отметка об оплате"), r.paid_note)}
+        <div class="d-section">${t("Счёт или чек")}</div>
+        <div class="file-row" id="fileRow">${r.file_path ? `<button class="btn" data-do="file">${I.clip}<span class="ellip">${esc(r.file_name || t("Файл"))}</span></button>` : `<span class="muted">${t("Файл не приложен")}</span>`}
+          ${editable || (pay && !["paid", "cancelled"].includes(r.status)) ? `<label class="link-btn file-pick">${I.plus}${r.file_path ? t("Заменить") : t("Приложить")}<input type="file" id="fileIn" accept="application/pdf,image/*" hidden></label>` : ""}</div>
+        <div class="d-section">${t("История")}</div>
+        <div class="timeline" id="tl"><div class="sk sk-line"></div></div>
+        ${btn.length ? `<div class="d-actions">${btn.join("")}</div>` : ""}`);
+      const body = $("#drawerBody");
+      $$("[data-copy]", body).forEach((b) => b.onclick = () => copyText(b.dataset.copy));
+      $$("[data-do]", body).forEach((b) => b.onclick = () => act(r, b.dataset.do, b));
+      const fi = $("#fileIn"); if (fi) fi.onchange = () => attach(r, fi.files[0]);
+      try {
+        const { data } = await Api.select("spend_request_events", [["select", "at,by_name,action,note"], ["request_id", "eq." + r.id], ["order", "at.asc"]]);
+        const tl = $("#tl"); if (!tl) return;
+        tl.innerHTML = (data || []).map((e) => `<div class="tl-row"><i></i><div><b>${esc(ACT[e.action] || e.action)}</b><span>${esc([e.by_name || (e.action === "matched" ? t("Автоматически") : ""), when(e.at)].filter(Boolean).join(" · "))}</span>${e.note && !["sent", "matched", "bank_error"].includes(e.action) ? `<em>${esc(e.note)}</em>` : ""}</div></div>`).join("") || `<span class="muted">—</span>`;
+      } catch (_) { const tl = $("#tl"); if (tl) tl.innerHTML = ""; }
+    }
+
+    const payload = (r, extra) => Object.assign({ id: r.id, source_kind: r.source_kind, source_account: r.source_account, cash_desk_id: r.cash_desk_id,
+      amount: r.amount, recipient_name: r.recipient_name, recipient_code: r.recipient_code, recipient_iban: r.recipient_iban, purpose: r.purpose,
+      expense_item_id: r.expense_item_id, pay_by: r.pay_by, urgent: r.urgent, note: r.note }, extra || {});
+    async function act(r, what, b) {
+      touched = Date.now();
+      if (busy) return;
+      if (what === "edit") return openForm(r);
+      if (what === "file") return openFile(r);
+      let call = null, done = "";
+      if (what === "approve") { call = () => Api.rpc("spend_decide", { p_id: r.id, p_approve: true, p_note: null }); done = t("Заявка одобрена"); }
+      if (what === "reject") {
+        const why = prompt(t("Почему отклоняете? Автор увидит этот ответ."), "");
+        if (why === null) return;
+        call = () => Api.rpc("spend_decide", { p_id: r.id, p_approve: false, p_note: why }); done = t("Заявка отклонена");
+      }
+      if (what === "submit") { call = () => Api.rpc("spend_save", { p: payload(r, { submit: true }) }); done = t("Отправлено на согласование"); }
+      if (what === "cancel") {
+        const why = prompt(r.status === "sent" ? t("Отменить заявку? Если платёж уже создан в Приват24, удалите его там.") + "\n" + t("Причина (необязательно):") : t("Отменить заявку? Причина (необязательно):"), "");
+        if (why === null) return;
+        call = () => Api.rpc("spend_cancel", { p_id: r.id, p_note: why }); done = t("Заявка отменена");
+      }
+      if (what === "paid") {
+        const note = prompt(r.source_kind === "cash" ? t("Кому и когда выдали? (необязательно)") : t("Отметить оплаченной без выписки? Можно добавить пояснение."), "");
+        if (note === null) return;
+        call = () => Api.rpc("spend_mark_paid", { p_id: r.id, p_note: note }); done = t("Отмечено: оплачена");
+      }
+      if (what === "bank") {
+        const acc = accOf(r.source_account);
+        const msg = t("Создать платёж в Приват24 для бизнеса?") + "\n\n" + money(r.amount) + " " + cur(r.currency) + " → " + r.recipient_name + "\n" + t("Со счёта: {acc}", { acc: (acc ? acc.name + " " : "") + tail(r.source_account) }) + "\n\n" + t("Платёж появится в Приват24 неподписанным. Деньги уйдут только после подписи ключом там.");
+        if (!confirm(msg)) return;
+        busy = true; b.disabled = true; b.innerHTML = I.bank + t("Отправляем в банк…");
+        try {
+          const res = await Api.rpc("spend_send_to_bank", { p_id: r.id });
+          busy = false;
+          await refresh();
+          if (res && res.ok) toast(t("Платёж создан в Приват24. Подпишите его там."));
+          else toast(BANK_ERR((res && res.error) || ""));
+          openDetail(r.id);
+        } catch (e) { busy = false; toast(errText(e)); b.disabled = false; b.innerHTML = I.bank + t("Создать платёж в Привате"); }
+        return;
+      }
+      if (!call) return;
+      busy = true; b.disabled = true;
+      try { await call(); busy = false; await refresh(); toast(done); openDetail(r.id); }
+      catch (e) { busy = false; b.disabled = false; toast(errText(e)); }
+    }
+    async function openFile(r) {
+      try { const url = await Api.signedUrl("spend-files", r.file_path); window.open(url, "_blank", "noopener"); }
+      catch (_) { toast(t("Не получилось открыть файл.")); }
+    }
+    async function attach(r, file, quiet) {
+      if (!file) return;
+      if (file.size > 10 * 1024 * 1024) { toast(t("Файл больше 10 МБ. Сожмите фото или PDF.")); return; }
+      const ext = (String(file.name).split(".").pop() || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5) || (file.type === "application/pdf" ? "pdf" : "jpg");
+      const path = r.id + "/" + (crypto.randomUUID ? crypto.randomUUID() : ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, (c) => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16))) + "." + ext;
+      if (!quiet) toast(t("Загружаем файл…"));
+      try {
+        await Api.upload("spend-files", path, file);
+        const old = r.file_path;
+        await Api.rpc("spend_set_file", { p_id: r.id, p_path: path, p_name: file.name });
+        if (old) Api.removeFile("spend-files", old).catch(() => {});
+        if (quiet) return;
+        await refresh(); toast(t("Файл приложен")); openDetail(r.id);
+      } catch (_) { toast(t("Не получилось загрузить файл. Подойдут PDF и фото до 10 МБ.")); }
+    }
+
+    /* ---------- form ---------- */
+    function openForm(r) {
+      touched = Date.now();
+      if (!src) return;
+      const pay = canPay();
+      const kind0 = r ? r.source_kind : "bank";
+      const accOpts = src.companies.map((c) => {
+        const accs = src.accounts.filter((a) => a.company_id === c.id);
+        if (!accs.length) return "";
+        return `<optgroup label="${esc(c.name)}">${accs.map((a) => `<option value="${esc(a.account)}" ${r && r.source_account === a.account ? "selected" : ""}>${esc(a.name)} ${esc(tail(a.account))} · ${esc(a.currency || "UAH")}${a.balance != null ? " · " + money(a.balance) : ""}</option>`).join("")}</optgroup>`;
+      }).join("");
+      const deskOpts = src.cash.map((d) => `<option value="${esc(d.id)}" ${r && r.cash_desk_id === d.id ? "selected" : ""}>${esc(d.name)}${d.company_id ? " · " + esc(coName(d.company_id)) : ""} · ${esc(d.currency)}</option>`).join("");
+      const itemOpts = `<option value="">${t("Выберите")}</option>` + src.items.map((i) => `<option value="${i.id}" ${r && r.expense_item_id === i.id ? "selected" : ""}>${esc(i[L.lang] || i.ru)}</option>`).join("");
+      const recips = new Map();
+      list.forEach((x) => { if (x.recipient_name && !recips.has(x.recipient_name)) recips.set(x.recipient_name, x); });
+      openDrawer(`
+        <form class="rq-form" id="rqForm" novalidate>
+          <h2 class="d-title">${r ? t("Заявка №{n}", { n: r.id }) : t("Новая заявка")}</h2>
+          <div class="form-error hidden" id="fErr"></div>
+          <div class="field"><label>${t("Откуда платим")}</label>
+            <div class="seg seg-wide" id="fKind"><button type="button" data-k="bank" class="${kind0 === "bank" ? "on" : ""}">${I.bank}${t("Банк")}</button><button type="button" data-k="cash" class="${kind0 === "cash" ? "on" : ""}">${I.cash}${t("Касса")}</button></div></div>
+          <div class="field" data-for="bank"><label for="fAcc">${t("Счёт предприятия")}</label><select class="select input" id="fAcc">${accOpts}</select></div>
+          <div class="field" data-for="cash"><label for="fDesk">${t("Касса")}</label>${deskOpts ? `<select class="select input" id="fDesk">${deskOpts}</select>` : `<div class="hint">${t("Касс пока нет.")} ${pay ? t("Добавьте кассу кнопкой «Кассы» вверху страницы.") : t("Попросите бухгалтера добавить кассу.")}</div>`}</div>
+          <div class="field"><label for="fAmount">${t("Сумма")}</label>
+            <div class="amount-wrap"><input class="input num" id="fAmount" inputmode="decimal" autocomplete="off" placeholder="0${esc(L.decimal)}00" value="${r ? esc(String(r.amount).replace(".", L.decimal)) : ""}"><span class="amount-cur" id="fCur">₴</span></div>
+            <div class="field-note" id="fFree"></div></div>
+          <div class="field"><label for="fName" id="fNameLbl">${t("Получатель")}</label><input class="input" id="fName" list="fRecips" maxlength="140" autocomplete="off" value="${r ? esc(r.recipient_name) : ""}">
+            <datalist id="fRecips">${[...recips.keys()].map((n) => `<option value="${esc(n)}">`).join("")}</datalist></div>
+          <div class="field" data-req="bank"><label for="fCode">${t("Код ЄДРПОУ / ІПН получателя")}<span class="opt" data-opt>${t("необязательно")}</span></label><input class="input num" id="fCode" inputmode="numeric" maxlength="10" autocomplete="off" value="${r && r.recipient_code ? esc(r.recipient_code) : ""}"></div>
+          <div class="field" data-req="bank"><label for="fIban">${t("IBAN получателя")}<span class="opt" data-opt>${t("необязательно")}</span></label><input class="input num" id="fIban" autocomplete="off" spellcheck="false" placeholder="UA00 0000 0000 0000 0000 0000 0000 0" value="${r && r.recipient_iban ? esc(String(r.recipient_iban).replace(/(.{4})/g, "$1 ").trim()) : ""}"><div class="field-note" id="fIbanNote"></div></div>
+          <div class="field"><label for="fItem">${t("Статья расходов")}</label><select class="select input" id="fItem">${itemOpts}</select></div>
+          <div class="field"><label for="fPurpose">${t("Назначение платежа")}</label><textarea class="input textarea" id="fPurpose" maxlength="420" rows="3" placeholder="${esc(t("Например: Оплата за товар згідно рахунку № 125 від 10.12.2026, у т.ч. ПДВ"))}">${r ? esc(r.purpose) : ""}</textarea>
+            <div class="field-note"><span id="fPurposeNote">${t("Так его увидят банк и получатель.")}</span><span class="cnt" id="fPurposeCnt"></span></div></div>
+          <div class="field two">
+            <div><label for="fPayBy">${t("Оплатить до")}<span class="opt">${t("необязательно")}</span></label><input class="input date" type="date" id="fPayBy" value="${r && r.pay_by ? esc(r.pay_by) : ""}"></div>
+            <div class="urgent-cell"><button type="button" class="tgl ${r && r.urgent ? "on" : ""}" id="fUrgent" role="switch" aria-checked="${!!(r && r.urgent)}"><span class="tgl-track"><span class="tgl-dot"></span></span>${t("Срочно")}</button></div>
+          </div>
+          <div class="field"><label for="fNote">${t("Комментарий для согласования")}<span class="opt">${t("необязательно")}</span></label><textarea class="input textarea" id="fNote" maxlength="1000" rows="2">${r && r.note ? esc(r.note) : ""}</textarea></div>
+          ${r ? "" : `<div class="field"><label>${t("Счёт или фото чека")}<span class="opt">${t("необязательно")}</span></label><label class="file-drop"><input type="file" id="fFile" accept="application/pdf,image/*" hidden>${I.clip}<span id="fFileName">${t("Выбрать файл: PDF или фото до 10 МБ")}</span></label></div>`}
+          <div class="form-btns">
+            <button class="btn btn-primary" type="submit" id="fSubmit">${I.send}${r && r.status === "pending" ? t("Сохранить") : t("Отправить на согласование")}</button>
+            ${!r || r.status !== "pending" ? `<button class="btn" type="button" id="fDraft">${t("Сохранить черновик")}</button>` : ""}
+          </div>
+        </form>`);
+      let kind = kind0;
+      const $f = (id) => $("#" + id);
+      const curNow = () => kind === "bank" ? ((accOf($f("fAcc") && $f("fAcc").value) || {}).currency || "UAH") : ((deskOf($f("fDesk") && $f("fDesk").value) || {}).currency || "UAH");
+      const srcNow = () => over.find((s) => kind === "bank" ? s.kind === "bank" && s.id === ($f("fAcc") || {}).value : s.kind === "cash" && s.id === ($f("fDesk") || {}).value);
+      const amountNow = () => Number(String($f("fAmount").value || "").replace(/\s/g, "").replace(",", "."));
+      const ibanNorm = () => String($f("fIban").value || "").toUpperCase().replace(/\s/g, "");
+      function sync() {
+        $$("#fKind button").forEach((b) => b.classList.toggle("on", b.dataset.k === kind));
+        $$("[data-for]").forEach((el) => el.classList.toggle("hidden", el.dataset.for !== kind));
+        $$("[data-req] [data-opt]").forEach((el) => el.classList.toggle("hidden", kind === "bank"));
+        $f("fNameLbl").textContent = kind === "cash" ? t("Кому выдать") : t("Получатель");
+        $f("fPurposeNote").textContent = kind === "bank" ? t("Так его увидят банк и получатель.") : t("За что выдаются деньги.");
+        $f("fCur").textContent = cur(curNow());
+        const s = srcNow(), a = amountNow(), out = $f("fFree");
+        if (pay && s) {
+          const left = Number(s.free) + (r && ["approved", "sent"].includes(r.status) ? Number(r.amount) : 0);
+          const over_ = a > 0 && a > left;
+          out.innerHTML = esc(t("Свободно: {free} {cur}", { free: money(left), cur: cur(s.currency) })) + (over_ ? ` <b class="out-text">${t("Сумма больше свободных денег")}</b>` : "");
+        } else out.textContent = "";
+        const ib = ibanNorm(), note = $f("fIbanNote");
+        note.textContent = ib && !ibanOk(ib) ? (ib.length < 29 ? t("Ещё {n} символов", { n: 29 - ib.length }) : t("В номере ошибка, проверьте цифры")) : "";
+        note.classList.toggle("out-text", !!(ib && ib.length >= 29 && !ibanOk(ib)));
+        $f("fPurposeCnt").textContent = ($f("fPurpose").value || "").length + " / 420";
+      }
+      $f("fKind").onclick = (e) => { const b = e.target.closest("[data-k]"); if (b) { kind = b.dataset.k; sync(); } };
+      ["fAcc", "fDesk", "fAmount", "fIban", "fPurpose"].forEach((id) => { const el = $f(id); if (el) el.addEventListener("input", sync); if (el) el.addEventListener("change", sync); });
+      $f("fName").addEventListener("change", () => {
+        const p = recips.get($f("fName").value);
+        if (p) { if (!$f("fCode").value && p.recipient_code) $f("fCode").value = p.recipient_code; if (!$f("fIban").value && p.recipient_iban) $f("fIban").value = String(p.recipient_iban).replace(/(.{4})/g, "$1 ").trim(); if (!$f("fItem").value && p.expense_item_id) $f("fItem").value = p.expense_item_id; sync(); }
+      });
+      $f("fUrgent").onclick = () => { const b = $f("fUrgent"); b.classList.toggle("on"); b.setAttribute("aria-checked", b.classList.contains("on")); };
+      const ff = $f("fFile"); if (ff) ff.onchange = () => { $f("fFileName").textContent = ff.files[0] ? ff.files[0].name : t("Выбрать файл: PDF или фото до 10 МБ"); };
+      sync();
+      const err = $f("fErr");
+      async function save(submit) {
+        err.classList.add("hidden");
+        const p = {
+          id: r ? r.id : null, submit, source_kind: kind,
+          source_account: kind === "bank" ? ($f("fAcc") || {}).value : null,
+          cash_desk_id: kind === "cash" ? ($f("fDesk") || {}).value : null,
+          amount: amountNow(), recipient_name: $f("fName").value, recipient_code: $f("fCode").value.replace(/\s/g, ""),
+          recipient_iban: ibanNorm(), purpose: $f("fPurpose").value, expense_item_id: $f("fItem").value,
+          pay_by: $f("fPayBy").value || null, urgent: $f("fUrgent").classList.contains("on"), note: $f("fNote").value
+        };
+        const bad = !(p.amount > 0) ? "bad_amount" : !p.recipient_name.trim() ? "bad_recipient"
+          : kind === "bank" && !/^(\d{8}|\d{10})$/.test(p.recipient_code) ? "bad_code"
+          : kind === "cash" && p.recipient_code && !/^(\d{8}|\d{10})$/.test(p.recipient_code) ? "bad_code"
+          : (kind === "bank" || p.recipient_iban) && !ibanOk(p.recipient_iban) ? "bad_iban"
+          : !p.expense_item_id ? "bad_item"
+          : p.purpose.trim().length < (kind === "bank" ? 5 : 1) ? "bad_purpose"
+          : (kind === "bank" ? !p.source_account : !p.cash_desk_id) ? "bad_source" : "";
+        if (bad) { err.textContent = ERR[bad]; err.classList.remove("hidden"); $("#drawerBody").scrollTop = 0; return; }
+        const btns = $$("#rqForm .form-btns button"); btns.forEach((b) => b.disabled = true);
+        try {
+          const id = await Api.rpc("spend_save", { p });
+          const file = ff && ff.files[0];
+          if (file && id) await attach({ id }, file, true).catch(() => {});
+          await refresh();
+          toast(submit ? t("Заявка отправлена на согласование") : t("Сохранено"));
+          if (submit && !r) { tab = canPay() ? "pending" : "active"; drawList(); }
+          openDetail(Number(id));
+        } catch (e) { err.textContent = errText(e); err.classList.remove("hidden"); $("#drawerBody").scrollTop = 0; btns.forEach((b) => b.disabled = false); }
+      }
+      $f("rqForm").onsubmit = (e) => { e.preventDefault(); save(true); };
+      const dr = $f("fDraft"); if (dr) dr.onclick = () => save(false);
+      setTimeout(() => { const a = $f("fAmount"); if (a && !r) a.focus(); }, 350);
+    }
+
+    /* ---------- cash desks ---------- */
+    function openDesks(focus) {
+      touched = Date.now();
+      const desks = over.filter((s) => s.kind === "cash");
+      const coOpts = (sel) => `<option value="">${t("Без предприятия")}</option>` + (src ? src.companies : []).map((c) => `<option value="${esc(c.id)}" ${sel === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+      const form = (d) => `<form class="card desk" data-desk-form="${d ? esc(d.id) : "new"}">
+          <div class="field"><label>${t("Название кассы")}</label><input class="input" name="dname" maxlength="80" value="${d ? esc(d.name) : ""}" placeholder="${esc(t("Например: Касса магазина на Центральной"))}"></div>
+          <div class="field two"><div><label>${t("Предприятие")}</label><select class="select input" name="company">${coOpts(d && d.company_id)}</select></div>
+            <div><label>${t("Валюта")}</label><select class="select input" name="currency" ${d && (Number(d.pending_n) || Number(d.approved_n)) ? "disabled" : ""}>${["UAH", "USD", "EUR"].map((c) => `<option ${(d ? d.currency : "UAH") === c ? "selected" : ""}>${c}</option>`).join("")}</select></div></div>
+          <div class="field"><label>${d ? t("Остаток сейчас, после пересчёта денег") : t("Сколько денег в кассе сейчас")}</label><input class="input num" name="balance" inputmode="decimal" placeholder="${d ? esc(String(Number(d.balance).toFixed(2)).replace(".", L.decimal)) : "0" + esc(L.decimal) + "00"}">
+            ${d ? `<div class="field-note">${esc(t("По учёту сейчас {sum}. Оставьте пустым, если пересчёт не нужен.", { sum: money(d.balance) + " " + cur(d.currency) }))}</div>` : ""}</div>
+          <button class="btn btn-primary" type="submit">${d ? t("Сохранить") : t("Добавить кассу")}</button>
+        </form>`;
+      openDrawer(`<h2 class="d-title">${t("Кассы")}</h2>
+        <p class="muted">${t("Остаток кассы вводится вручную, когда пересчитали деньги. Оплаченные из кассы заявки сами уменьшают его.")}</p>
+        ${desks.map(form).join("")}
+        <div class="d-section">${t("Новая касса")}</div>${form(null)}`);
+      $$("[data-desk-form]").forEach((f) => f.onsubmit = async (e) => {
+        e.preventDefault();
+        const el = (n) => f.elements.namedItem(n);
+        const id = f.dataset.deskForm === "new" ? null : f.dataset.deskForm;
+        const bal = String(el("balance").value || "").replace(/\s/g, "").replace(",", ".");
+        if (!el("dname").value.trim()) { toast(t("Укажите название кассы")); return; }
+        if (bal && !(Number(bal) >= 0 || Number(bal) < 0)) { toast(t("Остаток — это число")); return; }
+        const b = $("button[type=submit]", f); b.disabled = true;
+        try {
+          await Api.rpc("cash_desk_save", { p: { id, name: el("dname").value, company_id: el("company").value || null, currency: el("currency").value, balance: bal === "" ? (id ? null : 0) : Number(bal) } });
+          await refresh(); toast(t("Касса сохранена")); openDesks();
+        } catch (ex) { b.disabled = false; toast(errText(ex)); }
+      });
+      if (focus === "new") setTimeout(() => { const n = $('[data-desk-form="new"] input[name=dname]'); if (n) n.focus(); }, 350);
+      else if (focus) setTimeout(() => { const f = $(`[data-desk-form="${CSS.escape(focus)}"]`); if (f) { f.scrollIntoView({ block: "center" }); f.elements.namedItem("balance").focus(); } }, 350);
+    }
+
     return { render, count };
   })();
 
