@@ -479,3 +479,32 @@ button.me > svg.i { margin-left: auto; width: 18px; height: 18px; color: var(--t
   .u-card { padding: 16px; }
   .u-actions .btn { flex: 1 1 auto; }
 }
+
+/* ---------- section picker ---------- */
+.field-hint { margin: -2px 0 4px; font-size: 13px; color: var(--text-2); line-height: 1.45; }
+.picker { display: grid; gap: 8px; }
+.picker-cap { font-size: 11.5px; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: .05em; margin-top: 4px; }
+.tpl-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.tpl-row .chip { padding: 6px 11px; font-size: 12.5px; }
+.role-opt .tick { margin-left: auto; width: 22px; height: 22px; flex: none; border-radius: 7px; border: 1.5px solid var(--line-strong); display: grid; place-items: center; color: transparent; transition: all .2s; }
+.role-opt .tick .i { width: 14px; height: 14px; }
+.role-opt:has(input:checked) .tick { background: var(--accent); border-color: var(--accent); color: #fff; }
+.perm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.perm-chip { cursor: pointer; }
+.perm-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.perm-chip span { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--bg-elev); font-size: 13px; font-weight: 600; color: var(--text-2); transition: all .2s; }
+.perm-chip span .i { width: 15px; height: 15px; }
+.perm-chip:hover span { color: var(--text); }
+.perm-chip input:checked + span { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+.perm-chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.u-asked { display: grid; gap: 6px; }
+.u-asked > span { font-size: 11.5px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; }
+.ptags { display: flex; flex-wrap: wrap; gap: 6px; }
+.ptag { padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-size: 12.5px; font-weight: 600; }
+.u-edit { border-top: 1px solid var(--line); padding-top: 10px; }
+.u-edit summary { cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--text-2); list-style: none; display: flex; align-items: center; gap: 8px; }
+.u-edit summary::-webkit-details-marker { display: none; }
+.u-edit summary::after { content: "Изменить"; margin-left: auto; color: var(--accent-text); font-weight: 700; font-size: 13px; }
+.u-edit[open] summary::after { content: "Свернуть"; }
+.u-edit .picker { margin-top: 10px; }
+.u-actions .btn[disabled] { opacity: .5; cursor: default; }

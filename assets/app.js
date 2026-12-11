@@ -99,53 +99,67 @@
   // ERP-style structure: documents and movements grouped by area, reference books, reports.
   const NAV = [
     { title: "Финансы", items: [
-      { id: "bank", name: "Банк", icon: "bank", ready: true },
-      { id: "cash", name: "Касса", icon: "cash" }
+      { id: "bank", name: "Банк", icon: "bank", ready: true, perm: ["bank"] },
+      { id: "cash", name: "Касса", icon: "cash", perm: ["cash"] }
     ]},
     { title: "Продажи", items: [
-      { id: "shops", name: "Магазины и точки", icon: "store" }
+      { id: "sales", name: "Продажи", icon: "receipt", perm: ["sales"] },
+      { id: "shops", name: "Магазины и точки", icon: "store", perm: ["shops"] }
     ]},
     { title: "Склад", items: [
-      { id: "stock", name: "Остатки товаров", icon: "warehouse" },
-      { id: "transfers", name: "Перемещения", icon: "swap" }
+      { id: "stock", name: "Остатки товаров", icon: "warehouse", perm: ["stock"] },
+      { id: "transfers", name: "Перемещения", icon: "swap", perm: ["stock"] }
     ]},
     { title: "Производство", items: [
-      { id: "production", name: "Производство", icon: "factory" }
+      { id: "production", name: "Производство", icon: "factory", perm: ["production"] }
     ]},
     { title: "Транспорт", items: [
-      { id: "fleet", name: "Автопарк", icon: "truck" },
-      { id: "trips", name: "Путевые листы", icon: "route" }
+      { id: "fleet", name: "Автопарк", icon: "truck", perm: ["fleet"] },
+      { id: "trips", name: "Путевые листы", icon: "route", perm: ["fleet"] }
     ]},
     { title: "Справочники", items: [
-      { id: "companies", name: "Предприятия", icon: "building", ready: true },
-      { id: "counterparties", name: "Контрагенты", icon: "handshake" },
-      { id: "items", name: "Номенклатура", icon: "box" },
+      { id: "companies", name: "Предприятия", icon: "building", ready: true, perm: ["bank"] },
+      { id: "counterparties", name: "Контрагенты", icon: "handshake", perm: ["bank", "sales"] },
+      { id: "items", name: "Номенклатура", icon: "box", perm: ["stock", "production", "sales"] },
       { id: "staff", name: "Сотрудники", icon: "users" }
     ]},
     { title: "Аналитика", items: [
-      { id: "reports", name: "Отчёты", icon: "chart" }
+      { id: "reports", name: "Отчёты", icon: "chart", perm: ["reports"] }
     ]},
     { title: "Администрирование", items: [
       { id: "users", name: "Пользователи", icon: "users", ready: true }
     ]}
   ];
-  // Who sees what. Only the owner manages users; the database enforces the same rules.
-  const ROLES = {
-    owner: { name: "Владелец", sections: "*", about: "Видит всё и одобряет новых пользователей" },
-    manager: { name: "Управляющий", sections: "*", about: "Все разделы: банк, касса, склады, магазины, транспорт" },
-    accountant: { name: "Бухгалтер", sections: ["bank", "cash", "companies", "counterparties", "reports"], about: "Банк, касса, предприятия, контрагенты, отчёты" },
-    shop: { name: "Магазин / точка", sections: ["shops", "cash"], about: "Продажи и касса своей точки" },
-    warehouse: { name: "Склад", sections: ["stock", "transfers", "items"], about: "Остатки, приход и перемещения товара" },
-    production: { name: "Производство", sections: ["production", "items", "stock"], about: "Выпуск продукции, сырьё, рецептуры" },
-    driver: { name: "Водитель", sections: ["fleet", "trips"], about: "Свои рейсы, топливо и пробег с телефона" }
-  };
-  const ASKABLE = ["manager", "accountant", "shop", "warehouse", "production", "driver"];
-  const ROLE_ICON = { owner: "sparkle", manager: "layers", accountant: "receipt", shop: "store", warehouse: "warehouse", production: "factory", driver: "truck" };
+  // Access is given by sections (checkboxes). The database checks the same sections.
+  const PERMS = [
+    { id: "bank", name: "Банк", icon: "bank", about: "Счета, выписки, предприятия" },
+    { id: "sales", name: "Продажи", icon: "receipt", about: "Заказы, покупатели, выручка" },
+    { id: "cash", name: "Касса", icon: "cash", about: "Наличные и инкассация" },
+    { id: "shops", name: "Магазины и точки", icon: "store", about: "Смены и выручка точек" },
+    { id: "stock", name: "Склады", icon: "warehouse", about: "Остатки, приход, перемещения" },
+    { id: "production", name: "Производство", icon: "factory", about: "Выпуск, сырьё, рецептуры" },
+    { id: "fleet", name: "Автопарк", icon: "truck", about: "Машины, путевые листы, топливо" },
+    { id: "reports", name: "Отчёты", icon: "chart", about: "Сводки по всей фирме" }
+  ];
+  const PERM_NAME = Object.fromEntries(PERMS.map((x) => [x.id, x.name]));
+  const TEMPLATES = [
+    { name: "Бухгалтерия", perms: ["bank", "cash", "reports"] },
+    { name: "Менеджер продаж", perms: ["sales", "shops"] },
+    { name: "Магазин / точка", perms: ["shops", "cash"] },
+    { name: "Кладовщик", perms: ["stock"] },
+    { name: "Производство", perms: ["production", "stock"] },
+    { name: "Водитель", perms: ["fleet"] },
+    { name: "Управляющий", perms: PERMS.map((x) => x.id) }
+  ];
+  const permList = (arr) => (arr || []).filter((x) => PERM_NAME[x]).map((x) => PERM_NAME[x]);
+  const accessLabel = () => state.role === "owner" ? "Владелец" : (permList(state.sections).join(", ") || "Разделы не открыты");
+
   const SOON = {
     cash: { lead: "Наличные по всем точкам в одном месте, вместе с безналом из банка.", list: [["Приход и расход", "по каждой точке и кассиру"], ["Инкассация", "сдача выручки и её путь до банка"], ["Сверка с терминалами", "наличные плюс оплаты картой за день"]] },
     shops: { lead: "Продажи, выручка и смены по каждой точке. У каждой точки свой вход и только свои данные.", list: [["Смены и выручка", "открытие и закрытие дня"], ["План и факт", "по точкам и месяцам"], ["Возвраты", "и списания"]] },
     stock: { lead: "Сколько чего лежит на каждом складе и в каждой точке прямо сейчас.", list: [["Остатки", "по складам и точкам"], ["Приход товара", "от поставщиков"], ["Инвентаризация", "с телефона"]] },
     transfers: { lead: "Перемещения товара между складами и точками: кто отправил, кто принял, что в пути.", list: [["Накладная перемещения", "со сканом и подписью"], ["В пути", "что ещё не принято"], ["Расхождения", "недостачи при приёмке"]] },
+    sales: { lead: "Продажи по всей фирме: заказы, покупатели, выручка и оплаты.", list: [["Заказы", "от покупателей и точек"], ["Выручка", "по дням, точкам и менеджерам"], ["Оплаты", "сверка с банком и кассой"]] },
     production: { lead: "Что произвели, из какого сырья и во что это обошлось.", list: [["Рецептуры", "нормы сырья на продукт"], ["Выпуск", "по дням и сменам"], ["Себестоимость", "по каждому продукту"]] },
     fleet: { lead: "Все машины, документы и расходы. Водители вносят данные со своего телефона.", list: [["Машины", "документы, страховки, сроки"], ["Топливо и пробег", "по каждой машине"], ["Ремонты", "и плановое ТО"]] },
     trips: { lead: "Путевые листы, которые водитель заполняет с телефона, и сразу видно в базе.", list: [["Выезд и возврат", "время, пробег, маршрут"], ["Чеки на топливо", "фото с телефона"], ["Доставки", "какие точки объехал"]] },
@@ -156,14 +170,13 @@
   };
   const allSections = NAV.flatMap((g) => g.items);
   const canSee = (role, id) => {
-    const r = ROLES[role];
-    if (!r) return false;
-    if (id === "users") return role === "owner";
-    return r.sections === "*" || r.sections.includes(id);
+    if (role === "owner") return true;
+    const sec = allSections.find((x) => x.id === id);
+    return !!(role && sec && sec.perm && sec.perm.some((x) => state.sections.includes(x)));
   };
 
   /* ---------------- app state ---------------- */
-  const state = { role: null, companies: [], route: null, companiesReady: null };
+  const state = { role: null, sections: [], companies: [], route: null, companiesReady: null };
 
   /* ---------------- theme ---------------- */
   const theme = () => document.documentElement.getAttribute("data-theme");
@@ -178,7 +191,9 @@
   async function boot() {
     if (!Api.signedIn) { renderLogin(null, /^#\/register/.test(location.hash) ? "register" : "login"); hideSplash(); return; }
     try {
-      state.role = await Api.rpc("app_my_role");
+      const acc = await Api.rpc("app_my_access");
+      state.role = acc ? acc.role : null;
+      state.sections = acc && Array.isArray(acc.sections) ? acc.sections : [];
     } catch (e) {
       await Api.signOut(); renderLogin(); hideSplash(); return;
     }
@@ -194,6 +209,35 @@
   const eyeBtn = (id) => `<button type="button" class="pw-eye" data-eye="${id}" aria-label="Показать пароль">${I.eye}</button>`;
   const wireEyes = (scope) => $$("[data-eye]", scope).forEach((b) => b.onclick = () => { const i = $("#" + b.dataset.eye); i.type = i.type === "password" ? "text" : "password"; });
   const pwState = (a, b) => ({ len: a.length >= 8, mix: /\p{L}/u.test(a) && /\d/.test(a), same: a.length > 0 && a === b });
+
+  // Section checkboxes with ready-made sets. compact = small toggles for the users page.
+  function picker(key, selected, compact) {
+    const sel = new Set(selected || []);
+    const tpl = `<div class="tpl-row" data-tpl-row="${esc(key)}">${TEMPLATES.map((t, i) => `<button type="button" class="chip" data-tpl="${i}">${esc(t.name)}</button>`).join("")}</div>`;
+    const boxes = PERMS.map((x) => compact
+      ? `<label class="perm-chip"><input type="checkbox" value="${x.id}"${sel.has(x.id) ? " checked" : ""}><span>${I[x.icon]}${esc(x.name)}</span></label>`
+      : `<label class="role-opt"><input type="checkbox" value="${x.id}"${sel.has(x.id) ? " checked" : ""}>
+          <span class="role-ico">${I[x.icon]}</span>
+          <span class="role-txt"><b>${esc(x.name)}</b><span>${esc(x.about)}</span></span><span class="tick">${I.check}</span></label>`).join("");
+    return `<div class="picker${compact ? " compact" : ""}" data-picker="${esc(key)}">
+      <div class="picker-cap">Готовые наборы</div>${tpl}
+      <div class="picker-cap">Разделы</div><div class="${compact ? "perm-chips" : "role-pick"}">${boxes}</div></div>`;
+  }
+  const pickerValue = (el) => $$("input[type=checkbox]", el).filter((c) => c.checked).map((c) => c.value);
+  function wirePicker(el, onChange) {
+    const sync = () => {
+      const v = pickerValue(el).sort().join(",");
+      $$("[data-tpl]", el).forEach((b) => b.classList.toggle("on", TEMPLATES[b.dataset.tpl].perms.slice().sort().join(",") === v));
+      if (onChange) onChange(pickerValue(el));
+    };
+    $$("[data-tpl]", el).forEach((b) => b.onclick = () => {
+      const want = new Set(TEMPLATES[b.dataset.tpl].perms);
+      $$("input[type=checkbox]", el).forEach((c) => { c.checked = want.has(c.value); });
+      sync();
+    });
+    $$("input[type=checkbox]", el).forEach((c) => c.onchange = sync);
+    sync();
+  }
 
   function renderLogin(message, mode) {
     mode = mode === "register" ? "register" : "login";
@@ -272,12 +316,9 @@
         <input class="input" id="rEmail" type="email" autocomplete="email" inputmode="email" required></div>
       <div class="field"><label for="rPhone">Телефон <span class="opt">необязательно</span></label>
         <input class="input" id="rPhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="40"></div>
-      <div class="field"><label>Какой доступ нужен</label>
-        <div class="role-pick" id="rRole">${ASKABLE.map((r) => `
-          <label class="role-opt"><input type="radio" name="role" value="${r}">
-            <span class="role-ico">${I[ROLE_ICON[r]]}</span>
-            <span class="role-txt"><b>${esc(ROLES[r].name)}</b><span>${esc(ROLES[r].about)}</span></span>
-          </label>`).join("")}</div></div>
+      <div class="field"><label>Какие разделы нужны</label>
+        <p class="field-hint">Выберите готовый набор или отметьте разделы сами. Владелец проверит и может поправить.</p>
+        ${picker("reg", [], false)}</div>
       <div class="field"><label for="rComment">Где работаете <span class="opt">точка, склад или машина</span></label>
         <input class="input" id="rComment" type="text" maxlength="300" placeholder="Например: магазин на Центральной"></div>
       <div class="field"><label for="rPw1">Придумайте пароль</label>
@@ -297,19 +338,20 @@
       return ok.len && ok.mix && ok.same;
     };
     p1.oninput = check; p2.oninput = check;
+    wirePicker($("[data-picker=reg]"));
     const fail = (t) => { err.textContent = t; err.classList.remove("hidden"); err.scrollIntoView({ block: "center", behavior: "smooth" }); };
     $("#regForm").onsubmit = async (e) => {
       e.preventDefault();
       err.classList.add("hidden");
       const name = $("#rName").value.trim(), email = $("#rEmail").value.trim(), phone = $("#rPhone").value.trim(), comment = $("#rComment").value.trim();
-      const picked = $("input[name=role]:checked");
+      const picked = pickerValue($("[data-picker=reg]"));
       if (!name) return fail("Напишите имя и фамилию.");
       if (!/^\S+@\S+\.\S+$/.test(email)) return fail("Проверьте почту.");
-      if (!picked) return fail("Выберите, какой доступ нужен.");
+      if (!picked.length) return fail("Отметьте хотя бы один раздел.");
       if (!check()) return fail("Пароль должен быть не короче 8 символов, с буквами и цифрами, и совпадать в обоих полях.");
       btn.disabled = true; btn.textContent = "Отправляем…";
       try {
-        const r = await Api.signUp(email, p1.value, { full_name: name, phone, comment, requested_role: picked.value });
+        const r = await Api.signUp(email, p1.value, { full_name: name, phone, comment, requested_sections: picked });
         p1.value = ""; p2.value = "";
         history.replaceState(null, "", location.pathname + location.search);
         if (r.session) { boot(); return; }
@@ -356,17 +398,17 @@
   async function renderWaiting() {
     const email = (Api.user && Api.user.email) || "";
     let me = null;
-    try { const { data } = await Api.select("app_users", [["select", "status,requested_role,full_name"], ["user_id", "eq." + Api.user.id]]); me = data[0] || null; } catch (_) { /* show generic */ }
+    try { const { data } = await Api.select("app_users", [["select", "status,requested_sections,full_name"], ["user_id", "eq." + Api.user.id]]); me = data[0] || null; } catch (_) { /* show generic */ }
     const st = me ? me.status : "pending";
     const who = `<b>${esc((me && me.full_name) || "")}</b>${me && me.full_name ? ", " : ""}${plainEmail(email)}`;
     if (st === "rejected") return statusScreen({ icon: "x", title: "Заявка отклонена", text: `${who}. Если это ошибка, свяжитесь с владельцем.`, art: ["Доступ не открыт", "Владелец отклонил заявку."] });
     if (st === "disabled") return statusScreen({ icon: "lock", title: "Доступ отключён", text: `${who}. Владелец отключил этот вход. Если это ошибка, свяжитесь с ним.`, art: ["Доступ отключён", "Данные сейчас недоступны."] });
-    const asked = me && me.requested_role && ROLES[me.requested_role] ? ROLES[me.requested_role].name : "";
+    const asked = permList(me && me.requested_sections).join(", ");
     statusScreen({
       icon: "clock", title: "Заявка на рассмотрении",
       text: `${who}. Владелец увидит заявку и откроет доступ. После этого нажмите «Проверить ещё раз».`,
       art: ["Почти готово", "Заявка отправлена владельцу."],
-      extra: asked ? `<div class="hint wait-role">${I[ROLE_ICON[me.requested_role]]} Запрошен доступ: <b>${esc(asked)}</b></div>` : ""
+      extra: asked ? `<div class="hint wait-role">${I.layers} Запрошены разделы: <b>${esc(asked)}</b></div>` : ""
     });
   }
 
@@ -385,7 +427,7 @@
           <div class="brand"><div class="logo-mark">${I.logo}</div><div><div class="brand-name">Адонай</div><div class="brand-sub">Управленческий учёт</div></div></div>
           <nav class="nav">${nav}</nav>
           <div class="side-foot">
-            <div class="me"><div class="avatar">${esc(email.slice(0, 2).toUpperCase())}</div><div class="me-text"><div class="me-name">${plainEmail(email)}</div><div class="me-role">${esc(ROLES[state.role].name)}</div></div></div>
+            <div class="me"><div class="avatar">${esc(email.slice(0, 2).toUpperCase())}</div><div class="me-text"><div class="me-name">${plainEmail(email)}</div><div class="me-role">${esc(accessLabel())}</div></div></div>
             <button class="btn pw-btn" data-act="profile">${I.key}Сменить пароль</button>
             <div class="side-actions">
               <button class="icon-btn" data-act="theme" title="Тема"><span data-theme-ico>${theme() === "dark" ? I.sun : I.moon}</span>Тема</button>
@@ -436,7 +478,7 @@
       <div class="d-hero">
         <div class="avatar avatar-lg">${esc(email.slice(0, 2).toUpperCase())}</div>
         <div class="d-amount d-name">${plainEmail(email)}</div>
-        <div class="d-sub">${esc(ROLES[state.role].name)}</div>
+        <div class="d-sub">${esc(accessLabel())}</div>
       </div>
       <form class="pw-form" id="pwForm" novalidate>
         <div class="d-section">Сменить пароль</div>
@@ -500,6 +542,7 @@
     closeDrawer();
     let id = (location.hash.match(/^#\/([a-z]+)/) || [])[1];
     const first = allSections.find((s) => canSee(state.role, s.id) && s.ready) || allSections.find((s) => canSee(state.role, s.id));
+    if (!first) { renderNothing($("#main")); return; }
     if (!id || !allSections.some((s) => s.id === id) || !canSee(state.role, id)) { location.replace("#/" + first.id); return; }
     state.route = id;
     $$(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.nav === id));
@@ -509,6 +552,10 @@
     if (id === "companies") return Companies.render(main);
     if (id === "users") return Users.render(main);
     renderSoon(main, allSections.find((s) => s.id === id));
+  }
+
+  function renderNothing(main) {
+    main.innerHTML = `<div class="card empty fade-in"><div class="big">${I.lock}</div><h3>Разделы пока не открыты</h3><p>Вход одобрен, но разделы ещё не отмечены. Владелец откроет нужные разделы, потом обновите страницу.</p></div>`;
   }
 
   function renderSoon(main, sec) {
@@ -897,7 +944,7 @@
 
   /* ================= USERS (owner only) ================= */
   const Users = (() => {
-    let list = [], tab = "pending";
+    let list = [], tab = "pending", touched = 0;
     const TABS = [["pending", "Заявки"], ["active", "Активные"], ["off", "Отключённые"]];
     const inTab = (u, t) => t === "off" ? (u.status === "rejected" || u.status === "disabled") : u.status === t;
     const signupLink = () => location.origin + location.pathname + "#/register";
@@ -905,42 +952,46 @@
     const badge = (n) => $$("[data-users-badge]").forEach((b) => { b.textContent = n; b.classList.toggle("hidden", !n); });
 
     async function load() {
-      const { data } = await Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,requested_role,created_at,decided_at"], ["order", "created_at.desc"]]);
+      const { data } = await Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]);
       list = data || [];
       badge(list.filter((u) => u.status === "pending").length);
     }
     async function count() { try { await load(); } catch (_) { /* badge stays hidden */ } }
 
-    const roleSelect = (u) => {
-      const current = u.role || u.requested_role || "manager";
-      return `<select class="select role-sel" data-sel="${esc(u.user_id)}" aria-label="Роль">${[...ASKABLE, "owner"].map((r) => `<option value="${r}"${r === current ? " selected" : ""}>${esc(ROLES[r].name)}</option>`).join("")}</select>`;
-    };
     const when = (ts) => ts ? new Date(ts).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: KYIV }) : "";
+    const tags = (arr) => permList(arr).map((n) => `<span class="ptag">${esc(n)}</span>`).join("") || `<span class="muted">ничего</span>`;
+    const same = (a, b) => (a || []).slice().sort().join(",") === (b || []).slice().sort().join(",");
+
     function card(u) {
       const self = u.user_id === myId();
-      const role = u.role && ROLES[u.role] ? ROLES[u.role].name : "";
-      const asked = u.requested_role && ROLES[u.requested_role] ? ROLES[u.requested_role].name : "";
+      const owner = u.role === "owner";
       const st = { pending: ["wait", "Ждёт решения"], active: ["ok", "Доступ открыт"], rejected: ["bad", "Отклонена"], disabled: ["bad", "Отключён"] }[u.status] || ["wait", u.status];
       const uid = esc(u.user_id);
-      let actions = "";
-      if (self) actions = `<div class="u-self">${I.sparkle} Это вы</div>`;
-      else if (u.status === "pending") actions = `${roleSelect(u)}<button class="btn btn-primary" data-do="approve" data-id="${uid}">${I.check}Одобрить</button><button class="btn" data-do="reject" data-id="${uid}">Отклонить</button>`;
-      else if (u.status === "active") actions = `${roleSelect(u)}<button class="btn" data-do="role" data-id="${uid}">Сменить роль</button><button class="btn btn-danger" data-do="disable" data-id="${uid}">Отключить</button>`;
-      else actions = `${roleSelect(u)}<button class="btn btn-primary" data-do="enable" data-id="${uid}">Открыть доступ</button>`;
-      return `<div class="card u-card">
+      const start = u.status === "active" ? u.sections : (u.sections && u.sections.length ? u.sections : u.requested_sections);
+      let body = "";
+      if (owner) body = `<div class="u-self">${I.sparkle} ${self ? "Это вы. " : ""}Владелец, полный доступ ко всему</div>`;
+      else {
+        const btns = u.status === "pending"
+          ? `<button class="btn btn-primary" data-do="approve" data-id="${uid}">${I.check}Одобрить</button><button class="btn" data-do="reject" data-id="${uid}">Отклонить</button>`
+          : u.status === "active"
+            ? `<button class="btn btn-primary" data-do="save" data-id="${uid}" disabled>Сохранить доступ</button><button class="btn btn-danger" data-do="disable" data-id="${uid}">Отключить</button>`
+            : `<button class="btn btn-primary" data-do="enable" data-id="${uid}">${I.check}Открыть доступ</button>`;
+        body = `${u.status === "pending" ? `<div class="u-asked"><span>Просит</span><div class="ptags">${tags(u.requested_sections)}</div></div>` : ""}
+          <details class="u-edit"${u.status === "pending" ? " open" : ""}><summary>${u.status === "active" ? "Разделы: " + esc(permList(u.sections).join(", ") || "не отмечены") : "Какие разделы открыть"}</summary>${picker(u.user_id, start, true)}</details>
+          <div class="u-actions">${btns}</div>`;
+      }
+      return `<div class="card u-card" data-card="${uid}">
         <div class="u-top">
           <div class="avatar u-ava">${esc(initials(u.full_name || u.email))}</div>
           <div class="u-id"><div class="u-name">${esc(u.full_name || "Без имени")}</div><div class="u-mail">${plainEmail(u.email)}</div></div>
           <span class="status ${st[0]}">${esc(st[1])}</span>
         </div>
         <div class="u-facts">
-          ${role ? `<div><span>Роль</span><b>${esc(role)}</b></div>` : ""}
-          ${asked && u.requested_role !== u.role ? `<div><span>Просит</span><b>${esc(asked)}</b></div>` : ""}
           ${u.phone ? `<div><span>Телефон</span><b class="num">${esc(u.phone)}</b></div>` : ""}
           <div><span>Заявка</span><b>${esc(when(u.created_at))}</b></div>
         </div>
         ${u.comment ? `<div class="u-comment">${esc(u.comment)}</div>` : ""}
-        <div class="u-actions">${actions}</div>
+        ${body}
       </div>`;
     }
     function draw() {
@@ -949,21 +1000,28 @@
       $("#uTabs").innerHTML = TABS.map(([t, n]) => `<button type="button" data-tab="${t}" class="${t === tab ? "on" : ""}">${n}${counts[t] ? ` <span class="u-cnt">${counts[t]}</span>` : ""}</button>`).join("");
       const empty = { pending: ["Новых заявок нет", "Отправьте человеку ссылку выше. Его заявка появится здесь."], active: ["Пока никого", "Одобренные пользователи появятся здесь."], off: ["Пусто", "Здесь будут отклонённые заявки и отключённые пользователи."] }[tab];
       $("#uList").innerHTML = shown.map(card).join("") || `<div class="card empty"><div class="big">${I.users}</div><h3>${esc(empty[0])}</h3><p>${esc(empty[1])}</p></div>`;
+      $$("[data-picker]", $("#uList")).forEach((el) => {
+        const u = list.find((x) => x.user_id === el.dataset.picker);
+        const save = $(`[data-do="save"][data-id="${CSS.escape(el.dataset.picker)}"]`);
+        wirePicker(el, (v) => { if (save && u) save.disabled = same(v, u.sections); });
+      });
     }
     async function act(btn) {
       const id = btn.dataset.id, what = btn.dataset.do;
       const u = list.find((x) => x.user_id === id);
       if (!u) return;
-      const sel = $(`[data-sel="${CSS.escape(id)}"]`);
-      const role = sel ? sel.value : u.role;
+      const el = $(`[data-picker="${CSS.escape(id)}"]`);
+      const secs = el ? pickerValue(el) : u.sections;
       const who = u.full_name || u.email;
       let body = null, done = "";
-      if (what === "approve" || what === "enable") { body = { status: "active", role }; done = "Доступ открыт: " + who; }
-      if (what === "role") { if (role === u.role) { toast("Роль не изменилась"); return; } body = { role }; done = "Роль изменена"; }
+      if (what === "approve" || what === "enable" || what === "save") {
+        if (!secs.length) { toast("Отметьте хотя бы один раздел"); return; }
+        body = { status: "active", sections: secs };
+        done = what === "save" ? "Доступ сохранён" : "Доступ открыт: " + who;
+      }
       if (what === "reject") { if (!confirm("Отклонить заявку: " + who + "?")) return; body = { status: "rejected" }; done = "Заявка отклонена"; }
       if (what === "disable") { if (!confirm("Отключить доступ: " + who + "? Человек сразу перестанет видеть данные.")) return; body = { status: "disabled" }; done = "Доступ отключён"; }
       if (!body) return;
-      if (body.role === "owner" && u.role !== "owner" && !confirm("Сделать владельцем: " + who + "? Владелец видит всё и одобряет других.")) return;
       btn.disabled = true;
       try {
         const saved = await Api.patch("app_users", [["user_id", "eq." + id]], body);
@@ -976,10 +1034,10 @@
     }
     async function render(main) {
       main.innerHTML = `
-        <div class="page-head fade-in"><div><h1 class="page-title">Пользователи</h1><div class="page-sub">Заявки на доступ и роли сотрудников</div></div></div>
+        <div class="page-head fade-in"><div><h1 class="page-title">Пользователи</h1><div class="page-sub">Заявки на доступ и разделы сотрудников</div></div></div>
         <div class="card invite fade-in">
           <div class="acc-ico">${I.handshake}</div>
-          <div class="invite-txt"><b>Ссылка для новых сотрудников</b><span>Человек открывает её, заполняет заявку и ждёт, пока вы откроете доступ. До этого он не видит никаких данных.</span>
+          <div class="invite-txt"><b>Ссылка для новых сотрудников</b><span>Человек открывает её, отмечает нужные разделы и ждёт, пока вы откроете доступ. До этого он не видит никаких данных.</span>
           <code class="invite-link">${esc(signupLink())}</code></div>
           <button class="btn btn-primary" id="copyLink">${I.copy}Копировать</button>
         </div>
@@ -987,10 +1045,14 @@
         <div class="u-list stagger" id="uList"><div class="card sk sk-line"></div><div class="card sk sk-line"></div></div>`;
       $("#copyLink").onclick = () => copyText(signupLink());
       $("#uTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; draw(); } };
-      $("#uList").onclick = (e) => { const b = e.target.closest("[data-do]"); if (b) act(b); };
+      $("#uList").onclick = (e) => { touched = Date.now(); const b = e.target.closest("[data-do]"); if (b) act(b); };
       try { await load(); draw(); }
       catch (_) { $("#uList").innerHTML = `<div class="card empty"><div class="big">${I.users}</div><h3>Не получилось загрузить</h3><p>Проверьте интернет и обновите страницу.</p></div>`; }
-      pageTimer = setInterval(async () => { try { await load(); if (state.route === "users") draw(); } catch (_) { /* next tick */ } }, 60000);
+      // Refresh the list every minute, but never while the owner is ticking boxes.
+      pageTimer = setInterval(async () => {
+        if (state.route !== "users" || Date.now() - touched < 120000) return;
+        try { await load(); draw(); } catch (_) { /* next tick */ }
+      }, 60000);
     }
     return { render, count };
   })();
