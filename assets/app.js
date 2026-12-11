@@ -774,8 +774,8 @@
         const inc = Number(p.income || 0), exp = Number(p.expense || 0);
         return `<a class="al-row ${Number(b.balance) === 0 ? "zero" : ""}" href="${esc(accHref(b.account))}">
           <div class="al-acc">
-            <div class="al-name"><b class="al-co">${esc(co.name || b.company || "")}</b><b class="al-tail num">${esc(String(b.account || "").slice(-4))}</b></div>
-            <div class="al-sub"><span class="num al-iban">${esc(ibanFull(b.account))}</span><button type="button" class="copy" data-copy="${esc(b.account)}" title="${t("Скопировать номер счёта")}">${I.copy}</button><span>${esc(bankOf(b.account))} · ${esc(accKind(b.account_name))}${b.currency !== "UAH" ? " · " + esc(b.currency) : ""}</span>${flags.map(([k, x]) => `<span class="flag ${k}">${esc(x)}</span>`).join("")}</div>
+            <div class="al-name"><b class="al-co">${esc(co.name || b.company || "")}</b><b class="al-tail num" title="${esc(ibanFull(b.account))}">${esc(String(b.account || "").slice(-4))}</b><button type="button" class="copy" data-copy="${esc(b.account)}" title="${t("Скопировать номер счёта")}">${I.copy}</button></div>
+            <div class="al-sub"><span>${esc(bankOf(b.account))} · ${esc(accKind(b.account_name))}${b.currency !== "UAH" ? " · " + esc(b.currency) : ""}</span>${flags.map(([k, x]) => `<span class="flag ${k}">${esc(x)}</span>`).join("")}</div>
           </div>
           <div class="al-num al-open" data-l="${esc(t("На начало"))}">${hasP ? amt(p.opening) : `<span class="faint">…</span>`}</div>
           <div class="al-num" data-l="${esc(t("Пришло"))}">${hasP ? (inc ? amt(inc, "+", "in-text") : `<span class="faint">0</span>`) : `<span class="faint">…</span>`}</div>
