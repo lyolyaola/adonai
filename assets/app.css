@@ -1233,3 +1233,40 @@ body.ai-open .fab { display: none; }
   .fbr-det { padding: 4px 10px 10px; }
   .fb-filters .select { flex: 1 1 100%; }
 }
+/* sidebar foot: the person and «Выйти» on one line */
+.me-row { display: flex; align-items: center; gap: 4px; }
+.me-row .me { flex: 1; min-width: 0; }
+.me-out { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; }
+.me-out svg.i { width: 18px; height: 18px; }
+/* profile */
+.prof-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 2px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--text-2); }
+.prof-out { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.prof-out .btn { justify-content: center; gap: 8px; font-size: 13px; }
+@media (max-width: 420px) { .prof-out { grid-template-columns: 1fr; } }
+/* a password box the browser does not treat as one */
+.pw-mask { -webkit-text-security: disc; text-security: disc; font-family: inherit; letter-spacing: .08em; }
+.forgot-link { display: flex; margin: 4px 0 0 auto; font-size: 12.5px; }
+/* «Вы ещё здесь?» */
+.idle { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgba(10, 12, 20, .55); backdrop-filter: blur(3px); padding: 16px; }
+.idle-card { background: var(--bg-elev); color: var(--text); border-radius: 18px; padding: 22px 22px 18px; max-width: 340px; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,.3); text-align: center; display: grid; gap: 10px; }
+.idle-card b { font-size: 17px; }
+.idle-card p { margin: 0; color: var(--text-2); font-size: 13.5px; }
+/* «Забыл пароль» */
+.fg-code { display: inline-flex; align-items: baseline; gap: 10px; margin: 6px auto 4px; padding: 8px 16px; border-radius: 12px; background: var(--accent-soft); color: var(--accent-text); }
+.fg-code span { font-size: 12px; font-weight: 600; }
+.fg-code b { font-size: 26px; letter-spacing: .12em; }
+/* «Пользователи»: requests to change a password, «Администратор» */
+.rs-card { padding: 10px 12px; margin-bottom: 12px; border-color: var(--out, #e5484d); }
+.rs-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 13px; margin-bottom: 4px; }
+.rs-head span { color: var(--text-3); font-size: 12px; }
+.rs-head svg.i { width: 16px; height: 16px; color: var(--out, #e5484d); }
+.rs-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto auto; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.rs-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-who span, .rs-when { color: var(--text-3); font-size: 12px; }
+.rs-code b { font-size: 14px; letter-spacing: .08em; }
+.rs-act { display: flex; gap: 6px; }
+@media (max-width: 640px) { .rs-row { grid-template-columns: 22px minmax(0, 1fr) auto; } .rs-when { display: none; } .rs-act { grid-column: 1 / -1; } }
+.u-admin { display: flex; align-items: flex-start; gap: 10px; margin: 8px 0 4px; padding: 8px 10px; border-radius: 12px; background: var(--bg-soft); cursor: pointer; font-size: 13px; }
+.u-admin input { margin-top: 2px; accent-color: var(--accent); }
+.u-admin small { display: block; color: var(--text-3); font-size: 12px; }
+.ptag.adm { font-size: 11px; vertical-align: 2px; background: var(--accent-soft); color: var(--accent-text); }

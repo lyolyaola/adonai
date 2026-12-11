@@ -3,11 +3,13 @@
   const CFG = window.ADONAI_CONFIG;
   const STORE = "adonai.session.v1";
   let session = null;
-  try { session = JSON.parse(localStorage.getItem(STORE) || "null"); } catch (_) { session = null; }
+  // The session lives only while the browser is open (sessionStorage): closing it means signing in again.
+  try { localStorage.removeItem(STORE); } catch (_) { /* older versions kept it here */ }
+  try { session = JSON.parse(sessionStorage.getItem(STORE) || "null"); } catch (_) { session = null; }
 
   const save = (s) => {
     session = s;
-    if (s) localStorage.setItem(STORE, JSON.stringify(s)); else localStorage.removeItem(STORE);
+    try { if (s) sessionStorage.setItem(STORE, JSON.stringify(s)); else sessionStorage.removeItem(STORE); } catch (_) {}
   };
 
   async function authCall(path, body) {
@@ -31,6 +33,27 @@
     expires_at: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600),
     user: d.user ? { id: d.user.id, email: d.user.email } : (session && session.user)
   });
+
+  // Arriving from Supabase's own password-reset email: the address carries a one-time login.
+  let recovery = false, linkError = "";
+  const ready = (async () => {
+    const h = location.hash || "";
+    if (!/access_token=|error_code=|error=/.test(h)) return;
+    const q = new URLSearchParams(h.replace(/^#/, ""));
+    history.replaceState(null, "", location.pathname + location.search);
+    if (q.get("error_code") || q.get("error")) { linkError = q.get("error_code") || q.get("error"); return; }
+    const at = q.get("access_token");
+    if (q.get("type") !== "recovery" || !at) return;
+    try {
+      const res = await fetch(CFG.supabaseUrl + "/auth/v1/user", { headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + at } });
+      const u = await res.json().catch(() => ({}));
+      if (!res.ok || !u.id) { linkError = "bad_link"; return; }
+      save({ access_token: at, refresh_token: q.get("refresh_token"),
+        expires_at: Number(q.get("expires_at")) || Math.floor(Date.now() / 1000) + Number(q.get("expires_in") || 3600),
+        user: { id: u.id, email: u.email } });
+      recovery = true;
+    } catch (_) { linkError = "bad_link"; }
+  })();
 
   let refreshing = null;
   async function refresh() {
@@ -80,6 +103,19 @@
   const encPath = (p) => String(p).split("/").map(encodeURIComponent).join("/");
 
   window.Api = {
+    ready,
+    get recovery() { return recovery; },
+    get linkError() { return linkError; },
+    doneRecovery() { recovery = false; linkError = ""; },
+    // A server function anyone may call before signing in («Забыл пароль»).
+    async publicFn(name, body) {
+      const res = await fetch(CFG.supabaseUrl + "/functions/v1/" + name, {
+        method: "POST", headers: { apikey: CFG.supabaseKey, "Content-Type": "application/json" }, body: JSON.stringify(body || {})
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok && !d.error) d.error = "http_" + res.status;
+      return d;
+    },
     get user() { return session && session.user; },
     get signedIn() { return !!session; },
     async signIn(email, password) {
@@ -92,9 +128,10 @@
       if (d.access_token) { save(fromToken(d)); return { session: true }; }
       return { session: false };
     },
-    async signOut() {
+    // everywhere: ends the sessions on every device, not only this one.
+    async signOut(everywhere) {
       try {
-        if (session) await fetch(CFG.supabaseUrl + "/auth/v1/logout", {
+        if (session) await fetch(CFG.supabaseUrl + "/auth/v1/logout" + (everywhere ? "?scope=global" : ""), {
           method: "POST", headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + session.access_token }
         });
       } catch (_) { /* offline: still sign out locally */ }

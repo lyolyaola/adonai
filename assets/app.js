@@ -190,7 +190,8 @@
     { name: t("Управляющий"), perms: PERMS.map((x) => x.id) }
   ];
   const permList = (arr) => (arr || []).filter((x) => PERM_NAME[x]).map((x) => PERM_NAME[x]);
-  const accessLabel = () => state.role === "owner" ? t("Владелец") : (permList(state.sections).join(", ") || t("Разделы не открыты"));
+  const isBoss = () => state.role === "owner" || !!state.admin;
+  const accessLabel = () => state.role === "owner" ? t("Владелец") : state.admin ? t("Администратор") : (permList(state.sections).join(", ") || t("Разделы не открыты"));
 
   const SOON = {
     cash: { lead: t("Наличные по всем точкам в одном месте, вместе с безналом из банка."), list: [[t("Приход и расход"), t("по каждой точке и кассиру")], [t("Инкассация"), t("сдача выручки и её путь до банка")], [t("Сверка с терминалами"), t("наличные плюс оплаты картой за день")]] },
@@ -208,7 +209,7 @@
   };
   const allSections = NAV.flatMap((g) => g.items);
   const canSee = (role, id) => {
-    if (role === "owner") return true;
+    if (role === "owner" || state.admin) return true;
     const sec = allSections.find((x) => x.id === id);
     return !!(role && sec && sec.perm && sec.perm.some((x) => state.sections.includes(x)));
   };
@@ -247,11 +248,24 @@
 
   /* ---------------- boot ---------------- */
   async function boot() {
-    if (!Api.signedIn) { renderLogin(null, /^#\/register/.test(location.hash) ? "register" : "login"); hideSplash(); return; }
+    stopForgot();
+    await Api.ready;
+    if (Api.recovery) { renderNewPassword(); hideSplash(); return; }
+    if (Api.linkError) {
+      Api.doneRecovery();
+      if (!Api.signedIn) { renderLogin(t("Ссылка для смены пароля устарела или уже использована. Нажмите «Забыли пароль?» ещё раз.")); hideSplash(); return; }
+    }
+    if (!Api.signedIn) {
+      let bye = null; try { bye = sessionStorage.getItem("adonai.bye"); sessionStorage.removeItem("adonai.bye"); } catch (_) {}
+      // A «Забыл пароль» request sent from this browser picks up where it was.
+      if (!bye && !/^#\/register/.test(location.hash) && savedReset()) { renderForgot(); hideSplash(); return; }
+      renderLogin(bye, /^#\/register/.test(location.hash) ? "register" : "login"); hideSplash(); return;
+    }
     syncLang();
     try {
       const acc = await Api.rpc("app_my_access");
       state.role = acc ? acc.role : null;
+      state.admin = !!(acc && acc.admin);
       state.sections = acc && Array.isArray(acc.sections) ? acc.sections : [];
       state.title = acc && typeof acc.title === "string" ? acc.title : "";
     } catch (e) {
@@ -268,8 +282,24 @@
 
   /* ---------------- login and registration ---------------- */
   const eyeBtn = (id) => `<button type="button" class="pw-eye" data-eye="${id}" aria-label="${t("Показать пароль")}">${I.eye}</button>`;
-  const wireEyes = (scope) => $$("[data-eye]", scope).forEach((b) => b.onclick = () => { const i = $("#" + b.dataset.eye); i.type = i.type === "password" ? "text" : "password"; });
-  const pwState = (a, b) => ({ len: a.length >= 8, mix: /\p{L}/u.test(a) && /\d/.test(a), same: a.length > 0 && a === b });
+  // A phone or tablet: there the browser may keep the password and fill it after Face ID or a fingerprint.
+  const MOBILE = /iPhone|iPad|iPod|Android|Mobile|Tablet/i.test(navigator.userAgent || "") || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+    || !!(window.matchMedia && matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches);
+  // On a computer the password box is a text box drawn as dots, so the browser sees no password and offers to save none.
+  const MASK = !MOBILE && !!(window.CSS && CSS.supports && CSS.supports("-webkit-text-security", "disc"));
+  const pwField = (id, ac) => MOBILE || !MASK
+    ? `<input class="input" id="${id}" type="password" autocomplete="${MOBILE ? ac : "new-password"}" required>`
+    : `<input class="input pw-mask" id="${id}" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" required>`;
+  const flipEye = (i) => { if (i.classList.contains("pw-mask") || i.classList.contains("pw-shown")) { i.classList.toggle("pw-mask"); i.classList.toggle("pw-shown"); } else i.type = i.type === "password" ? "text" : "password"; };
+  const wireEyes = (scope) => $$("[data-eye]", scope).forEach((b) => b.onclick = () => flipEye($("#" + b.dataset.eye)));
+  // A phone sends a real form, so its browser can offer to keep the password; a computer has no form to send.
+  const FORM = MOBILE ? "form" : "div";
+  const onSend = (box, btn, go) => {
+    if (box.tagName === "FORM") { box.onsubmit = (e) => { e.preventDefault(); go(); }; return; }
+    btn.onclick = go;
+    box.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input")) { e.preventDefault(); go(); } });
+  };
+  const pwState = (a, b) => ({ len: a.length >= 6, mix: /\p{L}/u.test(a) && /\d/.test(a) && /[^\p{L}\d\s]/u.test(a), same: a.length > 0 && a === b });
 
   // Section checkboxes with ready-made sets. compact = small toggles for the users page.
   function picker(key, selected, compact) {
@@ -301,6 +331,7 @@
   }
 
   function renderLogin(message, mode) {
+    stopForgot();
     mode = mode === "register" ? "register" : "login";
     const reg = mode === "register";
     root.innerHTML = `
@@ -334,28 +365,32 @@
   }
 
   function loginForm(message) {
-    return `<form id="loginForm" novalidate>
+    return `<${FORM} id="loginForm" class="login-box" novalidate>
       <h2>${t("Вход")}</h2>
       <p class="lead">${t("Войдите, чтобы увидеть данные.")}</p>
       ${message ? `<div class="form-error">${esc(message)}</div>` : ""}
       <div class="form-error hidden" id="loginError"></div>
       <div class="field"><label for="email">${t("Почта")}</label>
-        <input class="input" id="email" type="email" autocomplete="username" inputmode="email" required></div>
+        <input class="input" id="email" type="email" autocomplete="${MOBILE ? "username" : "off"}" autocapitalize="off" spellcheck="false" inputmode="email" required></div>
       <div class="field"><label for="password">${t("Пароль")}</label>
-        <div class="pw-wrap"><input class="input" id="password" type="password" autocomplete="current-password" required>${eyeBtn("password")}</div></div>
-      <button class="btn btn-primary" id="loginBtn" type="submit">${t("Войти")}</button>
-      <div class="login-foot">${I.lock}<span>${t("Нет доступа? Откройте «Регистрация» и отправьте заявку.")}</span></div>
-    </form>`;
+        <div class="pw-wrap">${pwField("password", "current-password")}${eyeBtn("password")}</div>
+        <button type="button" class="link-btn forgot-link" id="toForgot">${t("Забыли пароль?")}</button></div>
+      <button class="btn btn-primary" id="loginBtn" type="${MOBILE ? "submit" : "button"}">${t("Войти")}</button>
+      ${MOBILE ? "" : `<div class="login-foot">${I.lock}<span>${t("На компьютере пароль не сохраняется. Вводите его при каждом входе.")}</span></div>`}
+      <div class="login-foot">${I.users}<span>${t("Нет доступа? Откройте «Регистрация» и отправьте заявку.")}</span></div>
+    </${FORM}>`;
   }
   function wireLogin() {
-    $("#loginForm").onsubmit = async (e) => {
-      e.preventDefault();
-      const email = $("#email").value.trim(), password = $("#password").value;
+    $("#toForgot").onclick = () => renderForgot();
+    onSend($("#loginForm"), $("#loginBtn"), async () => {
+      const pw = $("#password"), email = $("#email").value.trim(), password = pw.value;
       const err = $("#loginError"), btn = $("#loginBtn");
       if (!email || !password) { err.textContent = t("Введите почту и пароль."); err.classList.remove("hidden"); return; }
       btn.disabled = true; btn.textContent = t("Входим…"); err.classList.add("hidden");
       try {
         await Api.signIn(email, password);
+        if (!MOBILE) pw.value = "";
+        Idle.touch();
         history.replaceState(null, "", location.pathname + location.search);
         boot();
       } catch (ex) {
@@ -364,11 +399,11 @@
         err.classList.remove("hidden");
         btn.disabled = false; btn.textContent = t("Войти");
       }
-    };
+    });
   }
 
   function registerForm() {
-    return `<form id="regForm" novalidate>
+    return `<${FORM} id="regForm" class="login-box" novalidate>
       <h2>${t("Заявка на доступ")}</h2>
       <p class="lead">${t("Заполните форму. Владелец проверит заявку и откроет доступ.")}</p>
       <div class="form-error hidden" id="regError"></div>
@@ -384,13 +419,13 @@
       <div class="field"><label for="rComment">${t("Где работаете")} <span class="opt">${t("точка, склад или машина")}</span></label>
         <input class="input" id="rComment" type="text" maxlength="300" placeholder="${t("Например: магазин на Центральной")}"></div>
       <div class="field"><label for="rPw1">${t("Придумайте пароль")}</label>
-        <div class="pw-wrap"><input class="input" id="rPw1" type="password" autocomplete="new-password" required>${eyeBtn("rPw1")}</div></div>
+        <div class="pw-wrap">${pwField("rPw1", "new-password")}${eyeBtn("rPw1")}</div></div>
       <div class="field"><label for="rPw2">${t("Повторите пароль")}</label>
-        <div class="pw-wrap"><input class="input" id="rPw2" type="password" autocomplete="new-password" required>${eyeBtn("rPw2")}</div></div>
-      <ul class="pw-rules"><li data-rule="len">${t("Не короче 8 символов")}</li><li data-rule="mix">${t("Буквы и цифры")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
-      <button class="btn btn-primary" id="regBtn" type="submit">${t("Отправить заявку")}</button>
+        <div class="pw-wrap">${pwField("rPw2", "new-password")}${eyeBtn("rPw2")}</div></div>
+      <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Буквы, цифры и знак, например ! или -")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
+      <button class="btn btn-primary" id="regBtn" type="${MOBILE ? "submit" : "button"}">${t("Отправить заявку")}</button>
       <div class="login-foot">${I.lock}<span>${t("Пароль вводится только здесь. Никому его не отправляйте.")}</span></div>
-    </form>`;
+    </${FORM}>`;
   }
   function wireRegister() {
     const p1 = $("#rPw1"), p2 = $("#rPw2"), err = $("#regError"), btn = $("#regBtn");
@@ -402,15 +437,14 @@
     p1.oninput = check; p2.oninput = check;
     wirePicker($("[data-picker=reg]"));
     const fail = (t) => { err.textContent = t; err.classList.remove("hidden"); err.scrollIntoView({ block: "center", behavior: "smooth" }); };
-    $("#regForm").onsubmit = async (e) => {
-      e.preventDefault();
+    onSend($("#regForm"), btn, async () => {
       err.classList.add("hidden");
       const name = $("#rName").value.trim(), email = $("#rEmail").value.trim(), phone = $("#rPhone").value.trim(), comment = $("#rComment").value.trim();
       const picked = pickerValue($("[data-picker=reg]"));
       if (!name) return fail(t("Напишите имя и фамилию."));
       if (!/^\S+@\S+\.\S+$/.test(email)) return fail(t("Проверьте почту."));
       if (!picked.length) return fail(t("Отметьте хотя бы один раздел."));
-      if (!check()) return fail(t("Пароль должен быть не короче 8 символов, с буквами и цифрами, и совпадать в обоих полях."));
+      if (!check()) return fail(t("В пароле нужны буквы, цифры и знак, не меньше 6 символов, и оба поля должны совпадать."));
       btn.disabled = true; btn.textContent = t("Отправляем…");
       try {
         const r = await Api.signUp(email, p1.value, { full_name: name, phone, comment, requested_sections: picked, lang: L.lang });
@@ -428,7 +462,7 @@
           : t("Не получилось отправить заявку. Попробуйте ещё раз."));
         btn.disabled = false; btn.textContent = t("Отправить заявку");
       }
-    };
+    });
   }
 
   function statusScreen({ icon, title, text, art, extra = "" }) {
@@ -444,6 +478,125 @@
         </div></section></div>`;
     $("#reload").onclick = () => location.reload();
     $("#out").onclick = async () => { await Api.signOut(); renderLogin(); };
+  }
+  /* ---------------- «Забыл пароль» and «Новый пароль» ---------------- */
+  // The page around a login card, with its own heading on the left.
+  const authPage = (h, p, inner) => {
+    root.innerHTML = `<div class="login"><section class="login-art">
+      <div class="brand"><div class="logo-mark">${I.logo}</div><div class="brand-name">${t("Адонай")}</div></div>
+      <div><h1>${h}</h1><p>${p}</p></div><div></div></section>
+      <section class="login-form-wrap"><div class="lang-row">${langSwitch()}</div><div class="login-card fade-in">${inner}</div></section></div>`;
+  };
+  const newPwFields = () => `
+    <div class="form-error hidden" id="npErr"></div>
+    <div class="field"><label for="np1">${t("Новый пароль")}</label><div class="pw-wrap">${pwField("np1", "new-password")}${eyeBtn("np1")}</div></div>
+    <div class="field"><label for="np2">${t("Повторите пароль")}</label><div class="pw-wrap">${pwField("np2", "new-password")}${eyeBtn("np2")}</div></div>
+    <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Буквы, цифры и знак, например ! или -")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
+    <button class="btn btn-primary" id="npSave" type="${MOBILE ? "submit" : "button"}">${t("Сохранить пароль")}</button>`;
+  // Checks the two boxes as they are typed; save(password) does the rest and throws a text to show.
+  function wireNewPw(box, save) {
+    const p1 = $("#np1"), p2 = $("#np2"), err = $("#npErr"), btn = $("#npSave");
+    const check = () => { const ok = pwState(p1.value, p2.value); $$(".pw-rules li", box).forEach((li) => li.classList.toggle("ok", ok[li.dataset.rule])); return ok.len && ok.mix && ok.same; };
+    p1.oninput = check; p2.oninput = check;
+    wireEyes(box);
+    setTimeout(() => p1.focus(), 300);
+    onSend(box, btn, async () => {
+      err.classList.add("hidden");
+      if (!check()) { err.textContent = t("В пароле нужны буквы, цифры и знак, не меньше 6 символов, и оба поля должны совпадать."); err.classList.remove("hidden"); return; }
+      btn.disabled = true; btn.textContent = t("Сохраняем…");
+      try { await save(p1.value); }
+      catch (ex) { err.textContent = String(ex && ex.message || t("Не получилось сменить пароль. Попробуйте ещё раз.")); err.classList.remove("hidden"); btn.disabled = false; btn.textContent = t("Сохранить пароль"); }
+    });
+  }
+  const pwErrText = (c) => /same_password|different from the old/i.test(c) ? t("Новый пароль совпадает со старым. Придумайте другой.")
+    : /weak|pwned|leaked/i.test(c) ? t("Пароль слишком простой. Придумайте посложнее.")
+    : /fetch|network/i.test(c) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось сменить пароль. Попробуйте ещё раз.");
+  // After the link in Supabase's reset email (the owner's own request).
+  function renderNewPassword() {
+    authPage(t("Новый пароль"), t("Придумайте новый пароль для входа."), `<${FORM} id="npBox" class="login-box" novalidate><h2>${t("Новый пароль")}</h2>
+      <p class="lead">${plainEmail((Api.user && Api.user.email) || "")}</p>${newPwFields()}</${FORM}>`);
+    wireNewPw($("#npBox"), async (pw) => {
+      try { await Api.updatePassword(pw); } catch (ex) { throw new Error(pwErrText(String(ex.code || "") + " " + String(ex.message || ""))); }
+      await Api.rpc("app_log_auth", { p_kind: "password" }).catch(() => {});
+      Api.doneRecovery();
+      toast(t("Пароль изменён"));
+      boot();
+    });
+  }
+  const RKEY = "adonai.reset";
+  let forgotTimer = null;
+  function stopForgot() { clearInterval(forgotTimer); forgotTimer = null; }
+  const savedReset = () => {
+    try { const r = JSON.parse(localStorage.getItem(RKEY) || "null"); if (r && r.key && Date.now() - r.at < 24 * 3600e3) return r; localStorage.removeItem(RKEY); } catch (_) {}
+    return null;
+  };
+  const dropReset = () => { try { localStorage.removeItem(RKEY); } catch (_) {} };
+  function renderForgot() {
+    stopForgot();
+    const r = savedReset();
+    if (!r) {
+      authPage(t("Забыли пароль?"), t("Владелец или администратор разрешит смену пароля, и вы зададите новый."), `
+        <${FORM} id="fgBox" class="login-box" novalidate><h2>${t("Забыли пароль?")}</h2>
+        <p class="lead">${t("Введите почту, с которой входите. Запрос придёт владельцу.")}</p>
+        <div class="form-error hidden" id="fgErr"></div>
+        <div class="field"><label for="fgEmail">${t("Почта")}</label><input class="input" id="fgEmail" type="email" autocomplete="${MOBILE ? "username" : "off"}" autocapitalize="off" spellcheck="false" inputmode="email" required></div>
+        <button class="btn btn-primary" id="fgSend" type="${MOBILE ? "submit" : "button"}">${t("Отправить запрос")}</button>
+        <button type="button" class="link-btn" id="fgBack">${t("Ко входу")}</button></${FORM}>`);
+      $("#fgBack").onclick = () => renderLogin();
+      setTimeout(() => $("#fgEmail") && $("#fgEmail").focus(), 300);
+      onSend($("#fgBox"), $("#fgSend"), async () => {
+        const email = $("#fgEmail").value.trim(), err = $("#fgErr"), btn = $("#fgSend");
+        if (!/^\S+@\S+\.\S+$/.test(email)) { err.textContent = t("Проверьте почту."); err.classList.remove("hidden"); return; }
+        btn.disabled = true; btn.textContent = t("Отправляем…");
+        const d = await Api.publicFn("pw-reset", { action: "request", email, device: `${MOBILE ? "mobile" : "desktop"} · ${(navigator.userAgent || "").slice(0, 160)}` }).catch(() => ({ error: "network" }));
+        if (!d.ok) { err.textContent = d.error === "network" ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось отправить запрос. Попробуйте ещё раз."); err.classList.remove("hidden"); btn.disabled = false; btn.textContent = t("Отправить запрос"); return; }
+        try { localStorage.setItem(RKEY, JSON.stringify({ key: d.key, token: d.token, code: d.code, email, at: Date.now() })); } catch (_) {}
+        renderForgot();
+      });
+      return;
+    }
+    const wait = () => authPage(t("Запрос отправлен"), t("Владелец или администратор получит его и может позвонить вам."), `
+      <div class="empty fg-wait"><div class="big">${I.clock}</div><h3>${t("Ждём разрешения")}</h3>
+      <p>${t("Когда владелец или администратор разрешит, здесь появится поле для нового пароля. Эту страницу можно не закрывать.")}</p>
+      <div class="fg-code"><span>${t("Код для проверки")}</span><b class="num">${esc(r.code)}</b></div>
+      <p class="muted">${t("Если позвонят, назовите этот код. Владельцу письмо для смены пароля приходит сразу на почту.")}</p></div>
+      <button class="btn" id="fgCancel">${t("Отменить запрос")}</button>`);
+    const end = (h, p) => {
+      stopForgot(); dropReset();
+      authPage(h, "", `<div class="empty"><div class="big">${I.lock}</div><h3>${h}</h3><p>${p}</p></div><button class="btn btn-primary" id="fgBack">${t("Ко входу")}</button>`);
+      $("#fgBack").onclick = () => renderLogin();
+    };
+    const allowed = () => {
+      stopForgot();
+      authPage(t("Новый пароль"), t("Смену пароля разрешили. На это есть 30 минут."), `<${FORM} id="npBox" class="login-box" novalidate><h2>${t("Новый пароль")}</h2>
+        <p class="lead">${plainEmail(r.email)}</p>${newPwFields()}</${FORM}>`);
+      wireNewPw($("#npBox"), async (pw) => {
+        const d = await Api.publicFn("pw-reset", { action: "set", key: r.key, token: r.token, password: pw }).catch(() => ({ error: "network" }));
+        if (!d.ok) {
+          if (d.error === "not_allowed") { end(t("Время вышло"), t("Разрешение действует 30 минут. Отправьте запрос ещё раз.")); return; }
+          throw new Error(pwErrText(String(d.error || "")));
+        }
+        dropReset();
+        await Api.signIn(d.email || r.email, pw);
+        toast(t("Пароль изменён"));
+        boot();
+      });
+    };
+    let shown = "";
+    const check = async () => {
+      const d = await Api.publicFn("pw-reset", { action: "status", key: r.key, token: r.token }).catch(() => ({}));
+      const st = d.status || "pending";
+      if (st === shown) return;
+      shown = st;
+      if (st === "approved") allowed();
+      else if (st === "rejected") end(t("Запрос отклонён"), t("Смену пароля не разрешили. Свяжитесь с владельцем."));
+      else if (st === "expired" || st === "done") end(t("Время вышло"), t("Запрос больше не действует. Отправьте его ещё раз."));
+      else { wait(); $("#fgCancel").onclick = () => { stopForgot(); dropReset(); renderLogin(); }; }
+    };
+    wait(); $("#fgCancel").onclick = () => { stopForgot(); dropReset(); renderLogin(); };
+    shown = "pending";
+    check();
+    forgotTimer = setInterval(check, 8000);
   }
   function renderCheckMail(email) {
     root.innerHTML = `
@@ -829,12 +982,8 @@
           <div class="upd side-upd" data-upd></div>
           <nav class="nav">${nav}</nav>
           <div class="side-foot">
-            <button type="button" class="me" data-act="profile" title="${t("Профиль")}">${Photos.ava(Api.user && Api.user.id, email, "me-ava")}<div class="me-text"><div class="me-name">${plainEmail(email)}</div><div class="me-role">${esc(accessLabel())}</div></div></button>
-            <button class="btn pw-btn" data-act="profile">${I.key}${t("Сменить пароль")}</button>
-            <div class="side-lang"><span>${t("Язык")}</span>${langSwitch()}</div>
-            <div class="side-actions">
-              <button class="icon-btn" data-act="logout" title="${t("Выйти")}">${I.logout}${t("Выйти")}</button>
-            </div>
+            <div class="me-row"><button type="button" class="me" data-act="profile" title="${t("Профиль")}">${Photos.ava(Api.user && Api.user.id, email, "me-ava")}<div class="me-text"><div class="me-name" data-my-name>${plainEmail(email)}</div><div class="me-role">${esc(accessLabel())}</div></div></button>
+              <button type="button" class="icon-btn me-out" data-act="logout" title="${t("Выйти")}" aria-label="${t("Выйти")}">${I.logout}</button></div>
           </div>
         </aside>
         <div class="col">
@@ -858,16 +1007,83 @@
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.target.matches("[data-name-in]")) { if (e.target.closest("#aiBox")) { Ai.close(); return; } closeDrawer(); closeMenu(); } });
     state.companiesReady = loadCompanies();
     lastSync(); setInterval(lastSync, 60000);
-    if (state.role === "owner") Users.count();
-    if (state.role === "owner" || state.sections.includes("payments")) Spend.count();
+    if (isBoss()) Users.count();
+    if (isBoss() || state.sections.includes("payments")) Spend.count();
     Fb.count();
+    myName();
+    if (!MOBILE) Idle.start();
   }
+  // Writes the sign-out to the journal while the login still works, then ends it.
+  async function signOutNow(kind, note) {
+    Idle.stop();
+    try { await Promise.race([Api.rpc("app_log_auth", { p_kind: kind }), new Promise((r) => setTimeout(r, 2500))]); } catch (_) {}
+    await Api.signOut(kind === "logout_all");
+    try { sessionStorage.removeItem("adonai.login"); if (note) sessionStorage.setItem("adonai.bye", note); } catch (_) {}
+    location.hash = ""; location.reload();
+  }
+  let myFullName = "";
+  async function myName() {
+    try {
+      const { data } = await Api.select("app_users", [["select", "full_name"], ["user_id", "eq." + Api.user.id]]);
+      myFullName = (data && data[0] && (data[0].full_name || "").trim()) || "";
+      if (myFullName) $$("[data-my-name]").forEach((el) => { el.textContent = myFullName; });
+    } catch (_) { /* the email stays */ }
+  }
+  /* On a computer: signs out after 15 minutes without a tap, click or key, and asks «Вы ещё здесь?» a minute before. */
+  const Idle = (() => {
+    const KEY = "adonai.active", LIMIT = 15 * 60e3, WARN = 60e3;
+    let timer = null, warned = false, last = 0, lastWrite = 0;
+    const now = () => Date.now();
+    const read = () => { try { return Number(sessionStorage.getItem(KEY)) || last; } catch (_) { return last; } };
+    function touch() {
+      if (warned) return; // the warning waits for its own button
+      last = now();
+      try { sessionStorage.setItem(KEY, String(last)); } catch (_) {}
+    }
+    const onAct = () => { if (now() - lastWrite > 5000) { lastWrite = now(); touch(); } };
+    function warn(left) {
+      let box = $("#idleBox");
+      if (!box) {
+        box = document.createElement("div"); box.id = "idleBox"; box.className = "idle"; box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true");
+        box.innerHTML = `<div class="idle-card"><b>${t("Вы ещё здесь?")}</b><p id="idleLeft"></p><button type="button" class="btn btn-primary" id="idleStay">${t("Да, продолжить")}</button></div>`;
+        document.body.appendChild(box);
+        $("#idleStay").onclick = () => { warned = false; box.parentNode && box.parentNode.removeChild(box); touch(); };
+        setTimeout(() => { const b = $("#idleStay"); if (b) b.focus(); }, 30);
+      }
+      $("#idleLeft").textContent = t("Через {n} сек. сайт закроется, чтобы никто не открыл ваши данные.", { n: Math.max(0, Math.ceil(left / 1000)) });
+    }
+    function tick() {
+      if (!Api.signedIn) return;
+      const idle = now() - read();
+      if (idle >= LIMIT) { stop(); signOutNow("auto_logout", t("Вы не работали на сайте 15 минут, поэтому вход закрыт. Войдите снова.")); return; }
+      if (idle >= LIMIT - WARN) { warned = true; warn(LIMIT - idle); }
+    }
+    const EV = ["pointerdown", "keydown", "wheel", "touchstart"];
+    const onVis = () => { if (!document.hidden) tick(); };
+    function start() {
+      if (timer) return;
+      const was = read();
+      // A tab restored long after it was left still counts the time it was away.
+      if (was && now() - was >= LIMIT) { tick(); return; }
+      touch();
+      EV.forEach((e) => window.addEventListener(e, onAct, { passive: true, capture: true }));
+      document.addEventListener("visibilitychange", onVis);
+      timer = setInterval(tick, 1000);
+    }
+    function stop() {
+      clearInterval(timer); timer = null;
+      EV.forEach((e) => window.removeEventListener(e, onAct, { capture: true }));
+      document.removeEventListener("visibilitychange", onVis);
+    }
+    return { start, stop, touch };
+  })();
   async function onShellClick(e) {
     const a = e.target.closest("[data-act]");
     if (a) {
       const act = a.dataset.act;
       if (act === "theme") toggleTheme();
-      if (act === "logout") { await Api.signOut(); location.hash = ""; location.reload(); }
+      if (act === "logout") await signOutNow("logout");
+      if (act === "logout_all") { if (confirm(t("Выйти на всех устройствах? На телефонах и других компьютерах тоже нужно будет войти заново."))) await signOutNow("logout_all"); }
       if (act === "menu") openMenu();
       if (act === "close") closeDrawer();
       if (act === "profile") { closeMenu(); openProfile(); }
@@ -889,25 +1105,30 @@
     openDrawer(`
       <div class="d-hero">
         ${Photos.ava(Api.user && Api.user.id, email, "avatar-lg")}
-        <div class="d-amount d-name">${plainEmail(email)}</div>
-        <div class="d-sub">${esc(accessLabel())}</div>
+        <div class="d-amount d-name">${myFullName ? esc(myFullName) : plainEmail(email)}</div>
+        <div class="d-sub">${myFullName ? plainEmail(email) + " · " : ""}${esc(accessLabel())}</div>
         <div class="ph-btns"><button type="button" class="btn btn-sm" data-ph="shot">${I.camera}${t("Сфотографировать")}</button>
           <button type="button" class="btn btn-sm" data-ph="file">${I.clip}${t("Выбрать файл")}</button>
           <button type="button" class="link-btn${Photos.has(Api.user && Api.user.id) ? "" : " hidden"}" data-ph="del">${t("Удалить фото")}</button></div>
       </div>
-      <form class="pw-form" id="pwForm" novalidate>
+      <div class="prof-row"><span>${t("Язык")}</span>${langSwitch()}</div>
+      <${FORM} class="pw-form" id="pwForm" novalidate>
         <div class="d-section">${t("Сменить пароль")}</div>
         <p class="muted pw-note">${t("Новый пароль вводится только здесь. Никому его не отправляйте.")}</p>
         <div class="form-error hidden" id="pwError"></div>
         <div class="field"><label for="pw1">${t("Новый пароль")}</label>
-          <div class="pw-wrap"><input class="input" id="pw1" type="password" autocomplete="new-password" minlength="8" required>
+          <div class="pw-wrap">${pwField("pw1", "new-password")}
           <button type="button" class="pw-eye" data-eye="pw1" aria-label="${t("Показать пароль")}">${I.eye}</button></div></div>
         <div class="field"><label for="pw2">${t("Повторите пароль")}</label>
-          <div class="pw-wrap"><input class="input" id="pw2" type="password" autocomplete="new-password" minlength="8" required>
+          <div class="pw-wrap">${pwField("pw2", "new-password")}
           <button type="button" class="pw-eye" data-eye="pw2" aria-label="${t("Показать пароль")}">${I.eye}</button></div></div>
-        <ul class="pw-rules"><li data-rule="len">${t("Не короче 8 символов")}</li><li data-rule="mix">${t("Буквы и цифры")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
-        <button class="btn btn-primary" id="pwSave" type="submit">${t("Сохранить пароль")}</button>
-      </form>`);
+        <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Буквы, цифры и знак, например ! или -")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
+        <button class="btn btn-primary" id="pwSave" type="${MOBILE ? "submit" : "button"}">${t("Сохранить пароль")}</button>
+      </${FORM}>
+      <div class="prof-out">
+        <button type="button" class="btn" data-act="logout">${I.logout}${t("Выйти")}</button>
+        <button type="button" class="btn" data-act="logout_all">${I.lock}${t("Выйти на всех устройствах")}</button>
+      </div>`);
     $$("[data-ph]").forEach((b) => b.onclick = async () => {
       const k = b.dataset.ph, del = $('[data-ph="del"]');
       if (k === "del") { if (await Photos.remove()) del.classList.add("hidden"); return; }
@@ -915,23 +1136,22 @@
       if (file && await Photos.save(file)) del.classList.remove("hidden");
     });
     const p1 = $("#pw1"), p2 = $("#pw2"), err = $("#pwError"), btn = $("#pwSave");
-    $$("[data-eye]").forEach((b) => b.onclick = () => { const i = $("#" + b.dataset.eye); i.type = i.type === "password" ? "text" : "password"; });
+    $$("[data-eye]").forEach((b) => b.onclick = () => flipEye($("#" + b.dataset.eye)));
     const check = () => {
-      const a = p1.value, b = p2.value;
-      const ok = { len: a.length >= 8, mix: /\p{L}/u.test(a) && /\d/.test(a), same: a.length > 0 && a === b };
+      const ok = pwState(p1.value, p2.value);
       $$(".pw-rules li").forEach((li) => li.classList.toggle("ok", ok[li.dataset.rule]));
       return ok.len && ok.mix && ok.same;
     };
     p1.oninput = check; p2.oninput = check;
     setTimeout(() => p1.focus(), 350);
-    $("#pwForm").onsubmit = async (e) => {
-      e.preventDefault();
+    onSend($("#pwForm"), btn, async () => {
       err.classList.add("hidden");
-      if (!check()) { err.textContent = t("Пароль должен быть не короче 8 символов, с буквами и цифрами, и совпадать в обоих полях."); err.classList.remove("hidden"); return; }
+      if (!check()) { err.textContent = t("В пароле нужны буквы, цифры и знак, не меньше 6 символов, и оба поля должны совпадать."); err.classList.remove("hidden"); return; }
       btn.disabled = true; btn.textContent = t("Сохраняем…");
       try {
         await Api.updatePassword(p1.value);
         p1.value = ""; p2.value = "";
+        Api.rpc("app_log_auth", { p_kind: "password" }).catch(() => {});
         closeDrawer();
         toast(t("Пароль изменён"));
       } catch (ex) {
@@ -944,7 +1164,7 @@
         err.classList.remove("hidden");
       }
       btn.disabled = false; btn.textContent = t("Сохранить пароль");
-    };
+    });
   }
 
   async function loadCompanies() {
@@ -1633,7 +1853,8 @@
 
   /* ================= USERS (owner only) ================= */
   const Users = (() => {
-    let list = [], tab = "pending", touched = 0;
+    let list = [], resets = [], tab = "pending", touched = 0;
+    const meOwner = () => state.role === "owner";
     const TABS = [["pending", t("Заявки")], ["active", t("Активные")], ["off", t("Отключённые")]];
     const inTab = (u, t) => t === "off" ? (u.status === "rejected" || u.status === "disabled") : u.status === t;
     const signupLink = () => location.origin + location.pathname + "#/register";
@@ -1641,9 +1862,14 @@
     const badge = (n) => $$("[data-users-badge]").forEach((b) => { b.textContent = n; b.classList.toggle("hidden", !n); });
 
     async function load() {
-      const { data } = await Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]);
-      list = data || [];
-      badge(list.filter((u) => u.status === "pending").length);
+      const since = new Date(Date.now() - 24 * 3600e3).toISOString();
+      const [u, r] = await Promise.all([
+        Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
+        Api.select("password_reset_requests", [["select", "id,email,user_id,user_name,code,device,created_at"], ["status", "eq.pending"], ["created_at", "gte." + since], ["order", "created_at.desc"]]).catch(() => ({ data: [] }))
+      ]);
+      list = u.data || [];
+      resets = (r.data || []).filter((x) => x.user_id);
+      badge(list.filter((x) => x.status === "pending").length + resets.filter((x) => x.user_id !== myId()).length);
     }
     async function count() { try { await load(); } catch (_) { /* badge stays hidden */ } }
 
@@ -1658,7 +1884,11 @@
       const uid = esc(u.user_id);
       const start = u.status === "active" ? u.sections : (u.sections && u.sections.length ? u.sections : u.requested_sections);
       let body = "";
+      const adminBox = meOwner() && u.status === "active" && !self
+        ? `<label class="u-admin"><input type="checkbox" data-admin="${uid}"${u.is_admin ? " checked" : ""}><span><b>${t("Администратор")}</b><small>${t("одобряет заявки и смену паролей, открывает разделы, видит журнал и замечания")}</small></span></label>` : "";
       if (owner) body = `<div class="u-self">${I.sparkle} ${self ? t("Это вы. ") : ""}${t("Владелец, полный доступ ко всему")}</div>`;
+      else if (self) body = `<div class="u-self">${I.sparkle} ${t("Это вы. ")}${u.is_admin ? t("Администратор. Свой доступ меняет владелец.") : ""}</div>`;
+      else if (u.is_admin && !meOwner()) body = `<div class="u-self">${I.sparkle} ${t("Администратор. Изменить может только владелец.")}</div>`;
       else {
         const btns = u.status === "pending"
           ? `<button class="btn btn-primary" data-do="approve" data-id="${uid}">${I.check}${t("Одобрить")}</button><button class="btn" data-do="reject" data-id="${uid}">${t("Отклонить")}</button>`
@@ -1667,12 +1897,12 @@
             : `<button class="btn btn-primary" data-do="enable" data-id="${uid}">${I.check}${t("Открыть доступ")}</button>`;
         body = `${u.status === "pending" ? `<div class="u-asked"><span>${t("Просит")}</span><div class="ptags">${tags(u.requested_sections)}</div></div>` : ""}
           <details class="u-edit"${u.status === "pending" ? " open" : ""}><summary>${u.status === "active" ? esc(t("Разделы: {list}", { list: permList(u.sections).join(", ") || t("не отмечены") })) : t("Какие разделы открыть")}</summary>${picker(u.user_id, start, true)}</details>
-          <div class="u-actions">${btns}</div>`;
+          ${adminBox}<div class="u-actions">${btns}</div>`;
       }
       return `<div class="card u-card" data-card="${uid}">
         <div class="u-top">
           ${Photos.ava(u.user_id, u.full_name || u.email, "u-ava")}
-          <div class="u-id"><div class="u-name">${esc(u.full_name || t("Без имени"))}</div><div class="u-mail">${plainEmail(u.email)}</div></div>
+          <div class="u-id"><div class="u-name">${esc(u.full_name || t("Без имени"))}${u.is_admin ? ` <span class="ptag adm">${t("Администратор")}</span>` : ""}</div><div class="u-mail">${plainEmail(u.email)}</div></div>
           <span class="status ${st[0]}">${esc(st[1])}</span>
         </div>
         <div class="u-facts">
@@ -1683,7 +1913,42 @@
         ${body}
       </div>`;
     }
+    function drawResets() {
+      const box = $("#uResets");
+      if (!box) return;
+      box.innerHTML = resets.length ? `<div class="card rs-card fade-in"><div class="rs-head">${I.lock}<b>${t("Просят сменить пароль")}</b><span>${t("Позвоните человеку и сверьте код, потом разрешите.")}</span></div>
+        ${resets.map((r) => `<div class="rs-row" title="${esc(r.device || "")}">
+          ${Photos.ava(r.user_id, r.user_name || r.email, "ava-xs")}<span class="rs-who"><b>${esc(r.user_name || r.email)}</b> <span>${plainEmail(r.email)}</span></span>
+          <span class="rs-code">${t("Код")} <b class="num">${esc(r.code || "")}</b></span><span class="rs-when">${esc(when(r.created_at))}</span>
+          <span class="rs-act">${r.user_id === myId() ? `<span class="muted">${t("Разрешит владелец или другой администратор")}</span>`
+            : `<button class="btn btn-sm btn-primary" data-rs="1" data-id="${r.id}">${t("Разрешить")}</button><button class="btn btn-sm" data-rs="0" data-id="${r.id}">${t("Отклонить")}</button>`}</span></div>`).join("")}</div>` : "";
+    }
+    async function decideReset(b) {
+      const ok = b.dataset.rs === "1", r = resets.find((x) => String(x.id) === b.dataset.id);
+      if (!r) return;
+      if (ok && !confirm(t("Разрешить {who} задать новый пароль? Сверьте код {code} по телефону.", { who: r.user_name || r.email, code: r.code || "" }))) return;
+      b.disabled = true;
+      try {
+        await Api.rpc("pw_reset_decide", { p_id: r.id, p_ok: ok });
+        toast(ok ? t("Разрешено. У человека 30 минут, чтобы задать новый пароль.") : t("Запрос отклонён"));
+      } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+      await load().catch(() => {}); draw();
+    }
+    async function setAdmin(box) {
+      const u = list.find((x) => x.user_id === box.dataset.admin);
+      if (!u) return;
+      const on = box.checked, who = u.full_name || u.email;
+      if (on && !confirm(t("Сделать {who} администратором? Администратор одобряет заявки и смену паролей, открывает разделы и видит журнал, но не меняет владельца и других администраторов.", { who }))) { box.checked = false; return; }
+      box.disabled = true;
+      try {
+        const saved = await Api.patch("app_users", [["user_id", "eq." + u.user_id]], { is_admin: on });
+        if (!saved || !saved.length) throw new Error("not_allowed");
+        toast(on ? t("{who} теперь администратор", { who }) : t("{who} больше не администратор", { who }));
+      } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+      await load().catch(() => {}); draw();
+    }
     function draw() {
+      drawResets();
       const shown = list.filter((u) => inTab(u, tab));
       const counts = Object.fromEntries(TABS.map(([t]) => [t, list.filter((u) => inTab(u, t)).length]));
       $("#uTabs").innerHTML = TABS.map(([t, n]) => `<button type="button" data-tab="${t}" class="${t === tab ? "on" : ""}">${n}${counts[t] ? ` <span class="u-cnt">${counts[t]}</span>` : ""}</button>`).join("");
@@ -1730,11 +1995,14 @@
           <code class="invite-link">${esc(signupLink())}</code></div>
           <button class="btn btn-primary" id="copyLink">${I.copy}${t("Копировать")}</button>
         </div>
+        <div id="uResets"></div>
         <div class="seg u-tabs fade-in" id="uTabs" role="tablist"></div>
         <div class="u-list stagger" id="uList"><div class="card sk sk-line"></div><div class="card sk sk-line"></div></div>`;
       $("#copyLink").onclick = () => copyText(signupLink());
       $("#uTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; draw(); } };
       $("#uList").onclick = (e) => { touched = Date.now(); const b = e.target.closest("[data-do]"); if (b) act(b); };
+      $("#uList").onchange = (e) => { const c = e.target.closest("[data-admin]"); if (c) { touched = Date.now(); setAdmin(c); } };
+      $("#uResets").onclick = (e) => { const b = e.target.closest("[data-rs]"); if (b) decideReset(b); };
       try { await load(); draw(); }
       catch (_) { $("#uList").innerHTML = `<div class="card empty"><div class="big">${I.users}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; }
       // Refresh the list every minute, but never while the owner is ticking boxes.
@@ -1753,17 +2021,20 @@
     let list = [], users = [], open = null, more = false, busy = false;
     const flt = { user: "", section: "", action: "", from: "", to: "", q: "" };
     let rid = 0;
-    const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход"), feedback: t("Замечания") };
-    const ACTS = { insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки") };
+    const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания") };
+    const ACTS = { insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"),
+      logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"),
+      reset_request: t("Просит сменить пароль"), reset_approved: t("Разрешил(а) сменить пароль"), reset_rejected: t("Отклонил(а) смену пароля"),
+      reset_done: t("Задал(а) новый пароль после разрешения"), reset_mailed: t("Письмо владельцу для смены пароля") };
     const KIND = { spend_requests: t("Заявка"), cash_ops: t("Касса"), counterparties: t("Контрагент"), counterparty_accounts: t("Счёт контрагента"), cash_desks: t("Касса"),
-      app_users: t("Пользователь"), expense_items: t("Статья расходов"), bank_companies: t("Предприятие"), bank_connections: t("Счёт в банке"), feedback: t("Замечание") };
+      app_users: t("Пользователь"), expense_items: t("Статья расходов"), bank_companies: t("Предприятие"), bank_connections: t("Счёт в банке"), feedback: t("Замечание"), password_reset_requests: t("Смена пароля") };
     const FIELD = { status: t("Статус"), amount: t("Сумма"), purpose: t("Назначение"), recipient_name: t("Получатель"), recipient_code: t("Код ЕДРПОУ / ИНН"),
       recipient_iban: "IBAN", source_account: t("Счёт"), cash_desk_id: t("Касса"), source_kind: t("Откуда платим"), pay_by: t("Оплатить до"), urgent: t("Срочно"),
       note: t("Комментарий"), decision_note: t("Комментарий к решению"), name: t("Название"), names: t("Другое название"), code: t("Код"), kind: t("Вид"),
       parent_id: t("Главный контрагент"), balance: t("Остаток"), balance_at: t("Остаток на"), active: t("Активна"), role: t("Роль"), sections: t("Разделы"),
       lang: t("Язык"), site_title: t("Название сайта"), full_name: t("Имя"), email: "Email", phone: t("Телефон"), file_name: t("Файл"), expense_item_id: t("Статья расходов"),
       bank_status: t("Статус в банке"), bank_error: t("Ошибка банка"), iban: "IBAN", bank_name: t("Банк"), label: t("Подпись"),
-      text: t("Текст"), owner_note: t("Ответ"), screenshot_path: t("Фото"), page: t("Страница"), section: t("Раздел"), device: t("Устройство"), doc_no: t("Номер"), author_name: t("Автор") };
+      text: t("Текст"), owner_note: t("Ответ"), screenshot_path: t("Фото"), page: t("Страница"), section: t("Раздел"), device: t("Устройство"), doc_no: t("Номер"), author_name: t("Автор"), is_admin: t("Администратор") };
     // «11.12 23:07»; another year adds it: «11.12.25 23:07».
     const KYF = new Intl.DateTimeFormat("en-GB", { timeZone: KYIV, day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
     const KYD = (ts) => { const p = {}; KYF.formatToParts(new Date(ts)).forEach((x) => { p[x.type] = x.value; }); return `${p.day}.${p.month}${p.year !== isoToday().slice(2, 4) ? "." + p.year : ""} ${p.hour}:${p.minute}`; };
@@ -1860,8 +2131,8 @@
   const Spend = (() => {
     let src = null, list = [], over = [], tab = "", busy = false, touched = 0;
     const flt = { kind: "", co: "", acc: "", cp: "", from: "", to: "", who: "" };
-    const canPay = () => state.role === "owner" || state.sections.includes("payments");
-    const isOwner = () => state.role === "owner";
+    const canPay = () => isBoss() || state.sections.includes("payments");
+    const isOwner = () => isBoss();
     const myId = () => Api.user && Api.user.id;
     const ST = {
       draft: ["idle", t("Черновик")], pending: ["wait", t("На согласовании")], approved: ["info", t("Одобрена")],
@@ -2614,7 +2885,7 @@
     function reset() { flt.dir = ""; flt.company = ""; flt.q = ""; setPer("month"); drawFilters(); reload(); }
 
     async function render(main) {
-      const can = state.role === "owner" || state.sections.includes("cash");
+      const can = isBoss() || state.sections.includes("cash");
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
           <div><h1 class="page-title">${t("Касса")}</h1><div class="page-sub" id="cSub"></div></div>
@@ -2642,7 +2913,7 @@
       const o = ((data && data.rows) || []).find((x) => x.id === id); if (!o) return;
       const inc = o.direction === "in", c = cur(data.desk.currency);
       const kv = (k, v) => v ? `<dl class="kv"><dt>${esc(k)}</dt><dd><span>${esc(v)}</span></dd></dl>` : "";
-      const can = (state.role === "owner" || state.sections.includes("cash")) && !o.cancelled_at;
+      const can = (isBoss() || state.sections.includes("cash")) && !o.cancelled_at;
       openDrawer(`
         <div class="d-hero">
           <div class="op-ava ${inc ? "in" : "out"}">${inc ? "+" : "−"}</div>
@@ -2769,7 +3040,7 @@
     const when = (ts) => { const p = {}; KF.formatToParts(new Date(ts)).forEach((x) => { p[x.type] = x.value; }); return `${p.day}.${p.month} ${p.hour}:${p.minute}`; };
     const secName = (id) => { const s = allSections.find((x) => x.id === id); return s ? s.name : id || ""; };
     async function count() {
-      if (state.role !== "owner") return;
+      if (!isBoss()) return;
       try {
         const { total } = await Api.select("feedback", [["select", "id"], ["status", "eq.new"]], { count: true, range: [0, 0] });
         $$("[data-fb-badge]").forEach((b) => { b.textContent = total || 0; b.classList.toggle("hidden", !total); });
@@ -2821,7 +3092,7 @@
       toast(t("Сохранено")); draw(); count();
     }
     async function render(main) {
-      if (state.role !== "owner") { location.hash = "#/"; return; }
+      if (!isBoss()) { location.hash = "#/"; return; }
       main.innerHTML = `
         <div class="page-head fade-in"><div><h1 class="page-title">${t("Замечания")}</h1><div class="page-sub" id="fbSub"></div></div></div>
         <div class="card filters fb-filters fade-in"><div class="chips" id="fbSt"></div>
@@ -2850,7 +3121,7 @@
   // A directory that fills itself from bank statements: one card per ЄДРПОУ / ІПН, all its accounts and operations.
   const Cps = (() => {
     let all = [], q = "", kind = "", sort = "last", loaded = false;
-    const canEdit = () => state.role === "owner" || state.sections.includes("bank");
+    const canEdit = () => isBoss() || state.sections.includes("bank");
     const canSpend = () => canSee(state.role, "spend");
     const KINDS = {
       external: ["", t("Покупатель или поставщик")], own: ["info", t("Наше предприятие")],
