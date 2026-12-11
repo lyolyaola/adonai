@@ -1977,7 +1977,7 @@
         return `<button class="op cp-row" data-cp="${c.id}">
           <div class="op-ava ${c.kind === "own" ? "in" : c.kind === "external" || c.kind === "nocode" ? "cp" : "out"}">${esc(initials(c.name))}</div>
           <div class="op-main"><div class="op-name">${esc(c.name)}</div>
-            <div class="op-meta">${c.code ? `<span class="num">${esc(codeLabel(c.code))}</span>` : ""}${flag(c.kind)}<span>${nf0.format(c.ops || 0)} ${esc(pl("операция|операции|операций", c.ops || 0))}</span>${c.last_op ? `<span>${esc(t("последняя {d}", { d: shortDate(c.last_op) }))}</span>` : ""}</div></div>
+            <div class="op-meta">${c.code ? `<span class="num">${esc(codeLabel(c.code))}</span>` : ""}${flag(c.kind)}${c.parent_name ? `<span class="cp-parent">${esc(t("входит в {name}", { name: c.parent_name }))}</span>` : ""}${Number(c.children) ? `<span class="cp-parent">${esc(nf0.format(c.children) + " " + pl("дочернее|дочерних|дочерних", Number(c.children)))}</span>` : ""}<span>${nf0.format(c.ops || 0)} ${esc(pl("операция|операции|операций", c.ops || 0))}</span>${c.last_op ? `<span>${esc(t("последняя {d}", { d: shortDate(c.last_op) }))}</span>` : ""}</div></div>
           <div class="cp-sums">${inc ? `<div class="op-sum num in">+${money(inc)}</div>` : ""}${exp ? `<div class="op-sum num">−${money(exp)}</div>` : ""}</div>
         </button>`;
       }).join("") + (rows.length > shown.length ? `<div class="list-foot hint">${esc(t("Показаны первые {n}. Уточните поиск.", { n: shown.length }))}</div>` : "");
@@ -2002,6 +2002,11 @@
       const row = (k, v, copy) => v ? `<dl class="kv"><dt>${esc(k)}</dt><dd><span>${esc(v)}</span>${copy ? `<button class="copy" data-copy="${esc(copy === true ? v : copy)}" title="${t("Скопировать")}">${I.copy}</button>` : ""}</dd></dl>` : "";
       const others = (c.names || []).filter((n) => n && n !== c.name);
       const cos = coNames(c.companies);
+      const parent = c.parent_id ? all.find((x) => x.id === c.parent_id) : null;
+      const kids = all.filter((x) => x.parent_id === c.id).sort((a, b) => String(a.name).localeCompare(String(b.name), L.locale));
+      // Everything under this card, so it can't become its own parent through a subsidiary.
+      const below = new Set([c.id]);
+      for (let grew = true; grew;) { grew = false; all.forEach((x) => { if (x.parent_id && below.has(x.parent_id) && !below.has(x.id)) { below.add(x.id); grew = true; } }); }
       $("#drawerBody").innerHTML = `
         <div class="d-hero">
           <div class="op-ava ${c.kind === "own" ? "in" : "cp"}">${esc(initials(c.name))}</div>
@@ -2017,6 +2022,7 @@
         <div class="d-section">${t("Реквизиты")}</div>
         ${row(t("Название"), c.name, true)}
         ${row(c.code && String(c.code).length === 10 ? "ІПН" : "ЄДРПОУ", c.code, true)}
+        ${parent || c.parent_name ? `<dl class="kv"><dt>${esc(t("Главный контрагент"))}</dt><dd>${parent ? `<button type="button" class="link-btn" data-open-cp="${parent.id}">${esc(parent.name)}</button>` : `<span>${esc(c.parent_name)}</span>`}</dd></dl>` : ""}
         ${row(t("Первая операция"), c.first_op ? longDate(c.first_op) : "")}
         ${row(t("Последняя операция"), c.last_op ? longDate(c.last_op) : "")}
         ${cos.length ? row(t("Работали с нами"), cos.join(", ")) : ""}
@@ -2026,6 +2032,8 @@
           <div class="cp-acc"><div class="cp-acc-main"><div class="num cp-iban">${esc(ibanFull(a.iban))}</div>
             <div class="op-meta">${a.bank_name ? `<span>${esc(a.bank_name)}</span>` : ""}${a.last_op ? `<span>${esc(t("последняя {d}", { d: shortDate(a.last_op) }))}</span>` : ""}</div></div>
             <button class="copy" data-copy="${esc(a.iban)}" title="${t("Скопировать")}">${I.copy}</button></div>`).join("") : `<div class="hint">${t("Счетов в выписках не было.")}</div>`}</div>
+        ${kids.length ? `<div class="d-section">${t("Дочерние предприятия")} · ${kids.length}</div>
+        <div class="cp-kids">${kids.map((k) => `<button type="button" class="cp-kid" data-open-cp="${k.id}"><b>${esc(k.name)}</b><span class="num">${esc(codeLabel(k.code))}</span></button>`).join("")}</div>` : ""}
         ${others.length ? `<div class="d-section">${t("Как ещё называли в выписках")}</div><div class="cp-names">${others.map((n) => `<span class="flag idle">${esc(n)}</span>`).join("")}</div>` : ""}
         <div class="d-section">${t("Операции")} · ${nf0.format(total)}</div>
         <div class="cp-ops" id="cpOps"></div>
@@ -2034,11 +2042,47 @@
           <div class="form-error hidden" id="cpErr"></div>
           <div class="field"><label for="cpName">${t("Название")}</label><input class="input" id="cpName" maxlength="200" value="${esc(c.name)}"></div>
           <div class="field"><label for="cpKind">${t("Тип")}</label><select class="select input" id="cpKind">${Object.keys(KINDS).map((k) => `<option value="${k}" ${c.kind === k ? "selected" : ""}>${esc(KINDS[k][1])}</option>`).join("")}</select></div>
+          <div class="field"><label for="cpParentQ">${t("Главный контрагент")}<span class="opt">${t("необязательно")}</span></label>
+            <div class="cp-pick cp-drop"><input class="input" id="cpParentQ" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="cpParentSug" placeholder="${esc(t("Выберите из списка или начните писать"))}" value="${parent ? esc(parent.name) : ""}">
+              <button type="button" class="cp-drop-btn" id="cpParentDrop" tabindex="-1" aria-label="${esc(t("Показать всех контрагентов"))}">${I.chevron}</button>
+              <div class="cp-sug hidden" id="cpParentSug" role="listbox"></div></div>
+            <div class="field-note">${t("Если это дочернее предприятие, выберите, чьё оно.")}${parent ? ` <button type="button" class="link-btn" id="cpParentClear">${t("Убрать")}</button>` : ""}</div></div>
           <div class="field"><label for="cpNote">${t("Заметка")}<span class="opt">${t("необязательно")}</span></label><textarea class="input textarea" id="cpNote" maxlength="1000" rows="2">${esc(c.note || "")}</textarea></div>
           <button class="btn" type="submit">${t("Сохранить")}</button>
         </form>` : ""}`;
       drawOps(ops, total, id);
       $$("[data-copy]", $("#drawerBody")).forEach((b) => b.onclick = () => copyText(b.dataset.copy));
+      $$("[data-open-cp]", $("#drawerBody")).forEach((b) => b.onclick = () => openCard(Number(b.dataset.openCp)));
+      // Head company picker: the directory already loaded on the page, without this card and its subsidiaries.
+      let parentId = c.parent_id || null;
+      const pq = $("#cpParentQ"), ps = $("#cpParentSug");
+      if (pq) {
+        let at = -1, rowsP = [];
+        const hideP = () => { ps.classList.add("hidden"); pq.setAttribute("aria-expanded", "false"); at = -1; };
+        const drawP = () => {
+          const v = norm(pq.value), vd = v.replace(/^ua/, "");
+          rowsP = all.filter((x) => !below.has(x.id) && x.kind !== "bank" && (!v || norm(x.name).includes(v) || (x.code || "").startsWith(vd)))
+            .sort((a, b) => String(a.name).localeCompare(String(b.name), L.locale)).slice(0, 60);
+          ps.innerHTML = rowsP.length ? rowsP.map((x, i) => `<button type="button" class="cp-sug-row ${i === at ? "on" : ""}" role="option" data-i="${i}"><b>${esc(x.name)}</b><span class="num">${esc(codeLabel(x.code))}</span></button>`).join("")
+            : `<div class="hint cp-sug-empty">${t("Никого не нашлось")}</div>`;
+          ps.classList.remove("hidden"); pq.setAttribute("aria-expanded", "true");
+        };
+        const pickP = (x) => { parentId = x.id; pq.value = x.name; hideP(); };
+        pq.addEventListener("input", () => { parentId = null; at = -1; drawP(); });
+        pq.addEventListener("focus", () => { if (ps.classList.contains("hidden")) { if (parentId) { const keep = pq.value; pq.value = ""; drawP(); pq.value = keep; } else drawP(); } });
+        pq.addEventListener("blur", () => setTimeout(() => { hideP(); if (!parentId) pq.value = ""; }, 150));
+        pq.addEventListener("keydown", (e) => {
+          if (ps.classList.contains("hidden") || !rowsP.length) return;
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); at = (at + (e.key === "ArrowDown" ? 1 : -1) + rowsP.length) % rowsP.length; const k = pq.value; drawP(); pq.value = k; }
+          else if (e.key === "Enter" && at >= 0) { e.preventDefault(); pickP(rowsP[at]); }
+          else if (e.key === "Escape") { e.stopPropagation(); hideP(); }
+        });
+        ps.addEventListener("mousedown", (e) => e.preventDefault());
+        ps.onclick = (e) => { const b = e.target.closest("[data-i]"); if (b) pickP(rowsP[Number(b.dataset.i)]); };
+        $("#cpParentDrop").addEventListener("mousedown", (e) => e.preventDefault());
+        $("#cpParentDrop").onclick = () => { if (!ps.classList.contains("hidden")) { hideP(); return; } const k = pq.value; pq.value = ""; drawP(); pq.value = k; pq.focus(); };
+        const pc = $("#cpParentClear"); if (pc) pc.onclick = () => { parentId = null; pq.value = ""; };
+      }
       const pay = $("#cpPay");
       if (pay) pay.onclick = () => {
         state.spendPrefill = { name: c.name, code: c.code || "", ibans: accs.map((a) => a.iban), counterparty_id: c.id };
@@ -2049,15 +2093,21 @@
       if (fm) fm.onsubmit = async (e) => {
         e.preventDefault();
         const err = $("#cpErr"); err.classList.add("hidden");
-        const p = { id: c.id, name: $("#cpName").value.trim(), kind: $("#cpKind").value, note: $("#cpNote").value.trim() };
+        const p = { id: c.id, name: $("#cpName").value.trim(), kind: $("#cpKind").value, note: $("#cpNote").value.trim(), parent_id: parentId };
         if (!p.name) { err.textContent = t("Укажите название."); err.classList.remove("hidden"); return; }
         const btn = $("button[type=submit]", fm); btn.disabled = true;
         try {
           await Api.rpc("counterparty_save", { p });
-          Object.assign(c, { name: p.name, kind: p.kind, note: p.note || null });
+          const par = parentId ? all.find((x) => x.id === parentId) : null;
+          const oldParent = c.parent_id ? all.find((x) => x.id === c.parent_id) : null;
+          if (oldParent && oldParent.id !== parentId) oldParent.children = Math.max(0, Number(oldParent.children || 0) - 1);
+          if (par && par.id !== c.parent_id) par.children = Number(par.children || 0) + 1;
+          Object.assign(c, { name: p.name, kind: p.kind, note: p.note || null, parent_id: parentId, parent_name: par ? par.name : null });
+          all.forEach((x) => { if (x.parent_id === c.id) x.parent_name = c.name; });
           toast(t("Сохранено")); draw(); openCard(c.id);
         } catch (e2) {
-          err.textContent = /not_allowed/.test(String(e2.message)) ? t("Нет прав на это действие.") : t("Не получилось. Попробуйте ещё раз.");
+          const m = String(e2.message);
+          err.textContent = /not_allowed/.test(m) ? t("Нет прав на это действие.") : /parent_loop|bad_parent/.test(m) ? t("Этого контрагента нельзя сделать главным: он сам входит в этот.") : t("Не получилось. Попробуйте ещё раз.");
           err.classList.remove("hidden"); btn.disabled = false;
         }
       };
