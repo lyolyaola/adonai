@@ -938,3 +938,5 @@ select.sel-sm { padding: 0 28px 0 10px; max-width: 220px; }
   .jr-who i { display: none; }
   .jr-who b { max-width: 100%; }
 }
+.cp-hit { display: block; font-size: 11.5px; font-weight: 600; color: var(--accent-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-name .cp-hit { display: inline; margin-left: 6px; }

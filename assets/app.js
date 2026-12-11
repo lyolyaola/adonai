@@ -618,6 +618,17 @@
     });
   }
 
+  /* Which field of a counterparty's card matched a search, as a short line under the name. */
+  function hitText(hit) {
+    if (!hit || hit === "name") return "";
+    const i = hit.indexOf(":"), k = hit.slice(0, i), v = hit.slice(i + 1);
+    if (k === "code") return t("Код") + " " + v;
+    if (k === "iban") return "IBAN ··" + v.slice(-8);
+    if (k === "alias") return t("Другое название") + ": " + v;
+    if (k === "note") return t("Заметка") + ": " + v;
+    if (k === "parent") return t("входит в {name}", { name: v });
+    return "";
+  }
   /* A button that floats over the page: a tap runs it, a drag moves it, the place is remembered. */
   function floatBtn(btn, key, onTap) {
     const clamp = (x, y) => [Math.min(Math.max(8, x), innerWidth - btn.offsetWidth - 8), Math.min(Math.max(8, y), innerHeight - btn.offsetHeight - 8)];
@@ -1469,7 +1480,7 @@
       (!flt.kind || (flt.kind === "cash") === (r.source_kind === "cash")) &&
       (!flt.co || String(coOfReq(r)) === flt.co) &&
       (!flt.acc || srcKey(r) === flt.acc) &&
-      (!flt.cp || lc(r.recipient_name + " " + (r.recipient_code || "") + " " + (r.purpose || "")).includes(lc(flt.cp).trim())) &&
+      (!flt.cp || lc(r.recipient_name + " " + (r.recipient_code || "") + " " + (r.recipient_iban || "") + " " + (r.purpose || "")).includes(lc(flt.cp).replace(/\s/g, "") ) || lc(r.recipient_name + " " + (r.purpose || "")).includes(lc(flt.cp).trim())) &&
       (!flt.from || kyivDay(r.created_at) >= flt.from) &&
       (!flt.to || kyivDay(r.created_at) <= flt.to) &&
       (!flt.who || r.created_by_name === flt.who);
@@ -1811,7 +1822,7 @@
       function drawSug() {
         if (!sugRows.length) { hideSug(); return; }
         sug.innerHTML = sugRows.map((c, i) => `<button type="button" class="cp-sug-row ${i === sugAt ? "on" : ""}" role="option" data-i="${i}">
-          <b>${esc(c.name)}</b><span class="num">${c.code ? esc((String(c.code).length === 10 ? "ІПН " : "ЄДРПОУ ") + c.code) : ""}${KLBL[c.kind] ? " · " + esc(KLBL[c.kind]) : ""}${c.accounts && c.accounts[0] ? " · ··" + esc(String(c.accounts[0].iban).slice(-4)) : ""}${c.accounts && c.accounts.length > 1 ? " · " + c.accounts.length + " " + esc(pl("счёт|счёта|счетов", c.accounts.length)) : ""}</span></button>`).join("");
+          <b>${esc(c.name)}</b><span class="num">${c.code ? esc((String(c.code).length === 10 ? "ІПН " : "ЄДРПОУ ") + c.code) : ""}${KLBL[c.kind] ? " · " + esc(KLBL[c.kind]) : ""}${c.accounts && c.accounts[0] ? " · ··" + esc(String(c.accounts[0].iban).slice(-4)) : ""}${c.accounts && c.accounts.length > 1 ? " · " + c.accounts.length + " " + esc(pl("счёт|счёта|счетов", c.accounts.length)) : ""}</span>${hitText(c.hit) ? `<span class="cp-hit">${esc(hitText(c.hit))}</span>` : ""}</button>`).join("");
         sug.classList.remove("hidden"); $f("fName").setAttribute("aria-expanded", "true");
       }
       sug.addEventListener("mousedown", (e) => e.preventDefault());
@@ -1952,7 +1963,7 @@
           <div><h1 class="page-title">${t("Контрагенты")}</h1><div class="page-sub" id="cpSub">${t("Справочник сам пополняется из банковских выписок")}</div></div>
         </div>
         <div class="card filters cp-filters fade-in">
-          <label class="search">${I.search}<input class="input" id="cpQ" type="search" autocomplete="off" placeholder="${esc(t("Название, ЄДРПОУ, ІПН или IBAN"))}" value="${esc(q)}"></label>
+          <label class="search">${I.search}<input class="input" id="cpQ" type="search" autocomplete="off" placeholder="${esc(t("Название, код, IBAN или заметка"))}" value="${esc(q)}"></label>
           <div class="cp-bar"><div class="chips" id="cpKinds"></div>
             <select class="select" id="cpSort" aria-label="${esc(t("Сортировка"))}">
               <option value="last">${t("Сначала недавние")}</option><option value="turn">${t("По обороту")}</option><option value="name">${t("По названию")}</option>
@@ -1979,11 +1990,24 @@
         const c = all.filter((x) => inKind(x, k)).length;
         return k && !c ? "" : `<button class="chip ${kind === k ? "on" : ""}" data-k="${k}">${esc(n)} <span class="chip-n">${nf0.format(c)}</span></button>`;
       }).join("");
-      const nq = norm(q), qd = nq.replace(/^ua/, "");
-      let rows = all.filter((c) => inKind(c, kind) && (!nq
-        || norm(c.name).includes(nq) || (c.code || "").startsWith(qd)
-        || (c.names || []).some((n) => norm(n).includes(nq))
-        || (nq.length >= 4 && (c.accounts || []).some((a) => norm(a).includes(nq)))));
+      const nq = norm(q), qd = nq.replace(/^ua/, "").toUpperCase();
+      const hitOf = (c) => {
+        if (!nq) return "name";
+        if (norm(c.name).includes(nq)) return "name";
+        if (c.code && nq.length >= 3 && c.code.includes(qd)) return "code:" + c.code;
+        if (qd.length >= 4 && /^[0-9A-Z]+$/.test(qd)) {
+          const a = (c.accounts || []).find((x) => qd.length < 6 ? String(x).endsWith(qd) : String(x).includes(qd));
+          if (a) return "iban:" + a;
+        }
+        if (nq.length >= 2) {
+          const n = (c.names || []).find((x) => norm(x).includes(nq)); if (n) return "alias:" + n;
+          if (c.note && norm(c.note).includes(nq)) return "note:" + String(c.note).slice(0, 80);
+          if (c.parent_name && norm(c.parent_name).includes(nq)) return "parent:" + c.parent_name;
+        }
+        return null;
+      };
+      const hits = new Map();
+      let rows = all.filter((c) => { if (!inKind(c, kind)) return false; const h = hitOf(c); if (h) hits.set(c.id, h); return !!h; });
       const turn = (c) => Number(c.income || 0) + Number(c.expense || 0);
       if (sort === "turn") rows.sort((a, b) => turn(b) - turn(a));
       else if (sort === "name") rows.sort((a, b) => String(a.name).localeCompare(String(b.name), L.locale));
@@ -1997,7 +2021,7 @@
         const inc = Number(c.income || 0), exp = Number(c.expense || 0);
         return `<button class="op cp-row" data-cp="${c.id}">
           <div class="op-ava ${c.kind === "own" ? "in" : c.kind === "external" || c.kind === "nocode" ? "cp" : "out"}">${esc(initials(c.name))}</div>
-          <div class="op-main"><div class="op-name">${esc(c.name)}</div>
+          <div class="op-main"><div class="op-name">${esc(c.name)}${hitText(hits.get(c.id)) && !/^parent:/.test(hits.get(c.id)) ? ` <span class="cp-hit">${esc(hitText(hits.get(c.id)))}</span>` : ""}</div>
             <div class="op-meta">${c.code ? `<span class="num">${esc(codeLabel(c.code))}</span>` : ""}${flag(c.kind)}${c.parent_name ? `<span class="cp-parent">${esc(t("входит в {name}", { name: c.parent_name }))}</span>` : ""}${Number(c.children) ? `<span class="cp-parent">${esc(nf0.format(c.children) + " " + pl("дочернее|дочерних|дочерних", Number(c.children)))}</span>` : ""}<span>${nf0.format(c.ops || 0)} ${esc(pl("операция|операции|операций", c.ops || 0))}</span>${c.last_op ? `<span>${esc(t("последняя {d}", { d: shortDate(c.last_op) }))}</span>` : ""}</div></div>
           <div class="cp-sums">${inc ? `<div class="op-sum num in">+${money(inc)}</div>` : ""}${exp ? `<div class="op-sum num">−${money(exp)}</div>` : ""}</div>
         </button>`;
