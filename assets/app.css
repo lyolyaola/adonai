@@ -791,11 +791,6 @@ a.al-row:hover { background: var(--bg-hover); }
   .al-total .al-last { display: none; }
   .al-period { flex-direction: column; align-items: stretch; }
 }
-.nav-sub-tgl { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 6px 10px; border-radius: 10px; color: var(--text-3); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: left; }
-.nav-sub-tgl:hover { background: var(--bg-hover); color: var(--text); }
-.nav-sub-tgl .i { width: 14px; height: 14px; transition: transform .2s var(--ease); flex: none; }
-.nav-sub-tgl.open .i { transform: rotate(90deg); }
-.nav-sub-tgl span:first-of-type { flex: 1; }
 
 /* ---------- compact density (Оля: narrow rows, more facts per line) ---------- */
 .cp-row { padding: 9px 16px; gap: 12px; grid-template-columns: 34px minmax(0, 1fr) auto; }
@@ -822,3 +817,6 @@ a.al-row:hover { background: var(--bg-hover); }
 .r-list { gap: 6px; }
 .src .acc-ico { width: 30px; height: 30px; border-radius: 9px; }
 .src .acc-ico .i { width: 16px; height: 16px; }
+.al-name .al-co { flex: none; max-width: 55%; color: var(--text); font-weight: 800; font-size: 14px; }
+.al-acc-name { min-width: 0; font-size: 13px; font-weight: 600; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1100px) { .al-name { flex-wrap: wrap; row-gap: 0; } .al-name .al-co { max-width: 100%; } }

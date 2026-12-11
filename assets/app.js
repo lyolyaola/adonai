@@ -450,7 +450,7 @@
       const items = g.items.filter((it) => canSee(state.role, it.id));
       if (!items.length) return "";
       return `<div class="nav-group"><div class="nav-title">${esc(g.title)}</div>${items.map((it) => `
-        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.ready ? (it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : "") : `<span class="soon">${t("скоро")}</span>`}</a>${it.id === "bank" ? '<div class="nav-sub hidden" data-bank-sub></div>' : ""}`).join("")}</div>`;
+        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.ready ? (it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : "") : `<span class="soon">${t("скоро")}</span>`}</a>`).join("")}</div>`;
     }).join("");
     root.innerHTML = `
       <div class="app">
@@ -570,21 +570,8 @@
   }
 
   // Under «Банк»: every company (ФОП, ТОВ). Opens that company's accounts on the right.
-  function drawBankSub(activeCode) {
-    const box = $("[data-bank-sub]"); if (!box) return;
-    const open = state.route === "bank";
-    box.classList.toggle("hidden", !open || !state.companies.length);
-    if (!open) return;
-    if (activeCode === undefined) { const m = location.hash.match(/^#\/bank\/co\/([^?#/]+)/); activeCode = m ? decodeURIComponent(m[1]) : box.dataset.active || ""; }
-    box.dataset.active = activeCode;
-    // Companies stay folded unless one is chosen: the main view is every account together.
-    const expanded = subOpen === null ? !!activeCode : subOpen;
-    box.innerHTML = `<button type="button" class="nav-sub-tgl ${expanded ? "open" : ""}" data-sub-tgl aria-expanded="${expanded}">${I.chevron}<span>${t("По предприятиям")}</span><span class="ns-n num">${state.companies.length}</span></button>`
-      + (expanded ? state.companies.map((c) => `<a class="nav-sub-item ${c.code === activeCode ? "active" : ""}" href="#/bank/co/${encodeURIComponent(c.code)}" title="${esc(c.name)}">
-      <span class="ns-name">${esc(c.name)}</span><span class="ns-n num">${esc(c.accounts)}</span></a>`).join("") : "");
-    $("[data-sub-tgl]", box).onclick = () => { subOpen = !expanded; drawBankSub(activeCode); };
-  }
-  let subOpen = null;
+  // The company list under «Банк» was removed at Оля's request: «Банк» shows every account in one list.
+  function drawBankSub() {}
 
   /* ---------------- router ---------------- */
   let pageTimer = null;
@@ -785,8 +772,8 @@
         const inc = Number(p.income || 0), exp = Number(p.expense || 0);
         return `<a class="al-row ${Number(b.balance) === 0 ? "zero" : ""}" href="${esc(accHref(b.account))}">
           <div class="al-acc">
-            <div class="al-name"><span class="al-kind">${esc(accKind(b.account_name))}</span><b>${esc(b.account_name || t("Счёт"))}</b></div>
-            <div class="al-sub"><span class="al-co">${esc(co.name || b.company || "")}</span><span class="num" title="${esc(ibanFull(b.account))}">${esc(ibanTail(b.account))}</span><button type="button" class="copy" data-copy="${esc(b.account)}" title="${t("Скопировать номер счёта")}">${I.copy}</button><span>${esc(bankOf(b.account))} · ${esc(b.currency)}</span>${flags.map(([k, x]) => `<span class="flag ${k}">${esc(x)}</span>`).join("")}</div>
+            <div class="al-name"><b class="al-co">${esc(co.name || b.company || "")}</b><span class="al-kind">${esc(accKind(b.account_name))}</span><span class="al-acc-name">${esc(b.account_name || t("Счёт"))}</span></div>
+            <div class="al-sub"><span class="num" title="${esc(ibanFull(b.account))}">${esc(ibanTail(b.account))}</span><button type="button" class="copy" data-copy="${esc(b.account)}" title="${t("Скопировать номер счёта")}">${I.copy}</button><span>${esc(bankOf(b.account))} · ${esc(b.currency)}</span>${flags.map(([k, x]) => `<span class="flag ${k}">${esc(x)}</span>`).join("")}</div>
           </div>
           <div class="al-num al-open" data-l="${esc(t("На начало"))}">${hasP ? amt(p.opening) : `<span class="faint">…</span>`}</div>
           <div class="al-num" data-l="${esc(t("Пришло"))}">${hasP ? (inc ? amt(inc, "+", "in-text") : `<span class="faint">0</span>`) : `<span class="faint">…</span>`}</div>
@@ -800,7 +787,7 @@
       const order = (a, b) => String(a.company_code).localeCompare(String(b.company_code))
         || (Number(b.balance) !== 0) - (Number(a.balance) !== 0)
         || String((accStats[b.account] || {}).last_op_at || "").localeCompare(String((accStats[a.account] || {}).last_op_at || ""));
-      const head = `<div class="al-head"><span>${t("Счёт")}</span><span>${t("На начало")}</span><span>${t("Пришло")}</span><span>${t("Ушло")}</span><span>${t("На конец")}</span><span>${t("Последняя операция")}</span><span></span></div>`;
+      const head = `<div class="al-head"><span>${t("Предприятие и счёт")}</span><span>${t("На начало")}</span><span>${t("Пришло")}</span><span>${t("Ушло")}</span><span>${t("На конец")}</span><span>${t("Последняя операция")}</span><span></span></div>`;
       // Totals line per currency for the rows shown.
       const foot = curs.map((c) => {
         const rows = shown.filter((b) => b.currency === c);
@@ -833,7 +820,6 @@
       if (!b) { $("#accTitle").textContent = t("Счёт не найден"); return; }
       const co = companyOf(b.company_code);
       const back = $("#accBack");
-      if (back) { back.href = "#/bank/co/" + encodeURIComponent(b.company_code); back.lastElementChild.textContent = co.name || b.company || t("Все счета"); }
       drawBankSub(b.company_code);
       $("#accTitle").textContent = accKind(b.account_name) + " · " + (b.account_name || "");
       $("#accSub").innerHTML = `<span>${esc(co.name || b.company || "")}</span><span class="dot-sep"></span><span>${esc(bankOf(b.account))}</span><span class="dot-sep"></span>
