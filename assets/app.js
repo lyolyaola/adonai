@@ -1347,6 +1347,7 @@
   /* ================= SPEND REQUESTS (заявки на расходы) ================= */
   const Spend = (() => {
     let src = null, list = [], over = [], tab = "", busy = false, touched = 0;
+    const flt = { kind: "", co: "", acc: "", cp: "", from: "", to: "", who: "" };
     const canPay = () => state.role === "owner" || state.sections.includes("payments");
     const isOwner = () => state.role === "owner";
     const myId = () => Api.user && Api.user.id;
@@ -1423,13 +1424,13 @@
       const pay = canPay();
       main.innerHTML = `
         <div class="page-head fade-in">
-          <div><h1 class="page-title">${t("Заявки на расходы")}</h1><div class="page-sub">${pay ? t("Сколько денег, сколько заявок и что можно оплатить") : t("Ваши заявки на оплату")}</div></div>
+          <div><h1 class="page-title">${t("Заявки на расходы")}</h1>${pay ? "" : `<div class="page-sub">${t("Ваши заявки на оплату")}</div>`}</div>
         </div>
-        ${pay ? `<section class="section" id="money"><div class="card totals-bar"><div class="sk sk-line"></div></div></section>` : ""}
         <section class="section">
-          <div class="section-head"><h2 class="section-title">${t("Заявки")}</h2></div>
+          <div class="r-tot fade-in" id="rTot"></div>
+          <div class="r-flt fade-in" id="rFlt"></div>
           <div class="seg r-tabs fade-in" id="rTabs" role="tablist"></div>
-          <div class="r-list stagger" id="rList"><div class="card sk sk-line"></div><div class="card sk sk-line"></div></div>
+          <div class="r-list" id="rList"><div class="card sk sk-line"></div><div class="card sk sk-line"></div></div>
         </section>`;
       const fab = document.createElement("button");
       fab.type = "button"; fab.id = "newReq"; fab.className = "btn btn-primary fab";
@@ -1442,93 +1443,113 @@
       try { await loadAll(); }
       catch (_) { $("#rList").innerHTML = `<div class="card empty"><div class="big">${I.clipboard}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; return; }
       if (!tab) tab = pay ? (list.some((r) => r.status === "pending") ? "pending" : "topay") : "active";
-      drawMoney(); drawList();
+      drawFilters(); drawList();
       const m = location.hash.match(/^#\/spend\/(\d+)/);
       if (m) openDetail(Number(m[1]));
       else if (state.spendPrefill) { const pre = state.spendPrefill; state.spendPrefill = null; openForm(null, pre); }
       pageTimer = setInterval(async () => {
         if (state.route !== "spend" || Date.now() - touched < 90000 || $("#drawer").classList.contains("show")) return;
-        try { await loadAll(); drawMoney(); drawList(); } catch (_) { /* next tick */ }
+        try { await loadAll(); drawFilters(); drawList(); } catch (_) { /* next tick */ }
       }, 60000);
     }
-    async function refresh() { try { await loadAll(); drawMoney(); drawList(); } catch (_) { /* keep what is shown */ } }
+    async function refresh() { try { await loadAll(); drawFilters(); drawList(); } catch (_) { /* keep what is shown */ } }
 
-    // Money by source: balance, waiting for approval, approved but not paid, free.
-    function drawMoney() {
-      const box = $("#money"); if (!box) return;
-      const sum = (arr, k) => arr.reduce((a, s) => a + Number(s[k] || 0), 0);
-      const byCur = {};
-      over.forEach((s) => { (byCur[s.currency] = byCur[s.currency] || []).push(s); });
-      const curs = Object.keys(byCur).sort((a, b) => (a === "UAH" ? -1 : b === "UAH" ? 1 : a.localeCompare(b)));
-      const tot = curs.map((c) => {
-        const a = byCur[c];
-        return `<div class="mt-row"><span class="mt-cur">${esc(c)}</span>
-          <div class="mt-cell"><span>${t("Деньги")}</span><b class="num">${money(sum(a, "balance"))}<i>${esc(cur(c))}</i></b></div>
-          <div class="mt-cell"><span>${t("На согласовании")}</span><b class="num">${money(sum(a, "pending"))}<i>${esc(cur(c))}</i></b></div>
-          <div class="mt-cell"><span>${t("Одобрено к оплате")}</span><b class="num">${money(sum(a, "approved"))}<i>${esc(cur(c))}</i></b></div>
-          <div class="mt-cell mt-free"><span>${t("Свободно")}</span><b class="num">${money(sum(a, "free"))}<i>${esc(cur(c))}</i></b></div></div>`;
-      }).join("") || `<div class="mt-row"><div class="mt-cell"><span>${t("Деньги")}</span><b class="num">${money(0)}<i>₴</i></b></div></div>`;
-      const banks = over.filter((s) => s.kind === "bank");
-      const shown = banks.filter((s) => Number(s.balance) !== 0 || Number(s.pending) || Number(s.approved));
-      const nHidden = banks.length - shown.length;
-      const groups = new Map();
-      shown.forEach((s) => { const k = s.company || t("Без предприятия"); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s); });
-      const card = (s) => {
-        const bal = Number(s.balance || 0), pend = Number(s.pending || 0), appr = Number(s.approved || 0), free = Number(s.free || 0);
-        const base = Math.max(bal, appr + pend, 1);
-        const pa = Math.min(100, appr / base * 100), pp = Math.min(100 - pa, pend / base * 100);
-        const overflow = appr + pend > bal;
-        const acc = s.kind === "bank" ? accOf(s.id) : null;
-        return `<div class="card src ${overflow ? "src-over" : ""}">
-          <div class="src-top"><div class="acc-ico">${s.kind === "cash" ? I.cash : I.bank}</div>
-            <div class="src-id"><div class="acc2-kind">${s.kind === "cash" ? t("Касса") : t("Счёт") + " " + esc(tail(s.id))}</div><div class="acc2-name">${esc(s.name || (acc && acc.name) || "")}</div></div>
-            ${s.kind === "cash" ? `<button type="button" class="link-btn" data-desk="${esc(s.id)}">${t("Остаток")}</button>` : ""}</div>
-          <div class="src-bal num">${money(bal)}<span class="cur">${esc(cur(s.currency))}</span></div>
-          <div class="src-bar" title="${esc(t("Одобрено и на согласовании от остатка"))}"><i class="b-appr" style="width:${pa.toFixed(1)}%"></i><i class="b-pend" style="width:${pp.toFixed(1)}%"></i></div>
-          <div class="src-rows">
-            <div><span><i class="dot-pend"></i>${t("На согласовании")}${s.pending_n ? ` · ${s.pending_n}` : ""}</span><b class="num">${money(pend)}</b></div>
-            <div><span><i class="dot-appr"></i>${t("Одобрено к оплате")}${s.approved_n ? ` · ${s.approved_n}` : ""}</span><b class="num">${money(appr)}</b></div>
-            <div class="src-free ${free < 0 ? "neg" : ""}"><span>${t("Свободно")}</span><b class="num">${money(free)}</b></div>
-          </div>
-          ${overflow ? `<div class="flag bad">${t("Заявок больше, чем денег")}</div>` : ""}
-          ${s.kind === "cash" ? `<div class="src-foot">${esc(t("Пересчитано {when}", { when: when(s.balance_at) }))}</div>` : ""}
-        </div>`;
-      };
-      let html = `<div class="card money-tot fade-in"><div class="tb-label">${I.wallet} ${t("Деньги и заявки")}</div>${tot}</div>`;
-      groups.forEach((arr, name) => {
-        html += `<div class="acc-group"><div class="group-head"><div class="acc-ico">${I.building}</div><div><div class="group-name">${esc(name)}</div></div></div>
-          <div class="accounts2">${arr.map(card).join("")}</div></div>`;
-      });
-      if (nHidden) html += `<div class="faint small-note">${esc(t("Счета без денег и без заявок скрыты: {n}", { n: nHidden }))}</div>`;
-      box.innerHTML = html;
-    }
+
+    /* ---------- journal: one request per narrow line ---------- */
+    const kyivDay = (ts) => ts ? new Date(ts).toLocaleDateString("en-CA", { timeZone: KYIV }) : "";
+    const coOfReq = (r) => r.source_kind === "cash" ? ((deskOf(r.cash_desk_id) || {}).company_id ?? r.company_id) : r.company_id;
+    const srcKey = (r) => r.source_kind === "cash" ? "c:" + r.cash_desk_id : "b:" + r.source_account;
+    const srcName = (k) => {
+      if (k.startsWith("c:")) return t("Касса") + " · " + ((deskOf(k.slice(2)) || {}).name || "");
+      const a = accOf(k.slice(2));
+      return [a ? coName(a.company_id) : "", tail(k.slice(2))].filter(Boolean).join(" ");
+    };
+    const lc = (v) => String(v || "").toLowerCase();
+    const passF = (r) =>
+      (!flt.kind || (flt.kind === "cash") === (r.source_kind === "cash")) &&
+      (!flt.co || String(coOfReq(r)) === flt.co) &&
+      (!flt.acc || srcKey(r) === flt.acc) &&
+      (!flt.cp || lc(r.recipient_name + " " + (r.recipient_code || "") + " " + (r.purpose || "")).includes(lc(flt.cp).trim())) &&
+      (!flt.from || kyivDay(r.created_at) >= flt.from) &&
+      (!flt.to || kyivDay(r.created_at) <= flt.to) &&
+      (!flt.who || r.created_by_name === flt.who);
+    const fltOn = () => Object.values(flt).some(Boolean);
 
     function row(r) {
       const st = ST[r.status] || ["idle", r.status];
       const late = r.pay_by && r.pay_by < isoToday() && !["paid", "cancelled", "rejected"].includes(r.status);
-      return `<button type="button" class="card rq" data-rq="${r.id}">
-        <div class="op-ava out">${esc(initials(r.recipient_name))}</div>
-        <div class="rq-main">
-          <div class="rq-top"><b class="rq-name">${esc(r.recipient_name)}</b><span class="rq-sum num">${money(r.amount)}<span class="cur">${esc(cur(r.currency))}</span></span></div>
-          <div class="rq-purpose">${esc(r.purpose)}</div>
-          <div class="rq-meta"><span class="status ${st[0]}">${esc(st[1])}</span>
-            ${r.urgent ? `<span class="flag bad">${t("Срочно")}</span>` : ""}
-            ${r.pay_by ? `<span class="flag ${late ? "bad" : "idle"}">${esc(t("до {date}", { date: shortDate(r.pay_by) }))}</span>` : ""}
-            <span class="faint">№${r.id} · ${esc(sourceLabel(r))}${itemName(r.expense_item_id) ? " · " + esc(itemName(r.expense_item_id)) : ""}${canPay() && r.created_by_name ? " · " + esc(r.created_by_name) : ""}</span>
-            ${r.file_path ? `<span class="faint">${I.clip}</span>` : ""}</div>
-        </div>
+      const cash = r.source_kind === "cash";
+      const item = itemName(r.expense_item_id);
+      const by = canPay() && r.created_by_name ? r.created_by_name : "";
+      return `<button type="button" class="jr ${r.urgent ? "jr-urgent" : ""}" data-rq="${r.id}" title="${esc([r.recipient_name, r.purpose, item].filter(Boolean).join("\n"))}">
+        <span class="jr-no num">№${r.id}<i>${esc(shortDate(kyivDay(r.created_at)))}</i></span>
+        <span class="jr-kind ${cash ? "cash" : "bank"}" title="${cash ? t("Нал") : t("Безнал")}">${cash ? I.cash : I.bank}</span>
+        <span class="jr-src">${esc(sourceLabel(r))}</span>
+        <span class="jr-who"><b>${esc(r.recipient_name)}</b><i>${esc(r.purpose || "")}</i></span>
+        <span class="jr-tags"><span class="status ${st[0]}">${esc(st[1])}</span>${r.urgent ? `<span class="flag bad">${t("Срочно")}</span>` : ""}${r.pay_by ? `<span class="flag ${late ? "bad" : "idle"}">${esc(t("до {date}", { date: shortDate(r.pay_by) }))}</span>` : ""}</span>
+        <span class="jr-by" title="${esc(by)}">${by ? esc(initials(by)) : ""}</span>
+        <span class="jr-clip">${r.file_path ? I.clip : ""}</span>
+        <span class="jr-sum num">${money(r.amount)}<i>${esc(cur(r.currency))}</i></span>
       </button>`;
     }
+
+    // Filters above the journal. Built once per load, so typing keeps focus.
+    function drawFilters() {
+      const box = $("#rFlt"); if (!box) return;
+      const pay = canPay();
+      const cos = (src && src.companies) || [];
+      const opt = (v, label, cur) => `<option value="${esc(v)}"${String(cur) === String(v) ? " selected" : ""}>${esc(label)}</option>`;
+      const keys = [...new Set(list.map(srcKey))]
+        .filter((k) => (!flt.kind || (flt.kind === "cash") === k.startsWith("c:")))
+        .filter((k) => !flt.co || String(k.startsWith("c:") ? (deskOf(k.slice(2)) || {}).company_id : (accOf(k.slice(2)) || {}).company_id) === flt.co)
+        .sort((x, y) => srcName(x).localeCompare(srcName(y)));
+      if (flt.acc && !keys.includes(flt.acc)) flt.acc = "";
+      const who = [...new Set(list.map((r) => r.created_by_name).filter(Boolean))].sort();
+      const names = [...new Set(list.map((r) => r.recipient_name).filter(Boolean))].sort();
+      box.innerHTML = `
+        <div class="seg seg-sm" id="jKind">${[["", t("Все")], ["bank", t("Безнал")], ["cash", t("Нал")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${flt.kind === k ? "on" : ""}">${n}</button>`).join("")}</div>
+        ${cos.length > 1 ? `<select class="select sel-sm" id="fCoF" aria-label="${t("Организация")}">${opt("", t("Все организации"), flt.co)}${cos.map((c) => opt(String(c.id), c.name, flt.co)).join("")}</select>` : ""}
+        ${keys.length > 1 ? `<select class="select sel-sm" id="fAccF" aria-label="${t("Счёт")}">${opt("", t("Все счета и кассы"), flt.acc)}${keys.map((k) => opt(k, srcName(k), flt.acc)).join("")}</select>` : ""}
+        <input class="input in-sm" id="fCp" type="search" list="fCpList" placeholder="${t("Контрагент")}" value="${esc(flt.cp)}" autocomplete="off">
+        <datalist id="fCpList">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
+        <span class="f-dates"><input class="date sel-sm" id="fFrom" type="date" value="${esc(flt.from)}" title="${t("Дата с")}" aria-label="${t("Дата с")}"><span class="faint">—</span><input class="date sel-sm" id="fTo" type="date" value="${esc(flt.to)}" title="${t("Дата по")}" aria-label="${t("Дата по")}"></span>
+        ${pay && who.length > 1 ? `<select class="select sel-sm" id="fWho" aria-label="${t("Кто создал")}">${opt("", t("Все авторы"), flt.who)}${who.map((n) => opt(n, n, flt.who)).join("")}</select>` : ""}
+        <button type="button" class="link-btn${fltOn() ? "" : " hidden"}" id="fReset">${t("Сбросить")}</button>`;
+      const set = (k, v, rebuild) => { flt[k] = v; if (rebuild) drawFilters(); else $("#fReset").classList.toggle("hidden", !fltOn()); drawList(); };
+      $("#jKind").onclick = (e) => { const b = e.target.closest("[data-k]"); if (b) set("kind", b.dataset.k, true); };
+      const on = (id, k, rebuild) => { const el = $("#" + id); if (el) el.onchange = () => set(k, el.value, rebuild); };
+      on("fCoF", "co", true); on("fAccF", "acc", false); on("fWho", "who", false); on("fFrom", "from", false); on("fTo", "to", false);
+      $("#fCp").oninput = (e) => set("cp", e.target.value, false);
+      $("#fReset").onclick = () => { Object.keys(flt).forEach((k) => { flt[k] = ""; }); drawFilters(); drawList(); };
+    }
+
     function drawList() {
       const tabs = canPay() ? TABS_PAY : TABS_MY;
       if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
-      const counts = Object.fromEntries(tabs.map(([k]) => [k, list.filter((r) => inTab(r, k)).length]));
+      const base = list.filter(passF);
+      const counts = Object.fromEntries(tabs.map(([k]) => [k, base.filter((r) => inTab(r, k)).length]));
       $("#rTabs").innerHTML = tabs.map(([k, n]) => `<button type="button" data-tab="${k}" class="${k === tab ? "on" : ""}">${n}${counts[k] && k !== "all" ? ` <span class="u-cnt">${counts[k]}</span>` : ""}</button>`).join("");
-      const shown = list.filter((r) => inTab(r, tab));
-      const sums = {};
-      shown.forEach((r) => { sums[r.currency] = (sums[r.currency] || 0) + Number(r.amount || 0); });
-      const head = shown.length ? `<div class="r-sum faint">${shown.length} · ${Object.keys(sums).map((c) => `<b class="num">${money(sums[c])} ${esc(cur(c))}</b>`).join(" · ")}</div>` : "";
-      $("#rList").innerHTML = head + (shown.map(row).join("") || `<div class="card empty"><div class="big">${I.clipboard}</div><h3>${t("Здесь пусто")}</h3><p>${tab === "pending" || tab === "active" ? t("Нажмите «Новая заявка», чтобы попросить оплату.") : t("Заявок с таким статусом нет.")}</p></div>`);
+      const shown = base.filter((r) => inTab(r, tab));
+      // Blue line on top: how much is asked per account or cash desk, and in all.
+      const by = new Map(), all = {};
+      shown.forEach((r) => {
+        const k = srcKey(r) + "|" + r.currency;
+        const v = by.get(k) || { k: srcKey(r), c: r.currency, sum: 0, n: 0 };
+        v.sum += Number(r.amount || 0); v.n++; by.set(k, v);
+        all[r.currency] = (all[r.currency] || 0) + Number(r.amount || 0);
+      });
+      const parts = [...by.values()].sort((x, y) => y.sum - x.sum);
+      const tot = $("#rTot");
+      tot.classList.toggle("hidden", !shown.length);
+      tot.innerHTML = shown.length ? `<div class="rt-all"><span>${esc(t("Заявлено"))} · ${shown.length}</span>${Object.keys(all).map((c) => `<b class="num">${money(all[c])}<i>${esc(cur(c))}</i></b>`).join("")}</div>
+        <div class="rt-parts">${parts.map((v) => `<button type="button" class="rt-part${flt.acc === v.k ? " on" : ""}" data-acc="${esc(v.k)}" title="${esc(v.n + " " + pl("заявка|заявки|заявок", v.n))}"><span>${v.k.startsWith("c:") ? I.cash : I.bank}${esc(srcName(v.k))}</span><b class="num">${money(v.sum)}<i>${esc(cur(v.c))}</i></b></button>`).join("")}</div>` : "";
+      tot.onclick = (e) => { const b = e.target.closest("[data-acc]"); if (!b) return; flt.acc = flt.acc === b.dataset.acc ? "" : b.dataset.acc; drawFilters(); drawList(); };
+      const empty = fltOn() && !shown.length
+        ? `<div class="card empty"><div class="big">${I.clipboard}</div><h3>${t("Нет заявок по этим отборам.")}</h3><p><button type="button" class="btn" data-reset>${t("Сбросить")}</button></p></div>`
+        : `<div class="card empty"><div class="big">${I.clipboard}</div><h3>${t("Здесь пусто")}</h3><p>${tab === "pending" || tab === "active" ? t("Нажмите «Новая заявка», чтобы попросить оплату.") : t("Заявок с таким статусом нет.")}</p></div>`;
+      $("#rList").innerHTML = shown.length ? `<div class="card journal">${shown.map(row).join("")}</div>` : empty;
+      const rs = $("#rList [data-reset]");
+      if (rs) rs.onclick = () => { Object.keys(flt).forEach((k) => { flt[k] = ""; }); drawFilters(); drawList(); };
     }
 
     /* ---------- detail ---------- */
