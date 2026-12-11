@@ -97,6 +97,7 @@
     handshake: ic('<path d="m11 17 2 2a1.4 1.4 0 0 0 2-2"/><path d="m14 14 2.5 2.5a1.4 1.4 0 0 0 2-2l-3.9-3.9a3 3 0 0 0-4.2 0l-.9.9a1.4 1.4 0 0 1-2-2l2.8-2.8a5 5 0 0 1 6 -.8l.5.3a2 2 0 0 0 1.5.2L21 6"/><path d="m21 3 1 11h-2"/><path d="M3 3 2 14l6.5 6.5a1.4 1.4 0 0 0 2-2"/><path d="M3 4h8"/>'),
     chart: ic('<path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/>'),
     search: ic('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+    sync: ic('<path d="M20 11a8 8 0 0 0-14.9-3.9L3 9"/><path d="M3 4v5h5"/><path d="M4 13a8 8 0 0 0 14.9 3.9L21 15"/><path d="M21 20v-5h-5"/>'),
     download: ic('<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>'),
     sun: ic('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
     moon: ic('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'),
@@ -285,15 +286,11 @@
   // A phone or tablet: there the browser may keep the password and fill it after Face ID or a fingerprint.
   const MOBILE = /iPhone|iPad|iPod|Android|Mobile|Tablet/i.test(navigator.userAgent || "") || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
     || !!(window.matchMedia && matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches);
-  // On a computer the password box is a text box drawn as dots, so the browser sees no password and offers to save none.
-  const MASK = !MOBILE && !!(window.CSS && CSS.supports && CSS.supports("-webkit-text-security", "disc"));
-  const pwField = (id, ac) => MOBILE || !MASK
-    ? `<input class="input" id="${id}" type="password" autocomplete="${MOBILE ? ac : "new-password"}" required>`
-    : `<input class="input pw-mask" id="${id}" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" required>`;
-  const flipEye = (i) => { if (i.classList.contains("pw-mask") || i.classList.contains("pw-shown")) { i.classList.toggle("pw-mask"); i.classList.toggle("pw-shown"); } else i.type = i.type === "password" ? "text" : "password"; };
+  const pwField = (id, ac) => `<input class="input" id="${id}" type="password" autocomplete="${ac}" placeholder="${esc(t("Буквы, цифры и знак, от 6 символов"))}" required>`;
+  const flipEye = (i) => { i.type = i.type === "password" ? "text" : "password"; };
   const wireEyes = (scope) => $$("[data-eye]", scope).forEach((b) => b.onclick = () => flipEye($("#" + b.dataset.eye)));
-  // A phone sends a real form, so its browser can offer to keep the password; a computer has no form to send.
-  const FORM = MOBILE ? "form" : "div";
+  // A real form, so the browser can offer to keep the password.
+  const FORM = "form";
   const onSend = (box, btn, go) => {
     if (box.tagName === "FORM") { box.onsubmit = (e) => { e.preventDefault(); go(); }; return; }
     btn.onclick = go;
@@ -371,12 +368,11 @@
       ${message ? `<div class="form-error">${esc(message)}</div>` : ""}
       <div class="form-error hidden" id="loginError"></div>
       <div class="field"><label for="email">${t("Почта")}</label>
-        <input class="input" id="email" type="email" autocomplete="${MOBILE ? "username" : "off"}" autocapitalize="off" spellcheck="false" inputmode="email" required></div>
+        <input class="input" id="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" inputmode="email" required></div>
       <div class="field"><label for="password">${t("Пароль")}</label>
         <div class="pw-wrap">${pwField("password", "current-password")}${eyeBtn("password")}</div>
         <button type="button" class="link-btn forgot-link" id="toForgot">${t("Забыли пароль?")}</button></div>
-      <button class="btn btn-primary" id="loginBtn" type="${MOBILE ? "submit" : "button"}">${t("Войти")}</button>
-      ${MOBILE ? "" : `<div class="login-foot">${I.lock}<span>${t("На компьютере пароль не сохраняется. Вводите его при каждом входе.")}</span></div>`}
+      <button class="btn btn-primary" id="loginBtn" type="submit">${t("Войти")}</button>
       <div class="login-foot">${I.users}<span>${t("Нет доступа? Откройте «Регистрация» и отправьте заявку.")}</span></div>
     </${FORM}>`;
   }
@@ -389,8 +385,6 @@
       btn.disabled = true; btn.textContent = t("Входим…"); err.classList.add("hidden");
       try {
         await Api.signIn(email, password);
-        if (!MOBILE) pw.value = "";
-        Idle.touch();
         history.replaceState(null, "", location.pathname + location.search);
         boot();
       } catch (ex) {
@@ -423,7 +417,7 @@
       <div class="field"><label for="rPw2">${t("Повторите пароль")}</label>
         <div class="pw-wrap">${pwField("rPw2", "new-password")}${eyeBtn("rPw2")}</div></div>
       <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Буквы, цифры и знак, например ! или -")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
-      <button class="btn btn-primary" id="regBtn" type="${MOBILE ? "submit" : "button"}">${t("Отправить заявку")}</button>
+      <button class="btn btn-primary" id="regBtn" type="submit">${t("Отправить заявку")}</button>
       <div class="login-foot">${I.lock}<span>${t("Пароль вводится только здесь. Никому его не отправляйте.")}</span></div>
     </${FORM}>`;
   }
@@ -492,7 +486,7 @@
     <div class="field"><label for="np1">${t("Новый пароль")}</label><div class="pw-wrap">${pwField("np1", "new-password")}${eyeBtn("np1")}</div></div>
     <div class="field"><label for="np2">${t("Повторите пароль")}</label><div class="pw-wrap">${pwField("np2", "new-password")}${eyeBtn("np2")}</div></div>
     <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Буквы, цифры и знак, например ! или -")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
-    <button class="btn btn-primary" id="npSave" type="${MOBILE ? "submit" : "button"}">${t("Сохранить пароль")}</button>`;
+    <button class="btn btn-primary" id="npSave" type="submit">${t("Сохранить пароль")}</button>`;
   // Checks the two boxes as they are typed; save(password) does the rest and throws a text to show.
   function wireNewPw(box, save) {
     const p1 = $("#np1"), p2 = $("#np2"), err = $("#npErr"), btn = $("#npSave");
@@ -539,8 +533,8 @@
         <${FORM} id="fgBox" class="login-box" novalidate><h2>${t("Забыли пароль?")}</h2>
         <p class="lead">${t("Введите почту, с которой входите. Запрос придёт владельцу.")}</p>
         <div class="form-error hidden" id="fgErr"></div>
-        <div class="field"><label for="fgEmail">${t("Почта")}</label><input class="input" id="fgEmail" type="email" autocomplete="${MOBILE ? "username" : "off"}" autocapitalize="off" spellcheck="false" inputmode="email" required></div>
-        <button class="btn btn-primary" id="fgSend" type="${MOBILE ? "submit" : "button"}">${t("Отправить запрос")}</button>
+        <div class="field"><label for="fgEmail">${t("Почта")}</label><input class="input" id="fgEmail" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" inputmode="email" required></div>
+        <button class="btn btn-primary" id="fgSend" type="submit">${t("Отправить запрос")}</button>
         <button type="button" class="link-btn" id="fgBack">${t("Ко входу")}</button></${FORM}>`);
       $("#fgBack").onclick = () => renderLogin();
       setTimeout(() => $("#fgEmail") && $("#fgEmail").focus(), 300);
@@ -637,7 +631,7 @@
     const d = new Date(at), today = new Date().toLocaleDateString("en-CA", { timeZone: KYIV }) === d.toLocaleDateString("en-CA", { timeZone: KYIV });
     const hm = d.toLocaleTimeString(L.locale, { hour: "2-digit", minute: "2-digit", timeZone: KYIV });
     const txt = t("Обновлено: {when}", { when: today ? hm : d.toLocaleDateString(L.locale, { day: "numeric", month: "short", timeZone: KYIV }) + ", " + hm });
-    $$("[data-upd]").forEach((el) => { el.textContent = txt; el.title = t("Выписки банка загружаются сами каждые 5 минут"); });
+    $$("[data-upd]").forEach((el) => { el.textContent = txt; el.title = t("Днём выписки загружаются сами каждые 15 минут, ночью один раз"); });
   }
   /* ---------------- the site's name, each person's own ---------------- */
   const siteName = () => state.title || t("Адонай");
@@ -1007,11 +1001,9 @@
     if (isBoss() || state.sections.includes("payments")) Spend.count();
     Fb.count();
     myName();
-    if (!MOBILE) Idle.start();
   }
   // Writes the sign-out to the journal while the login still works, then ends it.
   async function signOutNow(kind, note) {
-    Idle.stop();
     try { await Promise.race([Api.rpc("app_log_auth", { p_kind: kind }), new Promise((r) => setTimeout(r, 2500))]); } catch (_) {}
     await Api.signOut(kind === "logout_all");
     try { sessionStorage.removeItem("adonai.login"); if (note) sessionStorage.setItem("adonai.bye", note); } catch (_) {}
@@ -1025,54 +1017,6 @@
       if (myFullName) $$("[data-my-name]").forEach((el) => { el.textContent = myFullName; });
     } catch (_) { /* the email stays */ }
   }
-  /* On a computer: signs out after 15 minutes without a tap, click or key, and asks «Вы ещё здесь?» a minute before. */
-  const Idle = (() => {
-    const KEY = "adonai.active", LIMIT = 15 * 60e3, WARN = 60e3;
-    let timer = null, warned = false, last = 0, lastWrite = 0;
-    const now = () => Date.now();
-    const read = () => { try { return Number(sessionStorage.getItem(KEY)) || last; } catch (_) { return last; } };
-    function touch() {
-      if (warned) return; // the warning waits for its own button
-      last = now();
-      try { sessionStorage.setItem(KEY, String(last)); } catch (_) {}
-    }
-    const onAct = () => { if (now() - lastWrite > 5000) { lastWrite = now(); touch(); } };
-    function warn(left) {
-      let box = $("#idleBox");
-      if (!box) {
-        box = document.createElement("div"); box.id = "idleBox"; box.className = "idle"; box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true");
-        box.innerHTML = `<div class="idle-card"><b>${t("Вы ещё здесь?")}</b><p id="idleLeft"></p><button type="button" class="btn btn-primary" id="idleStay">${t("Да, продолжить")}</button></div>`;
-        document.body.appendChild(box);
-        $("#idleStay").onclick = () => { warned = false; box.parentNode && box.parentNode.removeChild(box); touch(); };
-        setTimeout(() => { const b = $("#idleStay"); if (b) b.focus(); }, 30);
-      }
-      $("#idleLeft").textContent = t("Через {n} сек. сайт закроется, чтобы никто не открыл ваши данные.", { n: Math.max(0, Math.ceil(left / 1000)) });
-    }
-    function tick() {
-      if (!Api.signedIn) return;
-      const idle = now() - read();
-      if (idle >= LIMIT) { stop(); signOutNow("auto_logout", t("Вы не работали на сайте 15 минут, поэтому вход закрыт. Войдите снова.")); return; }
-      if (idle >= LIMIT - WARN) { warned = true; warn(LIMIT - idle); }
-    }
-    const EV = ["pointerdown", "keydown", "wheel", "touchstart"];
-    const onVis = () => { if (!document.hidden) tick(); };
-    function start() {
-      if (timer) return;
-      const was = read();
-      // A tab restored long after it was left still counts the time it was away.
-      if (was && now() - was >= LIMIT) { tick(); return; }
-      touch();
-      EV.forEach((e) => window.addEventListener(e, onAct, { passive: true, capture: true }));
-      document.addEventListener("visibilitychange", onVis);
-      timer = setInterval(tick, 1000);
-    }
-    function stop() {
-      clearInterval(timer); timer = null;
-      EV.forEach((e) => window.removeEventListener(e, onAct, { capture: true }));
-      document.removeEventListener("visibilitychange", onVis);
-    }
-    return { start, stop, touch };
-  })();
   async function onShellClick(e) {
     const a = e.target.closest("[data-act]");
     if (a) {
@@ -1119,7 +1063,7 @@
           <div class="pw-wrap">${pwField("pw2", "new-password")}
           <button type="button" class="pw-eye" data-eye="pw2" aria-label="${t("Показать пароль")}">${I.eye}</button></div></div>
         <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Буквы, цифры и знак, например ! или -")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
-        <button class="btn btn-primary" id="pwSave" type="${MOBILE ? "submit" : "button"}">${t("Сохранить пароль")}</button>
+        <button class="btn btn-primary" id="pwSave" type="submit">${t("Сохранить пароль")}</button>
       </${FORM}>
       <div class="prof-out">
         <button type="button" class="btn" data-act="logout">${I.logout}${t("Выйти")}</button>
@@ -1368,7 +1312,7 @@
            </div>`
         : `<div class="page-head fade-in">
              <div><a class="back-link" href="#/bank">${I.back}${t("Все счета")}</a>
-               <h1 class="page-title">${t("Все счета вместе")}</h1><div class="page-sub"><span class="live"></span><span id="updated">${t("Загружаем…")}</span></div></div>
+               <h1 class="page-title">${t("Все счета вместе")}</h1><div class="page-sub"><span class="live"></span><span id="updated">${t("Загружаем…")}</span><button type="button" class="sync-btn" data-sync title="${t("Загрузить выписки из банка прямо сейчас")}">${I.sync}<span>${t("Обновить")}</span></button></div></div>
              <button class="btn" id="exportBtn">${I.download}${t("Скачать выписку")}</button>
            </div>`;
       main.innerHTML = `${head}
@@ -1385,6 +1329,7 @@
           <div class="card ops" id="ops"></div>
         </section>`;
       $("#exportBtn").onclick = exportCsv;
+      wireSync();
       renderFilters();
       loadTop();
       reload();
@@ -1395,13 +1340,14 @@
     function renderList(main) {
       main.innerHTML = `
         <div class="page-head fade-in">
-          <div>${listCo ? `<a class="back-link" href="#/bank">${I.back}${t("Все предприятия")}</a>` : ""}<h1 class="page-title" id="listTitle">${listCo ? esc(companyOf(listCo).name || t("Предприятие")) : t("Банк")}</h1><div class="page-sub"><span class="live"></span><span id="updated">${t("Загружаем…")}</span></div></div>
+          <div>${listCo ? `<a class="back-link" href="#/bank">${I.back}${t("Все предприятия")}</a>` : ""}<h1 class="page-title" id="listTitle">${listCo ? esc(companyOf(listCo).name || t("Предприятие")) : t("Банк")}</h1><div class="page-sub"><span class="live"></span><span id="updated">${t("Загружаем…")}</span><button type="button" class="sync-btn" data-sync title="${t("Загрузить выписки из банка прямо сейчас")}">${I.sync}<span>${t("Обновить")}</span></button></div></div>
           <a class="btn" href="#/bank/all">${I.layers}${t("Все операции")}</a>
         </div>
         <div class="card totals-bar fade-in" id="curTotals"><div class="sk sk-line"></div></div>
         <div class="card al-period fade-in" id="alPeriod"></div>
         <div id="accGroups" class="stagger">${[1, 2, 3].map(() => '<div class="card al-sk"><div class="sk sk-line"></div></div>').join("")}</div>`;
       drawPeriod();
+      wireSync();
       loadTop();
       pageTimer = setInterval(() => { if (document.visibilityState === "visible") loadTop(true); }, 5 * 60 * 1000);
     }
@@ -1520,6 +1466,33 @@
       $("#copyIban").onclick = () => copyText(b.account);
     }
 
+    // «Обновить»: asks the database to load statements now, waits for that run, then redraws.
+    let syncing = false;
+    function wireSync() {
+      const b = $("[data-sync]"); if (!b) return;
+      if (syncing) b.classList.add("busy"), b.disabled = true;
+      b.onclick = syncNow;
+    }
+    async function syncNow() {
+      if (syncing) return;
+      const setBtn = (on) => { const b = $("[data-sync]"); if (!b) return; b.disabled = on; b.classList.toggle("busy", on); $("span", b).textContent = on ? t("Обновляю…") : t("Обновить"); };
+      syncing = true; setBtn(true);
+      let st = null, ok = false;
+      try {
+        st = await Api.rpc("bank_refresh_now");
+        const asked = st && st.requested_at;
+        for (let i = 0; i < 60; i++) {
+          await new Promise((r) => setTimeout(r, 5000));
+          st = await Api.rpc("bank_sync_state");
+          if (st && asked && st.finished_at && new Date(st.finished_at) >= new Date(asked)) { ok = true; break; }
+        }
+      } catch (_) { syncing = false; setBtn(false); toast(t("Не получилось. Попробуйте ещё раз.")); return; }
+      syncing = false; setBtn(false);
+      if (state.route !== "bank") return;
+      if (ok) { await loadTop(true); if (mode !== "list") reload(true); lastSync(); toast(t("Выписки обновлены")); }
+      else toast(t("Банк отвечает долго. Выписки появятся сами, как только загрузятся."));
+    }
+
     async function loadTop(silent) {
       try {
         const [bal, months, stats] = await Promise.all([
@@ -1536,7 +1509,7 @@
         if (mode === "list") { drawList(); }
         else { if (mode === "acc") drawAccHead(); renderHero(); renderAccounts(); renderChart(); renderStats(); }
         const last = state.companies.map((c) => c.last_success_at).filter(Boolean).sort().pop();
-        const up = $("#updated"); if (up) up.textContent = t("Обновляется само каждые 5 минут · последнее {ago}", { ago: ago(last) });
+        const up = $("#updated"); if (up) up.textContent = t("Обновлено {ago}", { ago: ago(last) });
         if (!silent && mode !== "list") renderFilters();
       } catch (e) {
         if (mode === "list") { const g = $("#accGroups"); if (g) g.innerHTML = `<div class="card empty"><div class="big">${I.x}</div><h3>${t("Не удалось загрузить счета")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; return; }

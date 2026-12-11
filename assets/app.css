@@ -1244,13 +1244,8 @@ body.ai-open .fab { display: none; }
 .prof-out .btn { justify-content: center; gap: 8px; font-size: 13px; }
 @media (max-width: 420px) { .prof-out { grid-template-columns: 1fr; } }
 /* a password box the browser does not treat as one */
-.pw-mask { -webkit-text-security: disc; text-security: disc; font-family: inherit; letter-spacing: .08em; }
 .forgot-link { display: flex; margin: 4px 0 0 auto; font-size: 12.5px; }
 /* «Вы ещё здесь?» */
-.idle { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgba(10, 12, 20, .55); backdrop-filter: blur(3px); padding: 16px; }
-.idle-card { background: var(--bg-elev); color: var(--text); border-radius: 18px; padding: 22px 22px 18px; max-width: 340px; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,.3); text-align: center; display: grid; gap: 10px; }
-.idle-card b { font-size: 17px; }
-.idle-card p { margin: 0; color: var(--text-2); font-size: 13.5px; }
 /* «Забыл пароль» */
 .fg-code { display: inline-flex; align-items: baseline; gap: 10px; margin: 6px auto 4px; padding: 8px 16px; border-radius: 12px; background: var(--accent-soft); color: var(--accent-text); }
 .fg-code span { font-size: 12px; font-weight: 600; }
@@ -1270,3 +1265,11 @@ body.ai-open .fab { display: none; }
 .u-admin input { margin-top: 2px; accent-color: var(--accent); }
 .u-admin small { display: block; color: var(--text-3); font-size: 12px; }
 .ptag.adm { font-size: 11px; vertical-align: 2px; background: var(--accent-soft); color: var(--accent-text); }
+
+/* «Обновить» next to the last-update line in «Банк» */
+.sync-btn { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+.sync-btn svg { width: 13px; height: 13px; }
+.sync-btn:hover:not(:disabled) { color: var(--text); border-color: var(--text-3); }
+.sync-btn.busy { cursor: default; opacity: .8; }
+.sync-btn.busy svg { animation: sync-spin 1s linear infinite; }
+@keyframes sync-spin { to { transform: rotate(360deg); } }

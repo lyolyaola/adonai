@@ -3,13 +3,12 @@
   const CFG = window.ADONAI_CONFIG;
   const STORE = "adonai.session.v1";
   let session = null;
-  // The session lives only while the browser is open (sessionStorage): closing it means signing in again.
-  try { localStorage.removeItem(STORE); } catch (_) { /* older versions kept it here */ }
-  try { session = JSON.parse(sessionStorage.getItem(STORE) || "null"); } catch (_) { session = null; }
+  // The session stays after the browser is closed (localStorage); it ends only with «Выйти».
+  try { session = JSON.parse(localStorage.getItem(STORE) || sessionStorage.getItem(STORE) || "null"); sessionStorage.removeItem(STORE); } catch (_) { session = null; }
 
   const save = (s) => {
     session = s;
-    try { if (s) sessionStorage.setItem(STORE, JSON.stringify(s)); else sessionStorage.removeItem(STORE); } catch (_) {}
+    try { if (s) localStorage.setItem(STORE, JSON.stringify(s)); else localStorage.removeItem(STORE); } catch (_) {}
   };
 
   async function authCall(path, body) {
@@ -55,19 +54,26 @@
     } catch (_) { linkError = "bad_link"; }
   })();
 
+  // Several tabs share one login: each takes the newest one another tab has saved.
+  const stored = () => { try { return JSON.parse(localStorage.getItem(STORE) || "null"); } catch (_) { return null; } };
+  const adopt = () => { const s = stored(); if (s && s.refresh_token && (!session || s.expires_at > session.expires_at)) session = s; };
+  window.addEventListener("storage", (e) => { if (e.key === STORE) session = stored(); });
+
   let refreshing = null;
   async function refresh() {
     if (!session || !session.refresh_token) throw new Error("no_session");
     if (!refreshing) {
-      refreshing = authCall("token?grant_type=refresh_token", { refresh_token: session.refresh_token })
+      const used = session.refresh_token;
+      refreshing = authCall("token?grant_type=refresh_token", { refresh_token: used })
         .then((d) => { save(fromToken(d)); return session; })
-        .catch((e) => { save(null); throw e; })
+        .catch((e) => { const s = stored(); if (s && s.refresh_token && s.refresh_token !== used) { session = s; return session; } save(null); throw e; })
         .finally(() => { refreshing = null; });
     }
     return refreshing;
   }
 
   async function token() {
+    adopt();
     if (!session) throw new Error("no_session");
     if (session.expires_at - 60 < Date.now() / 1000) await refresh();
     return session.access_token;
