@@ -610,7 +610,7 @@
   /* ================= BANK ================= */
   const Bank = (() => {
     const PERIODS = [
-      ["today", t("Сегодня")], ["yesterday", t("Вчера")], ["3d", t("3 дня")], ["7d", t("7 дней")], ["30d", t("30 дней")],
+      ["today", t("Сегодня")], ["yesterday", t("Вчера")], ["7d", t("7 дней")], ["30d", t("30 дней")],
       ["month", t("Этот месяц")], ["prev", t("Прошлый месяц")], ["year", t("Этот год")], ["all", t("Всё время")]
     ];
     const f = { q: "", company: "", account: "", dir: "", period: "30d", from: "", to: "" };
@@ -623,7 +623,6 @@
       switch (p) {
         case "today": return [t, t];
         case "yesterday": return [addDays(t, -1), addDays(t, -1)];
-        case "3d": return [addDays(t, -2), t];
         case "7d": return [addDays(t, -6), t];
         case "30d": return [addDays(t, -29), t];
         case "month": return [m + "-01", t];
