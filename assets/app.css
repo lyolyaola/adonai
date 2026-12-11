@@ -579,3 +579,21 @@ a.acc2:hover, a.all-acc:hover { transform: translateY(-2px); box-shadow: var(--s
 .tgl.on .tgl-dot { transform: translateX(16px); }
 .hidden-count { margin-left: auto; font-size: 13.5px; }
 @media (max-width: 640px) { .hidden-count { margin-left: 0; } }
+
+/* ---------- languages ---------- */
+.lang-sw { padding: 3px; border-radius: 10px; }
+.lang-sw button { padding: 5px 10px; font-size: 12px; letter-spacing: .04em; border-radius: 7px; }
+.login-form-wrap { position: relative; }
+.lang-row { position: absolute; top: 20px; right: 24px; z-index: 2; }
+.side-lang { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 6px 2px 12px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+
+/* ---------- companies under «Банк» in the menu ---------- */
+.nav-sub { margin: 4px 0 6px 22px; padding-left: 12px; border-left: 1px solid var(--line-strong); display: grid; gap: 2px; }
+.nav-sub-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 10px; color: var(--text-2); font-size: 13px; font-weight: 600; transition: background .2s, color .2s; }
+.nav-sub-item:hover { background: var(--bg-hover); color: var(--text); }
+.nav-sub-item.active { background: var(--bg-soft); color: var(--accent-text); }
+.ns-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-n { font-size: 11px; color: var(--text-3); background: var(--bg-soft); border-radius: 999px; padding: 1px 7px; }
+.nav-sub-item.active .ns-n { background: var(--bg-elev); }
+.back-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) { .login-form-wrap { padding-top: 68px; } .lang-row { top: 18px; right: 18px; } }
