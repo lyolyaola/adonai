@@ -117,6 +117,18 @@
     select: (view, query, opts) => request(view, Object.assign({ query }, opts || {})),
     patch: async (table, query, body) => (await request(table, { method: "PATCH", query, body, prefer: "return=representation" })).data,
     rpc: async (fn, args) => (await request("rpc/" + fn, { method: "POST", body: args || {} })).data,
+    // A server function (Edge Function) called with the person's own login.
+    async fn(name, body, retried) {
+      const res = await fetch(CFG.supabaseUrl + "/functions/v1/" + name, {
+        method: "POST",
+        headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + (await token()), "Content-Type": "application/json" },
+        body: JSON.stringify(body || {})
+      });
+      if (res.status === 401 && !retried) { await refresh(); return this.fn(name, body, true); }
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok && !d.error) d.error = "http_" + res.status;
+      return d;
+    },
     // Private file storage (request invoices and receipts).
     async upload(bucket, path, file) {
       const res = await fetch(storageUrl("object/" + bucket + "/" + encPath(path)), {

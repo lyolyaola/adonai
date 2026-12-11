@@ -100,7 +100,10 @@
     send: ic('<path d="M21 3 10 14"/><path d="M21 3 14.5 21 10 14 3 9.5z"/>'),
     camera: ic('<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.6"/>'),
     clip: ic('<path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7"/>'),
-    sparkle: ic('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17v4M17 19h4"/>')
+    sparkle: ic('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17v4M17 19h4"/>'),
+    mic: ic('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/>'),
+    speaker: ic('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/>'),
+    trash: ic('<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6 7l1 13h10l1-13"/>')
   };
 
   /* ---------------- sections & roles ---------------- */
@@ -486,6 +489,137 @@
     $$(".site-name").forEach((b) => { b.outerHTML = nameBox(); });
     setTabTitle();
   }
+  /* ---------------- AI helper: answers about the site's data, changes nothing ---------------- */
+  const aiErr = (code) => ({
+    no_key: t("ИИ ещё не подключён."),
+    no_balance: t("На счёте Anthropic закончились деньги. Пополните его в console.anthropic.com."),
+    bad_key: t("Ключ ИИ не подходит."),
+    busy: t("ИИ сейчас занят. Попробуйте через минуту."),
+    refused: t("ИИ не стал отвечать на этот вопрос."),
+    net: t("Нет связи с сервером. Проверьте интернет."),
+    not_allowed: t("Нет доступа к этому разделу."),
+    file_size: t("Файл слишком большой, ИИ читает до 5 МБ."),
+    file_type: t("Этот файл ИИ не читает. Нужен PDF или фото."),
+    unreadable: t("ИИ не смог прочитать счёт.")
+  })[code] || t("ИИ не смог ответить. Попробуйте ещё раз.");
+  const speechLang = () => ({ uk: "uk-UA", en: "en-US" })[L.lang] || "ru-RU";
+  async function aiCall(body) {
+    try { return (await Api.fn("ai", body)) || { error: "failed" }; } catch (_) { return { error: "net" }; }
+  }
+  const Ai = (() => {
+    const KEY = "adonai.ai.chat", SPK = "adonai.ai.speak";
+    let msgs = [], busy = false, rec = null;
+    try { msgs = JSON.parse(sessionStorage.getItem(KEY) || "[]").filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string").slice(-30); } catch (_) { msgs = []; }
+    const store = () => { try { sessionStorage.setItem(KEY, JSON.stringify(msgs.slice(-30))); } catch (_) {} };
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const canSay = "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance === "function";
+    let speak = false; try { speak = canSay && localStorage.getItem(SPK) === "1"; } catch (_) {}
+    const fmt = (s) => esc(s).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
+    const box = () => $("#aiBox");
+    function draw() {
+      const log = $("#aiLog"); if (!log) return;
+      const typing = busy ? '<div class="ai-msg typing" aria-label="…"><i></i><i></i><i></i></div>' : "";
+      log.innerHTML = msgs.length ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${fmt(m.text)}</div>`).join("") + typing
+        : `<div class="ai-intro">${t("Я отвечаю по данным сайта: счета, операции, контрагенты, заявки. Ничего не меняю и не плачу.")}</div>
+           <div class="ai-hints">${[t("Сколько денег на счетах?"), t("Расходы за эту неделю"), t("Заявки на согласовании")].map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>`;
+      log.scrollTop = log.scrollHeight;
+    }
+    function open() {
+      if (box()) { $("#aiIn").focus(); return; }
+      const el = document.createElement("section");
+      el.id = "aiBox"; el.className = "ai"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", t("ИИ-помощник"));
+      el.innerHTML = `<div class="ai-head">${I.sparkle}<b>${t("ИИ-помощник")}</b>
+        ${canSay ? `<button type="button" class="icon-btn ${speak ? "on" : ""}" data-ai="speak" aria-pressed="${speak}" title="${t("Читать ответы вслух")}" aria-label="${t("Читать ответы вслух")}">${I.speaker}</button>` : ""}
+        <button type="button" class="icon-btn" data-ai="clear" title="${t("Очистить")}" aria-label="${t("Очистить")}">${I.trash}</button>
+        <button type="button" class="icon-btn" data-ai="close" aria-label="${t("Закрыть")}">${I.x}</button></div>
+        <div class="ai-log" id="aiLog" aria-live="polite"></div>
+        <form class="ai-form" id="aiForm"><textarea class="input" id="aiIn" rows="1" maxlength="1000" placeholder="${esc(t("Спросите про деньги, операции, заявки…"))}" aria-label="${esc(t("Вопрос"))}"></textarea>
+          ${SR ? `<button type="button" class="icon-btn" data-ai="mic" title="${t("Сказать голосом")}" aria-label="${t("Сказать голосом")}">${I.mic}</button>` : ""}
+          <button type="submit" class="icon-btn ai-send" aria-label="${t("Отправить")}">${I.send}</button></form>`;
+      document.body.appendChild(el);
+      document.body.classList.add("ai-open");
+      el.addEventListener("click", onClick);
+      $("#aiForm").onsubmit = (e) => { e.preventDefault(); send(); };
+      $("#aiIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+      draw();
+      setTimeout(() => { const i = $("#aiIn"); if (i) i.focus(); }, 50);
+    }
+    function close() {
+      const b = box(); if (!b) return;
+      if (rec) { rec.onend = null; try { rec.abort(); } catch (_) {} rec = null; }
+      if (canSay) speechSynthesis.cancel();
+      b.remove(); document.body.classList.remove("ai-open");
+    }
+    function onClick(e) {
+      const h = e.target.closest("[data-ai-hint]");
+      if (h) { $("#aiIn").value = h.textContent; send(); return; }
+      const b = e.target.closest("[data-ai]"); if (!b) return;
+      const a = b.dataset.ai;
+      if (a === "close") close();
+      if (a === "clear") { msgs = []; store(); if (canSay) speechSynthesis.cancel(); draw(); $("#aiIn").focus(); }
+      if (a === "speak") {
+        speak = !speak; try { localStorage.setItem(SPK, speak ? "1" : "0"); } catch (_) {}
+        b.classList.toggle("on", speak); b.setAttribute("aria-pressed", String(speak));
+        if (!speak) speechSynthesis.cancel();
+      }
+      if (a === "mic") { if (rec) rec.stop(); else listen(b); }
+    }
+    async function send() {
+      const i = $("#aiIn"); if (!i || busy) return;
+      const q = i.value.trim(); if (!q) return;
+      i.value = ""; msgs.push({ role: "user", text: q }); busy = true; store(); draw();
+      const hist = msgs.filter((m) => !m.err).slice(-12).map((m) => ({ role: m.role, text: m.text }));
+      const r = await aiCall({ lang: L.lang, messages: hist });
+      busy = false;
+      if (r && typeof r.text === "string" && r.text.trim()) { msgs.push({ role: "assistant", text: r.text.trim() }); if (speak) say(r.text); }
+      else msgs.push({ role: "assistant", text: aiErr(r && r.error), err: true });
+      store(); draw();
+    }
+    function say(text) {
+      try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(String(text).replace(/\*\*/g, "")); u.lang = speechLang(); speechSynthesis.speak(u); } catch (_) {}
+    }
+    function listen(btn) {
+      try { rec = new SR(); } catch (_) { rec = null; return; }
+      const i = $("#aiIn"), before = i.value.trim() ? i.value.trim() + " " : "";
+      let heard = "";
+      rec.lang = speechLang(); rec.interimResults = true; rec.continuous = false;
+      rec.onresult = (e) => {
+        let now = "";
+        for (let k = e.resultIndex; k < e.results.length; k++) { const x = e.results[k]; if (x.isFinal) heard += x[0].transcript; else now += x[0].transcript; }
+        i.value = before + heard + now;
+      };
+      rec.onerror = (e) => { if (e.error === "not-allowed" || e.error === "service-not-allowed") toast(t("Разрешите сайту доступ к микрофону")); };
+      rec.onend = () => { rec = null; btn.classList.remove("on"); if (heard.trim()) send(); };
+      btn.classList.add("on");
+      try { rec.start(); } catch (_) { rec = null; btn.classList.remove("on"); }
+    }
+    // Reads an invoice or a receipt (PDF or photo) and returns the fields of a payment request.
+    const b64 = (blob) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1] || ""); fr.onerror = rej; fr.readAsDataURL(blob); });
+    function shrink(file) {
+      return new Promise((res, rej) => {
+        const url = URL.createObjectURL(file), img = new Image();
+        img.onload = () => {
+          const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+          const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+          const g = c.getContext("2d"); URL.revokeObjectURL(url);
+          if (!g) { rej(new Error("canvas")); return; }
+          g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+          c.toBlob((b) => b ? res(b) : rej(new Error("blob")), "image/jpeg", 0.85);
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("img")); };
+        img.src = url;
+      });
+    }
+    async function readInvoice(file) {
+      let blob = file, media = file.type;
+      if (/^image\//.test(media)) { try { blob = await shrink(file); media = "image/jpeg"; } catch (_) { return { error: "file_type" }; } }
+      else if (media !== "application/pdf") return { error: "file_type" };
+      if (blob.size > 5 * 1024 * 1024) return { error: "file_size" };
+      let data; try { data = await b64(blob); } catch (_) { return { error: "unreadable" }; }
+      return aiCall({ mode: "photo", lang: L.lang, file: { media_type: media, data } });
+    }
+    return { open, close, readInvoice };
+  })();
   /* ---------------- shell ---------------- */
   function renderShell() {
     const email = (Api.user && Api.user.email) || "";
@@ -500,6 +634,7 @@
         <aside class="sidebar" id="sidebar">
           <div class="brand"><div class="logo-mark">${I.logo}</div><div class="brand-txt">${nameBox()}<div class="brand-sub">${t("Управленческий учёт")}</div></div></div>
           <div class="upd side-upd" data-upd></div>
+          <button type="button" class="ai-btn" data-act="ai">${I.sparkle}<span>${t("ИИ-помощник")}</span></button>
           <nav class="nav">${nav}</nav>
           <div class="side-foot">
             <div class="me"><div class="avatar">${esc(email.slice(0, 2).toUpperCase())}</div><div class="me-text"><div class="me-name">${plainEmail(email)}</div><div class="me-role">${esc(accessLabel())}</div></div></div>
@@ -516,7 +651,7 @@
             <button class="icon-btn" data-act="menu" aria-label="${t("Меню")}">${I.menu}</button>
             <div class="brand"><div class="logo-mark">${I.logo}</div>${nameBox()}</div>
             <span class="upd" data-upd></span>
-            <div class="top-actions"><button class="icon-btn" data-act="profile" aria-label="${t("Сменить пароль")}" title="${t("Сменить пароль")}">${I.key}</button>
+            <div class="top-actions"><button class="icon-btn ai-top" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")}">${I.sparkle}</button><button class="icon-btn" data-act="profile" aria-label="${t("Сменить пароль")}" title="${t("Сменить пароль")}">${I.key}</button>
             <button class="icon-btn" data-act="theme" aria-label="${t("Тема")}"><span data-theme-ico>${theme() === "dark" ? I.sun : I.moon}</span></button></div>
           </header>
           <main class="main" id="main"></main>
@@ -528,7 +663,7 @@
     root.addEventListener("click", onShellClick);
     root.addEventListener("keydown", onNameKey);
     root.addEventListener("focusout", (e) => { if (e.target.matches("[data-name-in]")) saveName(e.target); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.target.matches("[data-name-in]")) { closeDrawer(); closeMenu(); } });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.target.matches("[data-name-in]")) { if (e.target.closest("#aiBox")) { Ai.close(); return; } closeDrawer(); closeMenu(); } });
     state.companiesReady = loadCompanies();
     lastSync(); setInterval(lastSync, 60000);
     if (state.role === "owner") Users.count();
@@ -544,6 +679,7 @@
       if (act === "close") closeDrawer();
       if (act === "profile") { closeMenu(); openProfile(); }
       if (act === "rename") editName(a.closest(".site-name"));
+      if (act === "ai") { closeMenu(); Ai.open(); }
       return;
     }
     if (e.target.id === "scrim") { closeDrawer(); closeMenu(); }
@@ -1913,7 +2049,7 @@
             <div class="urgent-cell"><button type="button" class="tgl ${r && r.urgent ? "on" : ""}" id="fUrgent" role="switch" aria-checked="${!!(r && r.urgent)}"><span class="tgl-track"><span class="tgl-dot"></span></span>${t("Срочно")}</button></div>
           </div>
           <div class="field"><label for="fNote">${t("Комментарий для согласования")}<span class="opt">${t("необязательно")}</span></label><textarea class="input textarea" id="fNote" maxlength="1000" rows="2">${r && r.note ? esc(r.note) : ""}</textarea></div>
-          ${r ? "" : `<div class="field"><label>${t("Счёт или фото чека")}<span class="opt">${t("необязательно")}</span></label><div class="file-btns"><button type="button" class="file-drop" id="fPhoto">${I.camera}<span>${t("Сфотографировать")}</span></button><label class="file-drop"><input type="file" id="fFile" accept="application/pdf,image/*" hidden>${I.clip}<span>${t("Выбрать файл")}</span></label></div><div class="field-note" id="fFileName">${t("PDF или фото до 10 МБ")}</div></div>`}
+          ${r ? "" : `<div class="field"><label>${t("Счёт или фото чека")}<span class="opt">${t("необязательно")}</span></label><div class="file-btns"><button type="button" class="file-drop" id="fPhoto">${I.camera}<span>${t("Сфотографировать")}</span></button><label class="file-drop"><input type="file" id="fFile" accept="application/pdf,image/*" hidden>${I.clip}<span>${t("Выбрать файл")}</span></label><button type="button" class="file-drop ai-fill" id="fAi">${I.sparkle}<span>${t("Заполнить по счёту")}</span></button></div><div class="field-note" id="fFileName">${t("PDF или фото до 10 МБ")}</div></div>`}
           <div class="form-btns">
             <button class="btn btn-primary" type="submit" id="fSubmit">${I.send}${r && r.status === "pending" ? t("Сохранить") : t("Отправить на согласование")}</button>
             ${!r || r.status !== "pending" ? `<button class="btn" type="button" id="fDraft">${t("Сохранить черновик")}</button>` : ""}
@@ -2022,8 +2158,41 @@
       $f("fUrgent").onclick = () => { const b = $f("fUrgent"); b.classList.toggle("on"); b.setAttribute("aria-checked", b.classList.contains("on")); };
       let pickedFile = null;
       const showFile = () => { $f("fFileName").textContent = pickedFile ? pickedFile.name : t("PDF или фото до 10 МБ"); };
-      const ff = $f("fFile"); if (ff) ff.onchange = () => { pickedFile = ff.files[0] || null; showFile(); };
-      const fp = $f("fPhoto"); if (fp) fp.onclick = async () => { const ph = await takePhoto(); if (ph) { pickedFile = ph; showFile(); } };
+      let fillNext = false;
+      const ff = $f("fFile"); if (ff) ff.onchange = () => { pickedFile = ff.files[0] || null; showFile(); if (fillNext && pickedFile) aiFill(); fillNext = false; };
+      const fp = $f("fPhoto"); if (fp) fp.onclick = async () => { fillNext = false; const ph = await takePhoto(); if (ph) { pickedFile = ph; showFile(); } };
+      const fa = $f("fAi"); if (fa) fa.onclick = () => { if (pickedFile) aiFill(); else { fillNext = true; ff.click(); } };
+      const dmy = (iso) => /^\d{4}-\d{2}-\d{2}$/.test(iso || "") ? iso.slice(8, 10) + "." + iso.slice(5, 7) + "." + iso.slice(0, 4) : "";
+      // The AI reads the invoice; every field stays editable and nothing is sent until the person presses a button.
+      async function aiFill() {
+        const file = pickedFile; if (!file || fa.disabled) return;
+        fa.disabled = true; fa.classList.add("busy"); $f("fFileName").textContent = t("ИИ читает счёт…");
+        const res = await Ai.readInvoice(file);
+        fa.disabled = false; fa.classList.remove("busy");
+        if (!$f("fAi")) return;
+        if (!res || !res.fill) { $f("fFileName").textContent = file.name + " · " + aiErr(res && res.error); return; }
+        const f = res.fill, notes = [];
+        if (f.amount > 0) $f("fAmount").value = String(Math.round(f.amount * 100) / 100).replace(".", L.decimal);
+        let known = null;
+        if (f.recipient_code) {
+          try { const rows = await Api.rpc("spend_recipients", { q: f.recipient_code }); known = (Array.isArray(rows) ? rows : []).find((c) => String(c.code) === f.recipient_code) || null; } catch (_) { known = null; }
+        }
+        if (known) pick(known);
+        else {
+          if (f.recipient_name) $f("fName").value = f.recipient_name;
+          if (f.recipient_code) $f("fCode").value = f.recipient_code;
+          $f("fNameNote").textContent = ""; ibanChips([]);
+        }
+        if (f.recipient_iban) {
+          $f("fIban").value = spaced(f.recipient_iban);
+          if (known && !(known.accounts || []).some((a) => a.iban === f.recipient_iban)) notes.push(t("IBAN из счёта, в справочнике его нет — проверьте"));
+        }
+        const pu = $f("fPurpose");
+        if (f.invoice_number && (!pu.value.trim() || pu.value === PURPOSE0)) pu.value = PURPOSE0 + f.invoice_number + (dmy(f.invoice_date) ? " від " + dmy(f.invoice_date) : "");
+        if (f.currency && f.currency !== "UAH") notes.push(t("Валюта счёта: {c}", { c: f.currency }));
+        $f("fFileName").textContent = [file.name, t("заполнено по счёту, проверьте")].concat(notes).join(" · ");
+        sync(); toast(t("Заполнено по счёту"));
+      }
       sync();
       const err = $f("fErr");
       async function save(submit) {
