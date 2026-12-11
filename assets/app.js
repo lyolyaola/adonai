@@ -574,9 +574,37 @@
   function drawBankSub() {}
 
   /* ---------------- router ---------------- */
+  /* A button that floats over the page: a tap runs it, a drag moves it, the place is remembered. */
+  function floatBtn(btn, key, onTap) {
+    const clamp = (x, y) => [Math.min(Math.max(8, x), innerWidth - btn.offsetWidth - 8), Math.min(Math.max(8, y), innerHeight - btn.offsetHeight - 8)];
+    const place = (x, y) => { [x, y] = clamp(x, y); Object.assign(btn.style, { left: x + "px", top: y + "px", right: "auto", bottom: "auto" }); };
+    try { const p = JSON.parse(localStorage.getItem(key) || "null"); if (p && isFinite(p.x) && isFinite(p.y)) place(p.x, p.y); } catch (_) { /* default corner */ }
+    let st = null, moved = false;
+    btn.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      const r = btn.getBoundingClientRect();
+      st = { dx: e.clientX - r.left, dy: e.clientY - r.top, x0: e.clientX, y0: e.clientY }; moved = false;
+      try { btn.setPointerCapture(e.pointerId); } catch (_) { /* old browser */ }
+    });
+    btn.addEventListener("pointermove", (e) => {
+      if (!st) return;
+      if (!moved && Math.hypot(e.clientX - st.x0, e.clientY - st.y0) < 6) return;
+      moved = true; btn.classList.add("dragging"); place(e.clientX - st.dx, e.clientY - st.dy);
+    });
+    const end = () => {
+      if (!st) return; st = null; btn.classList.remove("dragging");
+      if (moved) try { localStorage.setItem(key, JSON.stringify({ x: parseFloat(btn.style.left), y: parseFloat(btn.style.top) })); } catch (_) { /* private mode */ }
+    };
+    btn.addEventListener("pointerup", end); btn.addEventListener("pointercancel", end);
+    btn.addEventListener("click", (e) => { if (moved) { moved = false; e.preventDefault(); return; } onTap(); });
+    const onResize = () => { if (!btn.isConnected) { removeEventListener("resize", onResize); return; } if (btn.style.left) place(parseFloat(btn.style.left), parseFloat(btn.style.top)); };
+    addEventListener("resize", onResize);
+  }
+
   let pageTimer = null;
   function route() {
     clearInterval(pageTimer);
+    $$(".fab").forEach((b) => b.parentNode.removeChild(b));
     closeDrawer();
     let id = (location.hash.match(/^#\/([a-z]+)/) || [])[1];
     const first = allSections.find((s) => canSee(state.role, s.id) && s.ready) || allSections.find((s) => canSee(state.role, s.id));
@@ -1352,7 +1380,6 @@
       main.innerHTML = `
         <div class="page-head fade-in">
           <div><h1 class="page-title">${t("Заявки на расходы")}</h1><div class="page-sub">${pay ? t("Сколько денег, сколько заявок и что можно оплатить") : t("Ваши заявки на оплату")}</div></div>
-          <div class="head-btns"><button class="btn btn-primary btn-auto" id="newReq">${I.plus}${t("Новая заявка")}</button></div>
         </div>
         ${pay ? `<section class="section" id="money"><div class="card totals-bar"><div class="sk sk-line"></div></div></section>` : ""}
         <section class="section">
@@ -1360,7 +1387,12 @@
           <div class="seg r-tabs fade-in" id="rTabs" role="tablist"></div>
           <div class="r-list stagger" id="rList"><div class="card sk sk-line"></div><div class="card sk sk-line"></div></div>
         </section>`;
-      $("#newReq").onclick = () => openForm(null);
+      const fab = document.createElement("button");
+      fab.type = "button"; fab.id = "newReq"; fab.className = "btn btn-primary fab";
+      fab.title = t("Нажмите, чтобы создать заявку. Кнопку можно перетащить.");
+      fab.innerHTML = I.plus + `<span>${esc(t("Новая заявка"))}</span>`;
+      document.body.appendChild(fab);
+      floatBtn(fab, "adonai.fab.spend", () => openForm(null));
       $("#rTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; drawList(); } };
       $("#rList").onclick = (e) => { const c = e.target.closest("[data-rq]"); if (c) openDetail(Number(c.dataset.rq)); };
       try { await loadAll(); }

@@ -832,3 +832,8 @@ a.al-row:hover { background: var(--bg-hover); }
 .al-name .al-co { max-width: none; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 .al-name .copy { padding: 0; align-self: center; }
 .al-name .copy svg.i { width: 14px; height: 14px; }
+/* Плавающая кнопка «Новая заявка»: над страницей, под шторкой (61) и тостом (90); перетаскивается */
+.fab { position: fixed; right: 24px; bottom: 24px; z-index: 50; width: auto; height: 52px; padding: 0 22px; border-radius: 999px; box-shadow: 0 8px 24px rgba(91, 76, 240, .35); touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.fab.dragging { cursor: grabbing; opacity: .9; transition: none; }
+.r-list { padding-bottom: 80px; }
+@media (max-width: 760px) { .fab { right: 16px; bottom: 16px; } }
