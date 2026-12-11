@@ -60,6 +60,7 @@
   const ic = (paths) => '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + paths + "</svg>";
   const I = {
     logo: ic('<path d="M4 20 12 4l8 16"/><path d="M8 14h8"/>'),
+    pen: ic('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
     bank: ic('<path d="M12 3 3 8h18z"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 21h18"/>'),
     cash: ic('<rect x="2" y="6" width="20" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6 10v.01M18 14v.01"/>'),
     store: ic('<path d="M3 9 4.5 4h15L21 9"/><path d="M4 9v11h16V9"/><path d="M3 9c0 1.7 1.3 3 3 3s3-1.3 3-3c0 1.7 1.3 3 3 3s3-1.3 3-3c0 1.7 1.3 3 3 3s3-1.3 3-3"/><path d="M10 20v-5h4v5"/>'),
@@ -186,7 +187,7 @@
   };
 
   /* ---------------- app state ---------------- */
-  const state = { role: null, sections: [], companies: [], route: null, companiesReady: null };
+  const state = { role: null, sections: [], title: "", companies: [], route: null, companiesReady: null };
 
   /* ---------------- theme ---------------- */
   const theme = () => document.documentElement.getAttribute("data-theme");
@@ -225,6 +226,7 @@
       const acc = await Api.rpc("app_my_access");
       state.role = acc ? acc.role : null;
       state.sections = acc && Array.isArray(acc.sections) ? acc.sections : [];
+      state.title = acc && typeof acc.title === "string" ? acc.title : "";
     } catch (e) {
       await Api.signOut(); renderLogin(); hideSplash(); return;
     }
@@ -444,6 +446,33 @@
     });
   }
 
+
+  /* ---------------- the site's name, each person's own ---------------- */
+  const siteName = () => state.title || t("Адонай");
+  const nameBox = () => `<div class="site-name"><button type="button" class="brand-name" data-act="rename" title="${t("Переименовать")}">${esc(siteName())}</button><button type="button" class="name-pen" data-act="rename" aria-label="${t("Переименовать")}" title="${t("Переименовать")}">${I.pen}</button></div>`;
+  function setTabTitle() { document.title = state.title ? state.title : t("Адонай") + " — " + t("учёт"); }
+  function editName(box) {
+    if (!box || box.querySelector("[data-name-in]")) return;
+    box.innerHTML = `<input class="name-in" data-name-in maxlength="40" value="${esc(state.title)}" placeholder="${esc(t("Адонай"))}" aria-label="${t("Название сайта")}">`;
+    const i = box.firstChild; i.focus(); i.select();
+  }
+  function onNameKey(e) {
+    if (!e.target.matches("[data-name-in]")) return;
+    if (e.key === "Enter") { e.preventDefault(); e.target.blur(); }
+    if (e.key === "Escape") { e.preventDefault(); e.target.dataset.cancel = "1"; e.target.blur(); }
+  }
+  async function saveName(i) {
+    if (i.dataset.done) return; i.dataset.done = "1";
+    const v = [...i.value.replace(/[\u0000-\u001f\u007f]/g, "").trim()].slice(0, 40).join("");
+    const before = state.title;
+    if (!i.dataset.cancel && v !== before) {
+      state.title = v;
+      try { const r = await Api.rpc("app_set_title", { p: v }); state.title = typeof r === "string" ? r : ""; }
+      catch (_) { state.title = before; toast(t("Не удалось сохранить название")); }
+    }
+    $$(".site-name").forEach((b) => { b.outerHTML = nameBox(); });
+    setTabTitle();
+  }
   /* ---------------- shell ---------------- */
   function renderShell() {
     const email = (Api.user && Api.user.email) || "";
@@ -456,7 +485,7 @@
     root.innerHTML = `
       <div class="app">
         <aside class="sidebar" id="sidebar">
-          <div class="brand"><div class="logo-mark">${I.logo}</div><div><div class="brand-name">${t("Адонай")}</div><div class="brand-sub">${t("Управленческий учёт")}</div></div></div>
+          <div class="brand"><div class="logo-mark">${I.logo}</div><div class="brand-txt">${nameBox()}<div class="brand-sub">${t("Управленческий учёт")}</div></div></div>
           <nav class="nav">${nav}</nav>
           <div class="side-foot">
             <div class="me"><div class="avatar">${esc(email.slice(0, 2).toUpperCase())}</div><div class="me-text"><div class="me-name">${plainEmail(email)}</div><div class="me-role">${esc(accessLabel())}</div></div></div>
@@ -471,7 +500,7 @@
         <div class="col">
           <header class="topbar">
             <button class="icon-btn" data-act="menu" aria-label="${t("Меню")}">${I.menu}</button>
-            <div class="brand"><div class="logo-mark">${I.logo}</div><div class="brand-name">${t("Адонай")}</div></div>
+            <div class="brand"><div class="logo-mark">${I.logo}</div>${nameBox()}</div>
             <div class="top-actions"><button class="icon-btn" data-act="profile" aria-label="${t("Сменить пароль")}" title="${t("Сменить пароль")}">${I.key}</button>
             <button class="icon-btn" data-act="theme" aria-label="${t("Тема")}"><span data-theme-ico>${theme() === "dark" ? I.sun : I.moon}</span></button></div>
           </header>
@@ -480,8 +509,11 @@
       </div>
       <div class="scrim" id="scrim"></div>
       <aside class="drawer" id="drawer" aria-hidden="true"><div class="drawer-head"><div></div><button class="icon-btn" data-act="close">${I.x}</button></div><div class="drawer-body" id="drawerBody"></div></aside>`;
+    setTabTitle();
     root.addEventListener("click", onShellClick);
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeDrawer(); closeMenu(); } });
+    root.addEventListener("keydown", onNameKey);
+    root.addEventListener("focusout", (e) => { if (e.target.matches("[data-name-in]")) saveName(e.target); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.target.matches("[data-name-in]")) { closeDrawer(); closeMenu(); } });
     state.companiesReady = loadCompanies();
     if (state.role === "owner") Users.count();
     if (state.role === "owner" || state.sections.includes("payments")) Spend.count();
@@ -495,6 +527,7 @@
       if (act === "menu") openMenu();
       if (act === "close") closeDrawer();
       if (act === "profile") { closeMenu(); openProfile(); }
+      if (act === "rename") editName(a.closest(".site-name"));
       return;
     }
     if (e.target.id === "scrim") { closeDrawer(); closeMenu(); }
