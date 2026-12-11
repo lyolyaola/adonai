@@ -97,6 +97,7 @@
     clipboard: ic('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M9 10h6M9 14h6M9 18h3"/>'),
     plus: ic('<path d="M12 5v14M5 12h14"/>'),
     send: ic('<path d="M21 3 10 14"/><path d="M21 3 14.5 21 10 14 3 9.5z"/>'),
+    camera: ic('<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.6"/>'),
     clip: ic('<path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7"/>'),
     sparkle: ic('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17v4M17 19h4"/>')
   };
@@ -574,6 +575,49 @@
   function drawBankSub() {}
 
   /* ---------------- router ---------------- */
+  /* A photo from the camera. Phone or tablet: the system camera. Computer: a window with the webcam.
+     Resolves to a jpg File, or null when the person closed it. */
+  function takePhoto() {
+    const stamp = () => { const d = new Date(), z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`; };
+    const touch = matchMedia("(pointer: coarse)").matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (touch || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) {
+      return new Promise((resolve) => {
+        const inp = document.createElement("input");
+        inp.type = "file"; inp.accept = "image/*"; inp.setAttribute("capture", "environment"); inp.hidden = true;
+        inp.onchange = () => { const f = inp.files[0]; inp.parentNode && inp.parentNode.removeChild(inp); resolve(f || null); };
+        document.body.appendChild(inp); inp.click();
+      });
+    }
+    return new Promise(async (resolve) => {
+      let stream = null;
+      try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); }
+      catch (e) {
+        toast(e && e.name === "NotAllowedError" ? t("Браузер не дал доступ к камере. Разрешите камеру для этого сайта и попробуйте ещё раз.")
+          : e && (e.name === "NotFoundError" || e.name === "OverconstrainedError") ? t("Камера не найдена. Подключите камеру или выберите готовый файл.")
+          : t("Не получилось включить камеру. Выберите готовый файл."));
+        resolve(null); return;
+      }
+      const box = document.createElement("div");
+      box.className = "cam"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", t("Сфотографировать"));
+      box.innerHTML = `<div class="cam-card"><div class="cam-view"><video playsinline autoplay muted></video><canvas class="hidden"></canvas></div>
+        <div class="cam-btns"><button type="button" class="btn" data-c="cancel">${t("Отмена")}</button>
+          <button type="button" class="btn hidden" data-c="again">${t("Переснять")}</button>
+          <button type="button" class="btn btn-primary btn-auto" data-c="shot">${I.camera}${t("Снять")}</button>
+          <button type="button" class="btn btn-primary btn-auto hidden" data-c="done">${t("Готово")}</button></div></div>`;
+      document.body.appendChild(box);
+      const v = box.querySelector("video"), cv = box.querySelector("canvas"), b = (k) => box.querySelector(`[data-c="${k}"]`);
+      v.srcObject = stream;
+      const close = (file) => { stream.getTracks().forEach((tr) => tr.stop()); document.removeEventListener("keydown", onKey, true); box.parentNode && box.parentNode.removeChild(box); resolve(file); };
+      const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(null); } };
+      document.addEventListener("keydown", onKey, true);
+      const shot = (on) => { v.classList.toggle("hidden", on); cv.classList.toggle("hidden", !on); b("shot").classList.toggle("hidden", on); b("again").classList.toggle("hidden", !on); b("done").classList.toggle("hidden", !on); };
+      b("cancel").onclick = () => close(null);
+      b("shot").onclick = () => { cv.width = v.videoWidth || 1280; cv.height = v.videoHeight || 720; cv.getContext("2d").drawImage(v, 0, 0, cv.width, cv.height); shot(true); };
+      b("again").onclick = () => shot(false);
+      b("done").onclick = () => cv.toBlob((blob) => close(blob ? new File([blob], "photo-" + stamp() + ".jpg", { type: "image/jpeg" }) : null), "image/jpeg", 0.88);
+    });
+  }
+
   /* A button that floats over the page: a tap runs it, a drag moves it, the place is remembered. */
   function floatBtn(btn, key, onTap) {
     const clamp = (x, y) => [Math.min(Math.max(8, x), innerWidth - btn.offsetWidth - 8), Math.min(Math.max(8, y), innerHeight - btn.offsetHeight - 8)];
@@ -1549,7 +1593,7 @@
         ${kv(t("Отметка об оплате"), r.paid_note)}
         <div class="d-section">${t("Счёт или чек")}</div>
         <div class="file-row" id="fileRow">${r.file_path ? `<button class="btn" data-do="file">${I.clip}<span class="ellip">${esc(r.file_name || t("Файл"))}</span></button>` : `<span class="muted">${t("Файл не приложен")}</span>`}
-          ${editable || (pay && !["paid", "cancelled"].includes(r.status)) ? `<label class="link-btn file-pick">${I.plus}${r.file_path ? t("Заменить") : t("Приложить")}<input type="file" id="fileIn" accept="application/pdf,image/*" hidden></label>` : ""}</div>
+          ${editable || (pay && !["paid", "cancelled"].includes(r.status)) ? `<span class="file-acts"><button type="button" class="link-btn" id="photoIn">${I.camera}${t("Сфотографировать")}</button><label class="link-btn file-pick">${I.plus}${r.file_path ? t("Заменить файлом") : t("Приложить файл")}<input type="file" id="fileIn" accept="application/pdf,image/*" hidden></label></span>` : ""}</div>
         <div class="d-section">${t("История")}</div>
         <div class="timeline" id="tl"><div class="sk sk-line"></div></div>
         ${btn.length ? `<div class="d-actions">${btn.join("")}</div>` : ""}`);
@@ -1557,6 +1601,7 @@
       $$("[data-copy]", body).forEach((b) => b.onclick = () => copyText(b.dataset.copy));
       $$("[data-do]", body).forEach((b) => b.onclick = () => act(r, b.dataset.do, b));
       const fi = $("#fileIn"); if (fi) fi.onchange = () => attach(r, fi.files[0]);
+      const pi = $("#photoIn"); if (pi) pi.onclick = async () => { const ph = await takePhoto(); if (ph) attach(r, ph); };
       try {
         const { data } = await Api.select("spend_request_events", [["select", "at,by_name,action,note"], ["request_id", "eq." + r.id], ["order", "at.asc"]]);
         const tl = $("#tl"); if (!tl) return;
@@ -1656,7 +1701,8 @@
             <div><label for="fCo">${t("Организация")}</label>${cos.length ? `<select class="select input" id="fCo">${coOpts}</select>` : `<div class="hint">${t("Нет счетов с деньгами.")}</div>`}</div>
             <div><label for="fAcc">${t("Счёт")}</label><select class="select input" id="fAcc"></select></div></div>
           <div class="field" data-for="cash"><label for="fDesk">${t("Касса")}${pay ? `<button type="button" class="link-btn lbl-link" id="fDesks">${deskOpts ? t("Изменить") : t("Добавить кассу")}</button>` : ""}</label>${deskOpts ? `<select class="select input" id="fDesk">${deskOpts}</select>` : `<div class="hint">${t("Касс пока нет.")} ${pay ? "" : t("Попросите бухгалтера добавить кассу.")}</div>`}</div>
-          <div class="field"><label for="fName" id="fNameLbl">${t("Контрагент")}</label><div class="cp-pick"><input class="input" id="fName" maxlength="140" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fSug" placeholder="${esc(t("Начните писать название или код"))}" value="${r ? esc(r.recipient_name) : pre ? esc(pre.name) : ""}">
+          <div class="field"><label for="fName" id="fNameLbl">${t("Контрагент")}</label><div class="cp-pick cp-drop"><input class="input" id="fName" maxlength="140" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fSug" placeholder="${esc(t("Выберите из списка или начните писать"))}" value="${r ? esc(r.recipient_name) : pre ? esc(pre.name) : ""}">
+            <button type="button" class="cp-drop-btn" id="fNameDrop" tabindex="-1" aria-label="${esc(t("Показать всех контрагентов"))}">${I.chevron}</button>
             <div class="cp-sug hidden" id="fSug" role="listbox"></div></div><div class="field-note" id="fNameNote"></div></div>
           <div class="field" data-req="bank"><label for="fCode">${t("Код ЄДРПОУ / ІПН получателя")}<span class="opt" data-opt>${t("необязательно")}</span></label><input class="input num" id="fCode" inputmode="numeric" maxlength="10" autocomplete="off" value="${r && r.recipient_code ? esc(r.recipient_code) : pre && pre.code ? esc(pre.code) : ""}"></div>
           <div class="field" data-req="bank"><label for="fIban">${t("IBAN получателя")}<span class="opt" data-opt>${t("необязательно")}</span></label><input class="input num" id="fIban" autocomplete="off" spellcheck="false" placeholder="UA00 0000 0000 0000 0000 0000 0000 0" value="${r && r.recipient_iban ? esc(String(r.recipient_iban).replace(/(.{4})/g, "$1 ").trim()) : pre && pre.ibans && pre.ibans[0] ? esc(String(pre.ibans[0]).replace(/(.{4})/g, "$1 ").trim()) : ""}"><div class="field-note" id="fIbanNote"></div><div class="iban-chips" id="fIbanChips"></div></div>
@@ -1671,7 +1717,7 @@
             <div class="urgent-cell"><button type="button" class="tgl ${r && r.urgent ? "on" : ""}" id="fUrgent" role="switch" aria-checked="${!!(r && r.urgent)}"><span class="tgl-track"><span class="tgl-dot"></span></span>${t("Срочно")}</button></div>
           </div>
           <div class="field"><label for="fNote">${t("Комментарий для согласования")}<span class="opt">${t("необязательно")}</span></label><textarea class="input textarea" id="fNote" maxlength="1000" rows="2">${r && r.note ? esc(r.note) : ""}</textarea></div>
-          ${r ? "" : `<div class="field"><label>${t("Счёт или фото чека")}<span class="opt">${t("необязательно")}</span></label><label class="file-drop"><input type="file" id="fFile" accept="application/pdf,image/*" hidden>${I.clip}<span id="fFileName">${t("Выбрать файл: PDF или фото до 10 МБ")}</span></label></div>`}
+          ${r ? "" : `<div class="field"><label>${t("Счёт или фото чека")}<span class="opt">${t("необязательно")}</span></label><div class="file-btns"><button type="button" class="file-drop" id="fPhoto">${I.camera}<span>${t("Сфотографировать")}</span></button><label class="file-drop"><input type="file" id="fFile" accept="application/pdf,image/*" hidden>${I.clip}<span>${t("Выбрать файл")}</span></label></div><div class="field-note" id="fFileName">${t("PDF или фото до 10 МБ")}</div></div>`}
           <div class="form-btns">
             <button class="btn btn-primary" type="submit" id="fSubmit">${I.send}${r && r.status === "pending" ? t("Сохранить") : t("Отправить на согласование")}</button>
             ${!r || r.status !== "pending" ? `<button class="btn" type="button" id="fDraft">${t("Сохранить черновик")}</button>` : ""}
@@ -1679,6 +1725,9 @@
         </form>`);
       let kind = kind0;
       const $f = (id) => $("#" + id);
+      const PURPOSE0 = "Оплата за товар згідно рахунку № ";
+      if (!r && kind === "bank" && !$f("fPurpose").value) $f("fPurpose").value = PURPOSE0;
+      $f("fPurpose").addEventListener("focus", () => { const el = $f("fPurpose"); if (el.value === PURPOSE0) setTimeout(() => el.setSelectionRange(PURPOSE0.length, PURPOSE0.length), 0); });
       const curNow = () => kind === "bank" ? ((accOf($f("fAcc") && $f("fAcc").value) || {}).currency || "UAH") : ((deskOf($f("fDesk") && $f("fDesk").value) || {}).currency || "UAH");
       const srcNow = () => over.find((s) => kind === "bank" ? s.kind === "bank" && s.id === ($f("fAcc") || {}).value : s.kind === "cash" && s.id === ($f("fDesk") || {}).value);
       const amountNow = () => Number(String($f("fAmount").value || "").replace(/\s/g, "").replace(",", "."));
@@ -1707,7 +1756,14 @@
         note.classList.toggle("out-text", !!(ib && ib.length >= 29 && !ibanOk(ib)));
         $f("fPurposeCnt").textContent = ($f("fPurpose").value || "").length + " / 420";
       }
-      $f("fKind").onclick = (e) => { const b = e.target.closest("[data-k]"); if (b) { kind = b.dataset.k; sync(); } };
+      $f("fKind").onclick = (e) => {
+        const b = e.target.closest("[data-k]"); if (!b) return;
+        kind = b.dataset.k;
+        const pu = $f("fPurpose");
+        if (!r && kind === "cash" && pu.value === PURPOSE0) pu.value = "";
+        if (!r && kind === "bank" && !pu.value) pu.value = PURPOSE0;
+        sync();
+      };
       if ($f("fCo")) $f("fCo").onchange = () => { $f("fAcc").value = ""; fillAccs(); sync(); };
       fillAccs();
       const fd = $f("fDesks"); if (fd) fd.onclick = () => openDesks(src.cash.length ? "" : "new", () => openForm(r, pre));
@@ -1740,17 +1796,21 @@
       sug.addEventListener("mousedown", (e) => e.preventDefault());
       sug.onclick = (e) => { const b = e.target.closest("[data-i]"); if (b) pick(sugRows[Number(b.dataset.i)]); };
       $f("fIbanChips").onclick = (e) => { const b = e.target.closest("[data-iban]"); if (b) { $f("fIban").value = spaced(b.dataset.iban); sync(); } };
-      $f("fName").addEventListener("input", () => {
-        $f("fNameNote").textContent = "";
+      function loadSug(v, wait) {
         clearTimeout(sugTimer);
-        const v = $f("fName").value.trim();
-        if (v.length < 2) { sugRows = []; hideSug(); return; }
         sugTimer = setTimeout(async () => {
           const my = ++sugReq;
           try { const res = await Api.rpc("spend_recipients", { q: v }); if (my !== sugReq) return; sugRows = Array.isArray(res) ? res : []; sugAt = -1; drawSug(); }
           catch (_) { sugRows = []; hideSug(); }
-        }, 250);
-      });
+        }, wait);
+      }
+      $f("fName").addEventListener("input", () => { $f("fNameNote").textContent = ""; loadSug($f("fName").value.trim(), 250); });
+      // A click or focus opens the list: everything when the field is empty or already picked, else what matches.
+      const openSug = () => { if (!sug.classList.contains("hidden")) return; loadSug($f("fNameNote").textContent ? "" : $f("fName").value.trim(), 0); };
+      $f("fName").addEventListener("focus", openSug);
+      $f("fName").addEventListener("click", openSug);
+      $f("fNameDrop").addEventListener("mousedown", (e) => e.preventDefault());
+      $f("fNameDrop").onclick = () => { if (!sug.classList.contains("hidden")) { hideSug(); return; } $f("fName").focus(); loadSug("", 0); };
       $f("fName").addEventListener("keydown", (e) => {
         if (sug.classList.contains("hidden")) return;
         if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sugAt = (sugAt + (e.key === "ArrowDown" ? 1 : -1) + sugRows.length) % sugRows.length; drawSug(); }
@@ -1764,7 +1824,10 @@
         if (p) { if (!$f("fCode").value && p.recipient_code) $f("fCode").value = p.recipient_code; if (!$f("fIban").value && p.recipient_iban) $f("fIban").value = String(p.recipient_iban).replace(/(.{4})/g, "$1 ").trim(); if (!$f("fItem").value && p.expense_item_id) $f("fItem").value = p.expense_item_id; sync(); }
       });
       $f("fUrgent").onclick = () => { const b = $f("fUrgent"); b.classList.toggle("on"); b.setAttribute("aria-checked", b.classList.contains("on")); };
-      const ff = $f("fFile"); if (ff) ff.onchange = () => { $f("fFileName").textContent = ff.files[0] ? ff.files[0].name : t("Выбрать файл: PDF или фото до 10 МБ"); };
+      let pickedFile = null;
+      const showFile = () => { $f("fFileName").textContent = pickedFile ? pickedFile.name : t("PDF или фото до 10 МБ"); };
+      const ff = $f("fFile"); if (ff) ff.onchange = () => { pickedFile = ff.files[0] || null; showFile(); };
+      const fp = $f("fPhoto"); if (fp) fp.onclick = async () => { const ph = await takePhoto(); if (ph) { pickedFile = ph; showFile(); } };
       sync();
       const err = $f("fErr");
       async function save(submit) {
@@ -1788,7 +1851,7 @@
         const btns = $$("#rqForm .form-btns button"); btns.forEach((b) => b.disabled = true);
         try {
           const id = await Api.rpc("spend_save", { p });
-          const file = ff && ff.files[0];
+          const file = pickedFile;
           if (file && id) await attach({ id }, file, true).catch(() => {});
           await refresh();
           toast(submit ? t("Заявка отправлена на согласование") : t("Сохранено"));

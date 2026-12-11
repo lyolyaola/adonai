@@ -848,3 +848,23 @@ a.al-row:hover { background: var(--bg-hover); }
 @keyframes fabShimmer { from { background-position: 0% 50%; } to { background-position: 300% 50%; } }
 @keyframes fabRing { 0% { box-shadow: 0 0 0 0 rgba(124, 108, 255, .55); } 70% { box-shadow: 0 0 0 16px rgba(124, 108, 255, 0); } 100% { box-shadow: 0 0 0 0 rgba(124, 108, 255, 0); } }
 @media (prefers-reduced-motion: reduce) { .fab, .fab::after { animation: none; } }
+/* Контрагент в заявке: поле со стрелкой, как выпадающий список */
+.cp-drop .input { padding-right: 40px; }
+.cp-drop-btn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; display: grid; place-items: center; border: 0; background: transparent; color: var(--text-3); cursor: pointer; border-radius: 8px; }
+.cp-drop-btn:hover { background: var(--bg-hover); color: var(--text); }
+.cp-drop-btn .i { width: 16px; height: 16px; transform: rotate(90deg); }
+/* Счёт или чек: сфотографировать или выбрать файл */
+.file-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+button.file-drop { background: transparent; font: inherit; font-weight: 600; text-align: left; }
+.file-drop { padding: 11px 14px; }
+.file-acts { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; }
+.file-acts .link-btn { display: inline-flex; align-items: center; gap: 5px; }
+.file-acts .i { width: 15px; height: 15px; }
+/* Окно камеры на компьютере: поверх шторки заявки */
+.cam { position: fixed; inset: 0; z-index: 85; display: grid; place-items: center; padding: 16px; background: rgba(10, 10, 20, .6); backdrop-filter: blur(3px); }
+.cam-card { width: min(720px, 100%); background: var(--bg-elev); border: 1px solid var(--line); border-radius: var(--radius-xl); box-shadow: var(--shadow-lg); padding: 12px; display: grid; gap: 12px; }
+.cam-view { border-radius: 14px; overflow: hidden; background: #000; aspect-ratio: 16 / 9; display: grid; place-items: center; }
+.cam-view video, .cam-view canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+.cam-view .hidden { display: none; }
+.cam-btns { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 640px) { .file-btns { grid-template-columns: 1fr; } }
