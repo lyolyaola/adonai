@@ -1177,3 +1177,59 @@ body.ai-open .fab { display: none; }
   #cFlt .seg button { flex: 1; }
   .cash-head { flex-wrap: nowrap; }
 }
+
+/* ---------- feedback («Замечания») ---------- */
+.ai-head .ai-fb { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; font-size: 12.5px; }
+.ai-head .ai-fb svg.i { width: 14px; height: 14px; }
+.ai-head .ai-fb.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+.ai-form.hidden { display: none; }
+.fb-form { display: flex; flex-direction: column; gap: 8px; }
+.fb-tip { font-size: 12.5px; color: var(--text-2); }
+.fb-form textarea { resize: vertical; min-height: 92px; font-size: 14px; }
+.fb-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fb-acts .chip { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; }
+.fb-acts .chip svg.i { width: 15px; height: 15px; }
+.fb-acts .icon-btn.on { color: var(--accent-text); background: var(--accent-soft); }
+.fb-thumb { position: relative; width: 44px; height: 44px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+.fb-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fb-thumb button { position: absolute; top: 1px; right: 1px; width: 18px; height: 18px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; background: rgba(0,0,0,.6); color: #fff; }
+.fb-thumb button svg.i { width: 11px; height: 11px; }
+.fb-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.fb-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; }
+.fb-filters .chips { flex: 1 1 auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.fb-filters .chip { padding: 5px 10px; font-size: 12.5px; }
+.fb-filters .chip .num { opacity: .65; margin-left: 2px; }
+.fb-filters .select { width: auto; min-width: 150px; }
+.fbr-wrap + .fbr-wrap { border-top: 1px solid var(--line); }
+.fbr { display: grid; grid-template-columns: 46px 74px 130px minmax(0,1fr) 84px 26px; gap: 8px; align-items: center; width: 100%; text-align: left;
+  padding: 6px 12px; font: inherit; font-size: 12.5px; background: none; border: 0; color: var(--text); cursor: pointer; }
+.fbr:hover, .fbr-wrap.on .fbr { background: var(--bg-soft); }
+.fbr > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fbr-no { font-weight: 700; }
+.fbr-at { color: var(--text-3); }
+.fbr-who { display: flex; align-items: center; gap: 5px; }
+.fbr-who > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.fbr-txt b { font-weight: 600; color: var(--text-2); margin-right: 4px; }
+.fbr-txt i { color: var(--text-3); font-style: normal; }
+.fbr-st { justify-self: start; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--bg-soft); color: var(--text-2); }
+.st-new .fbr-st { background: var(--accent-soft); color: var(--accent-text); }
+.st-discuss .fbr-st { background: rgba(245, 158, 11, .15); color: #b45309; }
+.st-done .fbr-st { background: rgba(16, 185, 129, .14); color: #047857; }
+.st-rejected .fbr-st { text-decoration: line-through; }
+.st-done .fbr-txt, .st-rejected .fbr-txt { color: var(--text-3); }
+.fbr-ph { display: grid; place-items: center; color: var(--accent-text); border-radius: 6px; height: 24px; }
+.fbr-ph:hover { background: var(--accent-soft); }
+.fbr-ph svg.i { width: 16px; height: 16px; }
+.fbr-det { padding: 4px 12px 10px 66px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; background: var(--bg-soft); }
+.fbr-full { margin: 0; white-space: pre-wrap; word-break: break-word; }
+.fbr-meta { font-size: 11.5px; color: var(--text-3); word-break: break-word; }
+.fbr-seg { align-self: flex-start; flex-wrap: wrap; }
+.fbr-note { display: flex; gap: 6px; }
+.fbr-note .input { flex: 1; min-width: 0; }
+@media (max-width: 640px) {
+  .fbr { grid-template-columns: 40px minmax(0,1fr) auto 24px; grid-template-areas: "no who st ph" "txt txt txt txt"; row-gap: 2px; padding: 6px 10px; }
+  .fbr-no { grid-area: no; } .fbr-at { display: none; } .fbr-who { grid-area: who; } .fbr-st { grid-area: st; } .fbr-ph { grid-area: ph; }
+  .fbr-txt { grid-area: txt; }
+  .fbr-det { padding: 4px 10px 10px; }
+  .fb-filters .select { flex: 1 1 100%; }
+}

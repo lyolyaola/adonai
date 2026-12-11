@@ -44,7 +44,7 @@
     return (w[0][0] + (w[1] ? w[1][0] : "")).toUpperCase();
   };
   // Document numbers: each kind has its own prefix, the database gives the number.
-  const DOC_PFX = { spend: ["ЗР", "ЗВ", "ER"], cash_in: ["ПКО", "ПКО", "CR"], cash_out: ["РКО", "ВКО", "CP"], bank: ["БО", "БО", "BT"], cp: ["К", "К", "C"] };
+  const DOC_PFX = { spend: ["ЗР", "ЗВ", "ER"], cash_in: ["ПКО", "ПКО", "CR"], cash_out: ["РКО", "ВКО", "CP"], bank: ["БО", "БО", "BT"], cp: ["К", "К", "C"], fb: ["З", "З", "F"] };
   const docNo = (kind, n) => n == null || n === "" ? "" : (DOC_PFX[kind] || [""])[L.lang === "uk" ? 1 : L.lang === "en" ? 2 : 0] + "-" + n;
   // «ПКО-12», «№ 1001», «зр1001», «1001» → 1001; anything else → null.
   const docNum = (q) => { const m = String(q || "").trim().match(/^(?:№\s*)?(?:[A-Za-zА-Яа-яІіЇїЄєҐґ]{1,4}\s*[-–—]?\s*)?(\d{1,9})$/); return m ? Number(m[1]) : null; };
@@ -162,7 +162,8 @@
     ]},
     { title: t("Администрирование"), items: [
       { id: "users", name: t("Пользователи"), icon: "users", ready: true },
-      { id: "audit", name: t("Журнал регистрации"), icon: "clock", ready: true }
+      { id: "audit", name: t("Журнал регистрации"), icon: "clock", ready: true },
+      { id: "feedback", name: t("Замечания"), icon: "clipboard", ready: true }
     ]}
   ];
   // Access is given by sections (checkboxes). The database checks the same sections.
@@ -530,7 +531,7 @@
   }
   const Ai = (() => {
     const KEY = "adonai.ai.chat", SPK = "adonai.ai.voice";
-    let msgs = [], busy = false, rec = null, big = false;
+    let msgs = [], busy = false, rec = null, big = false, fb = null;
     const mq = (q) => !!(window.matchMedia && window.matchMedia(q).matches);
     const phone = () => mq("(max-width: 640px)");
     const touch = () => mq("(pointer: coarse)");
@@ -543,6 +544,9 @@
     const box = () => $("#aiBox");
     function draw() {
       const log = $("#aiLog"); if (!log) return;
+      const f = $("#aiForm"); if (f) f.classList.toggle("hidden", !!fb);
+      const fbBtn = $('[data-ai="fb"]'); if (fbBtn) fbBtn.classList.toggle("on", !!fb);
+      if (fb) { drawFb(log); return; }
       const typing = busy ? '<div class="ai-msg typing" aria-label="…"><i></i><i></i><i></i></div>' : "";
       log.innerHTML = msgs.length ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${fmt(m.text)}</div>`).join("") + typing
         : `<div class="ai-intro">${t("Я отвечаю по данным сайта: счета, операции, контрагенты, заявки. Ничего не меняю и не плачу.")}</div>
@@ -554,6 +558,7 @@
       const el = document.createElement("section");
       el.id = "aiBox"; el.className = "ai"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", t("ИИ-помощник"));
       el.innerHTML = `<div class="ai-grab" data-ai="grow" aria-hidden="true"></div><div class="ai-head">${I.sparkle}<b>${t("ИИ-помощник")}</b>
+        <button type="button" class="chip ai-fb" data-ai="fb" title="${t("Сообщить о проблеме или идее")}">${I.pen}<span>${t("Замечание")}</span></button>
         <button type="button" class="icon-btn ai-grow" data-ai="grow" title="${t("Развернуть")}" aria-label="${t("Развернуть")}">${I.chevron || "↕"}</button>
         ${canSay ? `<button type="button" class="icon-btn ${speak ? "on" : ""}" data-ai="speak" aria-pressed="${speak}" title="${t("Читать ответы вслух")}" aria-label="${t("Читать ответы вслух")}">${I.speaker}</button>` : ""}
         <button type="button" class="icon-btn" data-ai="clear" title="${t("Очистить")}" aria-label="${t("Очистить")}">${I.trash}</button>
@@ -605,13 +610,66 @@
     }
     // No speech service, or it failed: the keyboard's own microphone still works.
     function typeInstead(text) {
-      status(text + " " + (touch() ? t("Нажмите микрофон на клавиатуре и говорите.") : t("Напишите вопрос.")), true);
-      const i = $("#aiIn"); if (i) i.focus();
+      status(text + " " + (touch() ? t("Нажмите микрофон на клавиатуре и говорите.") : fb ? t("Напишите текст.") : t("Напишите вопрос.")), true);
+      const i = input(); if (i) i.focus();
+    }
+    const input = () => fb ? $("#fbText") : $("#aiIn");
+    function stopMic() { if (rec) { rec.onend = null; try { rec.abort(); } catch (_) {} rec = null; } $$('[data-ai="mic"]').forEach((m) => m.classList.remove("on")); }
+    /* Feedback from testers: text or voice, a photo or a screenshot; the site adds who, where and when. */
+    const here = () => { const id = state.route || ""; const s = allSections.find((x) => x.id === id); return { section: id, name: s ? s.name : "" }; };
+    function openFb() {
+      fb = { text: "", photo: null, preview: "", busy: false };
+      draw();
+      if (!touch()) setTimeout(() => { const i = $("#fbText"); if (i) i.focus(); }, 50);
+    }
+    function drawFb(log) {
+      const keep = $("#fbText"); if (keep) fb.text = keep.value;
+      const h = here();
+      log.innerHTML = `<div class="fb-form">
+        <div class="fb-tip">${t("Опишите проблему или идею. Сайт сам запомнит, кто, когда и на какой странице.")}${h.name ? ` <b>${esc(h.name)}</b>` : ""}</div>
+        <textarea class="input" id="fbText" rows="4" maxlength="4000" placeholder="${esc(t("Что не так или что улучшить?"))}" aria-label="${esc(t("Текст замечания"))}">${esc(fb.text)}</textarea>
+        <div class="fb-acts">
+          <button type="button" class="icon-btn" data-ai="mic" title="${t("Сказать голосом")}" aria-label="${t("Сказать голосом")}">${I.mic}</button>
+          <button type="button" class="chip" data-ai="fbcam">${I.camera}<span>${t("Фото")}</span></button>
+          <button type="button" class="chip" data-ai="fbfile">${I.clip}<span>${t("Скриншот")}</span></button>
+          ${fb.preview ? `<span class="fb-thumb"><img src="${fb.preview}" alt=""><button type="button" data-ai="fbnophoto" aria-label="${t("Убрать фото")}">${I.x}</button></span>` : ""}
+        </div>
+        <div class="fb-foot"><button type="button" class="btn" data-ai="fbcancel">${t("Отмена")}</button>
+          <button type="button" class="btn primary" data-ai="fbsend" ${fb.busy ? "disabled" : ""}>${fb.busy ? t("Отправляю…") : t("Отправить")}</button></div></div>`;
+    }
+    async function addPhoto(pick) {
+      const file = await pick; if (!file || !fb) return;
+      if (!/^image\//.test(file.type || "image/")) { status(t("Нужна фотография или картинка"), true); return; }
+      try { fb.photo = await shrink(file); fb.preview = "data:image/jpeg;base64," + await b64(fb.photo); }
+      catch (_) { status(t("Не получилось прочитать фото"), true); return; }
+      status(""); drawFb($("#aiLog"));
+    }
+    async function sendFb() {
+      if (!fb || fb.busy) return;
+      const i = $("#fbText"); const text = (i ? i.value : fb.text).trim(); fb.text = text;
+      if (!text) { status(t("Напишите, что не так."), true); if (i) i.focus(); return; }
+      stopMic(); fb.busy = true; status(""); drawFb($("#aiLog"));
+      let path = null;
+      if (fb.photo) {
+        path = Api.user.id + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + ".jpg";
+        try { await Api.upload("feedback-files", path, fb.photo); }
+        catch (_) { fb.busy = false; drawFb($("#aiLog")); status(t("Фото не загрузилось. Попробуйте ещё раз или уберите фото."), true); return; }
+      }
+      const h = here();
+      let r;
+      try {
+        r = await Api.rpc("feedback_add", { p: { text, page: location.hash || "#/", section: h.section, lang: L.lang, source: "button",
+          device: `${window.innerWidth}×${window.innerHeight} · ${navigator.userAgent}`, screenshot_path: path } });
+      } catch (_) { fb.busy = false; drawFb($("#aiLog")); status(t("Не получилось. Попробуйте ещё раз."), true); return; }
+      fb = null;
+      msgs.push({ role: "assistant", text: t("Замечание {n} записано. Спасибо!", { n: docNo("fb", r && r.doc_no) }) }); store();
+      draw(); Fb.count();
     }
     function close() {
       const b = box(); if (!b) return;
       if (rec) { rec.onend = null; try { rec.abort(); } catch (_) {} rec = null; }
       if (canSay) speechSynthesis.cancel();
+      fb = null;
       if (window.visualViewport) { visualViewport.removeEventListener("resize", fit); visualViewport.removeEventListener("scroll", fit); }
       big = false;
       b.remove(); document.body.classList.remove("ai-open");
@@ -630,6 +688,12 @@
         if (!speak) speechSynthesis.cancel();
       }
       if (a === "mic") { if (rec) rec.stop(); else if (!SR) typeInstead(t("Этот браузер не распознаёт голос.")); else listen(b); }
+      if (a === "fb") { stopMic(); status(""); if (fb) { fb = null; draw(); } else openFb(); }
+      if (a === "fbcancel") { stopMic(); status(""); fb = null; draw(); }
+      if (a === "fbcam") addPhoto(takePhoto("environment"));
+      if (a === "fbfile") addPhoto(pickFile("image/*"));
+      if (a === "fbnophoto") { fb.photo = null; fb.preview = ""; drawFb($("#aiLog")); }
+      if (a === "fbsend") sendFb();
     }
     async function send() {
       const i = $("#aiIn"); if (!i || busy) return;
@@ -638,9 +702,10 @@
       status("");
       i.value = ""; msgs.push({ role: "user", text: q }); busy = true; store(); draw();
       const hist = msgs.filter((m) => !m.err).slice(-12).map((m) => ({ role: m.role, text: m.text }));
-      const r = await aiCall({ lang: L.lang, messages: hist });
+      const h = here();
+      const r = await aiCall({ lang: L.lang, messages: hist, page: location.hash || "#/", section: h.section, device: `${window.innerWidth}×${window.innerHeight} · ${navigator.userAgent}` });
       busy = false;
-      if (r && typeof r.text === "string" && r.text.trim()) { msgs.push({ role: "assistant", text: r.text.trim() }); if (speak) say(r.text); }
+      if (r && typeof r.text === "string" && r.text.trim()) { msgs.push({ role: "assistant", text: r.text.trim() }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); }
       else msgs.push({ role: "assistant", text: aiErr(r && r.error), err: true });
       store(); draw();
     }
@@ -649,7 +714,7 @@
     }
     function listen(btn) {
       try { rec = new SR(); } catch (_) { rec = null; typeInstead(t("Голосовой ввод здесь не работает.")); return; }
-      const r = rec, i = $("#aiIn"), before = i.value.trim() ? i.value.trim() + " " : "";
+      const r = rec, i = input(), before = i.value.trim() ? i.value.trim() + " " : "";
       let heard = "", now = "", failed = "", started = false;
       r.lang = speechLang(); r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
       r.onstart = () => { started = true; status(t("Слушаю… говорите")); };
@@ -663,7 +728,7 @@
         if (rec === r) rec = null;
         btn.classList.remove("on");
         const got = (heard + now).trim();
-        if (got) { i.value = before + got; status(t("Проверьте текст и нажмите «Отправить».")); i.focus(); return; }
+        if (got) { i.value = before + got; if (fb) fb.text = i.value; status(t("Проверьте текст и нажмите «Отправить».")); i.focus(); return; }
         if (failed === "not-allowed") typeInstead(t("Сайту не разрешён микрофон. Разрешите его в настройках браузера."));
         else if (failed === "service-not-allowed") typeInstead(t("Голосовой ввод на этом устройстве выключен."));
         else if (failed === "aborted") status("");
@@ -755,7 +820,7 @@
       const items = g.items.filter((it) => canSee(state.role, it.id));
       if (!items.length) return "";
       return `<div class="nav-group"><div class="nav-title">${esc(g.title)}</div>${items.map((it) => `
-        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.ready ? (it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : "") : `<span class="soon">${t("скоро")}</span>`}</a>`).join("")}</div>`;
+        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.ready ? (it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : it.id === "feedback" ? '<span class="badge-count hidden" data-fb-badge></span>' : "") : `<span class="soon">${t("скоро")}</span>`}</a>`).join("")}</div>`;
     }).join("");
     root.innerHTML = `
       <div class="app">
@@ -795,6 +860,7 @@
     lastSync(); setInterval(lastSync, 60000);
     if (state.role === "owner") Users.count();
     if (state.role === "owner" || state.sections.includes("payments")) Spend.count();
+    Fb.count();
   }
   async function onShellClick(e) {
     const a = e.target.closest("[data-act]");
@@ -998,6 +1064,7 @@
     if (id === "counterparties") return Cps.render(main);
     if (id === "audit") return Audit.render(main);
     if (id === "cash") return Cash.render(main);
+    if (id === "feedback") return Fb.render(main);
     renderSoon(main, allSections.find((s) => s.id === id));
   }
 
@@ -1686,28 +1753,31 @@
     let list = [], users = [], open = null, more = false, busy = false;
     const flt = { user: "", section: "", action: "", from: "", to: "", q: "" };
     let rid = 0;
-    const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход") };
+    const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход"), feedback: t("Замечания") };
     const ACTS = { insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки") };
     const KIND = { spend_requests: t("Заявка"), cash_ops: t("Касса"), counterparties: t("Контрагент"), counterparty_accounts: t("Счёт контрагента"), cash_desks: t("Касса"),
-      app_users: t("Пользователь"), expense_items: t("Статья расходов"), bank_companies: t("Предприятие"), bank_connections: t("Счёт в банке") };
+      app_users: t("Пользователь"), expense_items: t("Статья расходов"), bank_companies: t("Предприятие"), bank_connections: t("Счёт в банке"), feedback: t("Замечание") };
     const FIELD = { status: t("Статус"), amount: t("Сумма"), purpose: t("Назначение"), recipient_name: t("Получатель"), recipient_code: t("Код ЕДРПОУ / ИНН"),
       recipient_iban: "IBAN", source_account: t("Счёт"), cash_desk_id: t("Касса"), source_kind: t("Откуда платим"), pay_by: t("Оплатить до"), urgent: t("Срочно"),
       note: t("Комментарий"), decision_note: t("Комментарий к решению"), name: t("Название"), names: t("Другое название"), code: t("Код"), kind: t("Вид"),
       parent_id: t("Главный контрагент"), balance: t("Остаток"), balance_at: t("Остаток на"), active: t("Активна"), role: t("Роль"), sections: t("Разделы"),
       lang: t("Язык"), site_title: t("Название сайта"), full_name: t("Имя"), email: "Email", phone: t("Телефон"), file_name: t("Файл"), expense_item_id: t("Статья расходов"),
-      bank_status: t("Статус в банке"), bank_error: t("Ошибка банка"), iban: "IBAN", bank_name: t("Банк"), label: t("Подпись") };
+      bank_status: t("Статус в банке"), bank_error: t("Ошибка банка"), iban: "IBAN", bank_name: t("Банк"), label: t("Подпись"),
+      text: t("Текст"), owner_note: t("Ответ"), screenshot_path: t("Фото"), page: t("Страница"), section: t("Раздел"), device: t("Устройство"), doc_no: t("Номер"), author_name: t("Автор") };
     // «11.12 23:07»; another year adds it: «11.12.25 23:07».
     const KYF = new Intl.DateTimeFormat("en-GB", { timeZone: KYIV, day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
     const KYD = (ts) => { const p = {}; KYF.formatToParts(new Date(ts)).forEach((x) => { p[x.type] = x.value; }); return `${p.day}.${p.month}${p.year !== isoToday().slice(2, 4) ? "." + p.year : ""} ${p.hour}:${p.minute}`; };
     const numOf = (e) => e.tbl === "spend_requests" ? docNo("spend", e.row_id) : e.tbl === "counterparties" ? docNo("cp", e.row_id)
-      : e.tbl === "cash_ops" && e.doc_no ? docNo(e.doc_dir === "in" ? "cash_in" : "cash_out", e.doc_no) : "";
+      : e.tbl === "cash_ops" && e.doc_no ? docNo(e.doc_dir === "in" ? "cash_in" : "cash_out", e.doc_no)
+      : e.tbl === "feedback" ? docNo("fb", (e.new_data && e.new_data.doc_no) || (e.old_data && e.old_data.doc_no) || e.row_id) : "";
     const val = (v) => v === null || v === undefined || v === "" ? "—" : v === true ? t("да") : v === false ? t("нет") : Array.isArray(v) ? (v.join(", ") || "—") : typeof v === "object" ? JSON.stringify(v) : String(v);
     const short = (v, n) => { const x = val(v); return x.length > n ? x.slice(0, n - 1) + "…" : x; };
     const fname = (k) => FIELD[k] || k;
     const RQ = { draft: t("Черновик"), pending: t("На согласовании"), approved: t("Одобрена"), sent: t("Создан в Привате"), paid: t("Оплачена"), rejected: t("Отклонена"), cancelled: t("Отменена") };
+    const FBS = { new: t("Новое"), discuss: t("Обсуждаем"), done: t("Сделано"), rejected: t("Отклонено") };
     const US = { pending: t("Ждёт решения"), active: t("Доступ открыт"), rejected: t("Отклонена"), disabled: t("Отключён") };
     const BS = { deleted: t("Банк удалил платёж"), zabrakovan: t("Банк отклонил платёж"), canceled: t("Платёж отменён в банке"), success: t("Банк провёл платёж"), new: t("В Привате: сохранён, ждёт подписи") };
-    const fv = (e, k, v) => k === "status" && e.tbl === "spend_requests" && RQ[v] ? RQ[v] : k === "status" && e.tbl === "app_users" && US[v] ? US[v]
+    const fv = (e, k, v) => k === "status" && e.tbl === "feedback" && FBS[v] ? FBS[v] : k === "status" && e.tbl === "spend_requests" && RQ[v] ? RQ[v] : k === "status" && e.tbl === "app_users" && US[v] ? US[v]
       : k === "bank_status" && BS[v] ? BS[v] : k === "sections" && Array.isArray(v) ? permList(v) : k === "source_kind" ? (v === "cash" ? t("Нал") : v === "bank" ? t("Безнал") : v) : v;
 
     function what(e) {
@@ -2687,6 +2757,93 @@
     }
 
     return { render };
+  })();
+
+  /* ================= FEEDBACK («Замечания», owner only) ================= */
+  const Fb = (() => {
+    const ST = [["new", t("Новое")], ["discuss", t("Обсуждаем")], ["done", t("Сделано")], ["rejected", t("Отклонено")]];
+    const stName = (s) => (ST.find((x) => x[0] === s) || [s, s])[1];
+    const flt = { status: "open", author: "" };
+    let list = [], open = null;
+    const KF = new Intl.DateTimeFormat("en-GB", { timeZone: KYIV, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    const when = (ts) => { const p = {}; KF.formatToParts(new Date(ts)).forEach((x) => { p[x.type] = x.value; }); return `${p.day}.${p.month} ${p.hour}:${p.minute}`; };
+    const secName = (id) => { const s = allSections.find((x) => x.id === id); return s ? s.name : id || ""; };
+    async function count() {
+      if (state.role !== "owner") return;
+      try {
+        const { total } = await Api.select("feedback", [["select", "id"], ["status", "eq.new"]], { count: true, range: [0, 0] });
+        $$("[data-fb-badge]").forEach((b) => { b.textContent = total || 0; b.classList.toggle("hidden", !total); });
+      } catch (_) { /* badge stays hidden */ }
+    }
+    const shown = () => list.filter((r) => (flt.status === "all" || (flt.status === "open" ? r.status === "new" || r.status === "discuss" : r.status === flt.status))
+      && (!flt.author || r.author_id === flt.author));
+    function row(r) {
+      return `<div class="fbr-wrap ${open === r.id ? "on" : ""}"><button type="button" class="fbr st-${r.status}" data-fb="${r.id}">
+        <span class="fbr-no num">${esc(docNo("fb", r.doc_no))}</span>
+        <span class="fbr-at num">${esc(when(r.created_at))}</span>
+        <span class="fbr-who">${Photos.ava(r.author_id, r.author_name, "ava-xs")}<span>${esc(r.author_name || "")}</span></span>
+        <span class="fbr-txt"><b>${esc(secName(r.section))}</b> ${esc(r.text)}${r.owner_note ? `<i> · ${esc(r.owner_note)}</i>` : ""}</span>
+        <span class="fbr-st">${esc(stName(r.status))}</span>
+        ${r.screenshot_path ? `<span class="fbr-ph" data-fb-photo="${r.id}" role="button" tabindex="0" title="${t("Открыть фото")}" aria-label="${t("Открыть фото")}">${I.camera}</span>` : `<span class="fbr-ph"></span>`}
+      </button>${open === r.id ? detail(r) : ""}</div>`;
+    }
+    function detail(r) {
+      return `<div class="fbr-det">
+        <p class="fbr-full">${esc(r.text).replace(/\n/g, "<br>")}</p>
+        <div class="fbr-meta">${esc([secName(r.section), r.page, r.source === "ai" ? t("через помощника") : "", r.device].filter(Boolean).join(" · "))}</div>
+        <div class="seg fbr-seg" role="group" aria-label="${t("Статус")}">${ST.map(([k, n]) => `<button type="button" data-fbs="${k}" class="${r.status === k ? "on" : ""}">${esc(n)}</button>`).join("")}</div>
+        <div class="fbr-note"><input class="input" id="fbNote" maxlength="1000" placeholder="${esc(t("Ответ или пометка"))}" value="${esc(r.owner_note || "")}">
+          <button type="button" class="btn" data-fbn="1">${t("Сохранить")}</button></div>
+        ${r.updated_by_name ? `<div class="fbr-meta">${t("Изменил(а)")}: ${esc(r.updated_by_name)} · ${esc(when(r.updated_at))}</div>` : ""}
+      </div>`;
+    }
+    function draw() {
+      const box = $("#fbList"); if (!box) return;
+      const n = (s) => list.filter((r) => s === "all" || (s === "open" ? r.status === "new" || r.status === "discuss" : r.status === s)).length;
+      $("#fbSt").innerHTML = [["open", t("Открытые")], ...ST, ["all", t("Все")]].map(([k, nm]) =>
+        `<button type="button" class="chip ${flt.status === k ? "on" : ""}" data-fst="${k}">${esc(nm)} <span class="num">${n(k)}</span></button>`).join("");
+      const rows = shown();
+      box.innerHTML = rows.length ? `<div class="card journal fb-list">${rows.map(row).join("")}</div>`
+        : `<div class="card empty"><p>${list.length ? t("Нет записей по этим отборам.") : t("Замечаний пока нет. Их пишут кнопкой «Замечание» в помощнике.")}</p></div>`;
+      $("#fbSub").textContent = t("Новых: {n}", { n: n("new") });
+    }
+    async function photo(id) {
+      const r = list.find((x) => x.id === id); if (!r || !r.screenshot_path) return;
+      const w = window.open("", "_blank");
+      try { const url = await Api.signedUrl("feedback-files", r.screenshot_path, 600); if (w) w.location = url; else window.open(url, "_blank", "noopener"); }
+      catch (_) { if (w) w.close(); toast(t("Не получилось открыть фото")); }
+    }
+    async function save(id, patch) {
+      try { await Api.rpc("feedback_set", { p: { id, ...patch } }); }
+      catch (_) { toast(t("Не получилось. Попробуйте ещё раз.")); return; }
+      const r = list.find((x) => x.id === id);
+      if (r) { Object.assign(r, patch); r.updated_by_name = (Api.user && Api.user.email) || r.updated_by_name; r.updated_at = new Date().toISOString(); }
+      toast(t("Сохранено")); draw(); count();
+    }
+    async function render(main) {
+      if (state.role !== "owner") { location.hash = "#/"; return; }
+      main.innerHTML = `
+        <div class="page-head fade-in"><div><h1 class="page-title">${t("Замечания")}</h1><div class="page-sub" id="fbSub"></div></div></div>
+        <div class="card filters fb-filters fade-in"><div class="chips" id="fbSt"></div>
+          <select class="select" id="fbWho" aria-label="${esc(t("Автор"))}"><option value="">${t("Все авторы")}</option></select></div>
+        <div id="fbList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
+      $("#fbSt").onclick = (e) => { const b = e.target.closest("[data-fst]"); if (b) { flt.status = b.dataset.fst; open = null; draw(); } };
+      $("#fbWho").onchange = (e) => { flt.author = e.target.value; open = null; draw(); };
+      $("#fbList").onclick = (e) => {
+        const ph = e.target.closest("[data-fb-photo]"); if (ph) { e.stopPropagation(); photo(Number(ph.dataset.fbPhoto)); return; }
+        const s = e.target.closest("[data-fbs]"); if (s) { save(open, { status: s.dataset.fbs }); return; }
+        if (e.target.closest("[data-fbn]")) { save(open, { owner_note: ($("#fbNote").value || "").trim() || null }); return; }
+        const b = e.target.closest("[data-fb]"); if (b) { const id = Number(b.dataset.fb); open = open === id ? null : id; draw(); }
+      };
+      $("#fbList").onkeydown = (e) => { const ph = e.target.closest("[data-fb-photo]"); if (ph && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); photo(Number(ph.dataset.fbPhoto)); } };
+      try { const { data } = await Api.select("feedback", [["select", "*"], ["order", "created_at.desc"], ["limit", "500"]]); list = data || []; }
+      catch (_) { $("#fbList").innerHTML = `<div class="card empty"><p>${t("Не получилось загрузить")}</p></div>`; return; }
+      const who = [...new Map(list.map((r) => [r.author_id, r.author_name || ""])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+      $("#fbWho").innerHTML = `<option value="">${t("Все авторы")}</option>` + who.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join("");
+      $("#fbWho").value = flt.author;
+      draw(); count();
+    }
+    return { render, count };
   })();
 
   /* ================= COUNTERPARTIES ================= */
