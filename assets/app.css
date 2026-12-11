@@ -420,3 +420,7 @@ button.me > svg.i { margin-left: auto; width: 18px; height: 18px; color: var(--t
 .pw-rules li::before { content: ""; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--line-strong); flex: none; transition: all .2s; }
 .pw-rules li.ok { color: var(--in); }
 .pw-rules li.ok::before { background: var(--in); border-color: var(--in); box-shadow: inset 0 0 0 3px var(--bg-elev); }
+.pw-btn { width: calc(100% - 12px); margin: 0 6px; justify-content: flex-start; gap: 10px; }
+.pw-btn svg.i { width: 18px; height: 18px; color: var(--accent-text); }
+.top-actions { display: flex; gap: 8px; }
+.me-name a, a[x-apple-data-detectors], a[href^="mailto"] { color: inherit !important; text-decoration: none !important; pointer-events: none; }

@@ -35,6 +35,7 @@
     if (h < 24) return h + " ч назад";
     return new Date(ts).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: KYIV });
   };
+  const plainEmail = (e) => esc(String(e || "").replace("@", "@\u2060").replace(/\./g, ".\u2060"));
   const ibanTail = (a) => a ? "•••• " + String(a).slice(-4) : "";
   const initials = (name) => {
     const clean = String(name || "").replace(/["«»'“”]/g, " ").replace(/\b(ФОП|ТОВ|ТзОВ|ПП|ПрАТ|АТ|КП|ФІЗИЧНА ОСОБА|ПІДПРИЄМЕЦЬ)\b/gi, " ").trim();
@@ -233,7 +234,7 @@
         <div><h1>Почти готово</h1><p>Вход сработал. Осталось открыть доступ к данным.</p></div><div></div></section>
         <section class="login-form-wrap"><div class="login-card fade-in">
           <div class="empty"><div class="big">${I.lock}</div><h3>Доступ ещё не открыт</h3>
-          <p>Вы вошли как <b>${esc(email)}</b>. Владелец должен открыть доступ этому входу, после этого обновите страницу.</p></div>
+          <p>Вы вошли как <b>${plainEmail(email)}</b>. Владелец должен открыть доступ этому входу, после этого обновите страницу.</p></div>
           <button class="btn btn-primary" id="reload">Обновить</button>
           <div class="login-foot"><button class="link-btn" id="out">${I.logout} Выйти</button></div>
         </div></section></div>`;
@@ -256,7 +257,8 @@
           <div class="brand"><div class="logo-mark">${I.logo}</div><div><div class="brand-name">Адонай</div><div class="brand-sub">Управленческий учёт</div></div></div>
           <nav class="nav">${nav}</nav>
           <div class="side-foot">
-            <button class="me" data-act="profile" title="Мой профиль"><div class="avatar">${esc(email.slice(0, 2).toUpperCase())}</div><div class="me-text"><div class="me-name">${esc(email)}</div><div class="me-role">${esc(ROLES[state.role].name)}</div></div>${I.key}</button>
+            <div class="me"><div class="avatar">${esc(email.slice(0, 2).toUpperCase())}</div><div class="me-text"><div class="me-name">${plainEmail(email)}</div><div class="me-role">${esc(ROLES[state.role].name)}</div></div></div>
+            <button class="btn pw-btn" data-act="profile">${I.key}Сменить пароль</button>
             <div class="side-actions">
               <button class="icon-btn" data-act="theme" title="Тема"><span data-theme-ico>${theme() === "dark" ? I.sun : I.moon}</span>Тема</button>
               <button class="icon-btn" data-act="logout" title="Выйти">${I.logout}Выйти</button>
@@ -267,7 +269,8 @@
           <header class="topbar">
             <button class="icon-btn" data-act="menu" aria-label="Меню">${I.menu}</button>
             <div class="brand"><div class="logo-mark">${I.logo}</div><div class="brand-name">Адонай</div></div>
-            <button class="icon-btn" data-act="theme" aria-label="Тема"><span data-theme-ico>${theme() === "dark" ? I.sun : I.moon}</span></button>
+            <div class="top-actions"><button class="icon-btn" data-act="profile" aria-label="Сменить пароль" title="Сменить пароль">${I.key}</button>
+            <button class="icon-btn" data-act="theme" aria-label="Тема"><span data-theme-ico>${theme() === "dark" ? I.sun : I.moon}</span></button></div>
           </header>
           <main class="main" id="main"></main>
         </div>
@@ -303,7 +306,7 @@
     openDrawer(`
       <div class="d-hero">
         <div class="avatar avatar-lg">${esc(email.slice(0, 2).toUpperCase())}</div>
-        <div class="d-amount d-name">${esc(email)}</div>
+        <div class="d-amount d-name">${plainEmail(email)}</div>
         <div class="d-sub">${esc(ROLES[state.role].name)}</div>
       </div>
       <form class="pw-form" id="pwForm" novalidate>
