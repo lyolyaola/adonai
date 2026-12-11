@@ -136,7 +136,8 @@
       { id: "reports", name: t("Отчёты"), icon: "chart", perm: ["reports"] }
     ]},
     { title: t("Администрирование"), items: [
-      { id: "users", name: t("Пользователи"), icon: "users", ready: true }
+      { id: "users", name: t("Пользователи"), icon: "users", ready: true },
+      { id: "audit", name: t("Журнал регистрации"), icon: "clock", ready: true }
     ]}
   ];
   // Access is given by sections (checkboxes). The database checks the same sections.
@@ -231,6 +232,7 @@
       await Api.signOut(); renderLogin(); hideSplash(); return;
     }
     if (!state.role) { await renderWaiting(); hideSplash(); return; }
+    try { if (!sessionStorage.getItem("adonai.login")) { sessionStorage.setItem("adonai.login", "1"); Api.rpc("app_log_login").catch(() => {}); } } catch (_) {}
     renderShell();
     hideSplash();
     window.addEventListener("hashchange", route);
@@ -447,6 +449,17 @@
   }
 
 
+
+  /* ---------------- when statements were last loaded ---------------- */
+  async function lastSync() {
+    let at = null;
+    try { at = await Api.rpc("app_last_sync"); } catch (_) { return; }
+    if (!at) return;
+    const d = new Date(at), today = new Date().toLocaleDateString("en-CA", { timeZone: KYIV }) === d.toLocaleDateString("en-CA", { timeZone: KYIV });
+    const hm = d.toLocaleTimeString(L.locale, { hour: "2-digit", minute: "2-digit", timeZone: KYIV });
+    const txt = t("Обновлено: {when}", { when: today ? hm : d.toLocaleDateString(L.locale, { day: "numeric", month: "short", timeZone: KYIV }) + ", " + hm });
+    $$("[data-upd]").forEach((el) => { el.textContent = txt; el.title = t("Выписки банка загружаются сами каждые 5 минут"); });
+  }
   /* ---------------- the site's name, each person's own ---------------- */
   const siteName = () => state.title || t("Адонай");
   const nameBox = () => `<div class="site-name"><button type="button" class="brand-name" data-act="rename" title="${t("Переименовать")}">${esc(siteName())}</button><button type="button" class="name-pen" data-act="rename" aria-label="${t("Переименовать")}" title="${t("Переименовать")}">${I.pen}</button></div>`;
@@ -486,6 +499,7 @@
       <div class="app">
         <aside class="sidebar" id="sidebar">
           <div class="brand"><div class="logo-mark">${I.logo}</div><div class="brand-txt">${nameBox()}<div class="brand-sub">${t("Управленческий учёт")}</div></div></div>
+          <div class="upd side-upd" data-upd></div>
           <nav class="nav">${nav}</nav>
           <div class="side-foot">
             <div class="me"><div class="avatar">${esc(email.slice(0, 2).toUpperCase())}</div><div class="me-text"><div class="me-name">${plainEmail(email)}</div><div class="me-role">${esc(accessLabel())}</div></div></div>
@@ -501,6 +515,7 @@
           <header class="topbar">
             <button class="icon-btn" data-act="menu" aria-label="${t("Меню")}">${I.menu}</button>
             <div class="brand"><div class="logo-mark">${I.logo}</div>${nameBox()}</div>
+            <span class="upd" data-upd></span>
             <div class="top-actions"><button class="icon-btn" data-act="profile" aria-label="${t("Сменить пароль")}" title="${t("Сменить пароль")}">${I.key}</button>
             <button class="icon-btn" data-act="theme" aria-label="${t("Тема")}"><span data-theme-ico>${theme() === "dark" ? I.sun : I.moon}</span></button></div>
           </header>
@@ -515,6 +530,7 @@
     root.addEventListener("focusout", (e) => { if (e.target.matches("[data-name-in]")) saveName(e.target); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.target.matches("[data-name-in]")) { closeDrawer(); closeMenu(); } });
     state.companiesReady = loadCompanies();
+    lastSync(); setInterval(lastSync, 60000);
     if (state.role === "owner") Users.count();
     if (state.role === "owner" || state.sections.includes("payments")) Spend.count();
   }
@@ -708,6 +724,7 @@
     if (id === "users") return Users.render(main);
     if (id === "spend") return Spend.render(main);
     if (id === "counterparties") return Cps.render(main);
+    if (id === "audit") return Audit.render(main);
     renderSoon(main, allSections.find((s) => s.id === id));
   }
 
@@ -1389,6 +1406,100 @@
   })();
 
   /* ================= SPEND REQUESTS (заявки на расходы) ================= */
+
+  /* ---------------- «Журнал регистрации»: every change, who and when (owner only) ---------------- */
+  const Audit = (() => {
+    let list = [], users = [], open = null, more = false, busy = false;
+    const flt = { user: "", section: "", action: "", from: "", to: "" };
+    const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход") };
+    const ACTS = { insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки") };
+    const KIND = { spend_requests: t("Заявка"), counterparties: t("Контрагент"), counterparty_accounts: t("Счёт контрагента"), cash_desks: t("Касса"),
+      app_users: t("Пользователь"), expense_items: t("Статья расходов"), bank_companies: t("Предприятие"), bank_connections: t("Счёт в банке") };
+    const FIELD = { status: t("Статус"), amount: t("Сумма"), purpose: t("Назначение"), recipient_name: t("Получатель"), recipient_code: t("Код ЕДРПОУ / ИНН"),
+      recipient_iban: "IBAN", source_account: t("Счёт"), cash_desk_id: t("Касса"), source_kind: t("Откуда платим"), pay_by: t("Оплатить до"), urgent: t("Срочно"),
+      note: t("Комментарий"), decision_note: t("Комментарий к решению"), name: t("Название"), names: t("Другое название"), code: t("Код"), kind: t("Вид"),
+      parent_id: t("Главный контрагент"), balance: t("Остаток"), balance_at: t("Остаток на"), active: t("Активна"), role: t("Роль"), sections: t("Разделы"),
+      lang: t("Язык"), site_title: t("Название сайта"), full_name: t("Имя"), email: "Email", phone: t("Телефон"), file_name: t("Файл"), expense_item_id: t("Статья расходов"),
+      bank_status: t("Статус в банке"), bank_error: t("Ошибка банка"), iban: "IBAN", bank_name: t("Банк"), label: t("Подпись") };
+    const KYD = (ts) => new Date(ts).toLocaleString(L.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: KYIV });
+    const val = (v) => v === null || v === undefined || v === "" ? "—" : v === true ? t("да") : v === false ? t("нет") : Array.isArray(v) ? (v.join(", ") || "—") : typeof v === "object" ? JSON.stringify(v) : String(v);
+    const short = (v, n) => { const x = val(v); return x.length > n ? x.slice(0, n - 1) + "…" : x; };
+    const fname = (k) => FIELD[k] || k;
+    const RQ = { draft: t("Черновик"), pending: t("На согласовании"), approved: t("Одобрена"), sent: t("Создан в Привате"), paid: t("Оплачена"), rejected: t("Отклонена"), cancelled: t("Отменена") };
+    const US = { pending: t("Ждёт решения"), active: t("Доступ открыт"), rejected: t("Отклонена"), disabled: t("Отключён") };
+    const BS = { deleted: t("Банк удалил платёж"), zabrakovan: t("Банк отклонил платёж"), canceled: t("Платёж отменён в банке"), success: t("Банк провёл платёж"), new: t("В Привате: сохранён, ждёт подписи") };
+    const fv = (e, k, v) => k === "status" && e.tbl === "spend_requests" && RQ[v] ? RQ[v] : k === "status" && e.tbl === "app_users" && US[v] ? US[v]
+      : k === "bank_status" && BS[v] ? BS[v] : k === "sections" && Array.isArray(v) ? permList(v) : k === "source_kind" ? (v === "cash" ? t("Нал") : v === "bank" ? t("Безнал") : v) : v;
+
+    function what(e) {
+      if (e.action === "login") return "";
+      if (e.action === "import") { const d = e.new_data || {}; const errs = (d.errors || []).length; return t("новых операций: {n}", { n: d.new_ops || 0 }) + (errs ? " · " + t("ошибки: {list}", { list: d.errors.join(", ") }) : ""); }
+      if (e.action === "update") {
+        const ks = Object.keys(e.new_data || {});
+        return ks.slice(0, 2).map((k) => fname(k) + ": " + short(fv(e, k, (e.old_data || {})[k]), 18) + " → " + short(fv(e, k, e.new_data[k]), 24)).join("; ") + (ks.length > 2 ? " · +" + (ks.length - 2) : "");
+      }
+      return "";
+    }
+    function row(e) {
+      const who = e.user_name || (e.user_id ? "" : t("Автоматически"));
+      const obj = [e.tbl ? KIND[e.tbl] || e.tbl : "", e.tbl === "spend_requests" ? "№" + e.row_id : "", e.obj || ""].filter(Boolean).join(" ");
+      const bad = e.note === "error" || e.action === "delete";
+      return `<button type="button" class="ar ${open === e.id ? "on" : ""}" data-ae="${e.id}">
+        <span class="ar-at num">${esc(KYD(e.at))}</span>
+        <span class="ar-who" title="${esc(who)}">${esc(who)}</span>
+        <span class="ar-act ${bad ? "bad" : e.action}">${esc(ACTS[e.action] || e.action)}</span>
+        <span class="ar-sec">${esc(SEC[e.section] || e.section)}</span>
+        <span class="ar-obj"><b>${esc(obj)}</b><i>${esc(what(e))}</i></span>
+      </button>${open === e.id ? detail(e) : ""}`;
+    }
+    function detail(e) {
+      if (e.action === "login") return "";
+      const o = e.old_data || {}, n = e.new_data || {};
+      const ks = [...new Set([...Object.keys(o), ...Object.keys(n)])].filter((k) => !["id", "created_at", "created_by", "payload"].includes(k));
+      if (!ks.length) return "";
+      const two = e.action === "update";
+      return `<div class="ar-det"><table><thead><tr><th></th>${two || e.action === "delete" ? `<th>${t("Было")}</th>` : ""}${two || e.action !== "delete" ? `<th>${t("Стало")}</th>` : ""}</tr></thead><tbody>
+        ${ks.map((k) => `<tr><td>${esc(fname(k))}</td>${two || e.action === "delete" ? `<td>${esc(short(fv(e, k, o[k]), 200))}</td>` : ""}${two || e.action !== "delete" ? `<td>${esc(short(fv(e, k, n[k]), 200))}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
+    }
+    const params = (before) => { const p = { limit: 200 }; Object.entries(flt).forEach(([k, v]) => { if (v) p[k] = v; }); if (before) p.before = before; return p; };
+    async function load(before) {
+      const data = await Api.rpc("app_audit_list", { p: params(before) });
+      const got = Array.isArray(data) ? data : [];
+      list = before ? list.concat(got) : got; more = got.length === 200;
+    }
+    function draw() {
+      const box = $("#auList"); if (!box) return;
+      box.innerHTML = list.length ? `<div class="card journal">${list.map(row).join("")}</div>${more ? `<button class="btn more-btn" id="auMore">${t("Показать ещё")}</button>` : ""}`
+        : `<div class="card empty"><p>${Object.values(flt).some(Boolean) ? t("Нет записей по этим отборам.") : t("Записей пока нет. Здесь появится каждое изменение данных.")}</p></div>`;
+      const m = $("#auMore"); if (m) m.onclick = async () => { if (busy) return; busy = true; m.disabled = true; try { await load(list[list.length - 1].id); } catch (_) {} busy = false; draw(); };
+      $("#auReset").classList.toggle("hidden", !Object.values(flt).some(Boolean));
+    }
+    async function reload() { if (busy) return; busy = true; try { await load(); } catch (_) { list = []; toast(t("Не получилось. Попробуйте ещё раз.")); } busy = false; open = null; draw(); }
+    async function render(main) {
+      main.innerHTML = `
+        <div class="page-head fade-in"><div><h1 class="page-title">${t("Журнал регистрации")}</h1><div class="page-sub">${t("Кто, что и когда изменил. Записи нельзя изменить или удалить.")}</div></div></div>
+        <div class="r-flt fade-in" id="auFlt">
+          <select class="sel-sm" id="auUser"><option value="">${t("Все пользователи")}</option><option value="auto">${t("Автоматически")}</option></select>
+          <select class="sel-sm" id="auSec"><option value="">${t("Все разделы")}</option>${Object.entries(SEC).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select>
+          <select class="sel-sm" id="auAct"><option value="">${t("Все действия")}</option>${Object.entries(ACTS).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select>
+          <span class="f-dates"><input type="date" class="in-sm" id="auFrom" title="${t("Дата с")}"><input type="date" class="in-sm" id="auTo" title="${t("Дата по")}"></span>
+          <button type="button" class="link-btn hidden" id="auReset">${t("Сбросить")}</button>
+        </div>
+        <div id="auList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
+      const bind = (id, k) => { const el = $(id); el.value = flt[k]; el.onchange = () => { flt[k] = el.value; reload(); }; };
+      bind("#auUser", "user"); bind("#auSec", "section"); bind("#auAct", "action"); bind("#auFrom", "from"); bind("#auTo", "to");
+      $("#auReset").onclick = () => { Object.keys(flt).forEach((k) => { flt[k] = ""; }); ["#auUser", "#auSec", "#auAct", "#auFrom", "#auTo"].forEach((id) => { $(id).value = ""; }); reload(); };
+      $("#auList").onclick = (ev) => { const b = ev.target.closest("[data-ae]"); if (!b) return; const id = Number(b.dataset.ae); open = open === id ? null : id; draw(); };
+      try {
+        const { data } = await Api.select("app_users", [["select", "user_id,full_name,email"], ["order", "full_name.asc"]]);
+        users = data || [];
+        $("#auUser").insertAdjacentHTML("beforeend", users.map((u) => `<option value="${esc(u.user_id)}">${esc(u.full_name || u.email)}</option>`).join(""));
+        $("#auUser").value = flt.user;
+      } catch (_) { /* the filter keeps «all» */ }
+      await reload();
+    }
+    return { render };
+  })();
   const Spend = (() => {
     let src = null, list = [], over = [], tab = "", busy = false, touched = 0;
     const flt = { kind: "", co: "", acc: "", cp: "", from: "", to: "", who: "" };
