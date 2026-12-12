@@ -170,6 +170,7 @@
     ]},
     { title: t("Администрирование"), items: [
       { id: "users", name: t("Пользователи"), icon: "users", ready: true },
+      { id: "audit", name: t("Журнал регистрации"), icon: "clock", ready: true, perm: "any" },
       { id: "feedback", name: t("Замечания"), icon: "clipboard", ready: true }
     ]}
   ];
@@ -276,7 +277,8 @@
       state.role = acc ? acc.role : null;
       state.admin = !!(acc && acc.admin);
       state.journal = !!(acc && acc.journal);
-      state.home = acc && Array.isArray(acc.home) ? acc.home : null;
+      state.charts = acc && Array.isArray(acc.charts) ? acc.charts : [];
+      state.chartsDefault = !!(acc && acc.charts_default);
       state.sections = acc && Array.isArray(acc.sections) ? acc.sections : [];
       state.title = acc && typeof acc.title === "string" ? acc.title : "";
     } catch (e) {
@@ -858,7 +860,8 @@
       const h = here();
       const r = await aiCall({ lang: L.lang, messages: hist, page: location.hash || "#/", section: h.section, device: `${window.innerWidth}×${window.innerHeight} · ${navigator.userAgent}` });
       busy = false;
-      if (r && typeof r.text === "string" && r.text.trim()) { msgs.push({ role: "assistant", text: r.text.trim() }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); }
+      if (r && typeof r.text === "string" && r.text.trim()) { msgs.push({ role: "assistant", text: r.text.trim() }); if (speak) say(r.text); if (r.saved_feedback) Fb.count();
+        if (Array.isArray(r.charts)) { state.charts = r.charts; state.chartsDefault = false; if (state.route === "home") Home.render($("#main")); } }
       else msgs.push({ role: "assistant", text: aiErr(r && r.error), err: true });
       store(); draw();
     }
@@ -916,7 +919,9 @@
       let data; try { data = await b64(blob); } catch (_) { return { error: "unreadable" }; }
       return aiCall({ mode: "photo", lang: L.lang, file: { media_type: media, data } });
     }
-    return { open, close, readInvoice };
+    // Opens the assistant and sends a ready phrase, e.g. a chart hint from the home page.
+    function ask(text) { open(); if (busy) return; if (fb) { fb = null; draw(); } const i = $("#aiIn"); if (!i) return; i.value = text; send(); }
+    return { open, close, readInvoice, ask };
   })();
   /* ---------------- profile photos: a small round picture per person ---------------- */
   const Photos = (() => {
@@ -1234,6 +1239,7 @@
     if (id === "spend") return Spend.render(main);
     if (id === "counterparties") return Cps.render(main);
     if (id === "home") return Home.render(main);
+    if (id === "audit") return Audit.render(main);
     if (id === "cash") return Cash.render(main);
     if (id === "feedback") return Fb.render(main);
     renderSoon(main, allSections.find((s) => s.id === id));
@@ -2143,7 +2149,6 @@
       loadDay();
       if (!jEl) return;
       jEl.innerHTML = `
-        <div class="hm-h">${I.history || I.clock}<b>${t("Журнал регистрации")}</b></div>
         <div class="r-flt fade-in" id="auFlt">
           ${boss ? `<select class="sel-sm" id="auUser"><option value="">${t("Все пользователи")}</option><option value="auto">${t("Автоматически")}</option></select>` : ""}
           <select class="sel-sm" id="auSec"><option value="">${t("Все разделы")}</option>${Object.entries(SEC).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select>
@@ -2169,139 +2174,123 @@
       } catch (_) { /* the filter keeps «all» */ }
       await reload();
     }
-    return { mount };
+    async function render(main) {
+      main.innerHTML = `
+        <div class="page-head fade-in"><div><h1 class="page-title">${t("Журнал регистрации")}</h1><div class="page-sub">${seesJournal() ? t("Кто, что и когда изменил. Записи нельзя изменить или удалить.") : t("Ваши действия на сайте")}</div></div></div>
+        <div id="auDay" class="fade-in"></div>
+        <div id="auJournal"></div>`;
+      await mount($("#auJournal"));
+    }
+    return { mount, render };
   })();
 
-  /* «Главная»: blocks each person picks and orders; the assistant can suggest a layout. */
+  /* «Главная»: charts. Standard ones until the person changes them; the assistant adds and removes them on request. */
   const Home = (() => {
-    const DEFAULT = ["day", "journal"];
-    const SMALL = ["money", "requests", "cash", "links"];
-    const BLOCKS = () => [
-      { id: "day", name: t("Сегодня по людям"), hint: t("время работы, документы и изменения за день"), icon: "clock", ok: true },
-      { id: "journal", name: t("Журнал регистрации"), hint: t("кто, что и когда изменил"), icon: "receipt", ok: true },
-      { id: "money", name: t("Деньги на счетах"), hint: t("остаток на всех счетах и движение за сегодня"), icon: "wallet", ok: canSee(state.role, "bank") },
-      { id: "requests", name: t("Заявки на расходы"), hint: t("сколько ждут решения, одобрены и ушли в банк"), icon: "clipboard", ok: canSee(state.role, "spend") },
-      { id: "cash", name: t("Кассы"), hint: t("остаток в каждой кассе"), icon: "cash", ok: canSee(state.role, "cash") },
-      { id: "links", name: t("Быстрые кнопки"), hint: t("ваши разделы в одно нажатие"), icon: "sparkle", ok: true }
-    ].filter((b) => b.ok);
-    const avail = () => BLOCKS().map((b) => b.id);
-    const mine = () => { const a = avail(); const m = (state.home || []).filter((x) => a.includes(x)); return m.length ? m : DEFAULT.filter((x) => a.includes(x)); };
-    let draft = null, aiNote = "", aiBusy = false;
+    const PERIOD = () => ({ today: t("сегодня"), "7d": t("за 7 дней"), "30d": t("за 30 дней"), this_month: t("за этот месяц"), last_month: t("за прошлый месяц"), "90d": t("за 90 дней"), this_year: t("с начала года"), "12m": t("за 12 месяцев") });
+    const STATUS = () => ({ draft: t("Черновик"), pending: t("На согласовании"), approved: t("Одобрена"), sent: t("Создан в Привате"), paid: t("Оплачена"), rejected: t("Отклонена"), cancelled: t("Отменена") });
+    const COLORS = ["var(--accent)", "var(--in)", "var(--out)", "var(--warn)", "#38bdf8", "#c084fc", "#94a3b8"];
+    const HINTS = () => [
+      ["bank", t("Расходы по дням за этот месяц")],
+      ["bank", t("Кому больше всего платили за 30 дней, топ-10")],
+      ["bank", t("Приход и расход по месяцам за год")],
+      ["bank", t("Приход и расход по предприятиям за прошлый месяц")],
+      ["bank", t("От кого больше всего поступлений за 90 дней")],
+      ["cash", t("Остатки в кассах")],
+      ["requests", t("Заявки по статусам с начала года")],
+      ["*", t("Кто сколько работал на сайте за неделю")]
+    ].filter(([s]) => s === "*" || (s === "requests" ? (canSee(state.role, "spend")) : canSee(state.role, s === "cash" ? "cash" : "bank"))).map(([, h]) => h);
+    const short = (n) => { const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(".", ",") + t(" млн") : a >= 1e3 ? Math.round(n / 1e3) + t(" тыс") : String(Math.round(n)); };
+    const unit = (c) => c.source === "requests" ? "" : c.source === "activity" ? "" : " ₴";
+    const fmtV = (c, v) => c.source === "activity" ? (v >= 60 ? t("{h} ч {m} мин", { h: Math.floor(v / 60), m: v % 60 }) : t("{m} мин", { m: v })) : c.source === "requests" ? String(v) : money(v) + " ₴";
+    const label = (c, k, g) => {
+      if (c.source === "requests") return STATUS()[k] || k;
+      if (c.source !== "flow") return k;
+      const d = new Date(k + "T12:00:00Z");
+      return g === "month" ? d.toLocaleDateString(L.locale, { month: "short", year: "2-digit", timeZone: "UTC" }) : d.toLocaleDateString(L.locale, { day: "numeric", month: "short", timeZone: "UTC" });
+    };
+    const two = (c) => (c.source === "flow" || c.source === "companies") && c.dir !== "in" && c.dir !== "out";
+    const val = (c, r) => c.source === "flow" || c.source === "companies" ? (c.dir === "out" ? r.b : r.a) : r.a;
+    const sub = (c, d) => {
+      const p = ["balances", "cash"].includes(c.source) ? t("сейчас") : (PERIOD()[c.period || "30d"] || "");
+      const s = c.source === "flow" || c.source === "companies" ? (c.dir === "in" ? t("приход") : c.dir === "out" ? t("расход") : "") : c.source === "counterparties" ? (c.dir === "in" ? t("поступления") : t("платежи")) : "";
+      return [s, p].filter(Boolean).join(" · ");
+    };
 
-    function body() {
-      const list = mine(); let html = "", row = [];
-      const flush = () => { if (row.length) html += `<div class="hm-row fade-in">${row.join("")}</div>`; row = []; };
-      list.forEach((id) => {
-        if (SMALL.includes(id)) { row.push(`<div class="hm-cell" id="hm-${id}"><div class="card hm-card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`); return; }
-        flush();
-        html += id === "day" ? `<div id="auDay" class="fade-in"></div>` : `<div id="hmJournal"></div>`;
-      });
-      flush();
-      return html;
+    function draw(c, d) {
+      const rows = (d && d.rows) || [];
+      if (!rows.length || rows.every((r) => !Number(r.a) && !Number(r.b))) return `<div class="ch-empty">${t("Нет данных за этот период.")}</div>`;
+      const g = d.group;
+      if (c.type === "hbar") {
+        const n = c.top || 8, show = rows.slice(0, n), rest = rows.slice(n);
+        const max = Math.max(...show.map((r) => Math.max(Number(val(c, r)) || 0, two(c) ? Number(r.b) || 0 : 0)), 1);
+        const bar = (v, cls) => `<i class="${cls}" style="width:${Math.max(0.5, (Number(v) || 0) / max * 100).toFixed(1)}%"></i>`;
+        return `<div class="ch-h">${show.map((r) => `<div class="ch-hr" title="${esc(label(c, r.k, g) + ": " + fmtV(c, Number(val(c, r)) || 0) + (two(c) ? " / " + fmtV(c, Number(r.b) || 0) : ""))}">
+            <span class="ch-hl">${esc(label(c, r.k, g))}</span><span class="ch-hb">${two(c) ? bar(r.a, "in") + bar(r.b, "out") : bar(val(c, r), "one")}</span>
+            <b class="num">${esc(two(c) ? short(Number(r.a) || 0) + " / " + short(Number(r.b) || 0) : short(Number(val(c, r)) || 0))}</b></div>`).join("")}
+          ${rest.length ? `<div class="ch-more">${t("и ещё {n}", { n: rest.length })}</div>` : ""}</div>`;
+      }
+      if (c.type === "pie") {
+        const items = rows.map((r) => ({ k: label(c, r.k, g), v: Math.max(0, Number(val(c, r)) || 0) })).filter((x) => x.v > 0);
+        const top = items.slice(0, 6), other = items.slice(6).reduce((s, x) => s + x.v, 0);
+        if (other > 0) top.push({ k: t("Остальные"), v: other });
+        const sum = top.reduce((s, x) => s + x.v, 0) || 1; let a0 = 0;
+        const arcs = top.map((x, i) => { const f = x.v / sum, a1 = a0 + f; const r = 15.915; const s = `<circle r="${r}" cx="21" cy="21" fill="none" stroke="${COLORS[i % COLORS.length]}" stroke-width="7" stroke-dasharray="${(f * 100).toFixed(2)} ${(100 - f * 100).toFixed(2)}" stroke-dashoffset="${(25 - a0 * 100).toFixed(2)}"><title>${esc(x.k)}</title></circle>`; a0 = a1; return s; }).join("");
+        return `<div class="ch-pie"><svg viewBox="0 0 42 42" class="ch-donut">${arcs}</svg><div class="ch-leg">${top.map((x, i) => `<div><i style="background:${COLORS[i % COLORS.length]}"></i><span>${esc(x.k)}</span><b class="num">${esc(c.source === "requests" || c.source === "activity" ? fmtV(c, x.v) : short(x.v))}</b><em>${Math.round(x.v / sum * 100)}%</em></div>`).join("")}</div></div>`;
+      }
+      const ser = two(c) ? [["a", "in"], ["b", "out"]] : [[c.dir === "out" ? "b" : "a", c.source === "flow" ? (c.dir === "out" ? "out" : "in") : "one"]];
+      const max = Math.max(...rows.flatMap((r) => ser.map(([k]) => Number(r[k]) || 0)), 1);
+      const step = Math.max(1, Math.ceil(rows.length / 6));
+      const axis = `<div class="ch-x">${rows.map((r, i) => `<span>${i % step === 0 ? esc(label(c, r.k, g)) : ""}</span>`).join("")}</div>`;
+      const tip = (r) => esc(label(c, r.k, g) + ": " + ser.map(([k]) => fmtV(c, Number(r[k]) || 0)).join(" / "));
+      const top = `<div class="ch-max num">${esc(short(max))}${esc(unit(c))}</div>`;
+      if (c.type === "line") {
+        const pts = (k) => rows.map((r, i) => `${(rows.length === 1 ? 50 : i / (rows.length - 1) * 100).toFixed(2)},${(100 - (Number(r[k]) || 0) / max * 100).toFixed(2)}`).join(" ");
+        return `${top}<div class="ch-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" class="ch-line">${ser.map(([k, cls]) => `<polyline class="${cls}" points="${pts(k)}" vector-effect="non-scaling-stroke"/>`).join("")}</svg>
+          <div class="ch-hit">${rows.map((r) => `<span title="${tip(r)}"></span>`).join("")}</div></div>${axis}`;
+      }
+      return `${top}<div class="ch-plot ch-cols">${rows.map((r) => `<span class="ch-col" title="${tip(r)}">${ser.map(([k, cls]) => `<i class="${cls}" style="height:${((Number(r[k]) || 0) / max * 100).toFixed(1)}%"></i>`).join("")}</span>`).join("")}</div>${axis}`;
     }
-    const card = (href, icon, title, inner) => `<a class="card hm-card" href="${href}"><div class="hm-t">${I[icon] || ""}<span>${esc(title)}</span></div>${inner}</a>`;
-    const fail = (id) => { const el = $("#hm-" + id); if (el) el.innerHTML = `<div class="card hm-card"><div class="hm-sub">${t("Не получилось загрузить.")}</div></div>`; };
-    async function loadMoney() {
-      try {
-        const [bal, sum] = await Promise.all([
-          Api.select("site_balances", [["select", "currency,balance"]]),
-          Api.rpc("site_operations_summary", { p_from: isoToday(), p_to: isoToday() })
-        ]);
-        const by = {}; (bal.data || []).forEach((b) => { by[b.currency] = (by[b.currency] || 0) + Number(b.balance || 0); });
-        const curs = Object.keys(by).sort((a, b) => (a === "UAH" ? -1 : b === "UAH" ? 1 : a.localeCompare(b)));
-        const main = curs[0] || "UAH", rest = curs.slice(1);
-        const el = $("#hm-money"); if (!el) return;
-        el.innerHTML = card("#/bank", "wallet", t("Деньги на счетах"), `<div class="hm-big num">${money(by[main] || 0)}<span class="cur">${esc(cur(main))}</span></div>
-          ${rest.length ? `<div class="hm-sub num">${rest.map((c) => esc(money(by[c]) + " " + cur(c))).join(" · ")}</div>` : ""}
-          <div class="hm-sub num"><span class="pos">+${money((sum && sum.income) || 0)}</span> · <span class="neg">−${money((sum && sum.expense) || 0)}</span> ${t("сегодня")}</div>`);
-      } catch (_) { fail("money"); }
-    }
-    async function loadRequests() {
-      try {
-        const n = async (st) => (await Api.select("spend_requests", [["select", "id"], ["status", "eq." + st]], { count: true, range: [0, 0] })).total || 0;
-        const [p, a, b] = await Promise.all([n("pending"), n("approved"), n("sent")]);
-        const el = $("#hm-requests"); if (!el) return;
-        el.innerHTML = card("#/spend", "clipboard", t("Заявки на расходы"), `<div class="hm-big num">${p}<span class="cur">${t("ждут решения")}</span></div>
-          <div class="hm-sub num">${t("одобрены")} ${a} · ${t("в банке")} ${b}</div>`);
-      } catch (_) { fail("requests"); }
-    }
-    async function loadCash() {
-      try {
-        const res = await Api.rpc("cash_desks_list");
-        const desks = (Array.isArray(res) ? res : []).filter((d) => d.active);
-        const el = $("#hm-cash"); if (!el) return;
-        el.innerHTML = card("#/cash", "cash", t("Кассы"), desks.length
-          ? `<div class="hm-list">${desks.slice(0, 4).map((d) => `<div class="hm-li"><span>${esc(d.name)}</span><b class="num">${esc(money(d.balance) + " " + cur(d.currency))}</b></div>`).join("")}${desks.length > 4 ? `<div class="hm-sub">${t("и ещё {n}", { n: desks.length - 4 })}</div>` : ""}</div>`
-          : `<div class="hm-sub">${t("Касс пока нет.")}</div>`);
-      } catch (_) { fail("cash"); }
-    }
-    function loadLinks() {
-      const el = $("#hm-links"); if (!el) return;
-      const items = allSections.filter((x) => x.id !== "home" && x.ready && canSee(state.role, x.id));
-      el.innerHTML = `<div class="card hm-card"><div class="hm-t">${I.sparkle}<span>${t("Быстрые кнопки")}</span></div><div class="hm-links">${items.map((x) => `<a class="chip" href="#/${x.id}">${I[x.icon] || ""}${esc(x.name)}</a>`).join("") || `<span class="hm-sub">${t("Разделы не открыты")}</span>`}</div></div>`;
-    }
+    const legend = (c) => two(c) ? `<span class="ch-lg"><i class="in"></i>${t("приход")}<i class="out"></i>${t("расход")}</span>` : "";
 
-    function editor() {
-      const box = $("#hmEdit"); if (!box) return;
-      if (!draft) { box.innerHTML = ""; return; }
-      const all = BLOCKS(), on = draft.filter((x) => all.some((b) => b.id === x));
-      const order = [...on, ...all.map((b) => b.id).filter((x) => !on.includes(x))];
-      box.innerHTML = `<div class="card hm-ed fade-in">
-        <div class="hm-ed-h"><b>${t("Что показывать на главной")}</b><span>${t("Отметьте блоки и расставьте стрелками")}</span></div>
-        ${order.map((id, i) => { const b = all.find((x) => x.id === id), sel = on.includes(id), k = on.indexOf(id);
-          return `<div class="hm-opt ${sel ? "on" : ""}"><label><input type="checkbox" data-hb="${id}"${sel ? " checked" : ""}><span>${I[b.icon] || ""}<b>${esc(b.name)}</b><small>${esc(b.hint)}</small></span></label>
-            <span class="hm-mv">${sel ? `<button type="button" class="icon-btn" data-mv="${id}" data-d="-1" ${k === 0 ? "disabled" : ""} title="${t("Выше")}">${I.up}</button><button type="button" class="icon-btn" data-mv="${id}" data-d="1" ${k === on.length - 1 ? "disabled" : ""} title="${t("Ниже")}">${I.down}</button>` : ""}</span></div>`; }).join("")}
-        <div class="hm-ai"><input class="input in-sm" id="hmAsk" maxlength="300" placeholder="${t("Попросите помощника, например: деньги и кассы наверх")}" autocomplete="off">
-          <button type="button" class="btn" id="hmAiBtn" ${aiBusy ? "disabled" : ""}>${I.sparkle}${aiBusy ? t("Думаю…") : t("Предложить")}</button></div>
-        ${aiNote ? `<div class="hm-note">${I.sparkle}<span>${esc(aiNote)}</span></div>` : ""}
-        <div class="hm-ed-f"><button type="button" class="btn btn-primary" id="hmSave" ${on.length ? "" : "disabled"}>${I.check}${t("Сохранить")}</button><button type="button" class="btn" id="hmCancel">${t("Отмена")}</button><button type="button" class="link-btn" id="hmDefault">${t("Как было сначала")}</button></div>
-      </div>`;
-      box.onchange = (e) => { const c = e.target.closest("[data-hb]"); if (!c) return; const id = c.dataset.hb; draft = c.checked ? [...on.filter((x) => x !== id), id] : on.filter((x) => x !== id); editor(); };
-      box.onclick = async (e) => {
-        const m = e.target.closest("[data-mv]");
-        if (m) { const i = on.indexOf(m.dataset.mv), j = i + Number(m.dataset.d); if (i < 0 || j < 0 || j >= on.length) return; const a = [...on]; [a[i], a[j]] = [a[j], a[i]]; draft = a; editor(); return; }
-        if (e.target.closest("#hmCancel")) { draft = null; aiNote = ""; editor(); return; }
-        if (e.target.closest("#hmDefault")) { draft = DEFAULT.filter((x) => avail().includes(x)); aiNote = ""; await save(null); return; }
-        if (e.target.closest("#hmSave")) { await save(on); return; }
-        if (e.target.closest("#hmAiBtn")) await suggest();
-      };
-      const ask = $("#hmAsk"); if (ask) ask.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); suggest(); } };
+    async function load(c) {
+      const el = $(`[data-ch="${c.id}"] .ch-body`); if (!el) return;
+      let d;
+      try { d = await Api.rpc("app_chart_data", { p: { source: c.source, type: c.type, period: c.period, group: c.group, dir: c.dir, company: c.company, top: c.top } }); }
+      catch (_) { el.innerHTML = `<div class="ch-empty">${t("Не получилось загрузить.")}</div>`; return; }
+      if (!el.isConnected) return;
+      el.innerHTML = draw(c, d);
+      const s = $(`[data-ch="${c.id}"] .ch-sub`); if (s) s.innerHTML = esc(sub(c, d)) + legend(c);
     }
-    async function suggest() {
-      if (aiBusy) return;
-      const ask = $("#hmAsk"), text = ask ? ask.value.trim() : "";
-      aiBusy = true; editor(); if ($("#hmAsk")) $("#hmAsk").value = text;
-      const r = await aiCall({ mode: "home", lang: L.lang, request: text, current: draft, available: BLOCKS().map((b) => ({ id: b.id, name: b.name, hint: b.hint })) });
-      aiBusy = false;
-      if (r && r.home && Array.isArray(r.home.blocks) && r.home.blocks.length) { draft = r.home.blocks.filter((x) => avail().includes(x)); aiNote = (r.home.reason || "") + " " + t("Проверьте и нажмите «Сохранить»."); }
-      else { aiNote = aiErr(r && r.error); }
-      editor(); if ($("#hmAsk")) $("#hmAsk").value = text;
-    }
-    async function save(list) {
+    const name = (c) => state.chartsDefault ? t(c.title) : c.title;
+
+    async function save(list, note) {
       try {
-        const r = await Api.rpc("app_home_save", { p: { blocks: list } });
-        state.home = Array.isArray(r) ? r : null;
-        draft = null; aiNote = "";
-        toast(t("Главная сохранена"));
-        render($("#main"));
+        const r = await Api.rpc("app_home_charts_save", { p: { charts: list } });
+        state.charts = Array.isArray(r) ? r : []; state.chartsDefault = list === null;
+        if (note) toast(note);
+        if (state.route === "home") render($("#main"));
       } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
     }
 
-    async function render(main) {
-      const all = seesJournal();
-      main.innerHTML = `
-        <div class="page-head fade-in"><div><h1 class="page-title">${t("Главная")}</h1><div class="page-sub">${all ? t("Журнал регистрации: кто, что и когда изменил. Записи нельзя изменить или удалить.") : t("Ваши действия на сайте")}</div></div>
-          <button type="button" class="btn" id="hmSet">${I.sliders}${t("Настроить")}</button></div>
-        <div id="hmEdit"></div>
-        <div id="hmBody">${body()}</div>`;
-      $("#hmSet").onclick = () => { draft = draft ? null : [...mine()]; aiNote = ""; editor(); };
-      editor();
-      const list = mine();
-      if (list.includes("money")) loadMoney();
-      if (list.includes("requests")) loadRequests();
-      if (list.includes("cash")) loadCash();
-      if (list.includes("links")) loadLinks();
-      if (list.includes("day") || list.includes("journal")) await Audit.mount($("#hmJournal"));
+    function render(main) {
+      const list = state.charts || [];
+      const hints = HINTS();
+      main.innerHTML = `<div id="hmWrap">
+        <div class="page-head fade-in"><div><h1 class="page-title">${t("Главная")}</h1></div></div>
+        ${list.length ? `<div class="ch-grid fade-in">${list.map((c) => `<div class="card ch ${c.type === "hbar" || c.type === "pie" ? "" : "ch-wide"}" data-ch="${esc(c.id)}">
+            <div class="ch-head"><div class="ch-t"><b>${esc(name(c))}</b><span class="ch-sub"></span></div>
+              <button type="button" class="icon-btn ch-x-btn" data-rm="${esc(c.id)}" title="${t("Убрать с главной")}" aria-label="${t("Убрать с главной")}">${I.x}</button></div>
+            <div class="ch-body"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`).join("")}</div>`
+          : `<div class="card ch-none fade-in">${t("Графиков нет. Попросите помощника построить нужный.")}</div>`}
+        <div class="ch-hints fade-in"><div class="ch-hints-t">${I.sparkle}<span>${t("Попросите помощника, например:")}</span>${state.chartsDefault ? "" : `<button type="button" class="link-btn" id="chReset">${t("Вернуть стандартные")}</button>`}</div>
+          <div class="ch-chips">${hints.map((h) => `<button type="button" class="chip" data-hint>${esc(h)}</button>`).join("")}</div></div></div>`;
+      $("#hmWrap").onclick = (e) => {
+        const rm = e.target.closest("[data-rm]");
+        if (rm) { const id = rm.dataset.rm, c = list.find((x) => x.id === id); save(list.filter((x) => x.id !== id), t("Убрано: {n}", { n: c ? name(c) : "" })); return; }
+        const h = e.target.closest("[data-hint]"); if (h) { Ai.ask(t("Построй на главной график: ") + h.textContent); return; }
+        if (e.target.closest("#chReset")) save(null, t("Стандартные графики вернулись"));
+      };
+      list.forEach(load);
     }
     return { render };
   })();
