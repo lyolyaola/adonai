@@ -3632,7 +3632,7 @@
     async function loadBank() { try { const r = await Api.rpc("cash_bank_info"); bank = { accounts: (r && r.accounts) || [], pending: (r && r.pending) || [] }; } catch (_) { bank = { accounts: bank.accounts, pending: [] }; } }
     async function reload() {
       try { const [ok] = await Promise.all([load(), loadBank()]); if (!ok) return; } catch (e) { data = null; toast(errText(e)); }
-      drawHead(); drawBank(); drawSummary(); drawTot(); drawList();
+      drawHead(); drawBank(); drawList();
       if (openAfter) { const id = openAfter; openAfter = null; openOp(id); }
     }
     // «Не оприходовано из банка»: cash taken out of (or paid into) a bank account that no desk has yet.
@@ -3683,9 +3683,7 @@
     function drawHead() {
       const d = deskOf();
       $("#cTitle").textContent = t("Общий журнал кассовых документов");
-      const now = desks.reduce((a, x) => (a[x.currency] = (a[x.currency] || 0) + Number(x.balance || 0), a), {});
-      $("#cSub").textContent = d ? d.name + " · " + t("Сейчас в кассе: {sum}", { sum: money(d.balance) + " " + cur(d.currency) }) + " · " + (d.company || t("Без организации"))
-        : Object.keys(now).length ? t("Сейчас во всех кассах: {sum}", { sum: Object.keys(now).map((c) => money(now[c]) + " " + cur(c)).join(" · ") }) : "";
+      $("#cSub").textContent = d ? d.name + " · " + (d.company || t("Без организации")) : "";
       const pb = $("#cPend"), pn = data && data.pending;
       pb.innerHTML = pn && Number(pn.n) ? `${d ? `<button type="button" class="cash-pend" id="cPendGo">` : `<a class="cash-pend" href="#/handover">`}${I.clock}<span>${esc(t("Ждут приёма от точек"))}:</span><b>${Number(pn.n)} · ${money(pn.sum)} ${esc(cur(dCur()))}</b>${d && can() ? `<em>${esc(t("Принять ПКО"))}</em>` : ""}${d ? "</button>" : "</a>"}` : "";
       const g = $("#cPendGo"); if (g && can()) g.onclick = () => openForm(null, "in", "retail");
@@ -3697,10 +3695,7 @@
       }
     }
     // «как в банке»: one row per desk for the period, with the filters applied; a click opens that desk's documents
-    function drawSummary() {
-      const box = $("#cSum"); if (!box) return;
-      const period = (data && data.by_desk) || [];
-      if (desk || period.length < 2) { box.innerHTML = ""; return; }
+    function deskTable(period, perTxt, sel) {
       const amt = (v, sign, cls) => `<span class="num ${cls || ""}">${sign || ""}${money(v)}</span>`;
       const z = (v, sign, cls) => Number(v) ? amt(v, sign, cls) : `<span class="faint">0</span>`;
       const lastTxt = (ts) => !ts ? t("Операций ещё не было") : (kyiv(ts).d === isoToday() ? t("сегодня") : kyiv(ts).d === addDays(isoToday(), -1) ? t("вчера") : longDate(kyiv(ts).d)) + ", " + kyiv(ts).tm;
@@ -3712,7 +3707,7 @@
         if (!d.active) flags.push(`<span class="flag idle">${esc(t("закрыта"))}</span>`);
         if (Number(d.unchecked)) flags.push(`<span class="flag wait">${esc(t("не проверено {n}", { n: Number(d.unchecked) }))}</span>`);
         if (d.is_main) flags.push(`<span class="flag idle">${esc(t("основная"))}</span>`);
-        return `<a class="al-row" href="#/cash" data-sdesk="${esc(d.id)}">
+        return `<a class="al-row${d.id === sel ? " al-sel" : ""}" href="#/cashbook" data-sdesk="${esc(d.id)}">
           <div class="al-acc">
             <div class="al-name"><b class="al-co">${esc(d.name)}</b></div>
             <div class="al-sub"><span>${esc(d.company || t("Без организации"))}${d.currency !== "UAH" ? " · " + esc(d.currency) : ""}</span>${flags.join("")}</div>
@@ -3722,7 +3717,7 @@
           <div class="al-num" data-l="${esc(t("Расход"))}">${z(d.expense, "−", "out-text")}</div>
           <div class="al-num al-close" data-l="${esc(t("На конец"))}">${amt(d.closing)}<span class="cur">${esc(cur(d.currency))}</span></div>
           <div class="al-flow"><span>${esc(t("На начало"))} ${amt(d.opening)}</span><span>${amt(d.income, "+", "in-text")}</span><span>${amt(d.expense, "−", "out-text")}</span></div>
-          <div class="al-last"><span>${esc(lastTxt(d.last_op_at))}</span><span class="faint">${esc(nf0.format(d.ops || 0) + " " + pl("запись|записи|записей", Number(d.ops || 0)) + " · " + perName())}</span></div>
+          <div class="al-last"><span>${esc(lastTxt(d.last_op_at))}</span><span class="faint">${esc(nf0.format(d.ops || 0) + " " + pl("запись|записи|записей", Number(d.ops || 0)) + " · " + perTxt)}</span></div>
           <span class="acc2-go">${I.chevron}</span>
         </a>`;
       };
@@ -3742,17 +3737,7 @@
           <div class="al-num al-close" data-l="${esc(t("На конец"))}">${amt(s("closing"))}<span class="cur">${esc(cur(c))}</span></div>
           <div class="al-flow"><span>${esc(t("На начало"))} ${amt(s("opening"))}</span><span>${amt(s("income"), "+", "in-text")}</span><span>${amt(s("expense"), "−", "out-text")}</span></div><div class="al-last"></div><span></span></div>`;
       }).join("");
-      box.innerHTML = `<div class="card al-table cash-sum">${head}${keys.map((k) => (keys.length > 1 ? `<div class="al-group">${esc(k || t("Без организации"))}</div>` : "") + groups.get(k).map(row).join("")).join("")}${foot}</div>`;
-    }
-    function drawTot() {
-      const box = $("#cTot");
-      if (!data || (!desk && ((data.by_desk || []).length > 1))) { box.classList.add("hidden"); return; }
-      const c = cur(dCur()), tt = data.totals || {};
-      const part = (k, label, v, sign, attr) => `<button type="button" class="rt-part${k && (flt.dir === k || flt.kind === k) ? " on" : ""}"${attr || ""}><span>${esc(label)}</span><b class="num">${sign}${money(v)}<i>${esc(c)}</i></b></button>`;
-      const mv = Number(tt.moves_in || 0) - Number(tt.moves_out || 0);
-      box.classList.remove("hidden");
-      box.innerHTML = `<div class="rt-all"><span>${esc(flt.to && flt.to < isoToday() ? t("Остаток на {date}", { date: fmtD(flt.to) }) : t("Остаток сейчас"))}</span><b class="num">${money(data.closing)}<i>${esc(c)}</i></b></div>
-        <div class="rt-parts">${flt.from ? part("", t("На начало"), data.opening, "") : ""}${part("in", t("Приход") + (data.filtered ? " · " + t("по отбору") : ""), tt.income, "+", ' data-dir="in"')}${part("out", t("Расход") + (data.filtered ? " · " + t("по отбору") : ""), tt.expense, "−", ' data-dir="out"')}${Number(tt.moves_in) || Number(tt.moves_out) ? part("internal", t("Перемещения и банк"), Math.abs(mv), mv >= 0 ? "+" : "−", ' data-kind="internal"') : ""}</div>`;
+      return `<div class="card al-table cash-sum">${head}${keys.map((k) => (keys.length > 1 ? `<div class="al-group">${esc(k || t("Без организации"))}</div>` : "") + groups.get(k).map(row).join("")).join("")}${foot}</div>`;
     }
     function who(o) {
       if (o.kind === "to_desk") return "→ " + (o.peer_desk || t("другая касса"));
@@ -3920,24 +3905,15 @@
         </div>
         <div id="cPend"></div>
         <div id="cBank"></div>
-        <div id="cSum"></div>
-        <div class="r-tot fade-in hidden" id="cTot"></div>
         <div class="r-flt fade-in" id="cFlt"></div>
         <div id="cList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
       const ai = $("#cAddIn"); if (ai) ai.onclick = () => openForm(null, "in");
       const ao = $("#cAddOut"); if (ao) ao.onclick = () => openForm(null, "out");
       const cc = $("#cCount"); if (cc) cc.onclick = () => openCount();
-      $("#cTot").onclick = (e) => {
-        const b = e.target.closest("[data-dir],[data-kind]"); if (!b) return;
-        if (b.dataset.kind) { flt.kind = flt.kind === b.dataset.kind ? "" : b.dataset.kind; flt.dir = ""; }
-        else { flt.dir = flt.dir === b.dataset.dir ? "" : b.dataset.dir; flt.kind = ""; }
-        drawFilters(); reload();
-      };
       $("#cList").onclick = (e) => {
         const k = e.target.closest("[data-chk]"); if (k) { e.preventDefault(); e.stopPropagation(); markChecked(Number(k.dataset.chk)); return; }
         const b = e.target.closest("[data-op]"); if (b) openOp(Number(b.dataset.op));
       };
-      $("#cSum").onclick = (e) => { const a = e.target.closest("[data-sdesk]"); if (!a) return; e.preventDefault(); flt.desks = [a.dataset.sdesk]; drawFilters(); reload(); };
       try { await Promise.all([loadDesks(), loadPoints()]); } catch (e) { desks = []; toast(errText(e)); }
       flt.desks = flt.desks.filter((id) => allDesks.some((x) => x.id === id)); syncDesk();
       drawFilters();
@@ -4512,6 +4488,7 @@
           <div class="cash-acts"><button class="btn jb" id="bPrint">${t("Печать")}</button></div>
         </div>
         <div class="r-flt fade-in cb-flt" id="bFlt"></div>
+        <div id="bSum"></div>
         <div id="bList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
       try {
         await loadDesks();
@@ -4523,6 +4500,7 @@
       if (!bk.desk) { $("#bList").innerHTML = `<div class="card empty">${esc(t("Нет касс, к которым у вас есть доступ."))}</div>`; return; }
       drawBookFlt();
       $("#bPrint").onclick = () => printBook();
+      $("#bSum").onclick = (e) => { const a = e.target.closest("[data-sdesk]"); if (!a) return; e.preventDefault(); if (!desks.some((x) => x.active && x.id === a.dataset.sdesk)) return; bk.desk = a.dataset.sdesk; drawBookFlt(); loadBook(); };
       $("#bList").onclick = (e) => {
         const f = e.target.closest("[data-fact]"); if (f) { openFact(f.dataset.fact); return; }
         const b = e.target.closest("[data-op]"); if (b) { goDoc(Number(b.dataset.op), bk.desk); }
@@ -4545,9 +4523,12 @@
       const p = { desk: bk.desk, from: bk.from || isoToday(), to: bk.to || isoToday() };
       if (bk.co) p.cos = [bk.co];
       try {
-        const r = await Api.rpc("cash_book", { p });
+        const jp = { from: p.from, to: p.to }; if (p.cos) jp.cos = p.cos;
+        const [r, j] = await Promise.all([Api.rpc("cash_book", { p }), Api.rpc("cash_journal", { p: jp }).catch(() => null)]);
         if (my !== bid || state.route !== "cashbook") return;
         book = r; drawBook();
+        const per = (j && j.by_desk) || [], bs = $("#bSum");
+        if (bs) bs.innerHTML = per.length > 1 ? deskTable(per, r.from === r.to ? longDate(r.from) : fmtD(r.from) + " – " + fmtD(r.to), bk.desk) : "";
       } catch (e) { if (my === bid) { $("#bList").innerHTML = `<div class="card empty">${esc(errText(e))}</div>`; } }
     }
     function drawBook() {

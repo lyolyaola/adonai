@@ -1738,3 +1738,6 @@ span.rc-c { color: var(--text-3); } .rc-t { font-weight: 700; }
 .cash-acts .btn.jb:not(.jb-in):not(.jb-out) { background: var(--bg-elev); color: var(--text); }
 .cash-acts .btn.jb-in:hover, .cash-acts .btn.jb-out:hover { filter: brightness(.95); }
 @media (max-width: 640px) { .cash-acts .btn.jb { width: 104px; } }
+/* v57: totals by desk live in «Кассовая книга» */
+#bSum .cash-sum { margin-bottom: 12px; }
+#bSum .al-row.al-sel { background: var(--bg-soft); box-shadow: inset 3px 0 0 var(--in); }
