@@ -2354,8 +2354,8 @@
     let list = [], users = [], open = null, more = false, busy = false;
     const flt = { user: "", section: "", action: "", from: isoToday(), to: isoToday(), q: "" };
     let rid = 0;
-    const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы") };
-    const ACTS = { insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"), backup: t("Ночная копия базы"),
+    const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы"), site: t("Сайт") };
+    const ACTS = { insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"), backup: t("Ночная копия базы"), release: t("Обновление сайта"),
       logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"),
       reset_request: t("Просит сменить пароль"), reset_approved: t("Разрешил(а) сменить пароль"), reset_rejected: t("Отклонил(а) смену пароля"),
       reset_done: t("Задал(а) новый пароль после разрешения"), reset_mailed: t("Письмо владельцу для смены пароля") };
@@ -2392,8 +2392,10 @@
       : k === "status" && e.tbl === "feedback" && FBS[v] ? FBS[v] : k === "status" && e.tbl === "spend_requests" && RQ[v] ? RQ[v] : k === "status" && e.tbl === "app_users" && US[v] ? US[v]
       : k === "bank_status" && BS[v] ? BS[v] : k === "sections" && Array.isArray(v) ? permList(v) : k === "source_kind" ? (v === "cash" ? t("Нал") : v === "bank" ? t("Безнал") : v) : v;
 
+    const RL = [["added", "add", t("Добавлено")], ["changed", "chg", t("Изменено")], ["removed", "rem", t("Убрано")]];
     function what(e) {
       if (e.action === "login") return "";
+      if (e.action === "release") { const d = e.new_data || {}; return RL.map(([k, , l]) => (d[k] || []).length ? l + ": " + d[k].join("; ") : "").filter(Boolean).join(" · "); }
       if (e.action === "backup") {
         const d = e.new_data || {};
         if (d.status === "missing") return t("копии нет: за ночь запуска не было");
@@ -2410,7 +2412,7 @@
     }
     function row(e) {
       const who = e.user_name || (e.user_id ? "" : t("Автоматически"));
-      const obj = [e.tbl ? KIND[e.tbl] || e.tbl : "", numOf(e), e.obj || ""].filter(Boolean).join(" ");
+      const obj = e.action === "release" ? t("Версия {v}", { v: String(e.row_id || "").replace(/^v/, "") }) : [e.tbl ? KIND[e.tbl] || e.tbl : "", numOf(e), e.obj || ""].filter(Boolean).join(" ");
       const bad = e.note === "error" || e.action === "delete";
       return `<button type="button" class="ar ${open === e.id ? "on" : ""}" data-ae="${e.id}">
         <span class="ar-at num">${esc(KYD(e.at))}</span>
@@ -2422,6 +2424,7 @@
     }
     function detail(e) {
       if (e.action === "login") return "";
+      if (e.action === "release") { const d = e.new_data || {}; return `<div class="ar-det"><ul class="rl-list">${RL.map(([k, c, l]) => (d[k] || []).map((x) => `<li class="${c}"><b>${esc(l)}:</b>${esc(x)}</li>`).join("")).join("")}</ul></div>`; }
       const o = e.old_data || {}, n = e.new_data || {};
       const ks = [...new Set([...Object.keys(o), ...Object.keys(n)])].filter((k) => !["id", "created_at", "created_by", "payload"].includes(k));
       if (!ks.length) return "";
@@ -3901,7 +3904,7 @@
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
           <div><h1 class="page-title" id="cTitle">${t("Касса")}</h1><div class="page-sub" id="cSub"></div></div>
-          <div class="cash-acts">${c ? `<button class="btn jb jb-in" id="cAddIn"><b>+</b>${t("Приход")}</button><button class="btn jb jb-out" id="cAddOut"><b>−</b>${t("Расход")}</button><button class="btn jb" id="cCount" title="${esc(t("Пересчитать деньги в кассе"))}">${I.cash}${t("Ввести факт")}</button>` : ""}</div>
+          <div class="cash-acts">${c ? `<button class="btn jb jb-in" id="cAddIn"><b>+</b>${t("Приход")}</button><button class="btn jb jb-out" id="cAddOut"><b>−</b>${t("Расход")}</button><button class="btn jb" id="cCount" title="${esc(t("Пересчитать деньги в кассе"))}">${I.cash}${t("Внести факт")}</button>` : ""}</div>
         </div>
         <div id="cPend"></div>
         <div id="cBank"></div>
@@ -4553,7 +4556,7 @@
               <i>${esc([stamp(k.at), k.who, k.bills ? t("по купюрам") : ""].filter(Boolean).join(" · "))}</i>
               ${can() ? `<button type="button" class="link-btn" data-fact="${esc(d.day)}">${esc(t("Изменить"))}</button>` : ""}</div>`;
           } else {
-            fact = `<div class="cb-fact"><span>${esc(t("Фактический остаток"))}</span><em class="faint">${esc(t("не введён"))}</em>${can() ? ` <button type="button" class="btn btn-sm" data-fact="${esc(d.day)}">${esc(t("Ввести факт"))}</button>` : ""}</div>`;
+            fact = `<div class="cb-fact"><span>${esc(t("Фактический остаток"))}</span><em class="faint">${esc(t("не введён"))}</em>${can() ? ` <button type="button" class="btn btn-sm" data-fact="${esc(d.day)}">${esc(t("Внести факт"))}</button>` : ""}</div>`;
           }
         }
         return `<div class="card cb-day"><div class="cb-dh"><b>${esc(longDate(d.day))}</b><span>${esc(t("Остаток на начало"))} <b class="num">${money(d.opening)}</b></span></div>
