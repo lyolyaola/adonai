@@ -1714,3 +1714,10 @@ span.rc-c { color: var(--text-3); } .rc-t { font-weight: 700; }
 .tm-act { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; white-space: nowrap; }
 .tm-hint { margin-bottom: 8px; }
 @media (max-width: 640px) { .tm-row { grid-template-columns: 90px 1fr; } .tm-row [data-tn], .tm-act { grid-column: auto; } }
+/* v54: users card summary */
+.u-sees{margin:8px 0 4px;padding:6px 10px;border-radius:8px;background:var(--bg-soft);font-size:12.5px;line-height:1.45}
+.u-sees-h{font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.03em;color:var(--text-2);margin-bottom:2px}
+.u-sees-r{display:flex;gap:8px}
+.u-sees-r span{flex:0 0 64px;color:var(--text-2)}
+.u-sees-r b{font-weight:500}
+.u-grp-h{margin:10px 0 2px;font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;color:var(--text-2)}

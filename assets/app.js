@@ -2112,6 +2112,28 @@
     const tags = (arr) => permList(arr).map((n) => `<span class="ptag">${esc(n)}</span>`).join("") || `<span class="muted">${t("ничего")}</span>`;
     const same = (a, b) => (a || []).slice().sort().join(",") === (b || []).slice().sort().join(",");
 
+    const grp = (title, html) => html ? `<div class="u-grp-h">${esc(title)}</div>${html}` : "";
+    // one short block: what this person sees and may do, in plain words
+    function sees(u) {
+      const secs = u.sections || [], rows = [];
+      rows.push([t("Разделы"), permList(secs).join(", ") || t("никакие")]);
+      if (secs.includes("cash") || u.is_admin) {
+        const ds = !u.cash_desks || u.is_admin ? t("все") : u.cash_desks.length ? uDesks.filter((d) => u.cash_desks.includes(d.id)).map((d) => d.name).join(", ") || t("все") : t("ни одной");
+        rows.push([t("Кассы"), ds]);
+      }
+      if (u.point_id || secs.includes("shops")) {
+        const pt = points.find((x) => x.id === u.point_id);
+        rows.push([t("Точка"), pt ? pt.name : t("не выбрана")]);
+      }
+      const can = [];
+      if (u.is_admin) can.push(t("одобряет новых пользователей и смену паролей"), t("открывает разделы"), t("видит весь журнал и замечания"));
+      else if (u.journal_all) can.push(t("видит весь журнал"));
+      else can.push(t("в журнале только свои действия"));
+      if (u.is_accountant) can.push(t("видит оборот ФОП против лимита"));
+      rows.push([t("Может"), can.join(", ")]);
+      return `<div class="u-sees"><div class="u-sees-h">${t("Что видит и может")}</div>${rows.map((r) => `<div class="u-sees-r"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join("")}</div>`;
+    }
+
     function card(u) {
       const self = u.user_id === myId();
       const owner = u.role === "owner";
@@ -2120,17 +2142,17 @@
       const start = u.status === "active" ? u.sections : (u.sections && u.sections.length ? u.sections : u.requested_sections);
       let body = "";
       const adminBox = meOwner() && u.status === "active" && !self
-        ? `<label class="u-admin"><input type="checkbox" data-admin="${uid}"${u.is_admin ? " checked" : ""}><span><b>${t("Администратор")}</b><small>${t("одобряет заявки и смену паролей, открывает разделы, видит журнал и замечания")}</small></span></label>` : "";
+        ? `<label class="u-admin"><input type="checkbox" data-admin="${uid}"${u.is_admin ? " checked" : ""}><span><b>${t("Администратор")}</b><small>${t("одобряет новых пользователей и смену паролей, открывает им разделы, видит весь журнал и замечания")}</small></span></label>` : "";
       const jBox = isBoss() && u.status === "active" && !self && !owner && !u.is_admin
         ? `<label class="u-admin"><input type="checkbox" data-journal="${uid}"${u.journal_all ? " checked" : ""}><span><b>${t("Видит весь журнал")}</b><small>${t("на главной видит действия всех сотрудников, а не только свои")}</small></span></label>` : "";
       const aBox = isBoss() && u.status === "active" && !self && !owner
         ? `<label class="u-admin"><input type="checkbox" data-accountant="${uid}"${u.is_accountant ? " checked" : ""}><span><b>${t("Бухгалтер")}</b><small>${t("на главной видит оборот с начала года по всем предприятиям против лимита")}</small></span></label>` : "";
       // the shop a seller works at: they enter only its handovers
       const pBox = isBoss() && u.status === "active" && !self && !owner && (points.length || u.point_id) && ((u.sections || []).includes("shops") || u.point_id)
-        ? `<label class="u-admin u-point"><span><b>${t("Точка продавца")}</b><small>${t("вносит «Сдачу выручки» только по этой точке")}</small></span><select class="sel-sm" data-point="${uid}"><option value="">${t("Не выбрана")}</option>${ptOpts(points, u.point_id)}</select></label>` : "";
+        ? `<label class="u-admin u-point"><span><b>${t("Точка продавца")}</b><small>${t("магазин, где работает продавец: «Сдачу выручки» он вносит только по нему")}</small></span><select class="sel-sm" data-point="${uid}"><option value="">${t("Не выбрана")}</option>${ptOpts(points, u.point_id)}</select></label>` : "";
       // which cash desks a cashier sees: all ticked = all desks (also new ones)
       const dBox = isBoss() && u.status === "active" && !self && !owner && !u.is_admin && (u.sections || []).includes("cash") && uDesks.length > 1
-        ? `<div class="u-admin u-desks"><span><b>${t("Кассы кассира")}</b><small>${t("видит документы только этих касс")}</small></span><span class="u-desk-list">${uDesks.map((d) => `<label><input type="checkbox" data-udesk="${uid}" value="${esc(d.id)}"${!u.cash_desks || u.cash_desks.includes(d.id) ? " checked" : ""}>${esc(d.name)}</label>`).join("")}</span></div>` : "";
+        ? `<div class="u-admin u-desks"><span><b>${t("Кассы кассира")}</b><small>${t("какие кассы видит в разделе «Касса»; отмечены все — видит все")}</small></span><span class="u-desk-list">${uDesks.map((d) => `<label><input type="checkbox" data-udesk="${uid}" value="${esc(d.id)}"${!u.cash_desks || u.cash_desks.includes(d.id) ? " checked" : ""}>${esc(d.name)}</label>`).join("")}</span></div>` : "";
       if (owner) body = `<div class="u-self">${I.sparkle} ${self ? t("Это вы. ") : ""}${t("Владелец, полный доступ ко всему")}</div>`;
       else if (self) body = `<div class="u-self">${I.sparkle} ${t("Это вы. ")}${u.is_admin ? t("Администратор. Свой доступ меняет владелец.") : ""}</div>`;
       else if (u.is_admin && !meOwner()) body = `<div class="u-self">${I.sparkle} ${t("Администратор. Изменить может только владелец.")}</div>`;
@@ -2141,8 +2163,8 @@
             ? `<button class="btn btn-primary" data-do="save" data-id="${uid}" disabled>${t("Сохранить доступ")}</button><button class="btn btn-danger" data-do="disable" data-id="${uid}">${t("Отключить")}</button>`
             : `<button class="btn btn-primary" data-do="enable" data-id="${uid}">${I.check}${t("Открыть доступ")}</button>`;
         body = `${u.status === "pending" ? `<div class="u-asked"><span>${t("Просит")}</span><div class="ptags">${tags(u.requested_sections)}</div></div>` : ""}
-          <details class="u-edit"${u.status === "pending" ? " open" : ""}><summary>${u.status === "active" ? esc(t("Разделы: {list}", { list: permList(u.sections).join(", ") || t("не отмечены") })) : t("Какие разделы открыть")}</summary>${picker(u.user_id, start, true)}</details>
-          ${adminBox}${jBox}${aBox}${pBox}${dBox}<div class="u-actions">${btns}</div>`;
+          ${u.status === "active" ? `<div class="u-grp-h">${t("Доступ к разделам")}</div>` : ""}<details class="u-edit"${u.status === "pending" ? " open" : ""}><summary>${u.status === "active" ? t("Изменить разделы") : t("Какие разделы открыть")}</summary>${picker(u.user_id, start, true)}</details>
+          ${grp(t("Права"), adminBox + jBox + aBox)}${grp(t("Касса и точка"), pBox + dBox)}<div class="u-actions">${btns}</div>`;
       }
       return `<div class="card u-card" data-card="${uid}">
         <div class="u-top">
@@ -2155,6 +2177,7 @@
           <div><span>${t("Заявка")}</span><b>${esc(when(u.created_at))}</b></div>
         </div>
         ${u.comment ? `<div class="u-comment">${esc(u.comment)}</div>` : ""}
+        ${u.status === "active" && !owner ? sees(u) : ""}
         ${body}
       </div>`;
     }
