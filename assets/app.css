@@ -1526,3 +1526,11 @@ a.hm-card:hover { background: var(--bg-hover); }
 .lang-mini .lang-sw button { padding: 2px 7px; font-size: 11px; border-radius: 6px; }
 .lang-top { margin: 0; flex: 0 0 auto; }
 @media (max-width: 420px) { .lang-top .lang-sw button { padding: 2px 5px; } }
+
+/* v44: type-ahead lists like in 1C: small, one line per row, right under the field */
+.cp-sug { top: calc(100% + 2px); padding: 2px; border-radius: 8px; max-height: 228px; box-shadow: var(--shadow-sm, 0 4px 14px rgba(0,0,0,.12)); }
+.cp-sug-row { display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; border-radius: 6px; }
+.cp-sug-row b { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 600; }
+.cp-sug-row span { flex: 0 0 auto; font-size: 11px; white-space: nowrap; }
+.cp-sug-row .cp-hit { display: none; }
+.cp-sug-empty { padding: 6px 8px; font-size: 12px; }

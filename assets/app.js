@@ -238,6 +238,40 @@
     $$("[data-theme-ico]").forEach((el) => { el.innerHTML = t === "dark" ? I.sun : I.moon; });
   }
 
+  /* Type-ahead like in 1C: a small list drops right under the field as you type; arrows, Enter and Esc work.
+     get(q) returns rows (or a promise of them); row(r) gives {name, sub}; pick(r) is called on a choice. */
+  function miniSug(input, get, pick, row) {
+    const wrap = input.parentElement; wrap.classList.add("cp-pick");
+    const box = document.createElement("div"); box.className = "cp-sug mini hidden"; box.setAttribute("role", "listbox");
+    wrap.appendChild(box);
+    let rows = [], at = -1, timer = null, req = 0;
+    const hide = () => { box.classList.add("hidden"); input.setAttribute("aria-expanded", "false"); at = -1; };
+    const draw = () => {
+      if (!rows.length) { hide(); return; }
+      box.innerHTML = rows.map((r, i) => { const v = row(r); return `<button type="button" class="cp-sug-row${i === at ? " on" : ""}" role="option" data-i="${i}"><b>${esc(v.name)}</b>${v.sub ? `<span class="num">${esc(v.sub)}</span>` : ""}</button>`; }).join("");
+      box.classList.remove("hidden"); input.setAttribute("aria-expanded", "true");
+      const on = box.querySelector(".on"); if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest" });
+    };
+    const load = (q, wait) => {
+      clearTimeout(timer);
+      if (!q) { rows = []; hide(); return; }
+      timer = setTimeout(async () => { const my = ++req; try { const r = await get(q); if (my !== req) return; rows = (Array.isArray(r) ? r : []).slice(0, 30); at = -1; draw(); } catch (_) { rows = []; hide(); } }, wait);
+    };
+    input.setAttribute("autocomplete", "off"); input.setAttribute("role", "combobox"); input.setAttribute("aria-expanded", "false");
+    input.addEventListener("input", () => load(input.value.trim(), 200));
+    input.addEventListener("keydown", (e) => {
+      if (box.classList.contains("hidden")) { if (e.key === "ArrowDown" && input.value.trim()) { e.preventDefault(); load(input.value.trim(), 0); } return; }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); at = (at + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length; draw(); }
+      else if (e.key === "Enter" && at >= 0) { e.preventDefault(); const r = rows[at]; hide(); pick(r); }
+      else if (e.key === "Escape") { e.stopPropagation(); hide(); }
+    });
+    input.addEventListener("blur", () => setTimeout(hide, 120));
+    box.addEventListener("mousedown", (e) => e.preventDefault());
+    box.onclick = (e) => { const b = e.target.closest("[data-i]"); if (!b) return; const r = rows[Number(b.dataset.i)]; hide(); pick(r); };
+    return { hide };
+  }
+  const cpSub = (c) => [c.code ? (String(c.code).length === 10 ? "ІПН " : "ЄДРПОУ ") + c.code : "", c.accounts && c.accounts[0] ? "··" + String(c.accounts[0].iban).slice(-4) : ""].filter(Boolean).join(" · ");
+
   /* ---------------- language ---------------- */
   const langSwitch = () => `<div class="seg lang-sw" role="group" aria-label="${t("Язык")}">${L.langs.map((x) =>
     `<button type="button" data-lang="${x.id}" class="${x.id === L.lang ? "on" : ""}" title="${esc(x.name)}" lang="${x.id}">${x.short}</button>`).join("")}</div>`;
@@ -2773,8 +2807,7 @@
         <div class="seg seg-sm" id="jKind">${[["", t("Все")], ["bank", t("Безнал")], ["cash", t("Нал")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${flt.kind === k ? "on" : ""}">${n}</button>`).join("")}</div>
         ${cos.length > 1 ? `<select class="select sel-sm" id="fCoF" aria-label="${t("Организация")}">${opt("", t("Все организации"), flt.co)}${cos.map((c) => opt(String(c.id), c.name, flt.co)).join("")}</select>` : ""}
         ${keys.length > 1 ? `<select class="select sel-sm" id="fAccF" aria-label="${t("Счёт")}">${opt("", t("Все счета и кассы"), flt.acc)}${keys.map((k) => opt(k, srcName(k), flt.acc)).join("")}</select>` : ""}
-        <input class="input in-sm" id="fCp" type="search" list="fCpList" placeholder="${t("№ или контрагент")}" value="${esc(flt.cp)}" autocomplete="off">
-        <datalist id="fCpList">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
+        <input class="input in-sm" id="fCp" type="search" placeholder="${t("№ или контрагент")}" value="${esc(flt.cp)}" autocomplete="off">
         ${dateRange("fDates", flt.from, flt.to)}
         ${pay && who.length > 1 ? `<select class="select sel-sm" id="fWho" aria-label="${t("Кто создал")}">${opt("", t("Все авторы"), flt.who)}${who.map((n) => opt(n, n, flt.who)).join("")}</select>` : ""}
         <button type="button" class="link-btn${fltOn() ? "" : " hidden"}" id="fReset">${t("Сбросить")}</button>`;
@@ -2784,6 +2817,7 @@
       on("fCoF", "co", true); on("fAccF", "acc", false); on("fWho", "who", false);
       wireRange("fDates", (k, v) => set(k, v, false));
       $("#fCp").oninput = (e) => set("cp", e.target.value, false);
+      miniSug($("#fCp"), (q) => { const l = q.toLowerCase(); return names.filter((n) => n.toLowerCase().includes(l)); }, (n) => { $("#fCp").value = n; set("cp", n, false); }, (n) => ({ name: n }));
       $("#fReset").onclick = () => { Object.keys(flt).forEach((k) => { flt[k] = ""; }); drawFilters(); drawList(); };
     }
 
@@ -3118,8 +3152,7 @@
       $f("fName").addEventListener("input", () => { $f("fNameNote").textContent = ""; cpId = null; showOpen(); loadSug($f("fName").value.trim(), 250); });
       // A click or focus opens the list: everything when the field is empty or already picked, else what matches.
       const openSug = () => { if (!sug.classList.contains("hidden")) return; loadSug($f("fNameNote").textContent ? "" : $f("fName").value.trim(), 0); };
-      $f("fName").addEventListener("focus", openSug);
-      $f("fName").addEventListener("click", openSug);
+      $f("fName").addEventListener("click", () => { if ($f("fName").value.trim() && !$f("fNameNote").textContent) openSug(); });
       $f("fNameDrop").addEventListener("mousedown", (e) => e.preventDefault());
       $f("fNameDrop").onclick = () => { if (!sug.classList.contains("hidden")) { hideSug(); return; } $f("fName").focus(); loadSug("", 0); };
       $f("fName").addEventListener("keydown", (e) => {
@@ -3558,7 +3591,7 @@
           <div class="field" id="cfHoBox"></div>
           <div class="field"><label for="cfAmt">${t("Сумма")}</label><input class="input num cf-amt" id="cfAmt" inputmode="decimal" value="${o ? esc(String(o.amount).replace(".", L.decimal)) : ""}" ${o && o.spend_request_id ? "disabled" : ""} placeholder="0${esc(L.decimal)}00"><div class="field-note cf-diff hidden" id="cfDiff"></div></div>
           <div class="field two"><div><label for="cfDate">${t("Дата")}</label><input class="input" type="date" id="cfDate" value="${esc(now.d)}"></div><div><label for="cfTime">${t("Время")}</label><input class="input" type="time" id="cfTime" value="${esc(now.tm)}"></div></div>
-          <div class="field" id="cfWhoBox"><label for="cfWho"><span id="cfWhoLbl"></span>${openBtn("cfWhoOpen")}</label><input class="input" id="cfWho" list="cfWhoList" maxlength="200" value="${o ? esc(o.counterparty || "") : ""}" placeholder="${esc(t("Имя или контрагент из справочника"))}"><datalist id="cfWhoList"></datalist></div>
+          <div class="field" id="cfWhoBox"><label for="cfWho"><span id="cfWhoLbl"></span>${openBtn("cfWhoOpen")}</label><input class="input" id="cfWho" maxlength="200" value="${o ? esc(o.counterparty || "") : ""}" placeholder="${esc(t("Имя или контрагент из справочника"))}"></div>
           ${companies.length ? `<div class="field"><label for="cfCo">${t("Предприятие")}${openBtn("cfCoOpen")}</label><select class="select input" id="cfCo"><option value="">${t("Без предприятия")}</option>${companies.map((c) => `<option value="${esc(c.id)}"${c.id === coSel ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>` : ""}
           <div class="field"><label for="cfPur">${t("Назначение")}</label><textarea class="input" id="cfPur" rows="2" maxlength="500">${o ? esc(o.purpose || "") : ""}</textarea></div>
           ${o ? `<div class="field-note">${esc(t("Внесено {at}, {who}. Это время не меняется.", { at: stamp(o.entered_at), who: o.entered_by_name || "—" }))}</div>` : ""}
@@ -3614,16 +3647,9 @@
       // Names from the directory: the one picked keeps its link to the counterparty card.
       let pickedCp = o && o.counterparty_id ? { id: o.counterparty_id, name: o.counterparty } : null, sug = [], st;
       const whoIn = $("#cfWho");
-      whoIn.oninput = () => {
-        clearTimeout(st);
-        st = setTimeout(async () => {
-          const v = whoIn.value.trim();
-          if (v.length < 2) return;
-          try { const res = await Api.rpc("spend_recipients", { q: v }); sug = Array.isArray(res) ? res.slice(0, 20) : []; $("#cfWhoList").innerHTML = sug.map((c) => `<option value="${esc(c.name)}">${c.code ? esc(c.code) : ""}</option>`).join(""); } catch (_) { sug = []; }
-          cfOpen();
-        }, 250);
-        cfOpen();
-      };
+      miniSug(whoIn, async (q) => { const res = await Api.rpc("spend_recipients", { q }); sug = Array.isArray(res) ? res.slice(0, 20) : []; return sug; },
+        (c) => { whoIn.value = c.name; pickedCp = { id: c.id, name: c.name }; cfOpen(); }, (c) => ({ name: c.name, sub: cpSub(c) }));
+      whoIn.addEventListener("input", () => { clearTimeout(st); cfOpen(); });
       // Arrows that open the card of who and which company is picked, over this form.
       const whoNow = () => { const n = whoIn.value.trim(); return sug.find((c) => c.name === n) || (pickedCp && pickedCp.name === n ? pickedCp : null); };
       const cfOpen = () => {
@@ -4202,7 +4228,7 @@
         };
         const pickP = (x) => { parentId = x.id; pq.value = x.name; hideP(); };
         pq.addEventListener("input", () => { parentId = null; at = -1; drawP(); });
-        pq.addEventListener("focus", () => { if (ps.classList.contains("hidden")) { if (parentId) { const keep = pq.value; pq.value = ""; drawP(); pq.value = keep; } else drawP(); } });
+        pq.addEventListener("focus", () => { if (ps.classList.contains("hidden") && !parentId && pq.value.trim()) drawP(); });
         pq.addEventListener("blur", () => setTimeout(() => { hideP(); if (!parentId) pq.value = ""; }, 150));
         pq.addEventListener("keydown", (e) => {
           if (ps.classList.contains("hidden") || !rowsP.length) return;
