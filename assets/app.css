@@ -1534,3 +1534,23 @@ a.hm-card:hover { background: var(--bg-hover); }
 .cp-sug-row span { flex: 0 0 auto; font-size: 11px; white-space: nowrap; }
 .cp-sug-row .cp-hit { display: none; }
 .cp-sug-empty { padding: 6px 8px; font-size: 12px; }
+
+/* v44: by notes («покупюрно») and the cash count, small */
+.bills { margin-top: 6px; font-size: 12px; }
+.bills summary { cursor: pointer; color: var(--text-3); list-style: none; display: inline-flex; gap: 6px; align-items: baseline; }
+.bills summary::before { content: "▸"; font-size: 10px; }
+.bills[open] summary::before { content: "▾"; }
+.bills-sum { color: var(--text); font-weight: 600; }
+.bills-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 4px 6px; margin-top: 6px; }
+.bills-grid label { display: flex; align-items: center; gap: 4px; margin: 0; }
+.bills-grid span { flex: 0 0 34px; text-align: right; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.bills-grid .input { height: 26px; padding: 2px 6px; font-size: 12px; min-width: 0; text-align: right; }
+.bills-grid .input.bad { border-color: var(--red, #d33); }
+.bills-coins { grid-column: span 2; }
+.cnt-book { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; padding: 6px 0 10px; color: var(--text-3); }
+.cnt-book b { color: var(--text); font-size: 15px; }
+.cnt-list { font-size: 12px; }
+.cnt-row { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; padding: 4px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+.cnt-row b { text-align: right; }
+.cnt-row i { grid-column: 1 / -1; font-style: normal; color: var(--text-3); font-size: 11px; }
+.cnt-row .neg { color: var(--red, #d33); } .cnt-row .pos { color: var(--green, #2a8); }

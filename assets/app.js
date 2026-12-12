@@ -3325,6 +3325,28 @@
     };
     const errText = (e) => { const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
     const num = (v) => { const s = String(v || "").replace(/\s/g, "").replace(",", "."); return s === "" ? null : Number(s); };
+    Object.assign(ERR, { bad_bills: t("Количество купюр — целое число."), no_bills: t("Впишите купюры или сумму.") });
+    // «Покупюрно»: how many notes of each kind; the sum counts itself. Optional: a plain sum is enough.
+    const DENOMS = ["1000", "500", "200", "100", "50", "20", "10", "5", "2", "1"];
+    const billsBlock = (id, b, open) => `<details class="bills" id="${id}"${open ? " open" : ""}><summary>${esc(t("Покупюрно"))} <span class="bills-sum num"></span></summary>
+      <div class="bills-grid">${DENOMS.map((d) => `<label><span>${d}</span><input class="input num" inputmode="numeric" data-den="${d}" value="${b && b[d] ? esc(String(b[d])) : ""}" aria-label="${esc(t("Купюр по {d}", { d }))}"></label>`).join("")}
+        <label class="bills-coins"><span>${esc(t("монеты"))}</span><input class="input num" inputmode="decimal" data-den="coins" value="${b && b.coins ? esc(String(b.coins).replace(".", L.decimal)) : ""}" aria-label="${esc(t("Монеты, сумма"))}"></label></div></details>`;
+    const billsRead = (el) => {
+      const b = {}; let sum = 0, bad = false;
+      $$("[data-den]", el).forEach((i) => {
+        const v = num(i.value); if (v === null || v === 0) return;
+        const ok = Number.isFinite(v) && v > 0 && (i.dataset.den === "coins" || Number.isInteger(v));
+        i.classList.toggle("bad", !ok); if (!ok) { bad = true; return; }
+        b[i.dataset.den] = v; sum += i.dataset.den === "coins" ? v : Number(i.dataset.den) * v;
+      });
+      $$("[data-den]", el).forEach((i) => { if (num(i.value) === null) i.classList.remove("bad"); });
+      sum = Math.round(sum * 100) / 100;
+      return { bills: b, sum, any: Object.keys(b).length > 0, bad };
+    };
+    function wireBills(el, onChange) {
+      const upd = () => { const r = billsRead(el); $(".bills-sum", el).textContent = r.any ? "= " + money(r.sum) : ""; onChange(r); };
+      el.addEventListener("input", upd); upd();
+    }
     const pArgs = () => { const p = {}; if (flt.from) p.from = flt.from; if (flt.to) p.to = flt.to; return p; };
     const perName = () => { const p = PER.find(([k]) => k === flt.period); return p ? p[1].toLowerCase() : (flt.from ? fmtD(flt.from) : "…") + " – " + (flt.to ? fmtD(flt.to) : "…"); };
 
@@ -3506,7 +3528,7 @@
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
           <div>${desk ? `<a class="back-link" href="#/cash">${I.back}${t("Все кассы")}</a>` : ""}<h1 class="page-title" id="cTitle">${t("Касса")}</h1><div class="page-sub" id="cSub"></div></div>
-          <div class="cash-acts">${c ? `<button class="btn btn-primary" id="cAddIn">${I.plus}${t("Приход")}</button><button class="btn" id="cAddOut">−&nbsp;${t("Расход")}</button><button class="btn icon-btn" id="cMove" title="${esc(t("Перемещение между кассами"))}" aria-label="${esc(t("Перемещение между кассами"))}">${I.swap}</button>` : ""}<button class="btn icon-btn" id="cDesksBtn" title="${esc(t("Кассы и точки"))}" aria-label="${esc(t("Кассы и точки"))}">${I.pen}</button></div>
+          <div class="cash-acts">${c ? `<button class="btn btn-primary" id="cAddIn">${I.plus}${t("Приход")}</button><button class="btn" id="cAddOut">−&nbsp;${t("Расход")}</button><button class="btn icon-btn" id="cMove" title="${esc(t("Перемещение между кассами"))}" aria-label="${esc(t("Перемещение между кассами"))}">${I.swap}</button>${desk ? `<button class="btn" id="cCount" title="${esc(t("Пересчитать деньги в кассе"))}">${I.cash}${t("Пересчёт")}</button>` : ""}` : ""}<button class="btn icon-btn" id="cDesksBtn" title="${esc(t("Кассы и точки"))}" aria-label="${esc(t("Кассы и точки"))}">${I.pen}</button></div>
         </div>
         <div id="cPend"></div>
         <div class="r-tot fade-in hidden" id="cTot"></div>
@@ -3515,6 +3537,7 @@
       const ai = $("#cAddIn"); if (ai) ai.onclick = () => openForm(null, "in");
       const ao = $("#cAddOut"); if (ao) ao.onclick = () => openForm(null, "out");
       const mv = $("#cMove"); if (mv) mv.onclick = () => openTransfer(null);
+      const cc = $("#cCount"); if (cc) cc.onclick = () => openCount();
       $("#cDesksBtn").onclick = () => openDesks("");
       $("#cTot").onclick = (e) => {
         const b = e.target.closest("[data-dir],[data-kind]"); if (!b) return;
@@ -3589,7 +3612,8 @@
           <div class="field"><label for="cfKind">${t("Вид операции")}</label><select class="select input" id="cfKind">${kinds.map(([k, n]) => `<option value="${k}"${k === k0 ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
           ${!o && act.length > 1 ? `<div class="field"><label for="cfDesk">${t("Касса")}</label><select class="select input" id="cfDesk">${act.map((x) => `<option value="${esc(x.id)}"${x.id === d0.id ? " selected" : ""}>${esc(x.name)} · ${esc(cur(x.currency))}</option>`).join("")}</select></div>` : `<div class="field-note">${t("Касса")}: <b>${esc(d0.name)}</b></div>`}
           <div class="field" id="cfHoBox"></div>
-          <div class="field"><label for="cfAmt">${t("Сумма")}</label><input class="input num cf-amt" id="cfAmt" inputmode="decimal" value="${o ? esc(String(o.amount).replace(".", L.decimal)) : ""}" ${o && o.spend_request_id ? "disabled" : ""} placeholder="0${esc(L.decimal)}00"><div class="field-note cf-diff hidden" id="cfDiff"></div></div>
+          <div class="field"><label for="cfAmt">${t("Сумма")}</label><input class="input num cf-amt" id="cfAmt" inputmode="decimal" value="${o ? esc(String(o.amount).replace(".", L.decimal)) : ""}" ${o && o.spend_request_id ? "disabled" : ""} placeholder="0${esc(L.decimal)}00"><div class="field-note cf-diff hidden" id="cfDiff"></div>
+            ${billsBlock("cfBills", o && o.bills, !!(o && o.bills))}<div class="field-note cf-diff bad hidden" id="cfBillsDiff"></div></div>
           <div class="field two"><div><label for="cfDate">${t("Дата")}</label><input class="input" type="date" id="cfDate" value="${esc(now.d)}"></div><div><label for="cfTime">${t("Время")}</label><input class="input" type="time" id="cfTime" value="${esc(now.tm)}"></div></div>
           <div class="field" id="cfWhoBox"><label for="cfWho"><span id="cfWhoLbl"></span>${openBtn("cfWhoOpen")}</label><input class="input" id="cfWho" maxlength="200" value="${o ? esc(o.counterparty || "") : ""}" placeholder="${esc(t("Имя или контрагент из справочника"))}"></div>
           ${companies.length ? `<div class="field"><label for="cfCo">${t("Предприятие")}${openBtn("cfCoOpen")}</label><select class="select input" id="cfCo"><option value="">${t("Без предприятия")}</option>${companies.map((c) => `<option value="${esc(c.id)}"${c.id === coSel ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>` : ""}
@@ -3660,8 +3684,20 @@
       $("#cfWhoOpen").onclick = () => { const h = whoNow(); if (h) Cps.peek(h.id); };
       if ($("#cfCo")) { $("#cfCo").addEventListener("change", cfOpen); $("#cfCoOpen").onclick = () => { if ($("#cfCo").value) Cps.peekCompany($("#cfCo").value); }; }
       cfOpen();
+      // bills: an empty amount takes their sum; a different amount shows in red
+      let billsNow = { bills: {}, sum: 0, any: false }, billsAuto = null;
+      const billsDiff = () => {
+        const box = $("#cfBillsDiff"), a = num(amtIn.value) || 0, d = Math.round((a - billsNow.sum) * 100) / 100;
+        const on = billsNow.any && d !== 0; box.classList.toggle("hidden", !on);
+        if (on) box.innerHTML = `<span>${esc(t("По купюрам {s}. Не сходится на", { s: money(billsNow.sum) }))}</span><b class="num">${d > 0 ? "+" : "−"}${money(Math.abs(d))}</b>`;
+      };
+      if (!(o && o.spend_request_id)) {
+        wireBills($("#cfBills"), (r) => { billsNow = r; if (billsAuto === null && r.any) billsAuto = !amtIn.value; if (billsAuto && r.any) { amtIn.value = String(r.sum).replace(".", L.decimal); amtIn.dispatchEvent(new Event("input")); } billsDiff(); });
+        amtIn.addEventListener("input", (e) => { if (e.isTrusted) billsAuto = !amtIn.value; billsDiff(); });
+      } else $("#cfBills").classList.add("hidden");
       $("#cForm").onsubmit = async (e) => {
         e.preventDefault();
+        if (billsNow.bad) { toast(ERR.bad_bills); return; }
         const amt = num(amtIn.value);
         if (!(amt > 0)) { toast(ERR.bad_amount); amtIn.focus(); return; }
         const dv = $("#cfDate").value, tv = $("#cfTime").value || "00:00";
@@ -3673,7 +3709,7 @@
           id: o ? o.id : null, desk_id: o ? null : deskNow(), direction: dir, kind: k, amount: amt,
           op_at: toIso(dv, tv), counterparty_id: hit ? hit.id : null, counterparty_name: hit ? null : name,
           company_id: $("#cfCo") ? $("#cfCo").value || null : (o ? o.company_id : d0.company_id) || null, purpose: $("#cfPur").value.trim(),
-          handovers: k === "retail" ? [...picked] : []
+          handovers: k === "retail" ? [...picked] : [], bills: billsNow.bills
         };
         const b = $("button[type=submit]", e.target); b.disabled = true;
         try {
@@ -3686,6 +3722,50 @@
         } catch (ex) { b.disabled = false; toast(errText(ex)); }
       };
       if (!o) setTimeout(() => { if (!(window.matchMedia && matchMedia("(pointer: coarse)").matches)) amtIn.focus(); }, 300);
+    }
+
+    // «Пересчёт кассы»: the cashier counts the money (by notes or as one sum); the desk compares it with the balance by documents.
+    async function openCount() {
+      const d0 = (data && data.desk) || desks.find((x) => x.id === desk); if (!d0) return;
+      let info = { book: null, rows: [] };
+      try { info = await Api.rpc("cash_counts_list", { p_desk: d0.id }) || info; } catch (ex) { toast(errText(ex)); return; }
+      const c = cur(d0.currency);
+      const diffTxt = (d) => `${d > 0 ? "+" : d < 0 ? "−" : ""}${money(Math.abs(d))}`;
+      const hist = (info.rows || []).map((r) => `<div class="cnt-row"><span class="num">${esc(stamp(r.at))}</span><b class="num">${money(r.counted)}</b><span class="num ${Math.abs(Number(r.diff)) > 0.004 ? "neg" : "pos"}">${Math.abs(Number(r.diff)) > 0.004 ? esc(diffTxt(Number(r.diff))) : "✓"}</span><i>${esc([r.bills ? t("по купюрам") : "", r.who || "", r.note || ""].filter(Boolean).join(" · "))}</i></div>`).join("");
+      openDrawer(`<h2 class="d-title">${esc(t("Пересчёт кассы"))} · ${esc(d0.name)}</h2>
+        <form id="kForm" class="cf" autocomplete="off">
+          <div class="cnt-book"><span>${esc(t("По документам сейчас"))}</span><b class="num">${money(info.book)} ${esc(c)}</b></div>
+          <div class="field"><label for="kAmt">${t("Сколько денег в кассе")}</label><input class="input num cf-amt" id="kAmt" inputmode="decimal" placeholder="0${esc(L.decimal)}00">
+            ${billsBlock("kBills", null, false)}<div class="field-note cf-diff hidden" id="kDiff"></div></div>
+          <div class="field"><label for="kNote">${t("Комментарий")}</label><input class="input" id="kNote" maxlength="300"></div>
+          <div class="d-actions"><button class="btn btn-primary" type="submit">${t("Записать пересчёт")}</button></div>
+        </form>
+        ${hist ? `<div class="d-section">${esc(t("Прошлые пересчёты"))}</div><div class="cnt-list">${hist}</div>` : ""}`);
+      const amt = $("#kAmt"); let br = { bills: {}, sum: 0, any: false };
+      const diff = () => {
+        const box = $("#kDiff"), a = br.any ? br.sum : num(amt.value);
+        box.classList.toggle("hidden", a === null || !Number.isFinite(a));
+        if (a === null || !Number.isFinite(a)) return;
+        const d = Math.round((a - Number(info.book)) * 100) / 100;
+        box.classList.toggle("bad", d !== 0);
+        box.innerHTML = d === 0 ? `<span>${esc(t("Сходится с документами"))}</span><b class="num">✓</b>` : `<span>${esc(d > 0 ? t("Лишние деньги") : t("Не хватает"))}</span><b class="num">${diffTxt(d)}</b>`;
+      };
+      wireBills($("#kBills"), (r) => { br = r; amt.readOnly = r.any; if (r.any) amt.value = String(r.sum).replace(".", L.decimal); diff(); });
+      amt.addEventListener("input", diff);
+      $("#kForm").onsubmit = async (e) => {
+        e.preventDefault();
+        if (br.bad) { toast(ERR.bad_bills); return; }
+        const a = num(amt.value);
+        if (!br.any && (a === null || !Number.isFinite(a) || a < 0)) { toast(ERR.no_bills); amt.focus(); return; }
+        const b = $("button[type=submit]", e.target); b.disabled = true;
+        try {
+          const r = await Api.rpc("cash_count_save", { p: { desk_id: d0.id, bills: br.any ? br.bills : null, amount: br.any ? null : a, note: $("#kNote").value.trim() } });
+          const d = Number(r && r.diff) || 0;
+          toast(Math.abs(d) < 0.005 ? t("Пересчёт записан: сходится") : t("Пересчёт записан: разница {d}", { d: diffTxt(d) + " " + c }));
+          openCount();
+        } catch (ex) { b.disabled = false; toast(errText(ex)); }
+      };
+      setTimeout(() => { if (!(window.matchMedia && matchMedia("(pointer: coarse)").matches)) amt.focus(); }, 300);
     }
 
     // «Перемещение денежных средств между кассами»: one document, РКО in one desk and ПКО in the other.
