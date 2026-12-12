@@ -1802,3 +1802,9 @@ span.rc-c { color: var(--text-3); } .rc-t { font-weight: 700; }
 .dl-bal { font-weight: 600; white-space: nowrap; }
 .dl-bal .cur { margin-left: 3px; color: var(--text-3); font-weight: 400; }
 @media (max-width: 600px) { .dl-row { grid-template-columns: 1fr auto; } .dl-tags { grid-column: 1 / -1; justify-content: flex-start; } }
+
+/* v63: «Оборотно-сальдовая ведомость» */
+.gl-n { display: flex; align-items: center; gap: 4px; } .gl-n a { color: inherit; overflow: hidden; text-overflow: ellipsis; } .gl-n a b { margin-right: 4px; }
+.gl-tg { width: 18px; flex: none; border: 0; background: none; color: var(--text-3); cursor: pointer; padding: 0; font-size: 12px; }
+.rc-i .gl-n { padding-left: 14px; }
+.gl-hd2 > .gl-span { grid-column: span 2; text-align: center; border-bottom: 1px solid var(--line); }

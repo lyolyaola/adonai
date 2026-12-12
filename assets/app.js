@@ -87,6 +87,11 @@
       let d = {}; try { d = JSON.parse((e && e.details) || "{}") || {}; } catch (_) { d = {}; }
       return d.company ? t("В бухучёте у «{c}» не хватит денег: на {at} будет минус {s} грн. Документ не проведён.", { c: d.company, at: d.at || "", s: money(d.short) }) : t("В бухучёте не хватит денег. Документ не проведён.");
     }
+    if (m.includes("gl_no_desk") || m.includes("gl_no_bank")) {
+      let d = {}; try { d = JSON.parse((e && e.details) || "{}") || {}; } catch (_) { d = {}; }
+      if (m.includes("gl_no_desk")) return t("В кассе «{d}» не хватит денег: на {at} будет минус {s} грн. Документ не проведён.", { d: d.desk || "", at: d.at || "", s: money(d.short) });
+      return t("На счёте …{a} у «{c}» в бухучёте не хватит денег: на {at} будет минус {s} грн. Учёт не изменён.", { a: d.account || "", c: d.company || "", at: d.at || "", s: money(d.short) });
+    }
     if (m.includes("need_company")) return t("Для бухучёта выберите предприятие.");
     return null;
   }
@@ -4699,7 +4704,7 @@
 
   /* ================= REPORTS: «Подотчётные лица» and «Затраты» ================= */
   const Reports = (() => {
-    const st = { tab: "acc", per: "year", from: "", to: "", company: "", desk: "" };
+    const st = { tab: "acc", per: "year", from: "", to: "", company: "", desk: "", acc: "", gco: "" };
     const PER = [["month", t("Этот месяц")], ["prev", t("Прошлый месяц")], ["year", t("Этот год")], ["pyear", t("Прошлый год")]];
     const range = (p) => {
       const td = isoToday(), y = td.slice(0, 4), m1 = td.slice(0, 7) + "-01";
@@ -4715,7 +4720,8 @@
     const dOf = (ts) => KP.format(new Date(ts));
     const MON = [t("янв"), t("фев"), t("мар"), t("апр"), t("май"), t("июн"), t("июл"), t("авг"), t("сен"), t("окт"), t("ноя"), t("дек")];
     const monName = (m) => MON[Number(m.slice(5, 7)) - 1] + " " + m.slice(2, 4);
-    let main = null, rid = 0, cost = null, acc = null;
+    let main = null, rid = 0, cost = null, acc = null, gl = null;
+    const glOpen = new Set();
 
     async function render(m) {
       main = m;
@@ -4726,22 +4732,27 @@
     }
     function drawFlt() {
       const opt = (v, l, c) => `<option value="${esc(v)}"${String(c) === String(v) ? " selected" : ""}>${esc(l)}</option>`;
-      const comps = (cost && cost.companies) || [], dks = (cost && cost.desks) || [];
-      $("#rFlt").innerHTML = `<div class="seg seg-sm" id="rTab">${[["acc", t("Подотчётные лица")], ["cost", t("Затраты")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${st.tab === k ? "on" : ""}">${esc(n)}</button>`).join("")}</div>
+      const comps = (cost && cost.companies) || [], dks = (cost && cost.desks) || [], gcomps = (gl && gl.companies) || comps;
+      $("#rFlt").innerHTML = `<div class="seg seg-sm" id="rTab">${[["acc", t("Подотчётные лица")], ["cost", t("Затраты")], ["gl", t("Оборотно-сальдовая ведомость")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${st.tab === k ? "on" : ""}">${esc(n)}</button>`).join("")}</div>
         <select class="sel-sm" id="rPer">${PER.map(([k, n]) => opt(k, n, st.per)).join("")}${opt("custom", t("Свои даты"), st.per)}</select>${dateRange("rDates", st.from, st.to)}
         ${st.tab === "cost" ? `<select class="sel-sm" id="rCo">${opt("", t("Все предприятия"), st.company)}${comps.map((c) => opt(c.id, c.name, st.company)).join("")}</select>
-          <select class="sel-sm" id="rDesk">${opt("", t("Банк и все кассы"), st.desk)}${dks.map((d) => opt(d.id, t("Касса") + " " + d.name, st.desk)).join("")}</select>` : ""}`;
+          <select class="sel-sm" id="rDesk">${opt("", t("Банк и все кассы"), st.desk)}${dks.map((d) => opt(d.id, t("Касса") + " " + d.name, st.desk)).join("")}</select>
+          <select class="sel-sm" id="rAcc">${opt("", t("Учёт: все"), st.acc)}${opt("both", t("Бух и Упр"), st.acc)}${opt("mgmt", t("Только Упр"), st.acc)}</select>` : ""}
+        ${st.tab === "gl" ? `<select class="sel-sm" id="rGco">${opt("", t("Все предприятия"), st.gco)}${gcomps.map((c) => opt(c.id, c.name, st.gco)).join("")}</select>` : ""}`;
       $("#rTab").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b || b.dataset.k === st.tab) return; st.tab = b.dataset.k; drawFlt(); reload(); };
       $("#rPer").onchange = (e) => { setPer(e.target.value); drawFlt(); reload(); };
       wireRange("rDates", (k, v) => { st[k] = v; st.per = "custom"; $("#rPer").value = "custom"; reload(); });
       if ($("#rCo")) $("#rCo").onchange = (e) => { st.company = e.target.value; reload(); };
       if ($("#rDesk")) $("#rDesk").onchange = (e) => { st.desk = e.target.value; reload(); };
+      if ($("#rAcc")) $("#rAcc").onchange = (e) => { st.acc = e.target.value; reload(); };
+      if ($("#rGco")) $("#rGco").onchange = (e) => { st.gco = e.target.value; reload(); };
     }
-    const args = () => { const p = { from: st.from, to: st.to }; if (st.tab === "cost") { if (st.company) p.company = st.company; if (st.desk) p.desk = st.desk; } return p; };
+    const args = () => { const p = { from: st.from, to: st.to }; if (st.tab === "cost") { if (st.company) p.company = st.company; if (st.desk) p.desk = st.desk; if (st.acc) p.acc = st.acc; } if (st.tab === "gl" && st.gco) p.company = st.gco; return p; };
     async function reload() {
       const my = ++rid, box = $("#rBody");
       try {
         if (st.tab === "acc") { const r = await Api.rpc("report_accountable", { p: args() }); if (my !== rid) return; acc = r; drawAcc(); }
+        else if (st.tab === "gl") { $("#rBody").innerHTML = `<div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`; const had = !!gl; const r = await Api.rpc("report_gl", { p: args() }); if (my !== rid) return; gl = r; if (!had) drawFlt(); drawGl(); }
         else { const had = !!cost; const r = await Api.rpc("report_costs", { p: args() }); if (my !== rid) return; cost = r; if (!had) drawFlt(); drawCost(); }
       } catch (e) { if (my === rid) box.innerHTML = `<div class="card empty"><p>${esc(errText(e))}</p></div>`; }
     }
@@ -4845,6 +4856,54 @@
         const r = rows[Number(a.dataset.open)];
         if (r.src === "bank") { if (canSee(state.role, "bank") && r.account) { closeDrawer(); location.hash = "#/bank/" + encodeURIComponent(r.account); } return; }
         if (canSee(state.role, "cash")) { closeDrawer(); Cash.goDoc(r.op_id, r.desk_id, r.doc); }
+      };
+    }
+    /* ---------- «Оборотно-сальдовая ведомость»: balances and turnover by account, from the postings of «Бух» documents ---------- */
+    const glName = (r) => r[L.lang] || r.ru || r.uk || "";
+    function drawGl() {
+      const box = $("#rBody"), all = (gl && gl.rows) || [];
+      const K = ["od", "oc", "td", "tc", "cd", "cc"];
+      const nz = (r) => K.some((k) => Math.abs(Number(r[k]) || 0) >= 0.005);
+      const tops = all.filter((r) => r.is_top && nz(r));
+      if (!tops.length) { box.innerHTML = `<div class="card empty"><div class="big">${I.chart}</div><h3>${t("За этот период проводок нет")}</h3><p>${esc(t("Проводки делают документы банка и кассы с учётом «Бух и Упр»."))}</p></div>`; return; }
+      const tot = {}; K.forEach((k) => { tot[k] = tops.reduce((a, r) => a + Number(r[k] || 0), 0); });
+      const cells = (r, code) => K.map((k) => { const v = Number(r[k]) || 0; return Math.abs(v) < 0.005 ? `<span class="num rc-c">—</span>` : code ? `<button type="button" class="num rc-c" data-gl="${esc(code)}">${money(v)}</button>` : `<span class="num rc-c">${money(v)}</span>`; }).join("");
+      const line = (r) => {
+        const sub = !r.is_top, open = glOpen.has(r.code);
+        return `<div class="rc-row ${sub ? "rc-i" : "rc-g"}"><span class="rc-n gl-n" title="${esc(r.code + " " + glName(r))}">${r.has_sub ? `<button type="button" class="gl-tg" data-tg="${esc(r.code)}" aria-label="${esc(open ? t("Свернуть") : t("Развернуть"))}">${open ? "▾" : "▸"}</button>` : `<span class="gl-tg"></span>`}<a href="#" data-gl="${esc(r.code)}"><b>${esc(r.code)}</b> ${esc(glName(r))}</a></span>${cells(r, r.code)}</div>`;
+      };
+      let html = "";
+      tops.forEach((r) => { html += line(r); if (glOpen.has(r.code)) all.filter((x) => !x.is_top && x.top === r.code && nz(x)).forEach((x) => { html += line(x); }); });
+      const grid = `grid-template-columns: minmax(200px, 2.4fr) repeat(6, minmax(84px, 1fr))`;
+      box.innerHTML = `<div class="card rc fade-in"><div class="rc-scroll"><div class="rc-tab" style="${grid}">
+          <div class="rc-row rc-hd gl-hd2"><span class="rc-n"></span><span class="gl-span">${t("Сальдо на начало")}</span><span class="gl-span">${t("Обороты за период")}</span><span class="gl-span">${t("Сальдо на конец")}</span></div>
+          <div class="rc-row rc-hd"><span class="rc-n">${t("Счёт")}</span>${K.map((k, i) => `<span class="num">${i % 2 ? t("Кт") : t("Дт")}</span>`).join("")}</div>
+          ${html}
+          <div class="rc-row rc-tot"><span class="rc-n">${t("Итого")}</span>${cells(tot)}</div>
+        </div></div>
+        <p class="muted rc-note">${esc(t("Только документы с учётом «Бух и Упр». Нажмите на счёт или сумму, чтобы увидеть документы."))}</p></div>`;
+      box.onclick = (e) => {
+        const tg = e.target.closest("[data-tg]"); if (tg) { const c = tg.dataset.tg; glOpen.has(c) ? glOpen.delete(c) : glOpen.add(c); drawGl(); return; }
+        const g = e.target.closest("[data-gl]"); if (g) { e.preventDefault(); openGl(g.dataset.gl); }
+      };
+    }
+    async function openGl(code) {
+      const r = ((gl && gl.rows) || []).find((x) => x.code === code) || { code };
+      openDrawer(`<h2 class="d-title">${esc(code)} ${esc(glName(r))}</h2><div class="d-sub">${esc(fmtD(st.from))} – ${esc(fmtD(st.to))}</div><div id="glDocs"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`);
+      let rows;
+      try { rows = await Api.rpc("report_gl_docs", { p: { from: st.from, to: st.to, company: st.gco || null, code } }); } catch (e) { $("#glDocs").innerHTML = `<p class="muted">${esc(errText(e))}</p>`; return; }
+      rows = Array.isArray(rows) ? rows : [];
+      const mine = (c) => c === code || (code.length === 2 && String(c).startsWith(code));
+      let dt = 0, ct = 0; rows.forEach((x) => { if (mine(x.dt)) dt += Number(x.amount); if (mine(x.ct)) ct += Number(x.amount); });
+      $("#glDocs").innerHTML = `<div class="rc-dsum"><span>${rows.length} ${esc(pl("проводка|проводки|проводок", rows.length))}${rows.length >= 500 ? " " + esc(t("(показаны первые 500)")) : ""}</span><span class="num">${t("Дт")} ${money(dt)} · ${t("Кт")} ${money(ct)}</span></div>
+        ${rows.map((x, n) => `<div class="rc-doc"><span class="num">${esc(fmtD(x.d))}</span>
+          <span class="rc-dw"><a href="#" data-go="${n}"><b>${esc(x.src === "bank" ? t("Банк") + (x.no ? " " + x.no : "") : docNo(mine(x.dt) && x.dt === "301" || String(x.dt).startsWith("30") ? "cash_in" : "cash_out", x.no))}</b></a><i>${esc([x.who, x.company].filter(Boolean).join(" · "))}</i>${x.purpose ? `<i class="rc-pur">${esc(x.purpose)}</i>` : ""}<i>${t("Дт")} ${esc(x.dt)} ${t("Кт")} ${esc(x.ct)}</i></span>
+          <b class="num">${money(x.amount)}</b></div>`).join("")}`;
+      $("#glDocs").onclick = (e) => {
+        const a = e.target.closest("[data-go]"); if (!a) return; e.preventDefault();
+        const x = rows[Number(a.dataset.go)];
+        if (x.src === "bank") { if (canSee(state.role, "bank") && x.account) { closeDrawer(); location.hash = "#/bank/" + encodeURIComponent(x.account); } return; }
+        if (canSee(state.role, "cash")) { closeDrawer(); Cash.goDoc(Number(x.id), x.desk_id, x.no); }
       };
     }
     return { render };
