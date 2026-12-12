@@ -195,6 +195,7 @@
     clock: ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
     wallet: ic('<path d="M3 7a2 2 0 0 1 2-2h13v4"/><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M16 13.5h2"/>'),
     back: ic('<path d="M15 18l-6-6 6-6"/>'),
+    dots: ic('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'),
     open: ic('<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
     chevron: ic('<path d="M9 18l6-6-6-6"/>'),
     clipboard: ic('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M9 10h6M9 14h6M9 18h3"/>'),
@@ -1205,6 +1206,62 @@
   function closeDrawer() { drawerStack.length = 0; drawerBack(); const d = $("#drawer"); if (!d) return; d.classList.remove("show"); d.setAttribute("aria-hidden", "true"); if (!$("#sidebar").classList.contains("open")) $("#scrim").classList.remove("show"); }
   // A small arrow next to a field's label that opens the card of what is picked in it.
   const openBtn = (id) => `<button type="button" class="fld-open hidden" id="${id}" title="${esc(t("Открыть карточку"))}" aria-label="${esc(t("Открыть карточку"))}">${I.open}</button>`;
+  // «…» inside a field: the whole directory to choose from, as in 1C.
+  const refBtn = (id) => `<button type="button" class="fld-ref" id="${id}" tabindex="-1" title="${esc(t("Выбрать из справочника"))}" aria-label="${esc(t("Выбрать из справочника"))}">${I.dots}</button>`;
+
+  /* Справочник из поля, как в 1С (Оля, Dec 12): «…» в поле открывает весь справочник с поиском, выбранная строка
+     возвращается в поле; стрелка у названия поля открывает карточку выбранного. combo.js зовёт это через window.AdRef
+     для <select data-ref="…">. */
+  const refNorm = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[іїи]/g, "и").replace(/[єе]/g, "е").replace(/ґ/g, "г").replace(/['’`ʼ]/g, "").replace(/\s+/g, " ").trim();
+  const REF = {
+    cp: { title: () => t("Контрагенты"), open: (id) => Cps.peek(id), rows: async () => (await Cps.list()).map((c) => {
+      const accounts = (c.accounts || []).map((a) => typeof a === "string" ? { iban: a } : a);
+      const x = { ...c, accounts };
+      return { id: c.id, name: c.name, sub: [Cps.kindName(c.kind), cpSub(x)].filter(Boolean).join(" · "), key: [c.name, c.code, ...accounts.map((a) => a.iban)].join(" "), raw: x };
+    }) },
+    co: { title: () => t("Организации"), open: (id) => Cps.peekCompany(id) },
+    desk: { title: () => t("Кассы"), open: (id) => Cash.peekDesk(id) },
+    acc: { title: () => t("Счета") },
+    item: { title: () => t("Статьи") }
+  };
+  // rows: array or async function giving {id, name, sub?, key?, raw?}; onPick(row) gets the chosen one.
+  async function refPick(type, rows, cur, onPick) {
+    const R = REF[type]; if (!R) return;
+    const inDrawer = $("#drawer").classList.contains("show");
+    const html = `<h2 class="d-title">${esc(R.title())}</h2><div class="ref-pk"><input class="input" id="refQ" type="search" autocomplete="off" spellcheck="false" placeholder="${esc(t("Поиск по названию или коду"))}"><div class="ref-list" id="refList"><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
+    if (inDrawer) pushDrawer(html); else openDrawer(html);
+    const box = $("#refList"), q = $("#refQ");
+    let all = [];
+    try { all = await (typeof rows === "function" ? rows() : rows); } catch (ex) { if (box.isConnected) box.innerHTML = `<div class="muted">${esc(errText(ex))}</div>`; return; }
+    if (!box.isConnected) return;
+    all = (all || []).filter((r) => r && r.id !== "" && r.id != null);
+    all.forEach((r) => { r._k = refNorm((r.name || "") + " " + (r.key || r.sub || "")); });
+    const MAX = 150;
+    let shown = [];
+    const draw = () => {
+      const w = refNorm(q.value).split(" ").filter(Boolean);
+      const hit = w.length ? all.filter((r) => w.every((x) => r._k.includes(x))) : all;
+      shown = hit.slice(0, MAX);
+      box.innerHTML = shown.length ? shown.map((r, i) => `<div class="ref-row${String(r.id) === String(cur) ? " is-cur" : ""}"><button type="button" class="ref-pick" data-i="${i}"><b>${esc(r.name || "—")}</b>${r.sub ? `<span class="num">${esc(r.sub)}</span>` : ""}</button>${R.open ? `<button type="button" class="fld-open" data-o="${i}" title="${esc(t("Открыть карточку"))}" aria-label="${esc(t("Открыть карточку"))}">${I.open}</button>` : ""}</div>`).join("")
+        + (hit.length > MAX ? `<div class="ref-more muted">${esc(t("Ещё {n}. Уточните поиск.", { n: hit.length - MAX }))}</div>` : "")
+        : `<div class="ref-more muted">${esc(t("Ничего не найдено"))}</div>`;
+    };
+    const choose = (r) => { if (!r) return; if (inDrawer) popDrawer(); else closeDrawer(); onPick(r); };
+    box.onclick = (e) => {
+      const o = e.target.closest("[data-o]"); if (o) { const r = shown[Number(o.dataset.o)]; if (r) R.open(r.id); return; }
+      const b = e.target.closest("[data-i]"); if (b) choose(shown[Number(b.dataset.i)]);
+    };
+    q.addEventListener("input", draw);
+    q.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); choose(shown[0]); } });
+    draw();
+    const on = box.querySelector(".is-cur"); if (on && on.scrollIntoView) on.scrollIntoView({ block: "center" });
+    if (window.matchMedia && matchMedia("(pointer: fine)").matches) q.focus();
+  }
+  window.AdRef = {
+    has: (type) => !!REF[type], canOpen: (type) => !!(REF[type] && REF[type].open), open: (type, id) => REF[type].open(id),
+    pick: refPick, openIcon: () => I.open, dotsIcon: () => I.dots,
+    tr: (s) => t(s)
+  };
 
   /* ---------------- profile: change password ---------------- */
   function openProfile() {
@@ -3517,18 +3574,18 @@
           <div class="form-error hidden" id="fErr"></div>
           <div class="field"><div class="seg seg-wide" id="fKind" role="radiogroup" aria-label="${esc(t("Как платим"))}"><button type="button" data-k="bank" class="${kind0 === "bank" ? "on" : ""}">${I.bank}${t("Безнал")}</button><button type="button" data-k="cash" class="${kind0 === "cash" ? "on" : ""}">${I.cash}${t("Нал")}</button></div></div>
           <div class="field two" data-for="bank">
-            <div><label for="fCo">${t("Организация")}${openBtn("fCoOpen")}</label>${cos.length ? `<select class="select input" id="fCo">${coOpts}</select>` : `<div class="hint">${t("Нет счетов с деньгами.")}</div>`}</div>
-            <div><label for="fAcc">${t("Счёт")}</label><select class="select input" id="fAcc"></select></div></div>
-          <div class="field" data-for="cash"><label for="fDesk">${t("Касса")}${pay ? `<button type="button" class="link-btn lbl-link" id="fDesks">${deskOpts ? t("Изменить") : t("Добавить кассу")}</button>` : ""}</label>${deskOpts ? `<select class="select input" id="fDesk">${deskOpts}</select>` : `<div class="hint">${t("Касс пока нет.")} ${pay ? "" : t("Попросите бухгалтера добавить кассу.")}</div>`}</div>
+            <div><label for="fCo">${t("Организация")}${openBtn("fCoOpen")}</label>${cos.length ? `<select class="select input" id="fCo" data-ref="co">${coOpts}</select>` : `<div class="hint">${t("Нет счетов с деньгами.")}</div>`}</div>
+            <div><label for="fAcc">${t("Счёт")}</label><select class="select input" id="fAcc" data-ref="acc"></select></div></div>
+          <div class="field" data-for="cash"><label for="fDesk">${t("Касса")}${pay ? `<button type="button" class="link-btn lbl-link" id="fDesks">${deskOpts ? t("Изменить") : t("Добавить кассу")}</button>` : ""}</label>${deskOpts ? `<select class="select input" id="fDesk" data-ref="desk">${deskOpts}</select>` : `<div class="hint">${t("Касс пока нет.")} ${pay ? "" : t("Попросите бухгалтера добавить кассу.")}</div>`}</div>
           <div class="field"><label for="fName"><span id="fNameLbl">${t("Контрагент")}</span>${openBtn("fNameOpen")}</label><div class="cp-pick cp-drop"><input class="input" id="fName" maxlength="140" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fSug" placeholder="${esc(t("Выберите из списка или начните писать"))}" value="${r ? esc(r.recipient_name) : pre ? esc(pre.name) : ""}">
-            <button type="button" class="cp-drop-btn" id="fNameDrop" tabindex="-1" aria-label="${esc(t("Показать всех контрагентов"))}">${I.chevron}</button>
+            ${refBtn("fNameDrop")}
             <div class="cp-sug hidden" id="fSug" role="listbox"></div></div><div class="field-note" id="fNameNote"></div></div>
           <div class="field" data-req="bank"><label for="fCode">${t("Код ЄДРПОУ / ІПН получателя")}<span class="opt" data-opt>${t("необязательно")}</span></label><input class="input num" id="fCode" inputmode="numeric" maxlength="10" autocomplete="off" value="${r && r.recipient_code ? esc(r.recipient_code) : pre && pre.code ? esc(pre.code) : ""}"></div>
           <div class="field" data-req="bank"><label for="fIban">${t("IBAN получателя")}<span class="opt" data-opt>${t("необязательно")}</span></label><input class="input num" id="fIban" autocomplete="off" spellcheck="false" placeholder="UA00 0000 0000 0000 0000 0000 0000 0" value="${r && r.recipient_iban ? esc(String(r.recipient_iban).replace(/(.{4})/g, "$1 ").trim()) : pre && pre.ibans && pre.ibans[0] ? esc(String(pre.ibans[0]).replace(/(.{4})/g, "$1 ").trim()) : ""}"><div class="field-note" id="fIbanNote"></div><div class="iban-chips" id="fIbanChips"></div></div>
           <div class="field"><label for="fAmount">${t("Сумма")}</label>
             <div class="amount-wrap"><input class="input num" id="fAmount" inputmode="decimal" autocomplete="off" placeholder="0${esc(L.decimal)}00" value="${r ? esc(String(r.amount).replace(".", L.decimal)) : ""}"><span class="amount-cur" id="fCur">₴</span></div>
             <div class="field-note" id="fFree"></div></div>
-          <div class="field"><label for="fItem">${t("Статья расходов")}</label><select class="select input" id="fItem">${itemOpts}</select></div>
+          <div class="field"><label for="fItem">${t("Статья расходов")}</label><select class="select input" id="fItem" data-ref="item">${itemOpts}</select></div>
           <div class="field"><label for="fPurpose">${t("Назначение платежа")}</label><textarea class="input textarea" id="fPurpose" maxlength="420" rows="3" placeholder="${esc(t("Например: Оплата за товар згідно рахунку № 125 від 10.12.2026, у т.ч. ПДВ"))}">${r ? esc(r.purpose) : ""}</textarea>
             <div class="field-note"><span id="fPurposeNote">${t("Так его увидят банк и получатель.")}</span><span class="cnt" id="fPurposeCnt"></span></div></div>
           <div class="field two">
@@ -3638,9 +3695,10 @@
       $f("fName").addEventListener("input", () => { $f("fNameNote").textContent = ""; cpId = null; showOpen(); loadSug($f("fName").value.trim(), 250); });
       // A click or focus opens the list: everything when the field is empty or already picked, else what matches.
       const openSug = () => { if (!sug.classList.contains("hidden")) return; loadSug($f("fNameNote").textContent ? "" : $f("fName").value.trim(), 0); };
-      $f("fName").addEventListener("click", () => { if ($f("fName").value.trim() && !$f("fNameNote").textContent) openSug(); });
+      $f("fName").addEventListener("click", () => openSug());
+      $f("fName").addEventListener("focus", () => openSug());
       $f("fNameDrop").addEventListener("mousedown", (e) => e.preventDefault());
-      $f("fNameDrop").onclick = () => { if (!sug.classList.contains("hidden")) { hideSug(); return; } $f("fName").focus(); loadSug("", 0); };
+      $f("fNameDrop").onclick = () => { hideSug(); refPick("cp", REF.cp.rows, cpId, (row) => pick(row.raw)); };
       $f("fName").addEventListener("keydown", (e) => {
         if (sug.classList.contains("hidden")) return;
         if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sugAt = (sugAt + (e.key === "ArrowDown" ? 1 : -1) + sugRows.length) % sugRows.length; drawSug(); }
@@ -3738,7 +3796,7 @@
       const coOpts = (sel) => `<option value="">${t("Без организации")}</option>` + (src ? src.companies : []).map((c) => `<option value="${esc(c.id)}" ${sel === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("");
       const form = (d) => `<form class="card desk" data-desk-form="${d ? esc(d.id) : "new"}">
           <div class="field"><label>${t("Название кассы")}</label><input class="input" name="dname" maxlength="80" value="${d ? esc(d.name) : ""}" placeholder="${esc(t("Например: Касса магазина на Центральной"))}"></div>
-          <div class="field two"><div><label>${t("Организация")}</label><select class="select input" name="company">${coOpts(d && d.company_id)}</select></div>
+          <div class="field two"><div><label>${t("Организация")}</label><select class="select input" name="company" data-ref="co">${coOpts(d && d.company_id)}</select></div>
             <div><label>${t("Валюта")}</label><select class="select input" name="currency" ${d && (Number(d.pending_n) || Number(d.approved_n)) ? "disabled" : ""}>${["UAH", "USD", "EUR"].map((c) => `<option ${(d ? d.currency : "UAH") === c ? "selected" : ""}>${c}</option>`).join("")}</select></div></div>
           ${d ? `<div class="field-note">${esc(t("Сейчас в кассе: {sum}", { sum: money(d.balance) + " " + cur(d.currency) }))}</div>`
             : `<div class="field"><label>${t("Сколько денег в кассе сейчас")}</label><input class="input num" name="balance" inputmode="decimal" placeholder="0${esc(L.decimal)}00"></div>`}
@@ -4440,17 +4498,17 @@
       openDrawer(`<h2 class="d-title">${o ? esc(noOf(o)) + " · " + (inc ? t("ПКО") : t("РКО")) : inc ? t("Приходный кассовый ордер") : t("Расходный кассовый ордер")}</h2>
         <form id="cForm" class="cf" autocomplete="off">
           <div class="field"><label for="cfKind">${t("Вид операции")}</label><select class="select input" id="cfKind">${kinds.map(([k, n]) => `<option value="${k}"${k === k0 ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
-          ${!o && act.length > 1 ? `<div class="field"><label for="cfDesk">${t("Касса")}</label><select class="select input" id="cfDesk">${act.map((x) => `<option value="${esc(x.id)}"${x.id === d0.id ? " selected" : ""}>${esc(x.name)} · ${esc(cur(x.currency))}</option>`).join("")}</select></div>` : `<div class="field-note">${t("Касса")}: <b>${esc(d0.name)}</b></div>`}
-          ${inc ? "" : `<div class="field hidden" id="cfToBox"><label for="cfTo">${t("В кассу")}</label><select class="select input" id="cfTo"></select><div class="field-note">${esc(t("В той кассе приход появится сам. В оборот не входит."))}</div></div>`}
-          <div class="field hidden" id="cfAccBox"><label for="cfAcc">${t("Счёт")}<a class="lbl-link hidden" id="cfAccOpen">${esc(t("открыть"))}</a></label><select class="select input" id="cfAcc"></select><div class="field-note" id="cfAccNote"></div></div>
+          ${!o && act.length > 1 ? `<div class="field"><label for="cfDesk">${t("Касса")}</label><select class="select input" id="cfDesk" data-ref="desk">${act.map((x) => `<option value="${esc(x.id)}"${x.id === d0.id ? " selected" : ""}>${esc(x.name)} · ${esc(cur(x.currency))}</option>`).join("")}</select></div>` : `<div class="field-note">${t("Касса")}: <b>${esc(d0.name)}</b></div>`}
+          ${inc ? "" : `<div class="field hidden" id="cfToBox"><label for="cfTo">${t("В кассу")}</label><select class="select input" id="cfTo" data-ref="desk"></select><div class="field-note">${esc(t("В той кассе приход появится сам. В оборот не входит."))}</div></div>`}
+          <div class="field hidden" id="cfAccBox"><label for="cfAcc">${t("Счёт")}<a class="lbl-link hidden" id="cfAccOpen">${esc(t("открыть"))}</a></label><select class="select input" id="cfAcc" data-ref="acc"></select><div class="field-note" id="cfAccNote"></div></div>
           <div class="field" id="cfHoBox"></div>
           <div class="field"><label for="cfAmt">${t("Сумма")}</label><input class="input num cf-amt" id="cfAmt" inputmode="decimal" value="${o ? esc(String(o.amount).replace(".", L.decimal)) : ""}" ${o && o.spend_request_id ? "disabled" : ""} placeholder="0${esc(L.decimal)}00"><div class="field-note cf-diff hidden" id="cfDiff"></div>
             ${billsBlock("cfBills", o && o.bills, !!(o && o.bills))}<div class="field-note cf-diff bad hidden" id="cfBillsDiff"></div></div>
-          <div class="field hidden" id="cfItemBox"><label for="cfItem">${t("Статья затрат")}</label><select class="select input" id="cfItem"></select></div>
+          <div class="field hidden" id="cfItemBox"><label for="cfItem">${t("Статья затрат")}</label><select class="select input" id="cfItem" data-ref="item"></select></div>
           <div class="field hidden" id="cfAdvBox"><label class="check-row adv-on"><input type="checkbox" id="cfAdvOn"${o && o.advance && o.advance.length ? " checked" : ""}> <span>${esc(t("Отчитался сразу"))}</span></label><div id="cfAdv" class="hidden"></div></div>
           <div class="field two"><div><label for="cfDate">${t("Дата")}</label><input class="input" type="date" id="cfDate" value="${esc(now.d)}"></div><div><label for="cfTime">${t("Время")}</label><input class="input" type="time" id="cfTime" value="${esc(now.tm)}"></div></div>
-          <div class="field" id="cfWhoBox"><label for="cfWho"><span id="cfWhoLbl"></span>${openBtn("cfWhoOpen")}</label><input class="input" id="cfWho" maxlength="200" value="${o ? esc(o.counterparty || "") : ""}" placeholder="${esc(t("Имя или контрагент из справочника"))}"></div>
-          ${companies.length ? `<div class="field"><label for="cfCo">${t("Организация")}${openBtn("cfCoOpen")}</label><select class="select input" id="cfCo"><option value="">${t("Без организации")}</option>${companies.map((c) => `<option value="${esc(c.id)}"${c.id === coSel ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>` : ""}
+          <div class="field" id="cfWhoBox"><label for="cfWho"><span id="cfWhoLbl"></span>${openBtn("cfWhoOpen")}</label><div class="cp-pick cp-drop"><input class="input" id="cfWho" maxlength="200" value="${o ? esc(o.counterparty || "") : ""}" placeholder="${esc(t("Имя или контрагент из справочника"))}">${refBtn("cfWhoRef")}</div></div>
+          ${companies.length ? `<div class="field"><label for="cfCo">${t("Организация")}${openBtn("cfCoOpen")}</label><select class="select input" id="cfCo" data-ref="co"><option value="">${t("Без организации")}</option>${companies.map((c) => `<option value="${esc(c.id)}"${c.id === coSel ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>` : ""}
           <div class="field" id="cfAccSegBox"><label>${t("Учёт")}</label><div class="seg seg-sm" id="cfAccSeg">${["both", "mgmt"].map((k) => `<button type="button" data-k="${k}" class="${(o ? o.acc || "mgmt" : "mgmt") === k ? "on" : ""}">${esc(ACC_N[k]())}</button>`).join("")}</div><div class="field-note" id="cfAccSegNote"></div></div>
           <div class="field"><label for="cfPur">${t("Назначение")}</label><textarea class="input" id="cfPur" rows="2" maxlength="500">${o ? esc(o.purpose || "") : ""}</textarea></div>
           ${o ? `<div class="field-note">${esc(t("Внесено {at}, {who}. Это время не меняется.", { at: stamp(o.entered_at), who: o.entered_by_name || "—" }))}</div>` : ""}
@@ -4580,6 +4638,14 @@
         const co = $("#cfCo"), b = $("#cfCoOpen"); if (b) b.classList.toggle("hidden", !(co && co.value));
       };
       whoIn.addEventListener("change", cfOpen);
+      $("#cfWhoRef").addEventListener("mousedown", (e) => e.preventDefault());
+      $("#cfWhoRef").onclick = async () => {
+        const persons = PERSON_KINDS.includes(kindNow());
+        refPick("cp", async () => (await REF.cp.rows()).filter((r) => !persons || r.raw.kind === "person"), pickedCp && pickedCp.id, (row) => {
+          const c = row.raw; whoIn.value = c.name; pickedCp = { id: c.id, name: c.name }; sug.push(c); cfOpen();
+          whoIn.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+      };
       $("#cfWhoOpen").onclick = () => { const h = whoNow(); if (h) Cps.peek(h.id); };
       if ($("#cfCo")) { $("#cfCo").addEventListener("change", cfOpen); $("#cfCo").addEventListener("change", drawAcc); $("#cfCoOpen").onclick = () => { if ($("#cfCo").value) Cps.peekCompany($("#cfCo").value); }; }
       $("#cfAcc").onchange = drawAcc;
@@ -4740,12 +4806,27 @@
     // one desk's card (null: a new desk)
     let deskOne = null;
     function openDeskCard(id) {
-      deskOne = id;
+      deskOne = id; deskPush = false;
       const d = id ? desks.find((x) => x.id === id) : null;
       if (id && !d) return;
       openDrawer(`<h2 class="d-title">${d ? esc(d.name) : t("Новая касса")}</h2><div id="dPage"></div>`);
       drawDesks(id ? "" : "new");
     }
+    // The desk's card over a form (from the arrow next to a «Касса» field); Back returns to the form.
+    let deskPush = false;
+    async function peekDesk(id) {
+      try {
+        if (!allDesks.length) await loadDesks();
+        if (!companies.length) { const r = await Api.rpc("cash_journal", { p: { from: isoToday(), to: isoToday() } }); companies = (r && r.companies) || []; }
+      } catch (ex) { toast(errText(ex)); return; }
+      const d = desks.find((x) => x.id === id); if (!d) { toast(t("Карточка недоступна")); return; }
+      deskOne = id;
+      const html = `<h2 class="d-title">${esc(d.name)}</h2><div id="dPage"></div>`;
+      deskPush = $("#drawer").classList.contains("show");
+      if (deskPush) pushDrawer(html); else openDrawer(html);
+      drawDesks("");
+    }
+    const deskDone = () => { if (deskPush) { deskPush = false; closeTop(); } else closeDrawer(); };
     function drawDesks(focus) {
       const page = $("#dPage"); if (!page) return;
       const coOpts = (sel) => `<option value="">${t("Без организации")}</option>` + companies.map((c) => `<option value="${esc(c.id)}"${sel === c.id ? " selected" : ""}>${esc(c.name)}</option>`).join("");
@@ -4754,7 +4835,7 @@
           <div class="field"><label>${t("Название кассы")}</label><input class="input" name="dname" maxlength="80" value="${d ? esc(d.name) : ""}" placeholder="${esc(t("Например: Кременчук"))}"></div>
           <div class="field"><label>${t("Вид кассы")}</label><select class="select input" name="dkind"><option value="main">${t("Касса")}</option><option value="collector"${d && d.kind === "collector" ? " selected" : ""}>${t("Касса инкассатора")}</option></select></div>
           <div class="field"><label>${t("Ответственные")}</label><div class="resp" data-resp="${d ? esc(d.id) : "new"}">${((d && d.people) || []).map(respChip).join("")}<span class="resp-add"><input class="input input-sm" data-resp-q placeholder="${esc(t("Физлицо: имя или ІПН"))}"></span></div></div>
-          <div class="field two"><div><label>${t("Организация")}</label><select class="select input" name="company">${coOpts(d && d.company_id)}</select></div>
+          <div class="field two"><div><label>${t("Организация")}</label><select class="select input" name="company" data-ref="co">${coOpts(d && d.company_id)}</select></div>
             <div><label>${t("Валюта")}</label><select class="select input" name="currency" ${d && Number(d.ops) ? "disabled" : ""}>${["UAH", "USD", "EUR"].map((c) => `<option ${(d ? d.currency : "UAH") === c ? "selected" : ""}>${c}</option>`).join("")}</select></div></div>
           ${d && Number(d.ops) ? `<div class="field-note">${esc(t("Остаток на начало журнала: {sum}. Сейчас в кассе: {now}.", { sum: money(d.opening) + " " + cur(d.currency), now: money(d.balance) + " " + cur(d.currency) }))}</div>`
             : `<div class="field"><label>${t("Сколько денег в кассе сейчас")}</label><input class="input num" name="balance" inputmode="decimal" value="${d ? esc(String(Number(d.opening).toFixed(2)).replace(".", L.decimal)) : ""}" placeholder="0${esc(L.decimal)}00"><div class="field-note">${t("Это остаток на начало журнала.")}</div></div>`}
@@ -4764,7 +4845,7 @@
           ${ok ? `<button class="btn btn-primary" type="submit">${d ? t("Сохранить") : t("Добавить кассу")}</button>` : ""}
         </form>`;
       const one = deskOne ? desks.find((x) => x.id === deskOne) : null;
-      if (deskOne && !one) { closeDrawer(); return; }
+      if (deskOne && !one) { deskDone(); return; }
       page.innerHTML = `<div class="fade-in">${one || ok ? form(one) : ""}</div>`;
       $$("[data-resp]").forEach(wireResp);
       $$("[data-rule-x]").forEach((b) => b.onclick = async (e) => {
@@ -4784,7 +4865,7 @@
           await Api.rpc("cash_desk_save", { p: { id, name: el("dname").value, company_id: el("company").value || null, kind: el("dkind").value,
             people: $$("[data-rp]", f).map((c) => Number(c.dataset.rp)),
             currency: el("currency").value, balance: bal === null ? (id ? null : 0) : bal, active: el("active") ? el("active").checked : true, is_main: el("is_main").checked } });
-          toast(t("Касса сохранена")); try { await loadDesks(); } catch (_) { /* keep the old list */ } closeDrawer(); drawDeskList();
+          toast(t("Касса сохранена")); try { await loadDesks(); } catch (_) { /* keep the old list */ } deskDone(); drawDeskList();
         } catch (ex) { b.disabled = false; toast(errText(ex)); }
       });
       if (focus === "new") setTimeout(() => { const n = $('[data-desk-form="new"] input[name=dname]'); if (n) n.focus(); }, 350);
@@ -4936,7 +5017,7 @@
       printDocs(pages || `<p>${esc(t("За этот период документов нет"))}</p>`, t("Кассовая книга"));
     }
 
-    return { render, renderDesks, renderBook, goDoc };
+    return { render, renderDesks, renderBook, goDoc, peekDesk };
   })();
 
   /* ================= HANDOVER («Сдача выручки»): the seller enters what went to the collector ================= */
@@ -5629,8 +5710,8 @@
       const coName = pt.company || t("Без организации");
       box.innerHTML = `<div class="d-section">${t("Точка")}</div>
         ${can ? `<form class="cp-pt" id="cpPtForm" novalidate>
-          <div class="field two"><div><label for="cpPtDesk">${t("Куда везут выручку")}</label><select class="select input" id="cpPtDesk"><option value="">${esc(t("Не выбрана"))}</option>${desks.map((d) => `<option value="${esc(d.id)}"${d.id === pt.desk_id ? " selected" : ""}>${esc(d.name)}</option>`).join("")}</select></div>
-            <div><label for="cpPtCo">${t("Организация")}</label><select class="select input" id="cpPtCo"><option value="">${esc(t("Без организации"))}</option>${state.companies.map((x) => `<option value="${esc(x.id)}"${x.id === pt.company_id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div></div>
+          <div class="field two"><div><label for="cpPtDesk">${t("Куда везут выручку")}</label><select class="select input" id="cpPtDesk" data-ref="desk"><option value="">${esc(t("Не выбрана"))}</option>${desks.map((d) => `<option value="${esc(d.id)}"${d.id === pt.desk_id ? " selected" : ""}>${esc(d.name)}</option>`).join("")}</select></div>
+            <div><label for="cpPtCo">${t("Организация")}</label><select class="select input" id="cpPtCo" data-ref="co"><option value="">${esc(t("Без организации"))}</option>${state.companies.map((x) => `<option value="${esc(x.id)}"${x.id === pt.company_id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div></div>
           <label class="check-row"><input type="checkbox" id="cpPtAct"${pt.active ? " checked" : ""}> ${t("Точка работает")}</label>
         </form>`
         : `<dl class="kv"><dt>${esc(t("Куда везут выручку"))}</dt><dd><span>${esc(deskName)}</span></dd></dl><dl class="kv"><dt>${esc(t("Организация"))}</dt><dd><span>${esc(coName)}</span></dd></dl>${pt.active ? "" : `<div class="hint">${esc(t("Точка не работает"))}</div>`}`}
@@ -5866,7 +5947,9 @@
       const c = all.find((x) => x.kind === "own" && String(x.company_id) === String(companyId));
       if (c) openCard(c.id, "push"); else toast(t("Карточка недоступна"));
     }
-    return { render, peek, peekCompany, get loaded() { return loaded; } };
+    const list = async () => { if (!loaded) await load(); return all; };
+    const kindName = (k) => (KINDS[k] || [])[1] || "";
+    return { render, peek, peekCompany, list, kindName, get loaded() { return loaded; } };
   })();
 
   boot();

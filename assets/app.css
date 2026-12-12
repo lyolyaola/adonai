@@ -1852,3 +1852,22 @@ span.rc-c { color: var(--text-3); } .rc-t { font-weight: 700; }
 .combo-list .cp-sug-row.is-cur b { color: var(--accent); }
 .combo-list .cp-sug-row b { white-space: normal; }
 @media (pointer: coarse) { .combo-in { font-size: 16px; } }
+
+/* «…» в поле: выбрать из справочника, как в 1С (Dec 12) */
+.fld-ref { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--accent-text); cursor: pointer; }
+.fld-ref:hover { background: var(--bg-hover); }
+.fld-ref .i { width: 18px; height: 18px; }
+.combo.is-dis .fld-ref { color: var(--text-3); cursor: default; }
+.combo-in.combo-ref { padding-right: 38px; }
+.ref-pk { display: flex; flex-direction: column; gap: 8px; }
+.ref-pk > .input { position: sticky; top: 0; z-index: 1; }
+.ref-list { display: flex; flex-direction: column; }
+.ref-row { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); }
+.ref-row .ref-pick { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 9px 4px; border: 0; background: transparent; text-align: left; cursor: pointer; color: var(--text); font: inherit; }
+.ref-row .ref-pick:hover { background: var(--bg-hover); }
+.ref-row .ref-pick b { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ref-row .ref-pick .num { flex: none; max-width: 55%; color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ref-row.is-cur .ref-pick b { color: var(--accent); }
+.ref-row .fld-open { margin: 0; width: 30px; height: 30px; flex: none; }
+.ref-more { padding: 10px 4px; font-size: 13px; }
+@media (max-width: 520px) { .ref-row .ref-pick { flex-wrap: wrap; row-gap: 0; } .ref-row .ref-pick .num { max-width: 100%; flex-basis: 100%; } }

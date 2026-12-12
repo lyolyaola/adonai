@@ -18,19 +18,22 @@
 
   function enhance(sel) {
     if (sel._combo || skip(sel)) return;
+    const R = window.AdRef, ref = sel.dataset.ref, hasRef = !!(ref && R && R.has(ref));
     const wrap = document.createElement("span");
     wrap.className = "combo cp-pick" + (sel.classList.contains("sel-sm") ? " combo-sm" : "");
     const inp = document.createElement("input");
     inp.type = "text";
-    inp.className = ((sel.className || "") + " combo-in" + (/\bselect\b/.test(sel.className) ? "" : " select")).trim();
+    inp.className = hasRef ? ((sel.className || "").replace(/\bselect\b/g, "") + " combo-in combo-ref").replace(/\s+/g, " ").trim()
+      : ((sel.className || "") + " combo-in" + (/\bselect\b/.test(sel.className) ? "" : " select")).trim();
     inp.autocomplete = "off";
     inp.spellcheck = false;
     inp.setAttribute("role", "combobox");
     inp.setAttribute("aria-autocomplete", "list");
     inp.setAttribute("aria-expanded", "false");
     const btn = document.createElement("button");
-    btn.type = "button"; btn.className = "combo-btn"; btn.tabIndex = -1;
-    btn.setAttribute("aria-label", tr("Показать список"));
+    btn.type = "button"; btn.className = hasRef ? "fld-ref" : "combo-btn"; btn.tabIndex = -1;
+    btn.setAttribute("aria-label", hasRef ? tr("Выбрать из справочника") : tr("Показать список"));
+    if (hasRef) { btn.title = tr("Выбрать из справочника"); btn.innerHTML = R.dotsIcon(); }
     const list = document.createElement("div");
     list.className = "cp-sug combo-list hidden"; list.setAttribute("role", "listbox");
     sel.parentNode.insertBefore(wrap, sel);
@@ -38,7 +41,18 @@
     sel.classList.add("combo-src");
     sel.tabIndex = -1;
     sel.setAttribute("aria-hidden", "true");
-    if (sel.id) { const lbl = document.querySelector(`label[for="${(window.CSS && CSS.escape) ? CSS.escape(sel.id) : sel.id}"]`); if (lbl) { inp.id = sel.id + "__q"; lbl.htmlFor = inp.id; } }
+    let lbl = null;
+    if (sel.id) { lbl = document.querySelector(`label[for="${(window.CSS && CSS.escape) ? CSS.escape(sel.id) : sel.id}"]`); if (lbl) { inp.id = sel.id + "__q"; lbl.htmlFor = inp.id; } }
+    if (!lbl) { const f = wrap.parentElement; const l = f && f.querySelector(":scope > label"); if (l && !l.htmlFor) lbl = l; }
+    // The arrow next to the field's name opens the card of what is picked (unless the form already has its own).
+    let ob = null;
+    if (hasRef && R.canOpen(ref) && lbl && !lbl.querySelector(".fld-open")) {
+      ob = document.createElement("button");
+      ob.type = "button"; ob.className = "fld-open hidden"; ob.title = tr("Открыть карточку"); ob.setAttribute("aria-label", tr("Открыть карточку"));
+      ob.innerHTML = R.openIcon();
+      ob.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); if (sel.value) R.open(ref, sel.value); });
+      lbl.appendChild(ob);
+    }
 
     let rows = [], at = -1, typed = false;
     const opts = () => [...sel.options].filter((o) => !o.hidden);
@@ -52,6 +66,7 @@
       ["bad", "need", "warn", "ok"].forEach((c) => inp.classList.toggle(c, sel.classList.contains(c)));
       wrap.classList.toggle("hidden", sel.classList.contains("hidden"));
       wrap.classList.toggle("is-dis", sel.disabled);
+      if (ob) ob.classList.toggle("hidden", isBlank(o));
     };
     const close = () => { list.classList.add("hidden"); inp.setAttribute("aria-expanded", "false"); if (open === api) open = null; };
     const draw = () => {
@@ -95,7 +110,16 @@
     list.addEventListener("mousedown", (e) => e.preventDefault());
     list.addEventListener("click", (e) => { const b = e.target.closest("[data-i]"); if (b) pick(rows[Number(b.dataset.i)]); });
     btn.addEventListener("pointerdown", (e) => e.preventDefault());
-    btn.addEventListener("click", () => { if (sel.disabled) return; if (list.classList.contains("hidden")) { typed = false; inp.focus(); draw(); } else close(); });
+    btn.addEventListener("click", () => {
+      if (sel.disabled) return;
+      if (hasRef) {
+        close();
+        const rows = opts().filter((o) => o.value !== "" && !o.disabled).map((o) => ({ id: o.value, name: o.textContent.trim() }));
+        R.pick(ref, rows, sel.value, (r) => { const o = [...sel.options].find((x) => x.value === String(r.id)); if (o) pick(o); });
+        return;
+      }
+      if (list.classList.contains("hidden")) { typed = false; inp.focus(); draw(); } else close();
+    });
 
     // keep the field in step when code changes the select
     new MutationObserver(() => { show(); if (open === api && document.activeElement === inp) draw(); }).observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "selected", "class"] });
