@@ -278,15 +278,6 @@
   /* ---------------- app state ---------------- */
   const state = { role: null, sections: [], title: "", companies: [], route: null, companiesReady: null };
 
-  /* ---------------- theme ---------------- */
-  const theme = () => document.documentElement.getAttribute("data-theme");
-  function toggleTheme() {
-    const t = theme() === "dark" ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", t);
-    try { localStorage.setItem("adonai.theme", t); } catch (_) {}
-    $$("[data-theme-ico]").forEach((el) => { el.innerHTML = t === "dark" ? I.sun : I.moon; });
-  }
-
   /* Type-ahead like in 1C: a small list drops right under the field as you type; arrows, Enter and Esc work.
      get(q) returns rows (or a promise of them); row(r) gives {name, sub}; pick(r) is called on a choice. */
   function miniSug(input, get, pick, row) {
@@ -1112,8 +1103,7 @@
             <div class="brand"><div class="logo-mark">${I.logo}</div>${nameBox()}</div>
             <div class="lang-mini lang-top">${langSwitch()}</div>
             <span class="upd" data-upd></span>
-            <div class="top-actions"><button class="icon-btn ai-top" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")}">${I.sparkle}</button>
-            <button class="icon-btn" data-act="theme" aria-label="${t("Тема")}" title="${t("Тема")}"><span data-theme-ico>${theme() === "dark" ? I.sun : I.moon}</span></button></div>
+            <div class="top-actions"><button class="icon-btn ai-top" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")}">${I.sparkle}</button></div>
           </header>
           <main class="main" id="main"></main>
         </div>
@@ -1153,7 +1143,6 @@
     const a = e.target.closest("[data-act]");
     if (a) {
       const act = a.dataset.act;
-      if (act === "theme") toggleTheme();
       if (act === "logout") await signOutNow("logout");
       if (act === "logout_all") { if (confirm(t("Выйти на всех устройствах? На телефонах и других компьютерах тоже нужно будет войти заново."))) await signOutNow("logout_all"); }
       if (act === "menu") openMenu();

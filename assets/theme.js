@@ -1,7 +1,5 @@
-// Applies the saved or system theme before the page draws, so it never flashes.
+// The site is always light (Оля, Dec 12): no day/night switch, and the phone's dark mode is not followed.
 (function () {
-  var t = null;
-  try { t = localStorage.getItem("adonai.theme"); } catch (e) {}
-  if (t !== "light" && t !== "dark") t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  document.documentElement.setAttribute("data-theme", t);
+  try { localStorage.removeItem("adonai.theme"); } catch (e) {}
+  document.documentElement.setAttribute("data-theme", "light");
 })();
