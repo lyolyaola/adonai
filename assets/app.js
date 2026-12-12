@@ -1930,7 +1930,7 @@
 
   /* ================= USERS (owner only) ================= */
   const Users = (() => {
-    let list = [], resets = [], tab = "pending", touched = 0, points = [];
+    let list = [], resets = [], tab = "pending", touched = 0, points = [], uDesks = [];
     const meOwner = () => state.role === "owner";
     const TABS = [["pending", t("Заявки")], ["active", t("Активные")], ["off", t("Отключённые")]];
     const inTab = (u, t) => t === "off" ? (u.status === "rejected" || u.status === "disabled") : u.status === t;
@@ -1941,12 +1941,12 @@
     async function load() {
       const since = new Date(Date.now() - 24 * 3600e3).toISOString();
       const [u, r] = await Promise.all([
-        Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,journal_all,is_accountant,point_id,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
+        Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,journal_all,is_accountant,point_id,cash_desks,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
         Api.select("password_reset_requests", [["select", "id,email,user_id,user_name,code,device,created_at"], ["status", "eq.pending"], ["created_at", "gte." + since], ["order", "created_at.desc"]]).catch(() => ({ data: [] }))
       ]);
       list = u.data || [];
       resets = (r.data || []).filter((x) => x.user_id);
-      if (isBoss()) { try { const pr = await Api.rpc("cash_points_list"); points = (pr && pr.points) || []; } catch (_) { points = []; } }
+      if (isBoss()) { try { const pr = await Api.rpc("cash_points_list"); points = (pr && pr.points) || []; uDesks = (pr && pr.desks) || []; } catch (_) { points = []; uDesks = []; } }
       badge(list.filter((x) => x.status === "pending").length + resets.filter((x) => x.user_id !== myId()).length);
     }
     async function count() { try { await load(); } catch (_) { /* badge stays hidden */ } }
@@ -1971,6 +1971,9 @@
       // the shop a seller works at: they enter only its handovers
       const pBox = isBoss() && u.status === "active" && !self && !owner && (points.length || u.point_id) && ((u.sections || []).includes("shops") || u.point_id)
         ? `<label class="u-admin u-point"><span><b>${t("Точка продавца")}</b><small>${t("вносит «Сдачу выручки» только по этой точке")}</small></span><select class="sel-sm" data-point="${uid}"><option value="">${t("Не выбрана")}</option>${ptOpts(points, u.point_id)}</select></label>` : "";
+      // which cash desks a cashier sees: all ticked = all desks (also new ones)
+      const dBox = isBoss() && u.status === "active" && !self && !owner && !u.is_admin && (u.sections || []).includes("cash") && uDesks.length > 1
+        ? `<div class="u-admin u-desks"><span><b>${t("Кассы кассира")}</b><small>${t("видит документы только этих касс")}</small></span><span class="u-desk-list">${uDesks.map((d) => `<label><input type="checkbox" data-udesk="${uid}" value="${esc(d.id)}"${!u.cash_desks || u.cash_desks.includes(d.id) ? " checked" : ""}>${esc(d.name)}</label>`).join("")}</span></div>` : "";
       if (owner) body = `<div class="u-self">${I.sparkle} ${self ? t("Это вы. ") : ""}${t("Владелец, полный доступ ко всему")}</div>`;
       else if (self) body = `<div class="u-self">${I.sparkle} ${t("Это вы. ")}${u.is_admin ? t("Администратор. Свой доступ меняет владелец.") : ""}</div>`;
       else if (u.is_admin && !meOwner()) body = `<div class="u-self">${I.sparkle} ${t("Администратор. Изменить может только владелец.")}</div>`;
@@ -1982,7 +1985,7 @@
             : `<button class="btn btn-primary" data-do="enable" data-id="${uid}">${I.check}${t("Открыть доступ")}</button>`;
         body = `${u.status === "pending" ? `<div class="u-asked"><span>${t("Просит")}</span><div class="ptags">${tags(u.requested_sections)}</div></div>` : ""}
           <details class="u-edit"${u.status === "pending" ? " open" : ""}><summary>${u.status === "active" ? esc(t("Разделы: {list}", { list: permList(u.sections).join(", ") || t("не отмечены") })) : t("Какие разделы открыть")}</summary>${picker(u.user_id, start, true)}</details>
-          ${adminBox}${jBox}${aBox}${pBox}<div class="u-actions">${btns}</div>`;
+          ${adminBox}${jBox}${aBox}${pBox}${dBox}<div class="u-actions">${btns}</div>`;
       }
       return `<div class="card u-card" data-card="${uid}">
         <div class="u-top">
@@ -2028,6 +2031,19 @@
         const saved = await Api.patch("app_users", [["user_id", "eq." + u.user_id]], { journal_all: on });
         if (!saved || !saved.length) throw new Error("not_allowed");
         toast(on ? t("{who} теперь видит весь журнал", { who }) : t("{who} видит только свои действия", { who }));
+      } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+      await load().catch(() => {}); draw();
+    }
+    async function setDesks(box) {
+      const u = list.find((x) => x.user_id === box.dataset.udesk); if (!u) return;
+      const all = [...document.querySelectorAll(`[data-udesk="${u.user_id}"]`)], on = all.filter((b) => b.checked).map((b) => b.value);
+      const val = on.length === all.length ? null : on, who = u.full_name || u.email;
+      all.forEach((b) => { b.disabled = true; });
+      try {
+        const saved = await Api.patch("app_users", [["user_id", "eq." + u.user_id]], { cash_desks: val });
+        if (!saved || !saved.length) throw new Error("not_allowed");
+        toast(!val ? t("{who}: видит все кассы", { who }) : !val.length ? t("{who}: не видит ни одной кассы", { who })
+          : t("{who}: кассы {d}", { who, d: uDesks.filter((d) => val.includes(d.id)).map((d) => d.name).join(", ") }));
       } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
       await load().catch(() => {}); draw();
     }
@@ -2122,7 +2138,7 @@
       $("#copyLink").onclick = () => copyText(signupLink());
       $("#uTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; draw(); } };
       $("#uList").onclick = (e) => { touched = Date.now(); const b = e.target.closest("[data-do]"); if (b) act(b); };
-      $("#uList").onchange = (e) => { const c = e.target.closest("[data-admin]"); if (c) { touched = Date.now(); setAdmin(c); } const j = e.target.closest("[data-journal]"); if (j) { touched = Date.now(); setJournal(j); } const a = e.target.closest("[data-accountant]"); if (a) { touched = Date.now(); setAccountant(a); } const pt = e.target.closest("[data-point]"); if (pt) { touched = Date.now(); setPoint(pt); } };
+      $("#uList").onchange = (e) => { const c = e.target.closest("[data-admin]"); if (c) { touched = Date.now(); setAdmin(c); } const j = e.target.closest("[data-journal]"); if (j) { touched = Date.now(); setJournal(j); } const a = e.target.closest("[data-accountant]"); if (a) { touched = Date.now(); setAccountant(a); } const pt = e.target.closest("[data-point]"); if (pt) { touched = Date.now(); setPoint(pt); } const ud = e.target.closest("[data-udesk]"); if (ud) { touched = Date.now(); setDesks(ud); } };
       $("#uResets").onclick = (e) => { const b = e.target.closest("[data-rs]"); if (b) decideReset(b); };
       try { await load(); draw(); }
       catch (_) { $("#uList").innerHTML = `<div class="card empty"><div class="big">${I.users}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; }
@@ -3298,7 +3314,7 @@
   const Cash = (() => {
     const PER = [["today", t("Сегодня")], ["7d", t("7 дней")], ["month", t("Этот месяц")], ["prev", t("Прошлый месяц")], ["all", t("Всё время")]];
     const flt = { period: "today", from: "", to: "", dir: "", kind: "", company: "", q: "", cp: null, head: null, amin: "", amax: "" };
-    let desks = [], desk = "", data = null, rid = 0, companies = [], points = [];
+    let desks = [], allDesks = [], desk = "", data = null, rid = 0, companies = [], points = [];
     const range = (p) => {
       const td = isoToday(), m1 = td.slice(0, 7) + "-01";
       return p === "today" ? [td, td] : p === "7d" ? [addDays(td, -6), td] : p === "month" ? [m1, td]
@@ -3352,7 +3368,8 @@
 
     async function loadDesks() {
       const res = await Api.rpc("cash_desks_list");
-      desks = Array.isArray(res) ? res : [];
+      allDesks = Array.isArray(res) ? res : [];
+      desks = allDesks.filter((d) => d.mine !== false);  // other desks come by name only, for «Перемещение»
     }
     async function loadPoints() {
       try { const r = await Api.rpc("cash_points_list"); points = (r && r.points) || []; } catch (_) { points = []; }
@@ -3786,12 +3803,12 @@
 
     // «Перемещение денежных средств между кассами»: one document, РКО in one desk and ПКО in the other.
     function openTransfer(o) {
-      const act = desks.filter((x) => x.active);
+      const act = allDesks.filter((x) => x.active);
       if (act.length < 2 && !o) { toast(t("Для перемещения нужны хотя бы две кассы.")); openDesks("new"); return; }
-      const fromId = o ? (o.direction === "out" ? o.desk_id : o.peer_desk_id) : desk || act[0].id;
+      const fromId = o ? (o.direction === "out" ? o.desk_id : o.peer_desk_id) : desk || (desks.find((x) => x.active) || act[0]).id;
       const toId = o ? (o.direction === "out" ? o.peer_desk_id : o.desk_id) : (act.find((x) => x.id !== fromId) || {}).id;
       const now = kyiv(o ? o.op_at : Date.now());
-      const opts = (sel) => desks.filter((x) => x.active || x.id === sel).map((x) => `<option value="${esc(x.id)}"${x.id === sel ? " selected" : ""}>${esc(x.name)} · ${esc(money(x.balance))} ${esc(cur(x.currency))}</option>`).join("");
+      const opts = (sel) => allDesks.filter((x) => x.active || x.id === sel).map((x) => `<option value="${esc(x.id)}"${x.id === sel ? " selected" : ""}>${esc(x.name)}${x.mine === false ? "" : ` · ${esc(money(x.balance))} ${esc(cur(x.currency))}`}</option>`).join("");
       openDrawer(`<h2 class="d-title">${t("Перемещение между кассами")}</h2>
         <form id="tForm" class="cf" autocomplete="off">
           <div class="field two"><div><label for="tFrom">${t("Из кассы")}</label><select class="select input" id="tFrom">${opts(fromId)}</select></div><div><label for="tTo">${t("В кассу")}</label><select class="select input" id="tTo">${opts(toId)}</select></div></div>

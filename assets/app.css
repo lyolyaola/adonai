@@ -1580,3 +1580,6 @@ a.hm-card:hover { background: var(--bg-hover); }
 .fpick-sum .input { width: 90px; }
 .fpick-sum .btn { height: 32px; padding: 0 12px; }
 .cj-co b { font-weight: 600; color: var(--text-2); }
+.u-desks { align-items: center; }
+.u-desk-list { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; font-size: 13px; font-weight: 600; }
+.u-desk-list label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
