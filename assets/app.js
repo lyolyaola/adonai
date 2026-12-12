@@ -176,7 +176,6 @@
     { title: t("Администрирование"), items: [
       { id: "users", name: t("Пользователи"), icon: "users", ready: true },
       { id: "desks", name: t("Кассы и точки"), icon: "cash", ready: true },
-      { id: "terminals", name: t("Терминалы"), icon: "receipt", ready: true },
       { id: "audit", name: t("Журнал регистрации"), icon: "clock", ready: true, perm: "any" },
       { id: "feedback", name: t("Замечания"), icon: "clipboard", ready: true }
     ]}
@@ -3309,7 +3308,7 @@
       ["fAcc", "fDesk", "fAmount", "fIban", "fPurpose"].forEach((id) => { const el = $f(id); if (el) el.addEventListener("input", sync); if (el) el.addEventListener("change", sync); });
       // Recipient picker: the counterparty directory, filled from bank statements.
       const spaced = (v) => String(v || "").replace(/(.{4})/g, "$1 ").trim();
-      const KLBL = { own: t("Наше предприятие"), budget: t("Бюджет и налоги"), nocode: t("Без кода") };
+      const KLBL = { own: t("Собственное предприятие"), budget: t("Бюджет и налоги"), nocode: t("Без кода") };
       let sugTimer = null, sugReq = 0, sugRows = [], sugAt = -1;
       const sug = $f("fSug");
       const hideSug = () => { sug.classList.add("hidden"); $f("fName").setAttribute("aria-expanded", "false"); sugAt = -1; };
@@ -5093,18 +5092,20 @@
     const canEdit = () => isBoss() || state.sections.includes("bank");
     const canSpend = () => canSee(state.role, "spend");
     const KINDS = {
-      external: ["", t("Покупатель или поставщик")], own: ["info", t("Наше предприятие")],
+      supplier: ["idle", t("Поставщик")], buyer: ["idle", t("Покупатель")], external: ["idle", t("Поставщик и покупатель")], own: ["info", t("Собственное предприятие")],
       bank: ["idle", t("Банк")], budget: ["wait", t("Бюджет и налоги")], nocode: ["idle", t("Без кода")], person: ["info", t("Физлицо")],
-      shop: ["info", t("Торговая точка")]
+      shop: ["info", t("Собственная торговая точка")]
     };
-    const CHIPS = [["", t("Все")], ["external", t("Покупатели и поставщики")], ["own", t("Наши предприятия")], ["budget", t("Бюджет и налоги")], ["person", t("Физлица")], ["bank", t("Банк")], ["shop", t("Торговые точки")]];
-    const inKind = (c, k) => !k || (k === "external" ? c.kind === "external" || c.kind === "nocode" : c.kind === k);
+    const CHIPS = [["", t("Все")], ["own", t("Собственные предприятия")], ["shop", t("Собственные торговые точки")], ["supplier", t("Поставщики")], ["buyer", t("Покупатели")], ["budget", t("Бюджет и налоги")], ["person", t("Физлица")], ["bank", t("Банк")]];
+    // A counterparty we both pay and get paid by shows under both «Поставщики» and «Покупатели».
+    const inKind = (c, k) => !k || ((k === "supplier" || k === "buyer") ? c.kind === k || c.kind === "external" || c.kind === "nocode" : c.kind === k);
+    const isOuter = (k) => ["external", "supplier", "buyer", "nocode"].includes(k);
     const codeLabel = (code) => !code ? "" : (String(code).length === 10 ? "ІПН " : "ЄДРПОУ ") + code;
     const cpNo = (c) => c.kind === "shop" && c.shop_no ? ttNo(c.shop_no) : docNo("cp", c.id);
     const shopMeta = (c) => c.kind !== "shop" ? "" : (c.point_city ? `<span>${esc(c.point_city)}</span>` : "") + (c.automated ? `<span class="flag info">${esc(t("Автоматизирована"))}</span>` : "");
     const ibanFull = (a) => String(a || "").replace(/(.{4})/g, "$1 ").trim();
     const shortDate = (iso) => iso ? new Date(String(iso).slice(0, 10) + "T12:00:00Z").toLocaleDateString(L.locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "";
-    const flag = (k) => { const f = KINDS[k]; return f && k !== "external" ? `<span class="flag ${f[0]}">${esc(f[1])}</span>` : ""; };
+    const flag = (k) => { const f = KINDS[k] || KINDS.external; return `<span class="flag ${f[0]}">${esc(f[1])}</span>`; };
     const coNames = (codes) => (codes || []).map((c) => (state.companies.find((x) => x.code === c) || {}).name || c);
     const norm = (s) => String(s || "").toLowerCase().replace(/\s/g, "");
     // Main first (the one marked by hand, else the last paid to or from), then by last payment.
@@ -5194,7 +5195,7 @@
       box.innerHTML = shown.map((c) => {
         const inc = Number(c.income || 0), exp = Number(c.expense || 0);
         return `<button class="op cp-row" data-cp="${c.id}">
-          <div class="op-ava ${c.kind === "own" ? "in" : c.kind === "external" || c.kind === "nocode" ? "cp" : "out"}">${esc(initials(c.name))}</div>
+          <div class="op-ava ${c.kind === "own" ? "in" : isOuter(c.kind) ? "cp" : "out"}">${esc(initials(c.name))}</div>
           <div class="op-main"><div class="op-name"><span class="doc-no num">${esc(cpNo(c))}</span> ${esc(c.name)}${hitText(hits.get(c.id)) && !/^parent:/.test(hits.get(c.id)) ? ` <span class="cp-hit">${esc(hitText(hits.get(c.id)))}</span>` : ""}</div>
             <div class="op-meta">${c.code ? `<span class="num">${esc(codeLabel(c.code))}</span>` : ""}${flag(c.kind)}${shopMeta(c)}${c.parent_name ? `<span class="cp-parent">${esc(t("входит в {name}", { name: c.parent_name }))}</span>` : ""}${Number(c.children) ? `<span class="cp-parent">${esc(nf0.format(c.children) + " " + pl("дочернее|дочерних|дочерних", Number(c.children)))}</span>` : ""}<span>${nf0.format(c.ops || 0)} ${esc(pl("операция|операции|операций", c.ops || 0))}</span>${c.last_op ? `<span>${esc(t("последняя {d}", { d: shortDate(c.last_op) }))}</span>` : ""}</div></div>
           <div class="cp-sums">${inc ? `<div class="op-sum num in">+${money(inc)}</div>` : ""}${exp ? `<div class="op-sum num">−${money(exp)}</div>` : ""}</div>
@@ -5204,6 +5205,61 @@
 
     /* ---------- card ---------- */
     // mode: none = the card alone; "push" = over a form (Back returns to it); "here" = redraw the card where it is.
+    // A shop's card terminals: card payments reach the shop through them. Free ones (no shop) are offered when adding.
+    const TERR = { not_allowed: t("Нет прав на это действие."), bad_terminal: t("Номер терминала: латинские буквы и цифры, от 4 знаков."), terminal_exists: t("Такой терминал уже есть."),
+      bad_point: t("Выберите магазин из списка."), not_found: t("Запись не найдена. Обновите страницу.") };
+    const termErr = (e) => { const m = String((e && e.message) || ""); const k = Object.keys(TERR).find((x) => m.includes(x)); return k ? TERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
+    const termAsk = (q, btns) => `<div class="ask-box"><div class="ask-q">${esc(q)}</div><div class="ask-btns">${btns.map(([k, n, primary]) => `<button type="button" class="btn btn-sm${primary ? " btn-primary" : ""}" data-ans="${k}">${esc(n)}</button>`).join("")}</div></div>`;
+    async function drawTerms(c) {
+      const box = $("#cpTerms"); if (!box) return;
+      const can = isBoss() || state.sections.includes("cash");
+      let list;
+      try { const l = await Api.rpc("pos_terminals_list"); list = (l && l.terminals) || []; } catch (_) { box.innerHTML = ""; return; }
+      if (!box.isConnected) return;
+      const mine = list.filter((x) => x.point_id === c.point_id), free = list.filter((x) => !x.point_id);
+      const save = async (x, patch, done) => {
+        try { await Api.rpc("pos_terminal_save", { p: { id: x.id, terminal: x.terminal, point: x.point_id, note: x.note || "", active: x.active !== false, ...patch } }); toast(done); drawTerms(c); }
+        catch (e) { toast(termErr(e)); drawTerms(c); }
+      };
+      box.innerHTML = `<div class="d-section">${t("Терминалы")} · ${mine.length}</div>
+        <div class="cp-terms">${mine.map((x) => `<div class="cp-term${x.active === false ? " off" : ""}" data-tid="${esc(x.id)}">
+          <b class="num">${esc(x.terminal)}</b><span class="cp-term-names">${esc((x.names || []).join(" · "))}</span>
+          ${can ? `<label class="tm-act"><input type="checkbox" data-ta${x.active === false ? "" : " checked"}>${t("Работает")}</label><button type="button" class="link-btn" data-unlink>${t("Отвязать")}</button>`
+            : x.active === false ? `<span class="flag idle">${t("не работает")}</span>` : ""}</div>`).join("") || `<div class="hint">${t("Терминалов нет.")}</div>`}</div>
+        ${can ? `<form class="cp-term-add" id="cpTermAdd" novalidate>
+          <input class="input input-sm num" id="cpTermNo" list="cpTermFree" maxlength="20" placeholder="${esc(free.length ? t("Номер или свободный терминал") : t("Номер терминала"))}" autocomplete="off">
+          <datalist id="cpTermFree">${free.map((x) => `<option value="${esc(x.terminal)}">${esc((x.names || []).join(", ") || t("без магазина"))}</option>`).join("")}</datalist>
+          <button class="btn btn-sm" type="submit">${I.plus}${t("Добавить")}</button><div id="cpTermAsk"></div></form>
+          ${free.length ? `<div class="field-note">${esc(t("Свободных терминалов без магазина: {n}. Они в подсказке при вводе.", { n: nf0.format(free.length) }))}</div>` : ""}` : ""}`;
+      box.onchange = (e) => {
+        const r = e.target.closest("[data-tid]"); if (!r || !e.target.matches("[data-ta]")) return;
+        const x = mine.find((y) => y.id === r.dataset.tid);
+        save(x, { active: e.target.checked }, e.target.checked ? t("Терминал работает") : t("Терминал отмечен как не работающий"));
+      };
+      box.onclick = (e) => {
+        const b = e.target.closest("[data-unlink]"); if (!b) return;
+        const x = mine.find((y) => y.id === b.closest("[data-tid]").dataset.tid);
+        b.disabled = true;
+        save(x, { point: null }, t("Терминал {t} отвязан от магазина", { t: x.terminal }));
+      };
+      const f = $("#cpTermAdd");
+      if (f) f.onsubmit = async (e) => {
+        e.preventDefault();
+        const v = $("#cpTermNo").value.trim().toUpperCase(); if (!v) { $("#cpTermNo").focus(); return; }
+        const x = list.find((y) => y.terminal === v);
+        if (x && x.point_id === c.point_id) { toast(t("Этот терминал уже здесь")); return; }
+        if (x && x.point_id) {
+          const ask = $("#cpTermAsk");
+          ask.innerHTML = termAsk(t("Терминал {t} сейчас в магазине «{p}». Перепривязать сюда?", { t: v, p: x.point || "" }), [["yes", t("Перепривязать"), true], ["no", t("Отмена")]]);
+          ask.onclick = (ev) => { const a = ev.target.closest("[data-ans]"); if (!a) return; ask.innerHTML = ""; if (a.dataset.ans === "yes") save(x, { point: c.point_id }, t("Терминал перепривязан")); };
+          return;
+        }
+        if (x) { save(x, { point: c.point_id, active: true }, t("Терминал добавлен")); return; }
+        try { await Api.rpc("pos_terminal_save", { p: { terminal: v, point: c.point_id, active: true } }); toast(t("Терминал добавлен")); drawTerms(c); }
+        catch (ex) { toast(termErr(ex)); }
+      };
+    }
+
     async function openCard(id, mode) {
       const skel = `<div class="d-hero"><div class="sk op-ava"></div><div class="sk sk-line"></div></div>`;
       if (mode === "push") pushDrawer(skel); else if (mode === "here") $("#drawerBody").innerHTML = skel; else openDrawer(skel);
@@ -5234,7 +5290,7 @@
         <div class="d-hero">
           <div class="op-ava ${c.kind === "own" ? "in" : "cp"}">${esc(initials(c.name))}</div>
           <h2 class="d-title cp-title">${esc(c.name)}</h2>
-          <div class="d-badges"><span class="flag idle num">${esc(cpNo(c))}</span>${c.code ? `<span class="flag idle num">${esc(codeLabel(c.code))}</span>` : ""}${flag(c.kind) || `<span class="flag idle">${esc(KINDS.external[1])}</span>`}</div>
+          <div class="d-badges"><span class="flag idle num">${esc(cpNo(c))}</span>${c.code ? `<span class="flag idle num">${esc(codeLabel(c.code))}</span>` : ""}${flag(c.kind)}</div>
           <div class="mini-money">
             <div><span>${t("Получили от них")}</span><b class="num in-text">+${money(c.income)}</b></div>
             <div><span>${t("Заплатили им")}</span><b class="num">−${money(c.expense)}</b></div>
@@ -5251,6 +5307,7 @@
         ${row(t("Последняя операция"), c.last_op ? longDate(c.last_op) : "")}
         ${cos.length ? row(t("Работали с нами"), cos.join(", ")) : ""}
         ${c.note ? row(t("Заметка"), c.note) : ""}
+        ${c.kind === "shop" && c.point_id ? `<div id="cpTerms"></div>` : ""}
         <div class="d-section">${t("Счета")} · ${accs.length}</div>
         <div class="cp-accs" id="cpAccs">${accRows(accs)}</div>
         ${kids.length ? `<div class="d-section">${t("Дочерние предприятия")} · ${kids.length}</div>
@@ -5273,6 +5330,7 @@
           <button class="btn" type="submit">${t("Сохранить")}</button>
         </form>` : ""}`;
       drawOps(ops, total, id);
+      if (c.kind === "shop" && c.point_id) drawTerms(c);
       $$("[data-copy]", $("#drawerBody")).forEach((b) => b.onclick = () => copyText(b.dataset.copy));
       $$("[data-open-cp]", $("#drawerBody")).forEach((b) => b.onclick = () => openCard(Number(b.dataset.openCp), over ? "push" : undefined));
       // Main account: owner, admin or accountant marks it; the mark wins over «last paid».

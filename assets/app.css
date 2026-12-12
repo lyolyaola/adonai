@@ -1760,3 +1760,16 @@ span.rc-c { color: var(--text-3); } .rc-t { font-weight: 700; }
 .rl-list { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; font-size: 13px; }
 .rl-list li b { font-weight: 700; margin-right: 4px; }
 .rl-list .add b { color: var(--in); } .rl-list .rem b { color: var(--out); } .rl-list .chg b { color: var(--text-2); }
+
+/* v60: a shop's terminals in its counterparty card */
+.cp-terms { display: flex; flex-direction: column; }
+.cp-term { display: flex; align-items: center; gap: 6px 10px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 13px; min-width: 0; }
+.cp-term:last-child { border-bottom: 0; }
+.cp-term > b { flex: none; }
+.cp-term-names { flex: 1 1 auto; min-width: 0; color: var(--text-3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-term .tm-act, .cp-term .link-btn { flex: none; font-size: 12px; }
+.cp-term.off b { color: var(--text-3); text-decoration: line-through; }
+.cp-term-add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.cp-term-add #cpTermNo { flex: 1 1 160px; height: 32px; padding: 0 8px; font-size: 13px; text-transform: uppercase; }
+.cp-term-add #cpTermAsk { flex: 1 1 100%; }
+.cp-term-add #cpTermAsk:empty { display: none; }
