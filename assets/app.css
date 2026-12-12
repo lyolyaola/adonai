@@ -1512,3 +1512,17 @@ a.hm-card:hover { background: var(--bg-hover); }
 .u-point { align-items: center; cursor: default; }
 .u-point > span { flex: 1; }
 @media (min-width: 720px) { .ho-form .btn { flex: 0 0 auto; } .ho-pt { flex: 0 0 auto; } }
+
+/* v44: seller picks the cash desk */
+.ho-desk { display: flex; align-items: center; gap: 6px; flex: 1 1 100%; font-size: 13px; color: var(--muted, #667); }
+.ho-desk span { white-space: nowrap; }
+.ho-desk .input { flex: 1 1 auto; }
+.ho-desk .input.need { border-color: var(--red, #d33); }
+@media (min-width: 720px) { .ho-desk { flex: 0 1 auto; } }
+
+/* v44: language switch next to the brand, compact */
+.lang-mini { margin-top: 6px; }
+.lang-mini .lang-sw { display: inline-flex; padding: 2px; border-radius: 8px; }
+.lang-mini .lang-sw button { padding: 2px 7px; font-size: 11px; border-radius: 6px; }
+.lang-top { margin: 0; flex: 0 0 auto; }
+@media (max-width: 420px) { .lang-top .lang-sw button { padding: 2px 5px; } }

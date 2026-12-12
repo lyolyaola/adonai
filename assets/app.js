@@ -1015,7 +1015,7 @@
     root.innerHTML = `
       <div class="app">
         <aside class="sidebar" id="sidebar">
-          <div class="brand"><div class="logo-mark">${I.logo}</div><div class="brand-txt">${nameBox()}<div class="brand-sub">${t("Управленческий учёт")}</div></div></div>
+          <div class="brand"><div class="logo-mark">${I.logo}</div><div class="brand-txt">${nameBox()}<div class="brand-sub">${t("Управленческий учёт")}</div><div class="lang-mini">${langSwitch()}</div></div></div>
           <div class="upd side-upd" data-upd></div>
           <nav class="nav">${nav}</nav>
           <div class="side-foot">
@@ -1027,6 +1027,7 @@
           <header class="topbar">
             <button class="icon-btn" data-act="menu" aria-label="${t("Меню")}">${I.menu}</button>
             <div class="brand"><div class="logo-mark">${I.logo}</div>${nameBox()}</div>
+            <div class="lang-mini lang-top">${langSwitch()}</div>
             <span class="upd" data-upd></span>
             <div class="top-actions"><button class="icon-btn ai-top" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")}">${I.sparkle}</button>
             <button class="icon-btn" data-act="theme" aria-label="${t("Тема")}" title="${t("Тема")}"><span data-theme-ico>${theme() === "dark" ? I.sun : I.moon}</span></button></div>
@@ -1935,7 +1936,7 @@
         ? `<label class="u-admin"><input type="checkbox" data-accountant="${uid}"${u.is_accountant ? " checked" : ""}><span><b>${t("Бухгалтер")}</b><small>${t("на главной видит оборот с начала года по всем предприятиям против лимита")}</small></span></label>` : "";
       // the shop a seller works at: they enter only its handovers
       const pBox = isBoss() && u.status === "active" && !self && !owner && (points.length || u.point_id) && ((u.sections || []).includes("shops") || u.point_id)
-        ? `<label class="u-admin u-point"><span><b>${t("Точка продавца")}</b><small>${t("вносит «Сдачу выручки» только по этой точке")}</small></span><select class="sel-sm" data-point="${uid}"><option value="">${t("Не выбрана")}</option>${points.map((p) => `<option value="${esc(p.id)}"${p.id === u.point_id ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>` : "";
+        ? `<label class="u-admin u-point"><span><b>${t("Точка продавца")}</b><small>${t("вносит «Сдачу выручки» только по этой точке")}</small></span><select class="sel-sm" data-point="${uid}"><option value="">${t("Не выбрана")}</option>${ptOpts(points, u.point_id)}</select></label>` : "";
       if (owner) body = `<div class="u-self">${I.sparkle} ${self ? t("Это вы. ") : ""}${t("Владелец, полный доступ ко всему")}</div>`;
       else if (self) body = `<div class="u-self">${I.sparkle} ${t("Это вы. ")}${u.is_admin ? t("Администратор. Свой доступ меняет владелец.") : ""}</div>`;
       else if (u.is_admin && !meOwner()) body = `<div class="u-self">${I.sparkle} ${t("Администратор. Изменить может только владелец.")}</div>`;
@@ -3707,7 +3708,7 @@
           ${ok ? `<button class="btn btn-primary" type="submit">${d ? t("Сохранить") : t("Добавить кассу")}</button>` : ""}
         </form>`;
       const pform = (pt) => `<form class="card desk" data-point-form="${pt ? esc(pt.id) : "new"}">
-          <div class="field"><label>${t("Название точки")}</label><input class="input" name="pname" maxlength="80" value="${pt ? esc(pt.name) : ""}" placeholder="${esc(t("Например: магазин на Соборной"))}"></div>
+          <div class="field"><label>${t("Название точки")}</label><input class="input" name="pname" maxlength="80" value="${pt ? esc(pt.name) : ""}" placeholder="${esc(t("Например: магазин на Соборной"))}">${pt && (pt.city || pt.terminal) ? `<div class="field-note">${esc([pt.city, pt.terminal && t("терминал {t}", { t: pt.terminal })].filter(Boolean).join(" · "))}</div>` : ""}</div>
           <div class="field two"><div><label>${t("Куда везут выручку")}</label><select class="select input" name="desk">${deskOpts(pt && pt.desk_id)}</select></div>
             <div><label>${t("Предприятие")}</label><select class="select input" name="company">${coOpts(pt && pt.company_id)}</select></div></div>
           ${pt ? `<label class="check-row"><input type="checkbox" name="active" ${pt.active ? "checked" : ""}> ${t("Точка работает")}</label>` : ""}
@@ -3748,10 +3749,19 @@
   })();
 
   /* ================= HANDOVER («Сдача выручки»): the seller enters what went to the collector ================= */
+  // a point's label: its bank name and the town the bank lists for its terminal
+  const ptLabel = (p) => p ? (p.city ? `${p.name} · ${p.city}` : p.name) : "";
+  const ptOpts = (pts, sel) => {
+    const by = new Map(); pts.forEach((p) => { const c = p.city || ""; if (!by.has(c)) by.set(c, []); by.get(c).push(p); });
+    const o = (p) => `<option value="${esc(p.id)}"${p.id === sel ? " selected" : ""}>${esc(p.name)}</option>`;
+    return by.size < 2 ? pts.map((p) => `<option value="${esc(p.id)}"${p.id === sel ? " selected" : ""}>${esc(ptLabel(p))}</option>`).join("")
+      : [...by].map(([c, l]) => c ? `<optgroup label="${esc(c)}">${l.map(o).join("")}</optgroup>` : l.map(o).join("")).join("");
+  };
+
   const Handover = (() => {
     const PER = [["today", t("Сегодня")], ["7d", t("7 дней")], ["month", t("Этот месяц")], ["prev", t("Прошлый месяц")]];
     const flt = { period: "today", from: "", to: "", status: "", point: "" };
-    let info = { points: [], mine: null, all: false }, rows = [];
+    let info = { points: [], desks: [], mine: null, all: false }, rows = [];
     const range = (p) => {
       const td = isoToday(), m1 = td.slice(0, 7) + "-01";
       return p === "today" ? [td, td] : p === "7d" ? [addDays(td, -6), td] : p === "month" ? [m1, td] : [addDays(m1, -1).slice(0, 7) + "-01", addDays(m1, -1)];
@@ -3760,7 +3770,8 @@
     setPer(flt.period);
     const num = (v) => { const s = String(v || "").replace(/\s/g, "").replace(",", "."); return s === "" ? null : Number(s); };
     const ERR = { not_allowed: t("Нет прав на это действие."), bad_amount: t("Укажите сумму больше нуля."), bad_time: t("Дата не может быть в будущем."),
-      bad_point: t("Точка не найдена или закрыта."), received: t("Касса уже приняла эти деньги. Изменить можно только через кассира."), cancelled: t("Запись уже отменена.") };
+      bad_point: t("Точка не найдена или закрыта."), received: t("Касса уже приняла эти деньги. Изменить можно только через кассира."), cancelled: t("Запись уже отменена."),
+      no_desk: t("Выберите кассу, куда везут выручку."), bad_desk: t("Касса не найдена.") };
     const errText = (e) => { const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : t("Не получилось. Попробуйте ещё раз."); };
     const diffOf = (h) => h.cash_op_id && h.op_handed != null && Math.abs(Number(h.op_amount) - Number(h.op_handed)) > 0.004;
     const status = (h) => h.cancelled_at ? ["bad", t("отменена")] : !h.cash_op_id ? ["wait", t("ждёт приёма")]
@@ -3799,15 +3810,30 @@
       const pts = info.points.filter((p) => p.active);
       if (!pts.length) { box.innerHTML = `<div class="card empty"><p>${info.all ? t("Точек пока нет. Добавьте их в «Касса» → карандаш → «Точки».") : t("Вам ещё не назначена точка. Попросите владельца отметить её в «Пользователях».")}</p></div>`; return; }
       const sel = info.mine && pts.some((p) => p.id === info.mine) ? info.mine : pts[0].id;
+      const ptNow = () => pts.find((p) => p.id === ($("#hPoint") ? $("#hPoint").value : sel)) || pts[0];
+      const deskSel = (pt) => `<option value="">${esc(t("Выберите кассу"))}</option>` + info.desks.map((d) => `<option value="${esc(d.id)}"${d.id === pt.desk_id ? " selected" : ""}>${esc(d.name)}</option>`).join("");
       box.innerHTML = `<form class="card ho-form" id="hF" autocomplete="off">
-        ${pts.length > 1 ? `<select class="select input" id="hPoint" aria-label="${esc(t("Точка"))}">${pts.map((p) => `<option value="${esc(p.id)}"${p.id === sel ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>` : `<b class="ho-pt">${esc(pts[0].name)}</b>`}
+        ${pts.length > 1 ? `<select class="select input" id="hPoint" aria-label="${esc(t("Точка"))}">${ptOpts(pts, sel)}</select>` : `<b class="ho-pt">${esc(ptLabel(pts[0]))}</b>`}
+        <label class="ho-desk"><span>${esc(t("Сдаю в кассу"))}</span><select class="select input" id="hDesk">${deskSel(ptNow())}</select></label>
         <input class="input" type="date" id="hDay" value="${esc(isoToday())}" max="${esc(isoToday())}" aria-label="${esc(t("Дата"))}">
         <input class="input num cf-amt" id="hAmt" inputmode="decimal" placeholder="${esc(t("Сумма"))}" aria-label="${esc(t("Сумма"))}">
         <input class="input" id="hNote" maxlength="300" placeholder="${esc(t("Комментарий, если нужно"))}">
         <button class="btn btn-primary" type="submit">${I.send}${t("Передал инкассатору")}</button>
       </form>`;
+      const markDesk = () => $("#hDesk").classList.toggle("need", !$("#hDesk").value);
+      markDesk();
+      if ($("#hPoint")) $("#hPoint").onchange = () => { $("#hDesk").innerHTML = deskSel(ptNow()); markDesk(); };
+      // the seller ties the point to the desk the collector takes its money to; it stays until changed
+      $("#hDesk").onchange = async (e) => {
+        const pt = ptNow(), d = e.target.value; markDesk();
+        if (!d || d === pt.desk_id) return;
+        try { await Api.rpc("point_set_desk", { p_point: pt.id, p_desk: d }); pt.desk_id = d; pt.desk = (info.desks.find((x) => x.id === d) || {}).name;
+          toast(t("Точка {p} сдаёт в кассу {d}", { p: pt.name, d: pt.desk })); }
+        catch (ex) { e.target.value = pt.desk_id || ""; markDesk(); toast(errText(ex)); }
+      };
       $("#hF").onsubmit = async (e) => {
         e.preventDefault();
+        if (!$("#hDesk").value) { toast(ERR.no_desk); $("#hDesk").focus(); return; }
         const amt = num($("#hAmt").value);
         if (!(amt > 0)) { toast(ERR.bad_amount); $("#hAmt").focus(); return; }
         const pt = $("#hPoint") ? $("#hPoint").value : pts[0].id;
@@ -3824,7 +3850,7 @@
       const opt = (v, l, c) => `<option value="${esc(v)}"${String(c) === String(v) ? " selected" : ""}>${esc(l)}</option>`;
       $("#hFlt").innerHTML = `<select class="sel-sm" id="hPer">${PER.map(([k, n]) => opt(k, n, flt.period)).join("")}${opt("custom", t("Свои даты"), flt.period)}</select>${dateRange("hDates", flt.from, flt.to)}
         <div class="seg seg-sm" id="hSt">${[["", t("Все")], ["pending", t("Ждут приёма")], ["received", t("Принято")], ["diff", t("Расхождения")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${flt.status === k ? "on" : ""}">${n}</button>`).join("")}</div>
-        ${info.all && info.points.length > 1 ? `<select class="sel-sm" id="hPt">${opt("", t("Все точки"), flt.point)}${info.points.map((p) => opt(p.id, p.name, flt.point)).join("")}</select>` : ""}`;
+        ${info.all && info.points.length > 1 ? `<select class="sel-sm" id="hPt">${opt("", t("Все точки"), flt.point)}${ptOpts(info.points, flt.point)}</select>` : ""}`;
       $("#hPer").onchange = (e) => { setPer(e.target.value); drawFilters(); reload(); };
       wireRange("hDates", (k, v) => { flt[k] = v; flt.period = "custom"; $("#hPer").value = "custom"; reload(); });
       $("#hSt").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b) return; flt.status = b.dataset.k; drawFilters(); reload(); };
@@ -3866,8 +3892,8 @@
         <div class="r-flt fade-in" id="hFlt"></div>
         <div id="hList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
       $("#hList").onclick = (e) => { const b = e.target.closest("[data-h]"); if (b) openH(Number(b.dataset.h)); };
-      try { const r = await Api.rpc("cash_points_list"); info = { points: (r && r.points) || [], mine: r && r.mine, all: !!(r && r.all) }; }
-      catch (_) { info = { points: [], mine: null, all: false }; }
+      try { const r = await Api.rpc("cash_points_list"); info = { points: (r && r.points) || [], desks: (r && r.desks) || [], mine: r && r.mine, all: !!(r && r.all) }; }
+      catch (_) { info = { points: [], desks: [], mine: null, all: false }; }
       drawForm(); drawFilters();
       if (!info.points.length && !info.all) { $("#hList").innerHTML = ""; $("#hTot").classList.add("hidden"); return; }
       await reload();
