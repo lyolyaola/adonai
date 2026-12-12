@@ -2103,8 +2103,8 @@
     let list = [], users = [], open = null, more = false, busy = false;
     const flt = { user: "", section: "", action: "", from: isoToday(), to: isoToday(), q: "" };
     let rid = 0;
-    const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания") };
-    const ACTS = { insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"),
+    const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы") };
+    const ACTS = { insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"), backup: t("Ночная копия базы"),
       logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"),
       reset_request: t("Просит сменить пароль"), reset_approved: t("Разрешил(а) сменить пароль"), reset_rejected: t("Отклонил(а) смену пароля"),
       reset_done: t("Задал(а) новый пароль после разрешения"), reset_mailed: t("Письмо владельцу для смены пароля") };
@@ -2116,7 +2116,9 @@
       parent_id: t("Главный контрагент"), balance: t("Остаток"), balance_at: t("Остаток на"), active: t("Активна"), role: t("Роль"), sections: t("Разделы"),
       lang: t("Язык"), site_title: t("Название сайта"), full_name: t("Имя"), email: "Email", phone: t("Телефон"), file_name: t("Файл"), expense_item_id: t("Статья расходов"),
       bank_status: t("Статус в банке"), bank_error: t("Ошибка банка"), iban: "IBAN", bank_name: t("Банк"), label: t("Подпись"),
-      text: t("Текст"), owner_note: t("Ответ"), screenshot_path: t("Фото"), page: t("Страница"), section: t("Раздел"), device: t("Устройство"), doc_no: t("Номер"), author_name: t("Автор"), is_admin: t("Администратор"), journal_all: t("Видит весь журнал"), is_accountant: t("Бухгалтер"), main_manual: t("Основной счёт") };
+      text: t("Текст"), owner_note: t("Ответ"), screenshot_path: t("Фото"), page: t("Страница"), section: t("Раздел"), device: t("Устройство"), doc_no: t("Номер"), author_name: t("Автор"), is_admin: t("Администратор"), journal_all: t("Видит весь журнал"), is_accountant: t("Бухгалтер"), main_manual: t("Основной счёт"),
+      run_id: t("Запуск"), attempt: t("Попытка"), trigger: t("Как запущено"), failed_step: t("Шаг с ошибкой"), tag: t("Копия"), size_mb: t("Размер копии, МБ"),
+      db_mb: t("Размер базы, МБ"), tables: t("Таблиц"), rows: t("Записей"), files: t("Файлов"), problems: t("Что не так") };
     // «11.12 23:07»; another year adds it: «11.12.25 23:07».
     const KYF = new Intl.DateTimeFormat("en-GB", { timeZone: KYIV, day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
     const KYD = (ts) => { const p = {}; KYF.formatToParts(new Date(ts)).forEach((x) => { p[x.type] = x.value; }); return `${p.day}.${p.month}${p.year !== isoToday().slice(2, 4) ? "." + p.year : ""} ${p.hour}:${p.minute}`; };
@@ -2130,11 +2132,24 @@
     const FBS = { new: t("Новое"), discuss: t("Обсуждаем"), done: t("Сделано"), rejected: t("Отклонено") };
     const US = { pending: t("Ждёт решения"), active: t("Доступ открыт"), rejected: t("Отклонена"), disabled: t("Отключён") };
     const BS = { deleted: t("Банк удалил платёж"), zabrakovan: t("Банк отклонил платёж"), canceled: t("Платёж отменён в банке"), success: t("Банк провёл платёж"), new: t("В Привате: сохранён, ждёт подписи") };
-    const fv = (e, k, v) => k === "status" && e.tbl === "feedback" && FBS[v] ? FBS[v] : k === "status" && e.tbl === "spend_requests" && RQ[v] ? RQ[v] : k === "status" && e.tbl === "app_users" && US[v] ? US[v]
+    const BKS = { ok: t("сделана"), error: t("с ошибками"), missing: t("копии нет") };
+    const BSTEP = { tools: t("подготовка"), copy: t("снятие копии"), check: t("проверка восстановления"), keep: t("шифрование и сохранение"), other: t("запуск") };
+    const BTRIG = { schedule: t("по расписанию"), workflow_dispatch: t("вручную") };
+    const n0 = new Intl.NumberFormat(L.numLocale);
+    const fv = (e, k, v) => e.action === "backup" ? (k === "status" ? BKS[v] || v : k === "failed_step" ? BSTEP[v] || v : k === "trigger" ? BTRIG[v] || v
+        : typeof v === "number" && k !== "run_id" ? n0.format(v) : v)
+      : k === "status" && e.tbl === "feedback" && FBS[v] ? FBS[v] : k === "status" && e.tbl === "spend_requests" && RQ[v] ? RQ[v] : k === "status" && e.tbl === "app_users" && US[v] ? US[v]
       : k === "bank_status" && BS[v] ? BS[v] : k === "sections" && Array.isArray(v) ? permList(v) : k === "source_kind" ? (v === "cash" ? t("Нал") : v === "bank" ? t("Безнал") : v) : v;
 
     function what(e) {
       if (e.action === "login") return "";
+      if (e.action === "backup") {
+        const d = e.new_data || {};
+        if (d.status === "missing") return t("копии нет: за ночь запуска не было");
+        if (d.status === "error") return [t("с ошибками"), d.failed_step ? t("шаг: {s}", { s: BSTEP[d.failed_step] || d.failed_step }) : "", (d.problems || []).slice(0, 2).join("; ")].filter(Boolean).join(" · ");
+        return [BKS.ok, d.size_mb != null ? t("{n} МБ", { n: n0.format(d.size_mb) }) : "", d.tables != null ? t("таблиц {n}", { n: n0.format(d.tables) }) : "",
+          d.rows != null ? t("записей {n}", { n: n0.format(d.rows) }) : "", (d.problems || []).length ? (d.problems || []).join("; ") : ""].filter(Boolean).join(" · ");
+      }
       if (e.action === "import") { const d = e.new_data || {}; const errs = (d.errors || []).length; return t("новых операций: {n}", { n: d.new_ops || 0 }) + (errs ? " · " + t("ошибки: {list}", { list: d.errors.join(", ") }) : ""); }
       if (e.action === "update") {
         const ks = Object.keys(e.new_data || {});
