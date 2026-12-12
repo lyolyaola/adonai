@@ -1830,3 +1830,12 @@ span.rc-c { color: var(--text-3); } .rc-t { font-weight: 700; }
   #bjFlt .seg button { flex: 1; }
 }
 .cash-acts .btn.jb.jb-wide { width: auto; padding: 0 12px; }
+/* Восстановление последовательности проводок (ОСВ) */
+.seq-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 8px; font-size: 13px; }
+.seq-bar.warn { background: var(--warn-soft); color: var(--warn); padding: 7px 10px; border-radius: 10px; }
+.seq-bar.run { background: var(--accent-soft, rgba(80,120,255,.1)); padding: 7px 10px; border-radius: 10px; }
+.seq-bar .seq-d { display: inline-flex; align-items: center; gap: 4px; color: var(--muted, inherit); }
+.seq-bar .seq-d input { height: 30px; font-size: 13px; padding: 0 6px; border: 1px solid var(--line, #ddd); border-radius: 8px; background: var(--card, #fff); color: inherit; }
+.seq-bar .btn-sm { width: auto; height: 30px; padding: 0 12px; font-size: 13px; }
+.spin-sm { width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spinS .8s linear infinite; flex: none; }
+@keyframes spinS { to { transform: rotate(360deg); } }

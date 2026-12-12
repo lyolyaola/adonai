@@ -2606,7 +2606,7 @@
     const flt = { user: "", section: "", action: "", from: isoToday(), to: isoToday(), q: "" };
     let rid = 0;
     const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы"), site: t("Сайт"), system: t("Фоновые задачи") };
-    const ACTS = { insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"), backup: t("Ночная копия базы"), release: t("Обновление сайта"), job_off: t("Задача выключена после 3 сбоев"),
+    const ACTS = { seq_start: t("Восстановление последовательности начато"), seq_done: t("Последовательность проводок восстановлена"), insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"), backup: t("Ночная копия базы"), release: t("Обновление сайта"), job_off: t("Задача выключена после 3 сбоев"),
       logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"),
       reset_request: t("Просит сменить пароль"), reset_approved: t("Разрешил(а) сменить пароль"), reset_rejected: t("Отклонил(а) смену пароля"),
       reset_done: t("Задал(а) новый пароль после разрешения"), reset_mailed: t("Письмо владельцу для смены пароля") };
@@ -2655,6 +2655,7 @@
           d.rows != null ? t("записей {n}", { n: n0.format(d.rows) }) : "", (d.problems || []).length ? (d.problems || []).join("; ") : ""].filter(Boolean).join(" · ");
       }
       if (e.action === "job_off") { const d = e.new_data || {}; return [d.job, d.error].filter(Boolean).join(" · "); }
+      if (e.action === "seq_start" || e.action === "seq_done") { const d = e.new_data || {}; return d.from ? t("Проводки с {d}", { d: fmtD(d.from) }) : ""; }
       if (e.action === "import") { const d = e.new_data || {}; const errs = (d.errors || []).length; return t("новых операций: {n}", { n: d.new_ops || 0 }) + (errs ? " · " + t("ошибки: {list}", { list: d.errors.join(", ") }) : ""); }
       if (e.action === "update") {
         const ks = Object.keys(e.new_data || {});
@@ -2664,7 +2665,7 @@
     }
     function row(e) {
       const who = e.user_name || (e.user_id ? "" : t("Автоматически"));
-      const obj = e.action === "job_off" ? "" : e.action === "release" ? t("Версия {v}", { v: String(e.row_id || "").replace(/^v/, "") }) : [e.tbl ? KIND[e.tbl] || e.tbl : "", numOf(e), e.obj || ""].filter(Boolean).join(" ");
+      const obj = e.action === "job_off" || e.action === "seq_start" || e.action === "seq_done" ? "" : e.action === "release" ? t("Версия {v}", { v: String(e.row_id || "").replace(/^v/, "") }) : [e.tbl ? KIND[e.tbl] || e.tbl : "", numOf(e), e.obj || ""].filter(Boolean).join(" ");
       const bad = e.note === "error" || e.action === "delete";
       return `<button type="button" class="ar ${open === e.id ? "on" : ""}" data-ae="${e.id}">
         <span class="ar-at num">${esc(KYD(e.at))}</span>
@@ -2675,7 +2676,7 @@
       </button>${open === e.id ? detail(e) : ""}`;
     }
     function detail(e) {
-      if (e.action === "login") return "";
+      if (e.action === "login" || e.action === "seq_start" || e.action === "seq_done") return "";
       if (e.action === "job_off") return `<div class="ar-det"><p>${esc(t("Задача «{j}» упала 3 раза подряд и выключена, чтобы не нагружать базу. Claude проверит и включит её снова.", { j: (e.new_data || {}).job || "" }))}</p>${(e.new_data || {}).error ? `<p class="muted">${esc(e.new_data.error)}</p>` : ""}</div>`;
       if (e.action === "release") { const d = e.new_data || {}; return `<div class="ar-det"><ul class="rl-list">${RL.map(([k, c, l]) => (d[k] || []).map((x) => `<li class="${c}"><b>${esc(l)}:</b>${esc(x)}</li>`).join("")).join("")}</ul></div>`; }
       const o = e.old_data || {}, n = e.new_data || {};
@@ -4933,14 +4934,14 @@
     };
     const setPer = (p) => { st.per = p; if (p !== "custom") [st.from, st.to] = range(p); };
     setPer(st.per);
-    const ERR = { not_allowed: t("Нет прав на это действие."), bad_period: t("Выберите период не длиннее двух лет."), bad_item: t("Выберите статью затрат."), not_found: t("Запись не найдена. Обновите страницу.") };
+    const ERR = { seq_busy: t("Восстановление последовательности уже идёт."), forbidden: t("Нет прав на это действие."), not_allowed: t("Нет прав на это действие."), bad_period: t("Выберите период не длиннее двух лет."), bad_item: t("Выберите статью затрат."), not_found: t("Запись не найдена. Обновите страницу.") };
     const errText = (e) => { const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
     const n0 = (v) => { const x = Math.round(Number(v) || 0); return x ? nf0.format(x) : "—"; };
     const KP = new Intl.DateTimeFormat("en-CA", { timeZone: KYIV, year: "numeric", month: "2-digit", day: "2-digit" });
     const dOf = (ts) => KP.format(new Date(ts));
     const MON = [t("янв"), t("фев"), t("мар"), t("апр"), t("май"), t("июн"), t("июл"), t("авг"), t("сен"), t("окт"), t("ноя"), t("дек")];
     const monName = (m) => MON[Number(m.slice(5, 7)) - 1] + " " + m.slice(2, 4);
-    let main = null, rid = 0, cost = null, acc = null, gl = null;
+    let main = null, rid = 0, cost = null, acc = null, gl = null, seq = null, seqT = 0;
     const glOpen = new Set();
 
     async function render(m) {
@@ -4972,7 +4973,7 @@
       const my = ++rid, box = $("#rBody");
       try {
         if (st.tab === "acc") { const r = await Api.rpc("report_accountable", { p: args() }); if (my !== rid) return; acc = r; drawAcc(); }
-        else if (st.tab === "gl") { $("#rBody").innerHTML = `<div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`; const had = !!gl; const r = await Api.rpc("report_gl", { p: args() }); if (my !== rid) return; gl = r; if (!had) drawFlt(); drawGl(); }
+        else if (st.tab === "gl") { $("#rBody").innerHTML = `<div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`; const had = !!gl; const [r, sq] = await Promise.all([Api.rpc("report_gl", { p: args() }), Api.rpc("gl_seq_status").catch(() => null)]); if (my !== rid) return; gl = r; seq = sq; if (!had) drawFlt(); drawGl(); }
         else { const had = !!cost; const r = await Api.rpc("report_costs", { p: args() }); if (my !== rid) return; cost = r; if (!had) drawFlt(); drawCost(); }
       } catch (e) { if (my === rid) box.innerHTML = `<div class="card empty"><p>${esc(errText(e))}</p></div>`; }
     }
@@ -5080,12 +5081,35 @@
     }
     /* ---------- «Оборотно-сальдовая ведомость»: balances and turnover by account, from the postings of «Бух» documents ---------- */
     const glName = (r) => r[L.lang] || r.ru || r.uk || "";
+    function seqBar() {
+      clearTimeout(seqT);
+      if (!seq) return "";
+      if (seq.running) {
+        seqT = setTimeout(async () => { if (!main || !document.body.contains(main) || st.tab !== "gl") return; try { const s2 = await Api.rpc("gl_seq_status"); if (s2 && !s2.running) { seq = s2; reload(); } else { seq = s2 || seq; seqT = 0; drawGl(); } } catch (_) { drawGl(); } }, 15000);
+        return `<div class="seq-bar run"><span class="spin-sm"></span><span>${esc(t("Восстанавливаю последовательность с {d}…", { d: fmtD(seq.run_from) }))}</span></div>`;
+      }
+      if (!seq.broken_from && !seq.can) return "";
+      const d0 = seq.broken_from || st.from;
+      const btn = seq.can ? `<label class="seq-d"><span>${t("с")}</span><input type="date" id="seqFrom" value="${esc(d0)}"></label><button type="button" class="btn btn-sm${seq.broken_from ? " btn-primary" : ""}" id="seqGo">${t("Восстановить последовательность")}</button>` : "";
+      return seq.broken_from
+        ? `<div class="seq-bar warn"><span>${esc(t("Последовательность проводок нарушена с {d}. Отчёт может быть неточным.", { d: fmtD(seq.broken_from) }))}</span>${btn}</div>`
+        : `<div class="seq-bar">${btn}</div>`;
+    }
+    function bindSeq() {
+      const go = $("#seqGo"); if (!go) return;
+      go.onclick = async () => {
+        const from = ($("#seqFrom") || {}).value; if (!from) return;
+        go.disabled = true;
+        try { await Api.rpc("gl_seq_restore", { p: { from } }); toast(t("Восстановление последовательности начато")); seq = await Api.rpc("gl_seq_status").catch(() => ({ running: true, run_from: from })); drawGl(); }
+        catch (e) { toast(errText(e)); go.disabled = false; }
+      };
+    }
     function drawGl() {
       const box = $("#rBody"), all = (gl && gl.rows) || [];
       const K = ["od", "oc", "td", "tc", "cd", "cc"];
       const nz = (r) => K.some((k) => Math.abs(Number(r[k]) || 0) >= 0.005);
       const tops = all.filter((r) => r.is_top && nz(r));
-      if (!tops.length) { box.innerHTML = `<div class="card empty"><div class="big">${I.chart}</div><h3>${t("За этот период проводок нет")}</h3><p>${esc(t("Проводки делают документы банка и кассы с учётом «Бух и Упр»."))}</p></div>`; return; }
+      if (!tops.length) { box.innerHTML = seqBar() + `<div class="card empty"><div class="big">${I.chart}</div><h3>${t("За этот период проводок нет")}</h3><p>${esc(t("Проводки делают документы банка и кассы с учётом «Бух и Упр»."))}</p></div>`; bindSeq(); return; }
       const tot = {}; K.forEach((k) => { tot[k] = tops.reduce((a, r) => a + Number(r[k] || 0), 0); });
       const cells = (r, code) => K.map((k) => { const v = Number(r[k]) || 0; return Math.abs(v) < 0.005 ? `<span class="num rc-c">—</span>` : code ? `<button type="button" class="num rc-c" data-gl="${esc(code)}">${money(v)}</button>` : `<span class="num rc-c">${money(v)}</span>`; }).join("");
       const line = (r) => {
@@ -5095,13 +5119,14 @@
       let html = "";
       tops.forEach((r) => { html += line(r); if (glOpen.has(r.code)) all.filter((x) => !x.is_top && x.top === r.code && nz(x)).forEach((x) => { html += line(x); }); });
       const grid = `grid-template-columns: minmax(200px, 2.4fr) repeat(6, minmax(84px, 1fr))`;
-      box.innerHTML = `<div class="card rc fade-in"><div class="rc-scroll"><div class="rc-tab" style="${grid}">
+      box.innerHTML = seqBar() + `<div class="card rc fade-in"><div class="rc-scroll"><div class="rc-tab" style="${grid}">
           <div class="rc-row rc-hd gl-hd2"><span class="rc-n"></span><span class="gl-span">${t("Сальдо на начало")}</span><span class="gl-span">${t("Обороты за период")}</span><span class="gl-span">${t("Сальдо на конец")}</span></div>
           <div class="rc-row rc-hd"><span class="rc-n">${t("Счёт")}</span>${K.map((k, i) => `<span class="num">${i % 2 ? t("Кт") : t("Дт")}</span>`).join("")}</div>
           ${html}
           <div class="rc-row rc-tot"><span class="rc-n">${t("Итого")}</span>${cells(tot)}</div>
         </div></div>
         <p class="muted rc-note">${esc(t("Только документы с учётом «Бух и Упр». Нажмите на счёт или сумму, чтобы увидеть документы."))}</p></div>`;
+      bindSeq();
       box.onclick = (e) => {
         const tg = e.target.closest("[data-tg]"); if (tg) { const c = tg.dataset.tg; glOpen.has(c) ? glOpen.delete(c) : glOpen.add(c); drawGl(); return; }
         const g = e.target.closest("[data-gl]"); if (g) { e.preventDefault(); openGl(g.dataset.gl); }
