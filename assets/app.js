@@ -2229,6 +2229,8 @@
 
   /* «Главная»: charts. Standard ones until the person changes them; the assistant adds and removes them on request. */
   const Home = (() => {
+    // The page's security policy blocks style="" in markup, so chart sizes and colours ride in data-s and are set here.
+    const paint = (root) => { root.querySelectorAll("[data-s]").forEach((e) => { e.style.cssText = e.getAttribute("data-s"); }); };
     const PERIOD = () => ({ today: t("сегодня"), "7d": t("за 7 дней"), "30d": t("за 30 дней"), this_month: t("за этот месяц"), last_month: t("за прошлый месяц"), "90d": t("за 90 дней"), this_year: t("с начала года"), "12m": t("за 12 месяцев") });
     const STATUS = () => ({ draft: t("Черновик"), pending: t("На согласовании"), approved: t("Одобрена"), sent: t("Создан в Привате"), paid: t("Оплачена"), rejected: t("Отклонена"), cancelled: t("Отменена") });
     const COLORS = ["var(--accent)", "var(--in)", "var(--out)", "var(--warn)", "#38bdf8", "#c084fc", "#94a3b8"];
@@ -2266,7 +2268,7 @@
       if (c.type === "hbar") {
         const n = c.top || 8, show = rows.slice(0, n), rest = rows.slice(n);
         const max = Math.max(...show.map((r) => Math.max(Number(val(c, r)) || 0, two(c) ? Number(r.b) || 0 : 0)), 1);
-        const bar = (v, cls) => `<i class="${cls}" style="width:${Math.max(0.5, (Number(v) || 0) / max * 100).toFixed(1)}%"></i>`;
+        const bar = (v, cls) => `<i class="${cls}" data-s="width:${Math.max(0.5, (Number(v) || 0) / max * 100).toFixed(1)}%"></i>`;
         return `<div class="ch-h">${show.map((r) => `<div class="ch-hr" title="${esc(label(c, r.k, g) + ": " + fmtV(c, Number(val(c, r)) || 0) + (two(c) ? " / " + fmtV(c, Number(r.b) || 0) : ""))}">
             <span class="ch-hl">${esc(label(c, r.k, g))}</span><span class="ch-hb">${two(c) ? bar(r.a, "in") + bar(r.b, "out") : bar(val(c, r), "one")}</span>
             <b class="num">${esc(two(c) ? short(Number(r.a) || 0) + " / " + short(Number(r.b) || 0) : short(Number(val(c, r)) || 0))}</b></div>`).join("")}
@@ -2278,7 +2280,7 @@
         if (other > 0) top.push({ k: t("Остальные"), v: other });
         const sum = top.reduce((s, x) => s + x.v, 0) || 1; let a0 = 0;
         const arcs = top.map((x, i) => { const f = x.v / sum, a1 = a0 + f; const r = 15.915; const s = `<circle r="${r}" cx="21" cy="21" fill="none" stroke="${COLORS[i % COLORS.length]}" stroke-width="7" stroke-dasharray="${(f * 100).toFixed(2)} ${(100 - f * 100).toFixed(2)}" stroke-dashoffset="${(25 - a0 * 100).toFixed(2)}"><title>${esc(x.k)}</title></circle>`; a0 = a1; return s; }).join("");
-        return `<div class="ch-pie"><svg viewBox="0 0 42 42" class="ch-donut">${arcs}</svg><div class="ch-leg">${top.map((x, i) => `<div><i style="background:${COLORS[i % COLORS.length]}"></i><span>${esc(x.k)}</span><b class="num">${esc(c.source === "requests" || c.source === "activity" ? fmtV(c, x.v) : short(x.v))}</b><em>${Math.round(x.v / sum * 100)}%</em></div>`).join("")}</div></div>`;
+        return `<div class="ch-pie"><svg viewBox="0 0 42 42" class="ch-donut">${arcs}</svg><div class="ch-leg">${top.map((x, i) => `<div><i data-s="background:${COLORS[i % COLORS.length]}"></i><span>${esc(x.k)}</span><b class="num">${esc(c.source === "requests" || c.source === "activity" ? fmtV(c, x.v) : short(x.v))}</b><em>${Math.round(x.v / sum * 100)}%</em></div>`).join("")}</div></div>`;
       }
       const ser = two(c) ? [["a", "in"], ["b", "out"]] : [[c.dir === "out" ? "b" : "a", c.source === "flow" ? (c.dir === "out" ? "out" : "in") : "one"]];
       const max = Math.max(...rows.flatMap((r) => ser.map(([k]) => Number(r[k]) || 0)), 1);
@@ -2291,7 +2293,7 @@
         return `${top}<div class="ch-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" class="ch-line">${ser.map(([k, cls]) => `<polyline class="${cls}" points="${pts(k)}" vector-effect="non-scaling-stroke"/>`).join("")}</svg>
           <div class="ch-hit">${rows.map((r) => `<span title="${tip(r)}"></span>`).join("")}</div></div>${axis}`;
       }
-      return `${top}<div class="ch-plot ch-cols">${rows.map((r) => `<span class="ch-col" title="${tip(r)}">${ser.map(([k, cls]) => `<i class="${cls}" style="height:${((Number(r[k]) || 0) / max * 100).toFixed(1)}%"></i>`).join("")}</span>`).join("")}</div>${axis}`;
+      return `${top}<div class="ch-plot ch-cols">${rows.map((r) => `<span class="ch-col" title="${tip(r)}">${ser.map(([k, cls]) => `<i class="${cls}" data-s="height:${((Number(r[k]) || 0) / max * 100).toFixed(1)}%"></i>`).join("")}</span>`).join("")}</div>${axis}`;
     }
     const legend = (c) => two(c) ? `<span class="ch-lg"><i class="in"></i>${t("приход")}<i class="out"></i>${t("расход")}</span>` : "";
     /* Charts made from a query (public.app_chart_query): any grouping, period and measures. */
@@ -2323,12 +2325,12 @@
     };
     const noInternal = (d) => (d.dataset === "ops" && d.internal === "exclude") || d.dataset === "kpi" || d.dataset === "forecast";
     function subQ(c, d) {
-      if (d.dataset === "limits") return [span(d), t("без своих взносов и возвратов")].join(" · ");
+      if (d.dataset === "limits") return span(d);
       const p = d.dataset === "balances" || d.dataset === "kpi" ? t("сейчас") : d.dataset === "forecast" ? t("оценка") : span(d);
       return [p, noInternal(d) ? t("без внутренних перемещений") : d.internal === "only" ? t("только внутренние перемещения") : ""].filter(Boolean).join(" · ");
     }
     const empty = () => `<div class="ch-empty">${t("Нет данных за этот период.")}</div>`;
-    const sw = (color, name) => `<span class="ch-sw"><i style="background:${color}"></i>${esc(name)}</span>`;
+    const sw = (color, name) => `<span class="ch-sw"><i data-s="background:${color}"></i>${esc(name)}</span>`;
     const mColor = (m, i) => m === "income" ? "var(--in)" : m === "expense" ? "var(--out)" : SPAL[i % SPAL.length];
 
     function drawKpi(d) {
@@ -2352,7 +2354,7 @@
       const pc = (v) => ((v - lo) / (hi - lo) * 100).toFixed(2);
       const top = (d.top || []).slice(0, 4);
       return `<div class="wf">${steps.map(([n, a, b, cls, txt]) => `<div class="wf-r"><span class="wf-l">${esc(n)}</span>
-          <span class="wf-t"><i class="${cls}" style="left:${pc(Math.min(a, b))}%;width:${Math.max(0.6, pc(Math.max(a, b)) - pc(Math.min(a, b))).toFixed(2)}%"></i></span>
+          <span class="wf-t"><i class="${cls}" data-s="left:${pc(Math.min(a, b))}%;width:${Math.max(0.6, pc(Math.max(a, b)) - pc(Math.min(a, b))).toFixed(2)}%"></i></span>
           <b class="num">${esc(txt)}</b></div>`).join("")}</div>
         ${top.length ? `<div class="wf-top"><span>${t("Больше всего ушло:")}</span> ${top.map((x) => `<span title="${esc(x.k + ": " + whole(x.v) + " ₴")}">${esc(String(x.k).replace(/^(ТОВ|ФОП)[, ]+/i, ""))} <b class="num">${esc(short(Number(x.v) || 0))}</b></span>`).join(" · ")}</div>` : ""}`;
     }
@@ -2375,28 +2377,23 @@
         <div class="ch-x fc-x"><span>${esc(dt(rows[0].k, { day: "numeric", month: "short" }))}</span><span>${t("сегодня")}</span><span>${esc(dt(last.k, { day: "numeric", month: "short" }))}</span></div>
         <div class="fc-note">${t("Пунктир — оценка по среднему за 90 дней, не обещание.")}</div>`;
     }
-    // Income since 1 January against each company's single-tax limit, fullest first.
+    // Income since 1 January by company: one bar each, coloured as it nears the single-tax limit.
     function drawLimit(d) {
       const rows = d.rows || [];
       if (!rows.length) return empty();
-      const mln = (v) => ((Number(v) || 0) / 1e6).toFixed(2).replace(".", ",");
-      const G = [[1, t("1 гр.")], [2, t("2 гр.")], [3, t("3 гр.")], [0, t("без лимита")]];
-      const grp = (r) => d.edit
-        ? `<select class="lm-g${r.lim && !r.ok ? " unsure" : ""}" data-tg="${esc(r.id)}" title="${esc(t("Группа единого налога"))}">${G.map(([g, n]) => `<option value="${g}"${(Number(r.g) || 0) === g ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`
-        : `<span class="lm-g${r.lim && !r.ok ? " unsure" : ""}">${esc(r.g ? t("{g} гр.", { g: r.g }) : t("без лимита"))}</span>`;
-      const over = rows.filter((r) => Number(r.pct) >= 95).length, near = rows.filter((r) => Number(r.pct) >= 80 && Number(r.pct) < 95).length;
-      const unsure = rows.some((r) => r.lim && !r.ok);
-      return `${over || near ? `<div class="lm-sum">${over ? `<span class="bad">${esc(t("{n} у лимита или сверх", { n: over }))}</span>` : ""}${near ? `<span class="warn">${esc(t("{n} выше 80%", { n: near }))}</span>` : ""}</div>` : ""}
-        <div class="lm">${rows.map((r) => {
-          const pct = Number(r.pct), lvl = !r.lim ? "" : pct >= 95 ? "bad" : pct >= 80 ? "warn" : "ok";
-          const tip = `${r.k} · ${whole(r.v)} ₴${r.lim ? " " + t("из") + " " + whole(r.lim) + " ₴" : ""}${r.lim && !r.ok ? " · " + t("группу нужно уточнить") : ""}`;
-          return `<div class="lm-r${r.lim && !r.ok ? " unsure" : ""}" title="${esc(tip)}">
-            <span class="lm-n">${esc(String(r.k).replace(/^(ФОП|ТОВ)[, ]+/i, ""))}</span>${grp(r)}
-            <span class="lm-b">${r.lim ? `<i class="${lvl}" style="width:${Math.min(100, Math.max(0.5, pct)).toFixed(1)}%"></i>` : ""}</span>
-            <b class="num">${r.lim ? `${mln(r.v)}<em>/${mln(r.lim)}</em>` : esc(mln(r.v))}</b>
-            <span class="lm-p num ${lvl}">${r.lim ? (r.ok ? "" : "? ") + Math.round(pct) + "%" : "—"}</span></div>`;
+      const max = Math.max(1, ...rows.map((r) => Number(r.v) || 0));
+      const mln = (v) => { const x = Number(v) || 0; return x >= 1e6 ? (x / 1e6).toFixed(2).replace(".", ",") + t(" млн") : Math.round(x / 1e3) + t(" тыс"); };
+      const G = [[1, t("1 группа")], [2, t("2 группа")], [3, t("3 группа")], [0, t("без лимита")]];
+      return `<div class="lm">${rows.map((r) => {
+          const pct = Number(r.pct), lvl = !r.lim ? "free" : pct >= 95 ? "bad" : pct >= 80 ? "warn" : "ok", unsure = r.lim && !r.ok;
+          const tip = `${r.k}: ${whole(r.v)} ₴` + (r.lim ? ` · ${Math.round(pct)}% ${t("лимита")} ${whole(r.lim)} ₴ (${t("{g} группа", { g: r.g })}${unsure ? ", " + t("уточнить") : ""})` : ` · ${t("без лимита")}`);
+          return `<div class="lm-r${d.edit ? " ed" : ""}" data-lm="${esc(r.id)}" title="${esc(tip)}">
+            <span class="lm-n">${esc(String(r.k).replace(/^(ФОП|ТОВ)[, ]+/i, ""))}${unsure ? `<sup>?</sup>` : ""}</span>
+            <span class="lm-b"><i class="${lvl}" data-s="width:${Math.max(0.5, (Number(r.v) || 0) / max * 100).toFixed(1)}%"></i></span>
+            <b class="num ${lvl}">${esc(mln(r.v))}</b></div>
+            ${d.edit ? `<div class="lm-ed" data-lme="${esc(r.id)}" hidden>${G.map(([g, n]) => `<button type="button" class="chip${(Number(r.g) || 0) === g && (r.ok || !r.lim) ? " on" : ""}" data-tg="${esc(r.id)}" data-g="${g}">${esc(n)}</button>`).join("")}</div>` : ""}`;
         }).join("")}</div>
-        <div class="fc-note">${esc(t("Суммы в млн ₴."))}${unsure ? " " + esc(t("«?» — группа не подтверждена, выберите верную.")) : ""} ${esc(t("Лимит: {s}", { s: d.source || "" }))}</div>`;
+        <div class="fc-note">${esc(t("Жёлтый — 80% лимита, красный — 95%."))}${d.edit ? " " + esc(t("Нажмите строку, чтобы указать группу.")) : ""}</div>`;
     }
     function drawQ(c, d) {
       if (!d) return empty();
@@ -2426,7 +2423,7 @@
             const dlt = prev && p > 0 ? Math.round((cur - p) / p * 100) : null;
             return `<div class="ch-hr${prev ? " cmp" : ""}" title="${esc(keyLabel(x, r.k) + ": " + ms.map((m, i) => fv(m, (r.v || [])[i])).join(" / ") + (prev ? " · " + t("прошлый период: {v}", { v: p > 0 ? fv(m0, p) : "0" }) : ""))}">
               <span class="ch-hl">${esc(keyLabel(x, r.k))}</span>
-              <span class="ch-hb">${ms.map((m, i) => `<i style="width:${w((r.v || [])[i])}%;background:${mColor(m, i)}"></i>`).join("")}${prev && p > 0 ? `<s style="left:${w(p)}%"></s>` : ""}</span>
+              <span class="ch-hb">${ms.map((m, i) => `<i data-s="width:${w((r.v || [])[i])}%;background:${mColor(m, i)}"></i>`).join("")}${prev && p > 0 ? `<s data-s="left:${w(p)}%"></s>` : ""}</span>
               <b class="num">${esc(ms.map((m, i) => sv(m, (r.v || [])[i])).join(" / "))}</b>${prev ? `<em class="${!dlt ? "" : (dlt > 0) === (m0 === "expense") ? "bad" : "good"}">${dlt === null ? t("новый") : (dlt > 0 ? "+" : "") + dlt + "%"}</em>` : ""}</div>`;
           }).join("")}
           ${d.rest && d.rest.n ? `<div class="ch-more">${t("и ещё {n} на {v}", { n: d.rest.n, v: sv(m0, (d.rest.v || [])[0]) + (m0 === "count" ? "" : " ₴") })}</div>` : ""}</div>`;
@@ -2437,7 +2434,7 @@
         if (other > 0) top.push({ k: t("Остальные"), v: other });
         const sum = top.reduce((s, i) => s + i.v, 0) || 1; let a0 = 0;
         const arcs = top.map((i, n) => { const f = i.v / sum; const s = `<circle r="15.915" cx="21" cy="21" fill="none" stroke="${COLORS[n % COLORS.length]}" stroke-width="7" stroke-dasharray="${(f * 100).toFixed(2)} ${(100 - f * 100).toFixed(2)}" stroke-dashoffset="${(25 - a0 * 100).toFixed(2)}"><title>${esc(i.k)}</title></circle>`; a0 += f; return s; }).join("");
-        return `<div class="ch-pie"><svg viewBox="0 0 42 42" class="ch-donut">${arcs}</svg><div class="ch-leg">${top.map((i, n) => `<div title="${esc(i.k + ": " + fv(m0, i.v))}"><i style="background:${COLORS[n % COLORS.length]}"></i><span>${esc(i.k)}</span><b class="num">${esc(sv(m0, i.v))}</b><em>${Math.round(i.v / sum * 100)}%</em></div>`).join("")}</div></div>`;
+        return `<div class="ch-pie"><svg viewBox="0 0 42 42" class="ch-donut">${arcs}</svg><div class="ch-leg">${top.map((i, n) => `<div title="${esc(i.k + ": " + fv(m0, i.v))}"><i data-s="background:${COLORS[n % COLORS.length]}"></i><span>${esc(i.k)}</span><b class="num">${esc(sv(m0, i.v))}</b><em>${Math.round(i.v / sum * 100)}%</em></div>`).join("")}</div></div>`;
       }
       // Columns or lines, one series per measure.
       const ser = ms.map((m, i) => ({ m, i, color: mColor(m, i) }));
@@ -2456,13 +2453,13 @@
       if (line) {
         const y = (v) => (100 - (v - lo) / rng * 100).toFixed(2);
         const pts = (i) => keys.map((k, n) => `${(keys.length === 1 ? 50 : n / (keys.length - 1) * 100).toFixed(2)},${y(k.vals[i])}`).join(" ");
-        return `${head}<div class="ch-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" class="ch-line">${ser.map((s, i) => `<polyline style="stroke:${s.color}" points="${pts(i)}" vector-effect="non-scaling-stroke"/>`).join("")}</svg>
+        return `${head}<div class="ch-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" class="ch-line">${ser.map((s, i) => `<polyline data-s="stroke:${s.color}" points="${pts(i)}" vector-effect="non-scaling-stroke"/>`).join("")}</svg>
           <div class="ch-hit">${keys.map((k) => `<span title="${tip(k)}"></span>`).join("")}</div></div>${axis}`;
       }
       const zero = lo < 0 ? (0 - lo) / rng * 100 : 0;
       return `${head}<div class="ch-plot ch-cols${stack ? " stk" : ""}">${keys.map((k) => `<span class="ch-col" title="${tip(k)}">${stack
-          ? `<span class="stk-c">${ser.map((s, i) => k.vals[i] > 0 ? `<i style="height:${(k.vals[i] / rng * 100).toFixed(2)}%;background:${s.color}"></i>` : "").join("")}</span>`
-          : ser.map((s, i) => { const v = k.vals[i], h = Math.abs(v) / rng * 100; return `<b class="bw"><i style="bottom:${(v < 0 ? zero - h : zero).toFixed(2)}%;height:${h.toFixed(2)}%;background:${v < 0 ? "var(--out)" : s.color}"></i></b>`; }).join("")}</span>`).join("")}</div>${axis}`;
+          ? `<span class="stk-c">${ser.map((s, i) => k.vals[i] > 0 ? `<i data-s="height:${(k.vals[i] / rng * 100).toFixed(2)}%;background:${s.color}"></i>` : "").join("")}</span>`
+          : ser.map((s, i) => { const v = k.vals[i], h = Math.abs(v) / rng * 100; return `<b class="bw"><i data-s="bottom:${(v < 0 ? zero - h : zero).toFixed(2)}%;height:${h.toFixed(2)}%;background:${v < 0 ? "var(--out)" : s.color}"></i></b>`; }).join("")}</span>`).join("")}</div>${axis}`;
     }
     function drawSplit(c, d) {
       const x = d.x, m = (d.measures || ["v"])[0];
@@ -2490,15 +2487,15 @@
         try { d = await Api.rpc("app_chart_query", { q: Object.assign({}, c.q, { lang: L.lang }) }); }
         catch (_) { el.innerHTML = `<div class="ch-empty">${t("Не получилось загрузить.")}</div>`; return; }
         if (!el.isConnected) return;
-        try { el.innerHTML = drawQ(c, d); } catch (_) { el.innerHTML = empty(); }
-        const s = $(`[data-ch="${c.id}"] .ch-sub`); if (s) s.innerHTML = esc(subQ(c, d || {})) + legendQ(c, d);
+        try { el.innerHTML = drawQ(c, d); } catch (_) { el.innerHTML = empty(); } paint(el);
+        const s = $(`[data-ch="${c.id}"] .ch-sub`); if (s) s.innerHTML = esc(subQ(c, d || {})) + legendQ(c, d); if (s) paint(s);
         return;
       }
       try { d = await Api.rpc("app_chart_data", { p: { source: c.source, type: c.type, period: c.period, group: c.group, dir: c.dir, company: c.company, top: c.top } }); }
       catch (_) { el.innerHTML = `<div class="ch-empty">${t("Не получилось загрузить.")}</div>`; return; }
       if (!el.isConnected) return;
-      el.innerHTML = draw(c, d);
-      const s = $(`[data-ch="${c.id}"] .ch-sub`); if (s) s.innerHTML = esc(sub(c, d)) + legend(c);
+      el.innerHTML = draw(c, d); paint(el);
+      const s = $(`[data-ch="${c.id}"] .ch-sub`); if (s) s.innerHTML = esc(sub(c, d)) + legend(c); if (s) paint(s);
     }
     const name = (c) => state.chartsDefault ? t(c.title) : c.title;
 
@@ -2530,14 +2527,18 @@
         const h = e.target.closest("[data-hint]"); if (h) { Ai.ask(t("Построй на главной график: ") + h.textContent); return; }
         if (e.target.closest("#chReset")) save(null, t("Стандартные графики вернулись"));
       };
-      $("#hmWrap").onchange = async (e) => {
-        const s = e.target.closest("[data-tg]"); if (!s) return;
-        const c = list.find((x) => x.id === (s.closest("[data-ch]") || {}).dataset?.ch);
-        s.disabled = true;
-        try { await Api.rpc("app_company_tax_group_set", { p_company: s.dataset.tg, p_group: Number(s.value) }); toast(t("Группа сохранена")); }
-        catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
-        if (c) load(c); else s.disabled = false;
-      };
+      $("#hmWrap").addEventListener("click", async (e) => {
+        const g = e.target.closest("[data-tg]");
+        if (g) {
+          const c = list.find((x) => x.id === (g.closest("[data-ch]") || {}).dataset?.ch);
+          g.disabled = true;
+          try { await Api.rpc("app_company_tax_group_set", { p_company: g.dataset.tg, p_group: Number(g.dataset.g) }); toast(t("Группа сохранена")); }
+          catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+          if (c) load(c); return;
+        }
+        const r = e.target.closest(".lm-r.ed[data-lm]");
+        if (r) { const box = r.parentNode.querySelector(`[data-lme="${r.dataset.lm}"]`); if (box) box.hidden = !box.hidden; }
+      });
       list.forEach(load);
     }
     return { render };
