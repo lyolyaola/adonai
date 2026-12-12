@@ -168,7 +168,7 @@
       { id: "staff", name: t("Сотрудники"), icon: "users" }
     ]},
     { title: t("Аналитика"), items: [
-      { id: "reports", name: t("Отчёты"), icon: "chart", perm: ["reports"] }
+      { id: "reports", name: t("Отчёты"), icon: "chart", ready: true, perm: ["reports"] }
     ]},
     { title: t("Администрирование"), items: [
       { id: "users", name: t("Пользователи"), icon: "users", ready: true },
@@ -1333,6 +1333,7 @@
     if (id === "audit") return Audit.render(main);
     if (id === "cash") return Cash.render(main);
     if (id === "desks") return Cash.renderDesks(main);
+    if (id === "reports") return Reports.render(main);
     if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
     renderSoon(main, allSections.find((s) => s.id === id));
@@ -3344,7 +3345,8 @@
       bank_taken: t("Эта строка выписки уже в кассе. Обновите страницу."), bad_account: t("Счёт не принадлежит выбранному предприятию."), direction_locked: t("Приход нельзя превратить в расход. Отмените запись и внесите новую."),
       not_found: t("Запись не найдена. Обновите страницу."), bad_name: t("Укажите название кассы"), bad_kind: t("Этот вид не подходит к записи."),
       use_transfer: t("Это перемещение между кассами: меняйте его в РКО «Перемещение в другую кассу»."), same_desk: t("Выберите две разные кассы."),
-      other_currency: t("У касс разная валюта."), handover_taken: t("Эту сдачу уже принял другой ордер. Обновите страницу.")
+      other_currency: t("У касс разная валюта."), handover_taken: t("Эту сдачу уже принял другой ордер. Обновите страницу."),
+      need_person: t("Выберите подотчётное лицо из списка."), advance_over: t("В отчёте больше, чем выдали."), bad_item: t("Выберите статью затрат."), bad_lines: t("Проверьте строки отчёта.")
     };
     const errText = (e) => { const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
     const num = (v) => { const s = String(v || "").replace(/\s/g, "").replace(",", "."); return s === "" ? null : Number(s); };
@@ -3371,6 +3373,50 @@
       el.addEventListener("input", upd); upd();
     }
     const pArgs = () => { const p = {}; if (flt.from) p.from = flt.from; if (flt.to) p.to = flt.to; return p; };
+    // «Статьи затрат»: the same list as in the expense requests
+    let items = null;
+    const itemName = (i) => (i && (i["name_" + L.lang] || i.name_ru)) || "";
+    async function loadItems() {
+      if (items) return items;
+      try { const { data: r } = await Api.select("expense_items", [["select", "*"], ["order", "sort.asc"]]); items = Array.isArray(r) ? r : []; } catch (_) { items = []; }
+      return items;
+    }
+    const itemOpts = (sel, withNew) => `<option value="">${esc(t("Статья"))}</option>` + (items || []).filter((i) => i.active || String(i.id) === String(sel)).map((i) => `<option value="${i.id}"${String(i.id) === String(sel) ? " selected" : ""}>${esc(itemName(i))}</option>`).join("")
+      + (withNew ? `<option value="__new">${esc(t("+ Новая статья"))}</option>` : "");
+    async function newItem(sel) {
+      const n = (prompt(t("Название новой статьи затрат"), "") || "").trim();
+      if (!n) { sel.value = ""; return; }
+      try { const id = Number(await Api.rpc("expense_item_add", { p: { name: n } })); items = null; await loadItems(); sel.innerHTML = itemOpts(id, true); sel.value = String(id); sel.dispatchEvent(new Event("change", { bubbles: true })); }
+      catch (ex) { sel.value = ""; toast(errText(ex)); }
+    }
+    // «Авансовый отчёт»: on what the money went, line by line. The sum may not be more than was given out.
+    function advEditor(box, lines, total) {
+      const line = (l) => `<div class="adv-row" data-ar><select class="select input input-sm" data-ai>${itemOpts(l && l.item, true)}</select><input class="input input-sm num" data-aa inputmode="decimal" placeholder="0${esc(L.decimal)}00" value="${l && l.amount ? esc(String(l.amount).replace(".", L.decimal)) : ""}"><input class="input input-sm" data-an maxlength="300" placeholder="${esc(t("Комментарий"))}" value="${l ? esc(l.note || "") : ""}"><button type="button" class="adv-x" data-ax aria-label="${esc(t("Убрать строку"))}">×</button></div>`;
+      box.innerHTML = `<div class="adv"><div data-al>${(lines && lines.length ? lines : [null]).map(line).join("")}</div><div class="adv-foot"><button type="button" class="link-btn" data-aadd>${esc(t("+ строка"))}</button><span class="adv-sum" data-as></span></div></div>`;
+      const read = () => {
+        let sum = 0, bad = false; const out = [];
+        $$("[data-ar]", box).forEach((r) => {
+          const it = $("[data-ai]", r).value, a = num($("[data-aa]", r).value), n = $("[data-an]", r).value.trim();
+          if (!it && a === null && !n) return;
+          if (!it || it === "__new" || !(a > 0)) { bad = true; return; }
+          out.push({ item: Number(it), amount: a, note: n }); sum += a;
+        });
+        return { lines: out, sum: Math.round(sum * 100) / 100, bad };
+      };
+      const foot = () => {
+        const r = read(), tot = total(), d = Math.round(((tot || 0) - r.sum) * 100) / 100, el = $("[data-as]", box);
+        el.className = "adv-sum num " + (d < 0 ? "neg" : d === 0 && r.sum ? "pos" : "");
+        el.textContent = !r.sum ? "" : d === 0 ? t("Отчёт закрыт: {s}", { s: money(r.sum) }) : d > 0 ? t("Отчитался на {s}, долг {d}", { s: money(r.sum), d: money(d) }) : t("Больше выданного на {d}", { d: money(-d) });
+      };
+      box.addEventListener("input", foot);
+      box.addEventListener("change", (e) => { if (e.target.matches("[data-ai]") && e.target.value === "__new") newItem(e.target); foot(); });
+      box.addEventListener("click", (e) => {
+        if (e.target.closest("[data-aadd]")) { const tot = total(), r = read(), rest = Math.round(((tot || 0) - r.sum) * 100) / 100; $("[data-al]", box).insertAdjacentHTML("beforeend", line(rest > 0 ? { amount: rest } : null)); foot(); }
+        const x = e.target.closest("[data-ax]"); if (x) { const rows = $$("[data-ar]", box); if (rows.length > 1) x.closest("[data-ar]").remove(); else $$("input,select", rows[0]).forEach((i) => { i.value = ""; }); foot(); }
+      });
+      foot();
+      return { read, foot };
+    }
     const perName = () => { const p = PER.find(([k]) => k === flt.period); return p ? p[1].toLowerCase() : (flt.from ? fmtD(flt.from) : "…") + " – " + (flt.to ? fmtD(flt.to) : "…"); };
 
     async function loadDesks() {
@@ -3399,6 +3445,7 @@
     async function reload() {
       try { const [ok] = await Promise.all([load(), loadBank()]); if (!ok) return; } catch (e) { data = null; toast(errText(e)); }
       drawHead(); drawBank(); drawSummary(); drawTot(); drawList();
+      if (openAfter) { const id = openAfter; openAfter = null; openOp(id); }
     }
     // «Не оприходовано из банка»: cash taken out of (or paid into) a bank account that no desk has yet. One press puts it in a desk.
     function drawBank() {
@@ -3696,8 +3743,10 @@
         ${o.bank_account ? `<dl class="kv"><dt>${esc(t("Счёт"))}</dt><dd><span>${accLink(o.bank_account)}</span></dd></dl>` : ""}
         ${o.bank_tx_id ? kv(t("Выписка"), t("строка банка {no}", { no: o.bank_doc || "" })) : ["from_bank", "to_bank"].includes(o.kind) && !o.cancelled_at ? kv(t("Выписка"), t("в выписке такой строки пока нет")) : ""}
         ${kv(t("Заявка"), o.spend_request_id ? docNo("spend", o.spend_request_id) : "")}
+        ${o.kind === "accountable" ? advView(o, c) : ""}
         ${kv(t("Внесено"), stamp(o.entered_at) + (o.entered_by_name ? ", " + o.entered_by_name : ""))}
         ${ok ? `<div class="d-actions">${fromBank(o) ? "" : `<button class="btn btn-primary" id="opEdit">${t("Изменить")}</button>`}${o.spend_request_id ? "" : `<button class="btn btn-danger" id="opCancel">${move ? t("Отменить перемещение") : fromBank(o) ? t("Убрать из кассы") : t("Отменить запись")}</button>`}</div>` : ""}`);
+      const ab = $("#opAdv"); if (ab) ab.onclick = () => openAdvance(o);
       const ed = $("#opEdit"); if (ed) ed.onclick = () => move ? openForm(o.direction === "in" ? { ...o, desk_id: o.peer_desk_id, peer_desk_id: o.desk_id, direction: "out", kind: "to_desk" } : o, "out") : openForm(o, o.direction);
       const cn = $("#opCancel");
       if (cn) cn.onclick = async () => {
@@ -3709,10 +3758,43 @@
       };
     }
 
+    function advView(o, c) {
+      const a = Number(o.advance_sum || 0), d = Math.round((Number(o.amount) - a) * 100) / 100, ok = can() && !o.cancelled_at;
+      const lines = (o.advance || []).map((l) => `<div class="adv-v"><span>${esc(l.item_name)}${l.note ? ` <i>${esc(l.note)}</i>` : ""}</span><b class="num">${money(l.amount)}</b></div>`).join("");
+      return `<div class="adv-box"><div class="adv-h"><b>${esc(t("Авансовый отчёт"))}</b><span class="num ${d > 0 ? "neg" : "pos"}">${d > 0 ? esc(t("долг {d}", { d: money(d) + " " + c })) : esc(t("закрыт"))}</span></div>
+        ${lines || `<div class="faint">${esc(t("Пока не отчитался."))}</div>`}
+        ${ok ? `<button type="button" class="btn btn-sm" id="opAdv">${esc(a ? t("Изменить отчёт") : t("Внести отчёт"))}</button>` : ""}</div>`;
+    }
+    async function openAdvance(o) {
+      await loadItems();
+      const c = cur((deskOf(o.desk_id) || {}).currency || "UAH");
+      openDrawer(`<h2 class="d-title">${esc(t("Авансовый отчёт"))} · ${esc(noOf(o))}</h2>
+        <div class="d-sub">${esc(o.counterparty || "")} · ${esc(t("выдано {s}", { s: money(o.amount) + " " + c }))} · ${esc(stamp(o.op_at))}</div>
+        <form id="aForm" class="cf"><div id="aEd"></div><div class="d-actions"><button class="btn btn-primary" type="submit">${t("Сохранить")}</button></div></form>`);
+      const ed = advEditor($("#aEd"), o.advance && o.advance.length ? o.advance : [{ amount: o.amount }], () => Number(o.amount));
+      $("#aForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const r = ed.read();
+        if (r.bad) { toast(ERR.bad_lines); return; }
+        if (r.sum > Number(o.amount)) { toast(ERR.advance_over); return; }
+        const b = $("button[type=submit]", e.target); b.disabled = true;
+        try { await Api.rpc("cash_advance_save", { p: { op: o.id, lines: r.lines } }); closeDrawer(); toast(t("Сохранено")); await refresh(); }
+        catch (ex) { b.disabled = false; toast(errText(ex)); }
+      };
+    }
+    // From a report: open one cash document in its desk's journal
+    let openAfter = null;
+    function goDoc(id, deskId, no) {
+      Object.assign(flt, { dir: "", kind: "", company: "", cp: null, head: null, amin: "", amax: "", q: no ? String(no) : "" }); setPer("all");
+      openAfter = id;
+      const h = deskId ? "#/cash/" + encodeURIComponent(deskId) : "#/cash";
+      if (location.hash === h) reload(); else location.hash = h;
+    }
     // ПКО or РКО. The kind decides which fields show, as in 1С.
     const WHO = { buyer: t("Покупатель"), buyer_refund: t("Покупатель"), supplier: t("Поставщик"), supplier_return: t("Поставщик"),
-      accountable: t("Сотрудник"), accountable_return: t("Сотрудник"), salary: t("Сотрудник"), loan_out: t("Сотрудник"), loan_return: t("Сотрудник"), loan_in: t("Займодавец") };
+      accountable: t("Подотчётное лицо"), accountable_return: t("Подотчётное лицо"), salary: t("Сотрудник"), loan_out: t("Сотрудник"), loan_return: t("Сотрудник"), loan_in: t("Займодавец") };
     const NO_WHO = ["retail", "from_bank", "to_bank"];
+    const ITEM_KINDS = ["supplier", "other_out", "salary"], PERSON_KINDS = ["accountable", "accountable_return"];
     async function openForm(o, dir, kind0) {
       const inc = dir === "in";
       const move0 = !!(o && o.kind === "to_desk");
@@ -3735,6 +3817,8 @@
           <div class="field" id="cfHoBox"></div>
           <div class="field"><label for="cfAmt">${t("Сумма")}</label><input class="input num cf-amt" id="cfAmt" inputmode="decimal" value="${o ? esc(String(o.amount).replace(".", L.decimal)) : ""}" ${o && o.spend_request_id ? "disabled" : ""} placeholder="0${esc(L.decimal)}00"><div class="field-note cf-diff hidden" id="cfDiff"></div>
             ${billsBlock("cfBills", o && o.bills, !!(o && o.bills))}<div class="field-note cf-diff bad hidden" id="cfBillsDiff"></div></div>
+          <div class="field hidden" id="cfItemBox"><label for="cfItem">${t("Статья затрат")}</label><select class="select input" id="cfItem"></select></div>
+          <div class="field hidden" id="cfAdvBox"><label class="check-row adv-on"><input type="checkbox" id="cfAdvOn"${o && o.advance && o.advance.length ? " checked" : ""}> <span>${esc(t("Отчитался сразу"))}</span></label><div id="cfAdv" class="hidden"></div></div>
           <div class="field two"><div><label for="cfDate">${t("Дата")}</label><input class="input" type="date" id="cfDate" value="${esc(now.d)}"></div><div><label for="cfTime">${t("Время")}</label><input class="input" type="time" id="cfTime" value="${esc(now.tm)}"></div></div>
           <div class="field" id="cfWhoBox"><label for="cfWho"><span id="cfWhoLbl"></span>${openBtn("cfWhoOpen")}</label><input class="input" id="cfWho" maxlength="200" value="${o ? esc(o.counterparty || "") : ""}" placeholder="${esc(t("Имя или контрагент из справочника"))}"></div>
           ${companies.length ? `<div class="field"><label for="cfCo">${t("Предприятие")}${openBtn("cfCoOpen")}</label><select class="select input" id="cfCo"><option value="">${t("Без предприятия")}</option>${companies.map((c) => `<option value="${esc(c.id)}"${c.id === coSel ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>` : ""}
@@ -3802,6 +3886,8 @@
         if ($("#cfCo")) $("#cfCo").closest(".field").classList.toggle("hidden", mv);
         if (!(o && o.spend_request_id)) $("#cfBills").classList.toggle("hidden", mv);
         drawAcc();
+        $("#cfItemBox").classList.toggle("hidden", !ITEM_KINDS.includes(k));
+        $("#cfAdvBox").classList.toggle("hidden", k !== "accountable");
         $("#cfWhoLbl").textContent = WHO[k] || (inc ? t("От кого") : t("Кому выдали"));
         drawHos();
       };
@@ -3810,11 +3896,36 @@
       amtIn.addEventListener("input", drawDiff);
       showKind();
       loadHos();
+      let adv = null;
+      const advOn = () => $("#cfAdvOn").checked;
+      const drawAdv = () => {
+        const box = $("#cfAdv"); box.classList.toggle("hidden", !advOn());
+        if (advOn() && !adv) adv = advEditor(box, o && o.advance && o.advance.length ? o.advance : [{ amount: num(amtIn.value) || "" }], () => num(amtIn.value) || 0);
+      };
+      $("#cfAdvOn").onchange = drawAdv;
+      amtIn.addEventListener("input", () => { if (adv) adv.foot(); });
+      loadItems().then(() => {
+        const sel = $("#cfItem"); if (!sel) return;
+        sel.innerHTML = itemOpts(o ? o.item_id : "", true);
+        if (!o && kindNow() === "salary") sel.value = String((items.find((i) => i.name_ru === "Зарплата") || {}).id || "");
+        sel.onchange = () => { if (sel.value === "__new") newItem(sel); };
+        $("#cfKind").addEventListener("change", () => { if (kindNow() === "salary" && !sel.value) sel.value = String((items.find((i) => i.name_ru === "Зарплата") || {}).id || ""); });
+        drawAdv();
+      });
       // Names from the directory: the one picked keeps its link to the counterparty card.
       let pickedCp = o && o.counterparty_id ? { id: o.counterparty_id, name: o.counterparty } : null, sug = [], st;
       const whoIn = $("#cfWho");
-      miniSug(whoIn, async (q) => { const res = await Api.rpc("spend_recipients", { q }); sug = Array.isArray(res) ? res.slice(0, 20) : []; return sug; },
-        (c) => { whoIn.value = c.name; pickedCp = { id: c.id, name: c.name }; cfOpen(); }, (c) => ({ name: c.name, sub: cpSub(c) }));
+      miniSug(whoIn, async (q) => {
+        if (PERSON_KINDS.includes(kindNow())) { const res = await Api.rpc("cash_people", { q }); sug = Array.isArray(res) ? res.slice(0, 20) : []; return sug.some((c) => c.name.toLowerCase() === q.toLowerCase()) ? sug : [...sug, { add: true, name: q }]; }
+        const res = await Api.rpc("spend_recipients", { q }); sug = Array.isArray(res) ? res.slice(0, 20) : []; return sug;
+      },
+        async (c) => {
+          if (c.add) {
+            try { const id = Number(await Api.rpc("cash_person_add", { p_name: c.name })); c = { id, name: c.name }; sug.push(c); toast(t("Физлицо добавлено в «Контрагенты»")); }
+            catch (ex) { toast(errText(ex)); return; }
+          }
+          whoIn.value = c.name; pickedCp = { id: c.id, name: c.name }; cfOpen();
+        }, (c) => c.add ? { name: t("+ Новое физлицо: {n}", { n: c.name }), sub: "" } : { name: c.name, sub: cpSub(c) });
       whoIn.addEventListener("input", () => { clearTimeout(st); cfOpen(); });
       // Arrows that open the card of who and which company is picked, over this form.
       const whoNow = () => { const n = whoIn.value.trim(); return sug.find((c) => c.name === n) || (pickedCp && pickedCp.name === n ? pickedCp : null); };
@@ -3861,13 +3972,19 @@
         }
         const name = NO_WHO.includes(k) ? "" : whoIn.value.trim();
         const hit = name ? whoNow() : null;
+        if (PERSON_KINDS.includes(k) && !hit) { toast(ERR.need_person); whoIn.focus(); return; }
+        const ar = k === "accountable" && advOn() && adv ? adv.read() : null;
+        if (ar && ar.bad) { toast(ERR.bad_lines); return; }
+        if (ar && ar.sum > amt) { toast(ERR.advance_over); return; }
         const p = {
           id: o ? o.id : null, desk_id: o ? null : deskNow(), direction: dir, kind: k, amount: amt,
           op_at: toIso(dv, tv), counterparty_id: hit ? hit.id : null, counterparty_name: hit ? null : name,
           company_id: $("#cfCo") ? $("#cfCo").value || null : (o ? o.company_id : d0.company_id) || null, purpose: $("#cfPur").value.trim(),
           handovers: k === "retail" ? [...picked] : [], bills: billsNow.bills,
-          bank_account: ["from_bank", "to_bank"].includes(k) ? $("#cfAcc").value || null : null
+          bank_account: ["from_bank", "to_bank"].includes(k) ? $("#cfAcc").value || null : null,
+          item: ITEM_KINDS.includes(k) && $("#cfItem").value && $("#cfItem").value !== "__new" ? Number($("#cfItem").value) : null
         };
+        if (k === "accountable" && (ar || (o && o.advance && o.advance.length))) p.advance = ar ? ar.lines : [];
         const b = $("button[type=submit]", e.target); b.disabled = true;
         try {
           const id = Number(await Api.rpc("cash_op_save", { p }));
@@ -4011,7 +4128,7 @@
       if (focus === "new") setTimeout(() => { const n = $('[data-desk-form="new"] input[name=dname]'); if (n) n.focus(); }, 350);
     }
 
-    return { render, renderDesks };
+    return { render, renderDesks, goDoc };
   })();
 
   /* ================= HANDOVER («Сдача выручки»): the seller enters what went to the collector ================= */
@@ -4023,6 +4140,159 @@
     return by.size < 2 ? pts.map((p) => `<option value="${esc(p.id)}"${p.id === sel ? " selected" : ""}>${esc(ptLabel(p))}</option>`).join("")
       : [...by].map(([c, l]) => c ? `<optgroup label="${esc(c)}">${l.map(o).join("")}</optgroup>` : l.map(o).join("")).join("");
   };
+
+  /* ================= REPORTS: «Подотчётные лица» and «Затраты» ================= */
+  const Reports = (() => {
+    const st = { tab: "acc", per: "year", from: "", to: "", company: "", desk: "" };
+    const PER = [["month", t("Этот месяц")], ["prev", t("Прошлый месяц")], ["year", t("Этот год")], ["pyear", t("Прошлый год")]];
+    const range = (p) => {
+      const td = isoToday(), y = td.slice(0, 4), m1 = td.slice(0, 7) + "-01";
+      return p === "month" ? [m1, td] : p === "prev" ? [addDays(m1, -1).slice(0, 7) + "-01", addDays(m1, -1)]
+        : p === "pyear" ? [(Number(y) - 1) + "-01-01", (Number(y) - 1) + "-12-31"] : [y + "-01-01", td];
+    };
+    const setPer = (p) => { st.per = p; if (p !== "custom") [st.from, st.to] = range(p); };
+    setPer(st.per);
+    const ERR = { not_allowed: t("Нет прав на это действие."), bad_period: t("Выберите период не длиннее двух лет."), bad_item: t("Выберите статью затрат."), not_found: t("Запись не найдена. Обновите страницу.") };
+    const errText = (e) => { const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
+    const n0 = (v) => { const x = Math.round(Number(v) || 0); return x ? nf0.format(x) : "—"; };
+    const KP = new Intl.DateTimeFormat("en-CA", { timeZone: KYIV, year: "numeric", month: "2-digit", day: "2-digit" });
+    const dOf = (ts) => KP.format(new Date(ts));
+    const MON = [t("янв"), t("фев"), t("мар"), t("апр"), t("май"), t("июн"), t("июл"), t("авг"), t("сен"), t("окт"), t("ноя"), t("дек")];
+    const monName = (m) => MON[Number(m.slice(5, 7)) - 1] + " " + m.slice(2, 4);
+    let main = null, rid = 0, cost = null, acc = null;
+
+    async function render(m) {
+      main = m;
+      main.innerHTML = `<div class="page-head fade-in"><div><h1 class="page-title">${t("Отчёты")}</h1></div></div>
+        <div class="r-flt fade-in" id="rFlt"></div>
+        <div id="rBody"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
+      drawFlt(); await reload();
+    }
+    function drawFlt() {
+      const opt = (v, l, c) => `<option value="${esc(v)}"${String(c) === String(v) ? " selected" : ""}>${esc(l)}</option>`;
+      const comps = (cost && cost.companies) || [], dks = (cost && cost.desks) || [];
+      $("#rFlt").innerHTML = `<div class="seg seg-sm" id="rTab">${[["acc", t("Подотчётные лица")], ["cost", t("Затраты")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${st.tab === k ? "on" : ""}">${esc(n)}</button>`).join("")}</div>
+        <select class="sel-sm" id="rPer">${PER.map(([k, n]) => opt(k, n, st.per)).join("")}${opt("custom", t("Свои даты"), st.per)}</select>${dateRange("rDates", st.from, st.to)}
+        ${st.tab === "cost" ? `<select class="sel-sm" id="rCo">${opt("", t("Все предприятия"), st.company)}${comps.map((c) => opt(c.id, c.name, st.company)).join("")}</select>
+          <select class="sel-sm" id="rDesk">${opt("", t("Банк и все кассы"), st.desk)}${dks.map((d) => opt(d.id, t("Касса") + " " + d.name, st.desk)).join("")}</select>` : ""}`;
+      $("#rTab").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b || b.dataset.k === st.tab) return; st.tab = b.dataset.k; drawFlt(); reload(); };
+      $("#rPer").onchange = (e) => { setPer(e.target.value); drawFlt(); reload(); };
+      wireRange("rDates", (k, v) => { st[k] = v; st.per = "custom"; $("#rPer").value = "custom"; reload(); });
+      if ($("#rCo")) $("#rCo").onchange = (e) => { st.company = e.target.value; reload(); };
+      if ($("#rDesk")) $("#rDesk").onchange = (e) => { st.desk = e.target.value; reload(); };
+    }
+    const args = () => { const p = { from: st.from, to: st.to }; if (st.tab === "cost") { if (st.company) p.company = st.company; if (st.desk) p.desk = st.desk; } return p; };
+    async function reload() {
+      const my = ++rid, box = $("#rBody");
+      try {
+        if (st.tab === "acc") { const r = await Api.rpc("report_accountable", { p: args() }); if (my !== rid) return; acc = r; drawAcc(); }
+        else { const had = !!cost; const r = await Api.rpc("report_costs", { p: args() }); if (my !== rid) return; cost = r; if (!had) drawFlt(); drawCost(); }
+      } catch (e) { if (my === rid) box.innerHTML = `<div class="card empty"><p>${esc(errText(e))}</p></div>`; }
+    }
+
+    /* ---------- «Подотчётные лица»: who took money for expenses, how much they accounted for, what is still owed ---------- */
+    function drawAcc() {
+      const rows = (acc && acc.people) || [], box = $("#rBody");
+      if (!rows.length) { box.innerHTML = `<div class="card empty"><div class="big">${I.cash}</div><h3>${t("За этот период под отчёт никому не выдавали")}</h3><p>${esc(t("В «Кассе» выберите РКО «Выдача подотчётному лицу»."))}</p></div>`; return; }
+      const sum = (k) => rows.reduce((a, r) => a + Number(r[k] || 0), 0);
+      const line = (r, tot) => `<${tot ? "div" : "button type=\"button\""} class="rp-row${tot ? " rp-tot" : ""}"${tot ? "" : ` data-p="${r.id}"`}><span class="rp-n">${tot ? esc(t("Итого")) : esc(r.name)}</span>${["opening", "issued", "reported", "returned"].map((k) => `<span class="num">${n0(r[k])}</span>`).join("")}<b class="num ${Number(r.closing) > 0 ? "neg" : ""}">${n0(r.closing)}</b></${tot ? "div" : "button"}>`;
+      box.innerHTML = `<div class="card rp fade-in"><div class="rp-row rp-hd"><span class="rp-n">${t("Подотчётное лицо")}</span><span>${t("Долг на начало")}</span><span>${t("Выдано")}</span><span>${t("Отчитался")}</span><span>${t("Вернул")}</span><span>${t("Долг")}</span></div>
+        ${rows.map((r) => line(r)).join("")}${rows.length > 1 ? line({ opening: sum("opening"), issued: sum("issued"), reported: sum("reported"), returned: sum("returned"), closing: sum("closing") }, true) : ""}</div>`;
+      box.onclick = (e) => { const b = e.target.closest("[data-p]"); if (b) openPerson(rows.find((r) => String(r.id) === b.dataset.p)); };
+    }
+    async function openPerson(r) {
+      if (!r) return;
+      openDrawer(`<h2 class="d-title">${esc(r.name)}</h2><div class="d-sub">${esc(fmtD(st.from))} – ${esc(fmtD(st.to))} · ${esc(t("долг {d}", { d: money(r.closing) }))}</div><div id="rpDocs"><div class="sk sk-line"></div></div>
+        <div class="d-actions"><button type="button" class="btn" id="rpCard">${t("Карточка контрагента")}</button></div>`);
+      $("#rpCard").onclick = () => Cps.peek(r.id);
+      let d;
+      try { d = await Api.rpc("report_accountable", { p: { from: st.from, to: st.to, person: r.id } }); } catch (e) { $("#rpDocs").innerHTML = `<p class="muted">${esc(errText(e))}</p>`; return; }
+      const docs = (d && d.docs) || [], go = canSee(state.role, "cash");
+      $("#rpDocs").innerHTML = docs.length ? docs.map((x) => {
+        const out = x.kind === "accountable", left = out ? Math.round((Number(x.amount) - Number(x.advance_sum || 0)) * 100) / 100 : 0;
+        return `<${go ? `button type="button" data-doc="${x.id}" data-desk="${esc(x.desk_id || "")}"` : "div"} class="rp-doc"><span class="num">${esc(fmtD(dOf(x.at)))}</span>
+          <span class="rp-dw"><b>${esc(docNo(out ? "cash_out" : "cash_in", x.doc_no))} · ${esc(out ? t("Выдано") : t("Вернул"))}</b><i>${esc(x.desk)}${out ? " · " + esc(left > 0 ? t("долг {d}", { d: money(left) }) : t("закрыт")) : ""}</i>
+          ${(x.advance || []).map((l) => `<i>${esc(l.item_name)} ${money(l.amount)}${l.note ? " · " + esc(l.note) : ""}</i>`).join("")}</span>
+          <b class="num">${out ? "−" : "+"}${money(x.amount)}</b></${go ? "button" : "div"}>`;
+      }).join("") : `<p class="muted">${esc(t("За этот период документов нет."))}</p>`;
+      $("#rpDocs").onclick = (e) => { const b = e.target.closest("[data-doc]"); if (!b) return; const x = docs.find((y) => String(y.id) === b.dataset.doc); closeDrawer(); Cash.goDoc(x.id, x.desk_id, x.doc_no); };
+    }
+
+    /* ---------- «Затраты»: cost items by month, from the cash desks, advance reports and bank payments ---------- */
+    function months() {
+      const out = []; if (!st.from || !st.to) return out;
+      let y = Number(st.from.slice(0, 4)), m = Number(st.from.slice(5, 7));
+      const ey = Number(st.to.slice(0, 4)), em = Number(st.to.slice(5, 7));
+      while ((y < ey || (y === ey && m <= em)) && out.length < 27) { out.push(y + "-" + String(m).padStart(2, "0")); m++; if (m > 12) { m = 1; y++; } }
+      return out;
+    }
+    const iName = (i) => i ? t(i.name) : t("Без статьи");
+    function drawCost() {
+      const box = $("#rBody"), items = (cost && cost.items) || [], cells = (cost && cost.cells) || [], mons = months();
+      const byItem = new Map(items.map((i) => [i.id, i]));
+      const val = {}; const add = (k, m, v) => { val[k] = val[k] || {}; val[k][m] = (val[k][m] || 0) + v; val[k].t = (val[k].t || 0) + v; };
+      cells.forEach((c) => {
+        const i = byItem.get(c.item), v = Number(c.sum);
+        if (i && !i.in_costs) { add("noncost", c.mon, v); return; }
+        add(c.item == null ? "none" : String(c.item), c.mon, v);
+        if (i) add("g:" + i.grp, c.mon, v);
+        add("all", c.mon, v);
+      });
+      const grps = []; items.filter((i) => i.in_costs).forEach((i) => { if (!grps.includes(i.grp)) grps.push(i.grp); });
+      const cellsOf = (k) => mons.map((m) => { const v = val[k] && val[k][m]; return v ? `<button type="button" class="num rc-c" data-k="${esc(k)}" data-m="${m}">${n0(v)}</button>` : `<span class="num rc-c">—</span>`; }).join("")
+        + `<button type="button" class="num rc-c rc-t" data-k="${esc(k)}" data-m=""${val[k] && val[k].t ? "" : " disabled"}>${n0(val[k] && val[k].t)}</button>`;
+      const row = (k, name, cls) => `<div class="rc-row ${cls || ""}"><span class="rc-n" title="${esc(name)}">${esc(name)}</span>${cellsOf(k)}</div>`;
+      let html = "";
+      grps.forEach((g) => {
+        const its = items.filter((i) => i.in_costs && i.grp === g && val[String(i.id)]);
+        if (!its.length) return;
+        html += row("g:" + g, t(g), "rc-g") + its.map((i) => row(String(i.id), t(i.name), "rc-i")).join("");
+      });
+      if (val.none) html += row("none", t("Без статьи"), "rc-g rc-none");
+      const grid = `grid-template-columns: minmax(150px, 1.6fr) repeat(${mons.length + 1}, minmax(64px, 1fr))`;
+      box.innerHTML = `<div class="card rc fade-in"><div class="rc-scroll"><div class="rc-tab" style="${grid}">
+          <div class="rc-row rc-hd"><span class="rc-n">${t("Статья затрат")}</span>${mons.map((m) => `<span class="num">${esc(monName(m))}</span>`).join("")}<span class="num">${t("Итого")}</span></div>
+          ${html || `<div class="rc-row"><span class="rc-n muted">${esc(t("За этот период затрат нет."))}</span></div>`}
+          ${row("all", t("Всего затрат"), "rc-tot")}
+          ${val.noncost ? row("noncost", t("Не затраты: товары, сырьё, возвраты"), "rc-nc") : ""}
+        </div></div>
+        <p class="muted rc-note">${esc(t("Банк: исходящие платежи, без переводов между своими счетами и снятия наличных. Касса: РКО поставщику, зарплата, прочий расход. Подотчёт: строки авансовых отчётов. Товары попадут в затраты как себестоимость, когда появится склад."))}</p></div>`;
+      box.onclick = (e) => { const b = e.target.closest("[data-k]"); if (b && !b.disabled) openCell(b.dataset.k, b.dataset.m); };
+    }
+    const SRC = { bank: t("Банк"), cash: t("Касса"), adv: t("Подотчёт") };
+    async function openCell(k, m) {
+      const items = (cost && cost.items) || [], byItem = new Map(items.map((i) => [String(i.id), i]));
+      const title = k === "all" ? t("Всего затрат") : k === "none" ? t("Без статьи") : k === "noncost" ? t("Не затраты: товары, сырьё, возвраты") : k.startsWith("g:") ? t(k.slice(2)) : iName(byItem.get(k));
+      openDrawer(`<h2 class="d-title">${esc(title)}</h2><div class="d-sub">${esc(m ? monName(m) : fmtD(st.from) + " – " + fmtD(st.to))}</div><div id="rcDocs"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`);
+      let rows;
+      try { rows = await Api.rpc("report_costs", { p: { ...args(), item: k, month: m || "" } }); } catch (e) { $("#rcDocs").innerHTML = `<p class="muted">${esc(errText(e))}</p>`; return; }
+      rows = Array.isArray(rows) ? rows : [];
+      const opts = (sel) => `<option value="">${esc(t("Выберите статью"))}</option>` + items.filter((i) => i.active || String(i.id) === String(sel)).map((i) => `<option value="${i.id}"${String(i.id) === String(sel) ? " selected" : ""}>${esc(t(i.name))}</option>`).join("");
+      const total = rows.reduce((a, r) => a + Number(r.amount), 0);
+      const docLbl = (r) => r.src === "bank" ? t("Банк") + " " + (r.doc || "") : docNo("cash_out", r.doc);
+      $("#rcDocs").innerHTML = `<div class="rc-dsum"><span>${rows.length} ${esc(pl("документ|документа|документов", rows.length))}${rows.length >= 500 ? " " + esc(t("(показаны первые 500)")) : ""}</span><b class="num">${money(total)}</b></div>
+        ${rows.map((r, n) => `<div class="rc-doc"><span class="num">${esc(fmtD(dOf(r.at)))}</span>
+          <span class="rc-dw"><a href="#" data-open="${n}"><b>${esc(SRC[r.src])} · ${esc(docLbl(r))}</b></a><i>${esc(r.who || "")}${r.company ? " · " + esc(r.company) : ""}${r.place && r.src !== "bank" ? " · " + esc(r.place) : ""}</i>${r.purpose ? `<i class="rc-pur">${esc(r.purpose)}</i>` : ""}
+          ${r.src === "adv" ? `<i>${esc(iName(byItem.get(String(r.item_id))))}</i>` : `<span class="rc-as"><select class="select input input-sm" data-as="${n}">${opts(r.item_id)}</select>${r.counterparty_id ? `<label class="check-row"><input type="checkbox" data-rem="${n}" checked> <span>${esc(t("запомнить для контрагента"))}</span></label>` : ""}</span>`}</span>
+          <b class="num">${money(r.amount)}</b></div>`).join("")}`;
+      const box = $("#rcDocs");
+      box.onchange = async (e) => {
+        const s = e.target.closest("[data-as]"); if (!s || !s.value) return;
+        const r = rows[Number(s.dataset.as)], rem = $(`[data-rem="${s.dataset.as}"]`, box);
+        s.disabled = true;
+        try { await Api.rpc("cost_assign", { p: { src: r.src, id: r.id, item: Number(s.value), remember: !!(rem && rem.checked) } }); r.item_id = Number(s.value); toast(rem && rem.checked ? t("Статья сохранена и запомнена для контрагента") : t("Статья сохранена")); reload(); }
+        catch (ex) { toast(errText(ex)); }
+        s.disabled = false;
+      };
+      box.onclick = (e) => {
+        const a = e.target.closest("[data-open]"); if (!a) return; e.preventDefault();
+        const r = rows[Number(a.dataset.open)];
+        if (r.src === "bank") { if (canSee(state.role, "bank") && r.account) { closeDrawer(); location.hash = "#/bank/" + encodeURIComponent(r.account); } return; }
+        if (canSee(state.role, "cash")) { closeDrawer(); Cash.goDoc(r.op_id, r.desk_id, r.doc); }
+      };
+    }
+    return { render };
+  })();
 
   const Handover = (() => {
     const PER = [["today", t("Сегодня")], ["7d", t("7 дней")], ["month", t("Этот месяц")], ["prev", t("Прошлый месяц")]];
