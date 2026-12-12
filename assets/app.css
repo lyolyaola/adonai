@@ -1808,3 +1808,25 @@ span.rc-c { color: var(--text-3); } .rc-t { font-weight: 700; }
 .gl-tg { width: 18px; flex: none; border: 0; background: none; color: var(--text-3); cursor: pointer; padding: 0; font-size: 12px; }
 .rc-i .gl-n { padding-left: 14px; }
 .gl-hd2 > .gl-span { grid-column: span 2; text-align: center; border-bottom: 1px solid var(--line); }
+
+/* bank journal: «Все операции» lit = every payment in one list */
+.btn.btn-lit { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text, var(--accent)); }
+.bj-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.bj-tot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 0 2px 8px; font-size: 13px; color: var(--text-2); }
+.bj-tot b { color: var(--text); }
+.bj-tot .num { font-weight: 700; }
+.cj.bj { grid-template-columns: 40px 92px minmax(0, 1fr) minmax(90px, 220px) minmax(96px, auto); }
+.cj.bj .cj-co b { font-weight: 600; color: var(--text-2); }
+.bj-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.bj-tags:empty { display: none; }
+#bjList.al-busy { opacity: .55; transition: opacity .15s; }
+@media (max-width: 640px) {
+  .cj.bj { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "tm no sum" "who who who" "co co co"; gap: 1px 8px; align-items: baseline; }
+  .bj-acts { width: 100%; }
+  .bj-acts .btn { flex: 1 1 0; }
+  #bjFlt .dr { flex: 1 1 55%; }
+  #bjFlt #bjPer { flex: 1 1 35%; }
+  #bjFlt .seg { flex: 1 1 auto; }
+  #bjFlt .seg button { flex: 1; }
+}
+.cash-acts .btn.jb.jb-wide { width: auto; padding: 0 12px; }

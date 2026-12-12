@@ -188,11 +188,8 @@
     ]},
     { title: t("Финансы"), items: [
       { id: "bank", name: t("Банк"), icon: "bank", ready: true, perm: ["bank"] },
+      { id: "cash", name: t("Касса"), icon: "cash", ready: true, perm: ["cash"] },
       { id: "spend", name: t("Заявки на расходы"), icon: "clipboard", ready: true, perm: ["requests", "payments"] }
-    ]},
-    { title: t("Касса"), items: [
-      { id: "cash", name: t("Общий журнал кассовых документов"), icon: "cash", ready: true, perm: ["cash"] },
-      { id: "cashbook", name: t("Кассовая книга"), icon: "clipboard", ready: true, perm: ["cash"] }
     ]},
     { title: t("Продажи"), items: [
       { id: "handover", name: t("Сдача выручки"), icon: "cash", ready: true, perm: ["shops", "cash"] },
@@ -1366,9 +1363,10 @@
     const seller = !isBoss() && state.sections.includes("shops") && !state.sections.includes("cash") && canSee(state.role, "handover");
     const first = (seller && allSections.find((s) => s.id === "handover")) || allSections.find((s) => canSee(state.role, s.id) && s.ready) || allSections.find((s) => canSee(state.role, s.id));
     if (!first) { renderNothing($("#main")); return; }
-    if (!id || !allSections.some((s) => s.id === id) || !canSee(state.role, id)) { location.replace("#/" + first.id); return; }
+    const sid = id === "cashbook" ? "cash" : id;
+    if (!id || !allSections.some((s) => s.id === sid) || !canSee(state.role, sid)) { location.replace("#/" + first.id); return; }
     state.route = id;
-    $$(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.nav === id));
+    $$(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.nav === sid));
     drawBankSub(id === "bank" ? undefined : "");
     const main = $("#main");
     main.scrollTop = 0; window.scrollTo(0, 0);
@@ -1467,6 +1465,7 @@
       f.account = mode === "acc" ? sub : "";
       if (mode !== "all") f.company = "";
       if (mode === "list") return renderList(main);
+      if (mode === "all") return renderJournal(main);
       const head = mode === "acc"
         ? `<div class="page-head fade-in acc-head">
              <div><a class="back-link" id="accBack" href="#/bank">${I.back}<span>${t("Все счета")}</span></a>
@@ -1504,13 +1503,14 @@
       main.innerHTML = `
         <div class="page-head fade-in">
           <div>${listCo ? `<a class="back-link" href="#/bank">${I.back}${t("Все предприятия")}</a>` : ""}<h1 class="page-title" id="listTitle">${listCo ? esc(companyOf(listCo).name || t("Предприятие")) : t("Банк")}</h1><div class="page-sub"><span class="live"></span><span id="updated">${t("Загружаем…")}</span><button type="button" class="sync-btn" data-sync title="${t("Загрузить выписки из банка прямо сейчас")}">${I.sync}<span>${t("Обновить")}</span></button></div></div>
-          <a class="btn" href="#/bank/all">${I.layers}${t("Все операции")}</a>
+          <a class="btn" href="#/bank/all" id="bAllOps" aria-pressed="false" title="${esc(t("Журнал: все платёжки всех счетов по времени"))}">${I.layers}${t("Все операции")}</a>
         </div>
         <div class="card totals-bar fade-in" id="curTotals"><div class="sk sk-line"></div></div>
         <div class="card al-period fade-in" id="alPeriod"></div>
         <div id="accGroups" class="stagger">${[1, 2, 3].map(() => '<div class="card al-sk"><div class="sk sk-line"></div></div>').join("")}</div>`;
       drawPeriod();
       wireSync();
+      $("#bAllOps").onclick = () => { if (listCo) { jf.cos = [listCo]; jf.accs = []; } };
       loadTop();
       pageTimer = setInterval(() => { if (document.visibilityState === "visible") loadTop(true); }, 5 * 60 * 1000);
     }
@@ -1670,11 +1670,12 @@
         await state.companiesReady;
         if (!$("#main") || state.route !== "bank") return;
         if (mode === "list") { drawList(); }
-        else { if (mode === "acc") drawAccHead(); renderHero(); renderAccounts(); renderChart(); renderStats(); }
+        else if (mode === "acc") { drawAccHead(); renderHero(); renderAccounts(); renderChart(); renderStats(); }
         const last = state.companies.map((c) => c.last_success_at).filter(Boolean).sort().pop();
         const up = $("#updated"); if (up) up.textContent = t("Обновлено {ago}", { ago: ago(last) });
-        if (!silent && mode !== "list") renderFilters();
+        if (!silent && mode === "acc") renderFilters();
       } catch (e) {
+        if (mode === "all") return;
         if (mode === "list") { const g = $("#accGroups"); if (g) g.innerHTML = `<div class="card empty"><div class="big">${I.x}</div><h3>${t("Не удалось загрузить счета")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; return; }
         $("#hero").innerHTML = `<div class="hero-label">${I.wallet} ${t("Деньги на счетах")}</div><div class="hero-meta">${t("Не удалось загрузить. Обновите страницу.")}</div><div></div>`;
       }
@@ -1838,6 +1839,7 @@
     const LIST_COLS = "id,op_date,op_at,company,account,account_name,currency,direction,amount,income,expense,counterparty,counterparty_code,purpose,doc_number,doc_no,acc";
 
     async function reload(silent) {
+      if (mode === "all") return jReload(silent);
       const id = ++reqId; page = 0;
       if (!silent) $("#ops").innerHTML = skeletonRows();
       const s = f.q.replace(/[",()\\*%]/g, " ").trim();
@@ -1878,6 +1880,7 @@
     }
 
     function renderOps() {
+      if (mode === "all") return jDraw();
       const box = $("#ops");
       if (!ops.length) {
         box.innerHTML = `<div class="empty"><div class="big">${I.search}</div><h3>${t("Операций не нашлось")}</h3><p>${t("Попробуйте другой период или уберите часть фильтров.")}</p></div>`;
@@ -2086,6 +2089,213 @@
       } catch (e) {
         $("#drawerBody").innerHTML = `<div class="empty"><h3>${t("Не удалось открыть операцию")}</h3></div>`;
       }
+    }
+
+    /* ---------- «Журнал банковских документов»: every payment of every account, one line each, newest first ---------- */
+    const jf = { q: "", dir: "", acc: "", period: "today", from: "", to: "", cos: [], accs: [], items: [], cp: null, amin: "", amax: "" };
+    [jf.from, jf.to] = periodRange(jf.period);
+    let jSum = null, jBusy = false, jPickOff = null;
+    const jNum = (v) => { const s = String(v || "").replace(/\s/g, "").replace(",", "."); return s === "" ? null : Number(s); };
+    const jAny = () => !!(jf.dir || jf.acc || jf.q || jf.cos.length || jf.accs.length || jf.items.length || jf.cp || jf.amin || jf.amax);
+    function jArgs(off, lim) {
+      const p = { off, lim };
+      ["from", "to", "dir", "acc", "q", "amin", "amax"].forEach((k) => { if (jf[k]) p[k] = jf[k]; });
+      ["cos", "accs", "items"].forEach((k) => { if (jf[k].length) p[k] = jf[k]; });
+      if (jf.cp) { if (jf.cp.id) p.cp = jf.cp.id; else p.cpn = jf.cp.name; }
+      return p;
+    }
+    function renderJournal(main) {
+      main.innerHTML = `
+        <div class="page-head fade-in">
+          <div><h1 class="page-title">${t("Журнал банковских документов")}</h1><div class="page-sub"><span class="live"></span><span id="updated">${t("Загружаем…")}</span><button type="button" class="sync-btn" data-sync title="${t("Загрузить выписки из банка прямо сейчас")}">${I.sync}<span>${t("Обновить")}</span></button></div></div>
+          <div class="bj-acts"><button class="btn" id="exportBtn">${I.download}${t("Скачать")}</button><a class="btn btn-lit" href="#/bank" aria-pressed="true" title="${esc(t("Нажато: журнал. Нажмите, чтобы вернуться к счетам по предприятиям"))}">${I.layers}${t("Все операции")}</a></div>
+        </div>
+        <div class="r-flt fade-in" id="bjFlt"></div>
+        <div class="bj-tot" id="bjTot"></div>
+        <div id="bjList"><div class="card journal">${skeletonRows()}</div></div>`;
+      $("#exportBtn").onclick = jExport;
+      wireSync();
+      jFilters();
+      loadTop();
+      jReload();
+      pageTimer = setInterval(() => { if (document.visibilityState === "visible") { loadTop(true); jReload(true); } }, 5 * 60 * 1000);
+    }
+    async function jReload(silent) {
+      const id = ++reqId;
+      if (!silent) { const b = $("#bjList"); if (b) b.classList.add("al-busy"); }
+      try {
+        const r = await Api.rpc("bank_journal", { p: jArgs(0, PAGE) });
+        if (id !== reqId) return;
+        ops = (r && r.rows) || []; total = Number((r && r.count) || 0); jSum = r;
+      } catch (e) {
+        if (id !== reqId) return;
+        ops = []; total = 0; jSum = null; toast(bErr(e));
+      }
+      const b = $("#bjList"); if (b) b.classList.remove("al-busy");
+      jDraw();
+    }
+    async function jMore(btn) {
+      if (jBusy) return; jBusy = true; btn.disabled = true; btn.textContent = t("Загружаем…");
+      const id = reqId;
+      try { const r = await Api.rpc("bank_journal", { p: jArgs(ops.length, PAGE) }); if (id === reqId) { ops = ops.concat((r && r.rows) || []); jDraw(); } }
+      catch (e) { toast(bErr(e)); btn.disabled = false; }
+      finally { jBusy = false; }
+    }
+    function jDraw() {
+      const tot = $("#bjTot"), box = $("#bjList"); if (!box || !tot) return;
+      const s = jSum;
+      tot.innerHTML = s ? `<span><b class="num">${nf0.format(Number(s.count))}</b> ${esc(pl("документ|документа|документов", Number(s.count)))}</span>
+        <span class="in-text num">+${money(s.income)}</span><span class="out-text num">−${money(s.expense)}</span>
+        ${Number(s.curs) > 1 ? `<span class="faint">${esc(t("суммы в разных валютах"))}</span>` : ""}` : "";
+      if (!ops.length) {
+        box.innerHTML = `<div class="card empty"><div class="big">${I.search}</div><h3>${jAny() ? t("Нет платежей по этим отборам.") : t("За этот период платежей нет")}</h3>${jAny() ? `<p><button type="button" class="btn" data-reset>${t("Сбросить")}</button></p>` : ""}</div>`;
+        const r = $("[data-reset]", box); if (r) r.onclick = jReset;
+        return;
+      }
+      const days = new Map();
+      ops.forEach((o) => { const k = o.op_date; if (!days.has(k)) days.set(k, []); days.get(k).push(o); });
+      let html = "";
+      days.forEach((list, day) => {
+        const net = list.reduce((a, o) => a + Number(o.income || 0) - Number(o.expense || 0), 0);
+        html += `<div class="cj-day"><span>${esc(dayLabel(day))}</span><span class="num">${net >= 0 ? "+" : "−"}${money(Math.abs(net))}</span></div>`;
+        html += list.map((o) => {
+          const inc = o.direction === "C", tags = extraMeta(o);
+          return `<button type="button" class="cj bj" data-op="${esc(o.id)}">
+            <span class="cj-tm num">${esc(timeOf(o.op_at))}</span>
+            <span class="cj-no num ${inc ? "in" : "out"}">${o.doc_no ? esc(docNo("bank", o.doc_no)) : esc(o.doc_number || "")}</span>
+            <span class="cj-who"><b>${esc(o.counterparty || t("Без контрагента"))}</b><i>${esc(o.purpose || "")}</i>${tags ? `<em class="bj-tags">${tags}</em>` : ""}</span>
+            <span class="cj-co">${o.acc === "mgmt" ? `<span class="acc-tag" title="${esc(t("Только управленческий учёт"))}">${esc(t("Упр"))}</span> ` : ""}<b>${esc(o.company || "")}</b> · <span class="num">${esc(String(o.account || "").slice(-4))}</span></span>
+            <span class="cj-sum num ${inc ? "in" : ""}">${inc ? "+" : "−"}${money(o.amount)}${o.currency !== "UAH" ? `<span class="cur">${esc(cur(o.currency))}</span>` : ""}</span>
+          </button>`;
+        }).join("");
+      });
+      box.innerHTML = `<div class="card journal">${html}</div>${ops.length < total ? `<div class="list-foot"><button class="btn" id="moreOps">${t("Показать ещё · осталось {n}", { n: nf0.format(total - ops.length) })}</button></div>` : ""}`;
+      $$("[data-op]", box).forEach((el) => el.onclick = () => detail(el.dataset.op));
+      const mb = $("#moreOps"); if (mb) mb.onclick = () => jMore(mb);
+      enrich();
+    }
+    function jChips() {
+      const out = [];
+      jf.cos.forEach((c) => out.push(["cos:" + c, t("Предприятие"), companyOf(c).name || c]));
+      jf.accs.forEach((a) => { const b = balances.find((x) => x.account === a) || {}; out.push(["accs:" + a, t("Счёт"), (b.account_name ? b.account_name + " · " : "") + ibanTail(a)]); });
+      if (jf.cp) out.push(["cp", t("Контрагент"), jf.cp.name]);
+      if (jf.amin || jf.amax) out.push(["sum", t("Сумма"), [jf.amin ? t("от") + " " + money(jf.amin) : "", jf.amax ? t("до") + " " + money(jf.amax) : ""].filter(Boolean).join(" ")]);
+      jf.items.forEach((i) => out.push(["items:" + i, t("Статья"), bItemName(i) || "…"]));
+      if (jf.acc) out.push(["acc", t("Учёт"), ACC_N[jf.acc] ? ACC_N[jf.acc]() : jf.acc]);
+      return out;
+    }
+    function jDrop(k) {
+      const m = k.match(/^(cos|accs|items):(.*)$/);
+      if (m) jf[m[1]] = jf[m[1]].filter((v) => String(v) !== m[2]);
+      else if (k === "sum") { jf.amin = ""; jf.amax = ""; } else jf[k] = k === "cp" ? null : "";
+      jFilters(); jReload();
+    }
+    function jReset() {
+      Object.assign(jf, { q: "", dir: "", acc: "", cos: [], accs: [], items: [], cp: null, amin: "", amax: "" });
+      jf.period = "today"; [jf.from, jf.to] = periodRange("today");
+      jFilters(); jReload();
+    }
+    function jClosePick() { const p = $("#bjPick"); if (p) p.remove(); if (jPickOff) { document.removeEventListener("mousedown", jPickOff, true); jPickOff = null; } }
+    function jOpenPick(btn) {
+      jClosePick();
+      const pop = document.createElement("div"); pop.className = "fpick"; pop.id = "bjPick";
+      btn.parentElement.appendChild(pop);
+      jPickOff = (e) => { if (!pop.contains(e.target) && !btn.contains(e.target)) jClosePick(); };
+      document.addEventListener("mousedown", jPickOff, true);
+      pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { jClosePick(); btn.focus(); } });
+      const done = () => { jClosePick(); jFilters(); jReload(); };
+      const add = (k, v) => { if (!jf[k].map(String).includes(String(v))) jf[k] = [...jf[k], v]; done(); };
+      const list = (title, get, pick) => {
+        pop.innerHTML = `<div class="fpick-h"><button type="button" class="fpick-back" aria-label="${esc(t("Назад"))}">‹</button><span>${esc(title)}</span></div>
+          <input class="input in-sm" id="bjPickQ" placeholder="${esc(t("Найти"))}" autocomplete="off"><div class="fpick-list"></div>`;
+        $(".fpick-back", pop).onclick = menu;
+        const q = $("#bjPickQ", pop), box = $(".fpick-list", pop); let items = [], my = 0, tm;
+        const draw = async () => {
+          const n = ++my; let r = [];
+          try { r = await get(q.value.trim()); } catch (e) { r = []; }
+          if (n !== my || !pop.isConnected) return;
+          items = r.slice(0, 60);
+          box.innerHTML = items.map((i, k) => `<button type="button" data-i="${k}"><b>${esc(i.name)}</b>${i.sub ? `<i>${esc(i.sub)}</i>` : ""}</button>`).join("") || `<div class="fpick-none">${esc(t("Ничего не найдено"))}</div>`;
+        };
+        q.oninput = () => { clearTimeout(tm); tm = setTimeout(draw, 200); };
+        q.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); const b = $("[data-i]", box); if (b) b.click(); } };
+        box.onclick = (e) => { const b = e.target.closest("[data-i]"); if (b) pick(items[Number(b.dataset.i)]); };
+        draw(); q.focus();
+      };
+      const local = (arr) => async (s) => { s = s.toLowerCase(); return arr.filter((i) => !s || (i.name + " " + (i.sub || "")).toLowerCase().includes(s)); };
+      const STEP = {
+        cos: () => list(t("Предприятие"), local(state.companies.map((c) => ({ v: c.code, name: c.name, sub: c.code })).sort((a, b) => a.name.localeCompare(b.name))), (i) => add("cos", i.v)),
+        accs: () => list(t("Счёт"), local(balances.filter((b) => !jf.cos.length || jf.cos.includes(b.company_code)).map((b) => ({ v: b.account, name: (companyOf(b.company_code).name || b.company || "") + " · " + ibanTail(b.account), sub: b.currency !== "UAH" ? b.currency : "" }))), (i) => add("accs", i.v)),
+        cp: () => list(t("Контрагент"), async (s) => ((await Api.rpc("bank_journal_cps", { p: { q: s } })) || []).map((r) => ({ v: r, name: r.name, sub: r.code || "" })), (i) => { jf.cp = { id: i.v.id || null, name: i.v.name }; done(); }),
+        items: async () => { await bankItems(); list(t("Статья"), local((bItems || []).map((i) => ({ v: i.id, name: i["name_" + L.lang] || i.name_ru }))), (i) => add("items", i.v)); },
+        acc: () => list(t("Учёт"), local(["both", "mgmt"].map((k) => ({ v: k, name: ACC_N[k]() }))), (i) => { jf.acc = i.v; done(); }),
+        sum: () => {
+          pop.innerHTML = `<div class="fpick-h"><button type="button" class="fpick-back" aria-label="${esc(t("Назад"))}">‹</button><span>${esc(t("Сумма"))}</span></div>
+            <form class="fpick-sum"><input class="input in-sm num" id="bjAmin" inputmode="decimal" placeholder="${esc(t("от"))}" value="${esc(jf.amin)}"><span>–</span><input class="input in-sm num" id="bjAmax" inputmode="decimal" placeholder="${esc(t("до"))}" value="${esc(jf.amax)}"><button class="btn btn-primary btn-sm">OK</button></form>`;
+          $(".fpick-back", pop).onclick = menu;
+          const a = $("#bjAmin", pop); a.focus();
+          $(".fpick-sum", pop).onsubmit = (e) => {
+            e.preventDefault();
+            const lo = jNum(a.value), hi = jNum($("#bjAmax", pop).value);
+            if ((lo !== null && !(lo >= 0)) || (hi !== null && !(hi >= 0))) { toast(t("Проверьте сумму.")); return; }
+            jf.amin = lo === null ? "" : String(lo); jf.amax = hi === null ? "" : String(hi); done();
+          };
+        }
+      };
+      const ITEMS = [["cos", t("Предприятие")], ["accs", t("Счёт")], ["cp", t("Контрагент")], ["sum", t("Сумма")], ["items", t("Статья")], ["acc", t("Учёт")]];
+      function menu() {
+        pop.innerHTML = ITEMS.map(([k, n]) => `<button type="button" class="fpick-it" data-fk="${k}">${esc(n)}</button>`).join("");
+        pop.onclick = (e) => { const b = e.target.closest("[data-fk]"); if (b && STEP[b.dataset.fk]) { pop.onclick = null; STEP[b.dataset.fk](); } };
+        const f0 = $("[data-fk]", pop); if (f0) f0.focus();
+      }
+      menu();
+    }
+    function jFilters() {
+      jClosePick();
+      const box = $("#bjFlt"); if (!box) return;
+      const opt = (v, l, c) => `<option value="${esc(v)}"${String(c) === String(v) ? " selected" : ""}>${esc(l)}</option>`;
+      const ch = jChips();
+      box.innerHTML = `<select class="sel-sm" id="bjPer" aria-label="${esc(t("Период"))}">${PERIODS.map(([k, n]) => opt(k, n, jf.period)).join("")}${opt("custom", t("Свои даты"), jf.period)}</select>${dateRange("bjDates", jf.from, jf.to)}
+        <div class="seg seg-sm" id="bjDir">${[["", t("Все")], ["C", t("Приход")], ["D", t("Расход")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${jf.dir === k ? "on" : ""}">${n}</button>`).join("")}</div>
+        <input class="input in-sm au-q" id="bjQ" type="search" placeholder="${esc(t("Поиск: №, контрагент, назначение"))}" autocomplete="off">
+        <span class="fadd"><button type="button" class="fadd-btn" id="bjAdd" aria-haspopup="true">${I.plus}${t("Отбор")}</button></span>
+        ${ch.map(([k, l, v]) => `<span class="fchip" title="${esc(l + ": " + v)}"><i>${esc(l)}:</i><b>${esc(v)}</b><button type="button" data-drop="${esc(k)}" aria-label="${esc(t("Убрать отбор"))}">×</button></span>`).join("")}
+        <button type="button" class="link-btn ${jAny() || jf.period !== "today" ? "" : "hidden"}" id="bjReset">${t("Сбросить")}</button>`;
+      $("#bjDir").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b) return; jf.dir = b.dataset.k; jFilters(); jReload(); };
+      $("#bjAdd").onclick = (e) => { if ($("#bjPick")) jClosePick(); else jOpenPick(e.currentTarget); };
+      box.onclick = (e) => { const b = e.target.closest("[data-drop]"); if (b) jDrop(b.dataset.drop); };
+      const q = $("#bjQ"); q.value = jf.q; let qt;
+      q.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { const v = q.value.trim(); if (v !== jf.q) { jf.q = v; $("#bjReset").classList.remove("hidden"); jReload(); } }, 350); };
+      $("#bjReset").onclick = jReset;
+      $("#bjPer").onchange = (e) => { if (e.target.value === "custom") return; jf.period = e.target.value; [jf.from, jf.to] = periodRange(jf.period); jFilters(); jReload(); };
+      wireRange("bjDates", (k, v) => { jf[k] = v; jf.period = "custom"; $("#bjPer").value = "custom"; $("#bjReset").classList.remove("hidden"); jReload(); });
+      if (jf.items.length && !bItems) bankItems().then(() => { if ($("#bjFlt") && mode === "all") jFilters(); });
+    }
+    async function jExport() {
+      const btn = $("#exportBtn"); btn.disabled = true; const old = btn.innerHTML; btn.innerHTML = I.download + t("Готовим файл…");
+      try {
+        let rows = [];
+        while (rows.length < 20000) {
+          const r = await Api.rpc("bank_journal", { p: jArgs(rows.length, 1000) });
+          const part = (r && r.rows) || []; rows = rows.concat(part);
+          if (part.length < 1000) break;
+        }
+        rows.reverse();
+        const cell = (v) => { let x = String(v == null ? "" : v); if (/^[=+\-@\t\r]/.test(x)) x = "'" + x; return '"' + x.replace(/"/g, '""') + '"'; };
+        const n2 = (v) => v == null ? "" : Number(v).toFixed(2).replace(".", ",");
+        const head = [t("Дата"), t("Время"), t("Номер в учёте"), t("Номер документа"), t("Предприятие"), t("Код предприятия"), t("Счёт"), t("Контрагент"), t("Код контрагента"), t("Назначение платежа"), t("Приход"), t("Расход"), t("Валюта"), t("Учёт")];
+        const lines = [head.map(cell).join(";")].concat(rows.map((o) => [
+          o.op_date ? o.op_date.split("-").reverse().join(".") : "", timeOf(o.op_at), o.doc_no ? docNo("bank", o.doc_no) : "", o.doc_number, o.company, o.company_code, o.account,
+          o.counterparty, o.counterparty_code, o.purpose].map(cell).concat([n2(o.income), n2(o.expense), cell(o.currency), cell(ACC_N[o.acc] ? ACC_N[o.acc]() : "")]).join(";")));
+        const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "bank_journal_" + (jf.from || "nachalo") + "_" + (jf.to || isoToday()) + ".csv";
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        toast(t("Файл готов: {n}", { n: rows.length + " " + pl("операция|операции|операций", rows.length) }));
+      } catch (e) { toast(t("Не получилось скачать")); }
+      btn.disabled = false; btn.innerHTML = old;
     }
 
     async function exportCsv() {
@@ -3552,6 +3762,7 @@
 
   const Cash = (() => {
     const PER = [["today", t("Сегодня")], ["7d", t("7 дней")], ["month", t("Этот месяц")], ["prev", t("Прошлый месяц")], ["all", t("Всё время")]];
+    const BPER = PER.filter(([k]) => k !== "all");
     const flt = { period: "today", from: "", to: "", dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [] };
     // one chosen desk works as «this desk» (its currency, its new orders); several, or none, is the whole journal
     const syncDesk = () => { desk = flt.desks.length === 1 ? flt.desks[0] : ""; };
@@ -3667,15 +3878,21 @@
     }
 
     /* ---------- the journal: one desk, or all of them ---------- */
-    async function load() {
-      const my = ++rid;
+    // the chosen filters as the server takes them; the journal and «Кассовая книга» share them
+    function fltArgs() {
       const p = {};
-      syncDesk();
-      if (desk) p.desk = desk; else if (flt.desks.length) p.desks = flt.desks;
       ["from", "to", "dir", "kind", "acc", "q", "amin", "amax"].forEach((k) => { if (flt[k]) p[k] = flt[k]; });
       ["cos", "kinds", "whos"].forEach((k) => { if (flt[k].length) p[k] = flt[k]; });
       if (flt.cp) { if (flt.cp.t === "point") p.point = flt.cp.id; else p.cp = flt.cp.t === "cp" ? flt.cp.id : flt.cp.name; }
       if (flt.head) p.head = flt.head.id;
+      return p;
+    }
+    const isBook = () => state.route === "cashbook";
+    async function load() {
+      const my = ++rid;
+      const p = fltArgs();
+      syncDesk();
+      if (desk) p.desk = desk; else if (flt.desks.length) p.desks = flt.desks;
       const res = await Api.rpc("cash_journal", { p });
       if (my !== rid) return false;
       data = res; companies = (res && res.companies) || companies;
@@ -3683,6 +3900,7 @@
     }
     async function loadBank() { try { const r = await Api.rpc("cash_bank_info"); bank = { accounts: (r && r.accounts) || [], pending: (r && r.pending) || [] }; } catch (_) { bank = { accounts: bank.accounts, pending: [] }; } }
     async function reload() {
+      if (isBook()) return loadBook();
       try { const [ok] = await Promise.all([load(), loadBank()]); if (!ok) return; } catch (e) { data = null; toast(errText(e)); }
       drawHead(); drawBank(); drawList();
       if (openAfter) { const id = openAfter; openAfter = null; openOp(id); }
@@ -3734,7 +3952,7 @@
     }
     function drawHead() {
       const d = deskOf();
-      $("#cTitle").textContent = t("Общий журнал кассовых документов");
+      $("#cTitle").textContent = t("Журнал кассовых документов");
       $("#cSub").textContent = d ? d.name + " · " + (d.company || t("Без организации")) : "";
       const pb = $("#cPend"), pn = data && data.pending;
       pb.innerHTML = pn && Number(pn.n) ? `${d ? `<button type="button" class="cash-pend" id="cPendGo">` : `<a class="cash-pend" href="#/handover">`}${I.clock}<span>${esc(t("Ждут приёма от точек"))}:</span><b>${Number(pn.n)} · ${money(pn.sum)} ${esc(cur(dCur()))}</b>${d && can() ? `<em>${esc(t("Принять ПКО"))}</em>` : ""}${d ? "</button>" : "</a>"}` : "";
@@ -3894,7 +4112,7 @@
       const kinds = [...CASH_KINDS.in, ...CASH_KINDS.out, ["from_desk", CASH_KIND.from_desk], ["to_desk", CASH_KIND.to_desk]];
       const STEP = {
         desk: () => list(t("Касса"), local(desks.map((d) => ({ v: d.id, name: d.name, sub: money(d.balance) + " " + cur(d.currency) + (d.active ? "" : " · " + t("закрыта")) }))),
-          (i) => { add("desks", i.v); }),
+          (i) => { if (isBook()) { flt.desks = [i.v]; done(); } else add("desks", i.v); }),
         who: () => list(t("Ответственный"), local(people().map((n) => ({ v: n, name: n }))), (i) => { add("whos", i.v); }),
         company: () => list(t("Предприятие"), local([{ v: "none", name: t("Без предприятия") }, ...companies.map((c) => ({ v: c.id, name: c.name }))]), (i) => { add("cos", i.v); }),
         cp: () => list(t("Контрагент"), who(""), (i) => { flt.cp = { t: i.v.t, id: i.v.id, name: i.v.name }; done(); }),
@@ -3925,7 +4143,7 @@
     function drawFilters() {
       closePick();
       const opt = (v, l, c) => `<option value="${esc(v)}"${String(c) === String(v) ? " selected" : ""}>${esc(l)}</option>`;
-      const per = `<select class="sel-sm" id="cPer">${PER.map(([k, n]) => opt(k, n, flt.period)).join("")}${opt("custom", t("Свои даты"), flt.period)}</select>${dateRange("cDates", flt.from, flt.to)}`;
+      const per = `<select class="sel-sm" id="cPer">${(isBook() ? BPER : PER).map(([k, n]) => opt(k, n, flt.period)).join("")}${opt("custom", t("Свои даты"), flt.period)}</select>${dateRange("cDates", flt.from, flt.to)}`;
       const ch = chips();
       $("#cFlt").innerHTML = `${per}
         <div class="seg seg-sm" id="cDir">${[["", t("Все")], ["in", t("Приход")], ["out", t("Расход")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${flt.dir === k ? "on" : ""}">${n}</button>`).join("")}</div>
@@ -3955,7 +4173,7 @@
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
           <div><h1 class="page-title" id="cTitle">${t("Касса")}</h1><div class="page-sub" id="cSub"></div></div>
-          <div class="cash-acts">${c ? `<button class="btn jb jb-in" id="cAddIn"><b>+</b>${t("Приход")}</button><button class="btn jb jb-out" id="cAddOut"><b>−</b>${t("Расход")}</button><button class="btn jb" id="cCount" title="${esc(t("Пересчитать деньги в кассе"))}">${I.cash}${t("Внести факт")}</button>` : ""}</div>
+          <div class="cash-acts">${c ? `<button class="btn jb jb-in" id="cAddIn"><b>+</b>${t("Приход")}</button><button class="btn jb jb-out" id="cAddOut"><b>−</b>${t("Расход")}</button><button class="btn jb" id="cCount" title="${esc(t("Пересчитать деньги в кассе"))}">${I.cash}${t("Внести факт")}</button>` : ""}<a class="btn jb jb-wide" href="#/cashbook" aria-pressed="false" title="${esc(t("Собрать эти документы в кассовую книгу"))}">${I.clipboard}${t("Кассовая книга")}</a></div>
         </div>
         <div id="cPend"></div>
         <div id="cBank"></div>
@@ -4542,33 +4760,31 @@
     }
 
     /* ---------- «Кассовая книга»: the day's opening, ПКО/РКО, totals, closing, and the cash actually counted ---------- */
-    const bk = { desk: "", co: "", per: "today", from: "", to: "" };
+    const bk = { desk: "" };
     let book = null, bid = 0;
-    const BPER = PER.filter(([k]) => k !== "all");
-    const bSetPer = (p) => { bk.per = p; if (p !== "custom") [bk.from, bk.to] = range(p); };
     const signTxt = (o) => {
       if (!o.signs || !o.signs.length) return `<em class="cj-nosign">${esc(t("без подписи"))}</em>`;
       const nm = SIGN_ROLE(o);
       return `<span class="cb-sg">${o.signs.map((x) => esc(nm[x.role] || x.role)).join(", ")}</span>`;
     };
     async function renderBook(main) {
-      if (!bk.from) bSetPer("today");
+      if (flt.period === "all") setPer("month");
+      if (flt.desks.length > 1) flt.desks = [flt.desks[0]];
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
           <div><h1 class="page-title">${t("Кассовая книга")}</h1><div class="page-sub" id="bSub"></div></div>
-          <div class="cash-acts">${can() ? `<button class="btn jb" id="bDesks">${I.cash}${t("Кассы")}</button>` : ""}<button class="btn jb" id="bPrint">${t("Печать")}</button></div>
+          <div class="cash-acts">${can() ? `<button class="btn jb" id="bDesks">${I.cash}${t("Кассы")}</button>` : ""}<button class="btn jb" id="bPrint">${t("Печать")}</button><a class="btn jb jb-wide btn-lit" href="#/cash" aria-pressed="true" title="${esc(t("Вернуться к журналу кассовых документов"))}">${I.clipboard}${t("Кассовая книга")}</a></div>
         </div>
-        <div class="r-flt fade-in cb-flt" id="bFlt"></div>
+        <div class="r-flt fade-in" id="cFlt"></div>
         <div id="bList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
       try {
-        await loadDesks();
+        await Promise.all([loadDesks(), points.length ? null : loadPoints()]);
         if (!companies.length) { const r = await Api.rpc("cash_journal", { p: { from: isoToday(), to: isoToday() } }); companies = (r && r.companies) || []; }
       } catch (e) { toast(errText(e)); }
       if (state.route !== "cashbook") return;
-      const act = desks.filter((x) => x.active);
-      if (!act.some((x) => x.id === bk.desk)) bk.desk = ((act.find((x) => x.is_main) || act[0]) || {}).id || "";
-      if (!bk.desk) { $("#bList").innerHTML = `<div class="card empty">${esc(t("Нет касс, к которым у вас есть доступ."))}</div>`; return; }
-      drawBookFlt();
+      flt.desks = flt.desks.filter((id) => allDesks.some((x) => x.id === id));
+      if (!bookDesk()) { $("#bList").innerHTML = `<div class="card empty">${esc(t("Нет касс, к которым у вас есть доступ."))}</div>`; return; }
+      drawFilters();
       $("#bPrint").onclick = () => printBook();
       if ($("#bDesks")) $("#bDesks").onclick = () => { location.hash = "#/desks"; };
       $("#bList").onclick = (e) => {
@@ -4577,26 +4793,25 @@
       };
       await loadBook();
     }
-    function drawBookFlt() {
+    // the book is one desk: the one chosen in the filter, or the main one
+    const bookDesk = () => {
+      if (flt.desks.length) return flt.desks[0];
       const act = desks.filter((x) => x.active);
-      $("#bFlt").innerHTML = `<select class="select input input-sm" id="bDesk" aria-label="${esc(t("Касса"))}">${act.map((x) => `<option value="${esc(x.id)}"${x.id === bk.desk ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
-        <select class="select input input-sm" id="bCo" aria-label="${esc(t("Предприятие"))}"><option value="">${esc(t("Все предприятия"))}</option>${companies.map((c) => `<option value="${esc(String(c.id))}"${String(c.id) === bk.co ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
-        <select class="select input input-sm" id="bPer" aria-label="${esc(t("Период"))}">${BPER.map(([k, l]) => `<option value="${k}"${k === bk.per ? " selected" : ""}>${esc(l)}</option>`).join("")}<option value="custom"${bk.per === "custom" ? " selected" : ""}>${esc(t("Свой период"))}</option></select>
-        ${bk.per === "custom" ? dateRange("bRange", bk.from, bk.to) : ""}`;
-      $("#bDesk").onchange = (e) => { bk.desk = e.target.value; loadBook(); };
-      $("#bCo").onchange = (e) => { bk.co = e.target.value; loadBook(); };
-      $("#bPer").onchange = (e) => { bSetPer(e.target.value); if (bk.per === "custom" && !bk.from) [bk.from, bk.to] = [isoToday(), isoToday()]; drawBookFlt(); loadBook(); };
-      wireRange("bRange", (k, v) => { bk[k] = v; if (bk.from && bk.to) loadBook(); });
-    }
+      return ((act.find((x) => x.is_main) || act[0]) || {}).id || "";
+    };
     async function loadBook() {
       const my = ++bid;
-      const p = { desk: bk.desk, from: bk.from || isoToday(), to: bk.to || isoToday() };
-      if (bk.co) p.cos = [bk.co];
+      bk.desk = bookDesk();
+      const p = Object.assign(fltArgs(), { desk: bk.desk });
+      if (!p.from) p.from = isoToday();
+      if (!p.to) p.to = isoToday();
+      const l = $("#bList"); if (l) l.classList.add("al-busy");
       try {
         const r = await Api.rpc("cash_book", { p });
         if (my !== bid || state.route !== "cashbook") return;
         book = r; drawBook();
       } catch (e) { if (my === bid) { $("#bList").innerHTML = `<div class="card empty">${esc(errText(e))}</div>`; } }
+      const l2 = $("#bList"); if (l2 && my === bid) l2.classList.remove("al-busy");
     }
     function drawBook() {
       const b = book, c = cur((b.desk && b.desk.currency) || "UAH");
@@ -4605,7 +4820,8 @@
       const head = `<div class="cb-sum card"><div><span>${esc(t("Остаток на начало"))}</span><b class="num">${money(b.opening)}</b></div>
         <div><span>${esc(t("Приход"))}</span><b class="num pos">${money(b.income)}</b></div><div><span>${esc(t("Расход"))}</span><b class="num neg">${money(b.expense)}</b></div>
         <div><span>${esc(t("Остаток на конец"))}</span><b class="num">${money(b.closing)} ${esc(c)}</b></div></div>
-        ${b.by_company ? `<div class="field-note">${esc(t("Остатки посчитаны только по документам выбранного предприятия. Фактический остаток вводится без отбора по предприятию."))}</div>` : ""}`;
+        ${b.by_company ? `<div class="field-note">${esc(t("Остатки посчитаны только по документам выбранного предприятия. Фактический остаток вводится без отбора по предприятию."))}</div>`
+          : b.filtered ? `<div class="field-note">${esc(t("Показаны документы по отборам. Остатки на начало и конец дня считаются по всей кассе."))}</div>` : ""}`;
       const days = (b.days || []).map((d) => {
         const rows = (d.rows || []).map((o) => `<tr class="${o.auto ? "cj-auto" : ""}" data-op="${o.id}">
           <td class="num">${esc(o.doc_no ? docNo(o.direction === "in" ? "cash_in" : "cash_out", o.doc_no) : t("Банк") + " " + (o.bank_doc || ""))}</td>
@@ -4617,7 +4833,7 @@
           <td class="cb-s">${signTxt(o)}</td></tr>`).join("");
         const k = d.count;
         let fact = "";
-        if (!b.by_company) {
+        if (!b.by_company && !b.filtered) {
           if (k) {
             const df = Math.round((Number(k.counted) - Number(d.closing)) * 100) / 100;
             fact = `<div class="cb-fact"><span>${esc(t("Фактический остаток"))}</span><b class="num">${money(k.counted)}</b>
@@ -4684,7 +4900,7 @@
           <td class="r">${o.direction === "in" ? money(o.amount) : ""}</td><td class="r">${o.direction === "out" ? money(o.amount) : ""}</td><td>${im(o.id, "party")}${im(o.id, "cashier")}${o.signs && o.signs.length ? "" : `<span class="muted">${esc(t("без подписи"))}</span>`}</td></tr>`).join("")}
         <tr><td colspan="3" class="b">${esc(t("Итого за день"))}</td><td class="r b">${money(d.income)}</td><td class="r b">${money(d.expense)}</td><td></td></tr>
         <tr><td colspan="3" class="b">${esc(t("Остаток на конец дня"))}</td><td class="r b" colspan="2">${money(d.closing)}</td><td></td></tr>
-        ${d.count && !b.by_company ? `<tr><td colspan="3">${esc(t("Фактический остаток"))}</td><td class="r" colspan="2">${money(d.count.counted)}</td><td class="${Math.abs(Number(d.count.counted) - Number(d.closing)) > 0.004 ? "red" : ""}">${Math.abs(Number(d.count.counted) - Number(d.closing)) > 0.004 ? esc(t("разница")) + " " + money(Number(d.count.counted) - Number(d.closing)) : "✓"}</td></tr>` : ""}</table>
+        ${d.count && !b.by_company && !b.filtered ? `<tr><td colspan="3">${esc(t("Фактический остаток"))}</td><td class="r" colspan="2">${money(d.count.counted)}</td><td class="${Math.abs(Number(d.count.counted) - Number(d.closing)) > 0.004 ? "red" : ""}">${Math.abs(Number(d.count.counted) - Number(d.closing)) > 0.004 ? esc(t("разница")) + " " + money(Number(d.count.counted) - Number(d.closing)) : "✓"}</td></tr>` : ""}</table>
         <p>${esc(t("Кассир"))}: <span class="line">&nbsp;</span> &nbsp; ${esc(t("Бухгалтер"))}: <span class="line">&nbsp;</span></p></div>`).join("");
       printDocs(pages || `<p>${esc(t("За этот период документов нет"))}</p>`, t("Кассовая книга"));
     }
