@@ -2922,7 +2922,7 @@
     async function render(main) {
       const pay = canPay();
       main.innerHTML = `
-        <div class="page-head fade-in">
+        <div class="page-head fade-in cash-head">
           <div><h1 class="page-title">${t("Заявки на расходы")}</h1>${pay ? "" : `<div class="page-sub">${t("Ваши заявки на оплату")}</div>`}</div>
         </div>
         <section class="section">

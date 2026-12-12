@@ -1721,3 +1721,11 @@ span.rc-c { color: var(--text-3); } .rc-t { font-weight: 700; }
 .u-sees-r span{flex:0 0 64px;color:var(--text-2)}
 .u-sees-r b{font-weight:500}
 .u-grp-h{margin:10px 0 2px;font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;color:var(--text-2)}
+/* v55: journal heads — one small title line, buttons right under it on the left */
+.cash-head { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 6px; margin-bottom: 10px; flex-wrap: nowrap; }
+.cash-head > div:first-child { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.cash-head .page-title { font-family: inherit; font-size: 18px; font-weight: 650; letter-spacing: 0; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.cash-head .page-sub { margin: 0; font-size: 12.5px; }
+.cash-head .cash-acts { flex-wrap: wrap; }
+.cash-head .cash-acts .btn { height: 32px; padding: 0 12px; font-size: 13.5px; }
+@media (max-width: 640px) { .cash-head .page-title { font-size: 16.5px; } }
