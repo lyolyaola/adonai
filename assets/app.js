@@ -93,8 +93,11 @@
       return t("На счёте …{a} у «{c}» в бухучёте не хватит денег: на {at} будет минус {s} грн. Учёт не изменён.", { a: d.account || "", c: d.company || "", at: d.at || "", s: money(d.short) });
     }
     if (m.includes("need_company")) return t("Для бухучёта выберите предприятие.");
+    const fk = Object.keys(ACC_FIX).find((k) => m.includes(k)); if (fk) return ACC_FIX[fk]();
     return null;
   }
+  // a cash desk without a company, or of another company: the document is only in management accounting
+  const ACC_FIX = { desk_no_company: () => t("Касса без организации: только управленческий учёт."), desk_other_company: () => t("Касса другого предприятия: только управленческий учёт.") };
   async function glBlock(box, ref, canEdit, changed) {
     if (!box) return;
     let r;
@@ -104,10 +107,10 @@
     const lines = r.lines || [];
     const both = r.acc === "both";
     box.innerHTML = `<div class="d-section">${t("Учёт")}</div>
-      <div class="gl-acc">${canEdit ? `<div class="seg seg-sm" id="glAccSeg">${["both", "mgmt"].map((k) => `<button type="button" data-k="${k}" class="${r.acc === k ? "on" : ""}">${esc(ACC_N[k]())}</button>`).join("")}</div>`
+      <div class="gl-acc">${canEdit && !r.fixed ? `<div class="seg seg-sm" id="glAccSeg">${["both", "mgmt"].map((k) => `<button type="button" data-k="${k}" class="${r.acc === k ? "on" : ""}">${esc(ACC_N[k]())}</button>`).join("")}</div>`
         : `<span class="flag ${both ? "info" : "idle"}">${esc(ACC_N[both ? "both" : "mgmt"]())}</span>`}</div>
       ${both ? (lines.length ? `<div class="gl-lines">${lines.map((l) => `<div class="gl-ln"><span class="gl-dk">${esc(t("Дт"))} <b class="num">${esc(l.dt)}</b></span><span class="gl-dk">${esc(t("Кт"))} <b class="num">${esc(l.ct)}</b></span><span class="gl-sum num">${money(l.amount)}</span><i class="gl-nm">${esc(nm(l.dt))} → ${esc(nm(l.ct))}</i></div>`).join("")}</div>`
-        : `<div class="field-note">${esc(t("Проводок нет."))}</div>`) : `<div class="field-note">${esc(t("Только управленческий учёт: в бухучёт не попадает."))}</div>`}`;
+        : `<div class="field-note">${esc(t("Проводок нет."))}</div>`) : `<div class="field-note">${esc(r.fixed && ACC_FIX[r.fixed] ? ACC_FIX[r.fixed]() : t("Только управленческий учёт: в бухучёт не попадает."))}</div>`}`;
     const seg = $("#glAccSeg", box);
     if (seg) seg.onclick = async (e) => {
       const b = e.target.closest("[data-k]"); if (!b || b.dataset.k === r.acc) return;
@@ -4503,9 +4506,19 @@
         drawHos();
       };
       $("#cfKind").onchange = showKind;
-      if ($("#cfDesk")) $("#cfDesk").onchange = () => { picked = new Set(); loadHos(); drawTo(); };
+      if ($("#cfDesk")) $("#cfDesk").onchange = () => { picked = new Set(); loadHos(); drawTo(); accNote(); };
+      if ($("#cfCo")) $("#cfCo").addEventListener("change", () => accNote());
       let accNow = o ? o.acc || "mgmt" : "mgmt";
-      const accNote = () => { const n = $("#cfAccSegNote"); if (n) n.textContent = accNow === "both" ? t("Проводится и в бухучёте: нужно предприятие, и денег по бухучёту должно хватать.") : t("Только управленческий учёт."); };
+      const accLock = () => {
+        const dk = allDesks.find((x) => x.id === deskNow()) || d0 || {}, co = $("#cfCo") ? $("#cfCo").value : (o ? o.company_id : "");
+        return !dk.company_id ? "desk_no_company" : co && co !== dk.company_id ? "desk_other_company" : "";
+      };
+      const accNote = () => {
+        const lk = accLock(), seg = $("#cfAccSeg"), n = $("#cfAccSegNote");
+        if (lk) { accNow = "mgmt"; $$("#cfAccSeg button").forEach((x) => x.classList.toggle("on", x.dataset.k === "mgmt")); }
+        if (seg) seg.classList.toggle("hidden", !!lk);
+        if (n) n.textContent = lk ? ACC_FIX[lk]() : accNow === "both" ? t("Проводится и в бухучёте: нужно предприятие, и денег по бухучёту должно хватать.") : t("Только управленческий учёт.");
+      };
       $("#cfAccSeg").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b) return; accNow = b.dataset.k; $$("#cfAccSeg button").forEach((x) => x.classList.toggle("on", x === b)); accNote(); };
       accNote();
       amtIn.addEventListener("input", drawDiff);
