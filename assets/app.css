@@ -1729,3 +1729,12 @@ span.rc-c { color: var(--text-3); } .rc-t { font-weight: 700; }
 .cash-head .cash-acts { flex-wrap: wrap; }
 .cash-head .cash-acts .btn { height: 32px; padding: 0 12px; font-size: 13.5px; }
 @media (max-width: 640px) { .cash-head .page-title { font-size: 16.5px; } }
+/* v56: journal buttons — same size and shape, colour by meaning */
+.cash-acts .btn.jb { width: 112px; height: 32px; padding: 0 8px; border-radius: 8px; font-size: 13.5px; font-weight: 600; gap: 6px; justify-content: center; box-shadow: none; }
+.cash-acts .btn.jb svg { width: 15px; height: 15px; }
+.cash-acts .btn.jb b { font-size: 16px; line-height: 1; font-weight: 700; }
+.cash-acts .btn.jb-in { background: var(--in); border-color: var(--in); color: #fff; }
+.cash-acts .btn.jb-out { background: var(--out); border-color: var(--out); color: #fff; }
+.cash-acts .btn.jb:not(.jb-in):not(.jb-out) { background: var(--bg-elev); color: var(--text); }
+.cash-acts .btn.jb-in:hover, .cash-acts .btn.jb-out:hover { filter: brightness(.95); }
+@media (max-width: 640px) { .cash-acts .btn.jb { width: 104px; } }
