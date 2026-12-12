@@ -1632,3 +1632,4 @@ span.rc-c { color: var(--text-3); } .rc-t { font-weight: 700; }
 .rc-doc { display: grid; grid-template-columns: 62px 1fr auto; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
 .rc-dw { display: grid; gap: 2px; min-width: 0; } .rc-dw a { color: inherit; } .rc-dw i { color: var(--text-3); font-style: normal; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .rc-pur { white-space: nowrap; } .rc-as { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .rc-as .input-sm { height: 30px; font-size: 12px; max-width: 220px; } .rc-as .check-row { font-size: 11px; }
+.jr-closed { opacity: .62; }

@@ -415,6 +415,8 @@
     "Банк удалил платёж": ["Банк видалив платіж", "The bank deleted the payment"],
     "Проверить в банке": ["Перевірити в банку", "Check with the bank"],
     "В Приват24 его нет, деньги не ушли. Проверьте, что у токена включены платежи.": ["У Приват24 його немає, гроші не пішли. Перевірте, що в токена увімкнено платежі.", "It is not in Privat24 and no money left. Check that payments are switched on for the token."],
+    "В Приват24 его нет, деньги не ушли. Заявка закрыта.": ["У Приват24 його немає, гроші не пішли. Заявку закрито.", "It is not in Privat24 and no money left. The request is closed."],
+    "Заявка отменена, но платёж в Приват24 при последней проверке ещё был. Если он не нужен, удалите его в Приват24, потом нажмите «Проверить в банке».": ["Заявку скасовано, але платіж у Приват24 під час останньої перевірки ще був. Якщо він не потрібен, видаліть його в Приват24, потім натисніть «Перевірити в банку».", "The request is cancelled, but at the last check the payment was still in Privat24. If you don't need it, delete it in Privat24, then press «Check with the bank»."],
     "Статус в банке": ["Статус у банку", "Status at the bank"],
     "проверено {when}": ["перевірено {when}", "checked {when}"],
     "учёт": ["облік", "accounting"],
