@@ -146,6 +146,7 @@
       { id: "cash", name: t("Касса"), icon: "cash", ready: true, perm: ["cash"] }
     ]},
     { title: t("Продажи"), items: [
+      { id: "handover", name: t("Сдача выручки"), icon: "cash", ready: true, perm: ["shops", "cash"] },
       { id: "sales", name: t("Продажи"), icon: "receipt", perm: ["sales"] },
       { id: "shops", name: t("Магазины и точки"), icon: "store", perm: ["shops"] }
     ]},
@@ -192,7 +193,7 @@
   const TEMPLATES = [
     { name: t("Бухгалтерия"), perms: ["bank", "cash", "reports", "requests", "payments"] },
     { name: t("Менеджер продаж"), perms: ["sales", "shops", "requests"] },
-    { name: t("Магазин / точка"), perms: ["shops", "cash", "requests"] },
+    { name: t("Магазин / точка"), perms: ["shops", "requests"] },
     { name: t("Кладовщик"), perms: ["stock", "requests"] },
     { name: t("Производство"), perms: ["production", "stock", "requests"] },
     { name: t("Водитель"), perms: ["fleet", "requests"] },
@@ -1277,7 +1278,9 @@
     $$(".fab").forEach((b) => b.parentNode.removeChild(b));
     closeDrawer();
     let id = (location.hash.match(/^#\/([a-z]+)/) || [])[1];
-    const first = allSections.find((s) => canSee(state.role, s.id) && s.ready) || allSections.find((s) => canSee(state.role, s.id));
+    // a seller of a point opens straight on «Сдача выручки»: that is their whole job here
+    const seller = !isBoss() && state.sections.includes("shops") && !state.sections.includes("cash") && canSee(state.role, "handover");
+    const first = (seller && allSections.find((s) => s.id === "handover")) || allSections.find((s) => canSee(state.role, s.id) && s.ready) || allSections.find((s) => canSee(state.role, s.id));
     if (!first) { renderNothing($("#main")); return; }
     if (!id || !allSections.some((s) => s.id === id) || !canSee(state.role, id)) { location.replace("#/" + first.id); return; }
     state.route = id;
@@ -1293,6 +1296,7 @@
     if (id === "home") return Home.render(main);
     if (id === "audit") return Audit.render(main);
     if (id === "cash") return Cash.render(main);
+    if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
     renderSoon(main, allSections.find((s) => s.id === id));
   }
@@ -1891,7 +1895,7 @@
 
   /* ================= USERS (owner only) ================= */
   const Users = (() => {
-    let list = [], resets = [], tab = "pending", touched = 0;
+    let list = [], resets = [], tab = "pending", touched = 0, points = [];
     const meOwner = () => state.role === "owner";
     const TABS = [["pending", t("Заявки")], ["active", t("Активные")], ["off", t("Отключённые")]];
     const inTab = (u, t) => t === "off" ? (u.status === "rejected" || u.status === "disabled") : u.status === t;
@@ -1902,11 +1906,12 @@
     async function load() {
       const since = new Date(Date.now() - 24 * 3600e3).toISOString();
       const [u, r] = await Promise.all([
-        Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,journal_all,is_accountant,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
+        Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,journal_all,is_accountant,point_id,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
         Api.select("password_reset_requests", [["select", "id,email,user_id,user_name,code,device,created_at"], ["status", "eq.pending"], ["created_at", "gte." + since], ["order", "created_at.desc"]]).catch(() => ({ data: [] }))
       ]);
       list = u.data || [];
       resets = (r.data || []).filter((x) => x.user_id);
+      if (isBoss()) { try { const pr = await Api.rpc("cash_points_list"); points = (pr && pr.points) || []; } catch (_) { points = []; } }
       badge(list.filter((x) => x.status === "pending").length + resets.filter((x) => x.user_id !== myId()).length);
     }
     async function count() { try { await load(); } catch (_) { /* badge stays hidden */ } }
@@ -1928,6 +1933,9 @@
         ? `<label class="u-admin"><input type="checkbox" data-journal="${uid}"${u.journal_all ? " checked" : ""}><span><b>${t("Видит весь журнал")}</b><small>${t("на главной видит действия всех сотрудников, а не только свои")}</small></span></label>` : "";
       const aBox = isBoss() && u.status === "active" && !self && !owner
         ? `<label class="u-admin"><input type="checkbox" data-accountant="${uid}"${u.is_accountant ? " checked" : ""}><span><b>${t("Бухгалтер")}</b><small>${t("на главной видит оборот с начала года по всем предприятиям против лимита")}</small></span></label>` : "";
+      // the shop a seller works at: they enter only its handovers
+      const pBox = isBoss() && u.status === "active" && !self && !owner && (points.length || u.point_id) && ((u.sections || []).includes("shops") || u.point_id)
+        ? `<label class="u-admin u-point"><span><b>${t("Точка продавца")}</b><small>${t("вносит «Сдачу выручки» только по этой точке")}</small></span><select class="sel-sm" data-point="${uid}"><option value="">${t("Не выбрана")}</option>${points.map((p) => `<option value="${esc(p.id)}"${p.id === u.point_id ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>` : "";
       if (owner) body = `<div class="u-self">${I.sparkle} ${self ? t("Это вы. ") : ""}${t("Владелец, полный доступ ко всему")}</div>`;
       else if (self) body = `<div class="u-self">${I.sparkle} ${t("Это вы. ")}${u.is_admin ? t("Администратор. Свой доступ меняет владелец.") : ""}</div>`;
       else if (u.is_admin && !meOwner()) body = `<div class="u-self">${I.sparkle} ${t("Администратор. Изменить может только владелец.")}</div>`;
@@ -1939,7 +1947,7 @@
             : `<button class="btn btn-primary" data-do="enable" data-id="${uid}">${I.check}${t("Открыть доступ")}</button>`;
         body = `${u.status === "pending" ? `<div class="u-asked"><span>${t("Просит")}</span><div class="ptags">${tags(u.requested_sections)}</div></div>` : ""}
           <details class="u-edit"${u.status === "pending" ? " open" : ""}><summary>${u.status === "active" ? esc(t("Разделы: {list}", { list: permList(u.sections).join(", ") || t("не отмечены") })) : t("Какие разделы открыть")}</summary>${picker(u.user_id, start, true)}</details>
-          ${adminBox}${jBox}${aBox}<div class="u-actions">${btns}</div>`;
+          ${adminBox}${jBox}${aBox}${pBox}<div class="u-actions">${btns}</div>`;
       }
       return `<div class="card u-card" data-card="${uid}">
         <div class="u-top">
@@ -1985,6 +1993,18 @@
         const saved = await Api.patch("app_users", [["user_id", "eq." + u.user_id]], { journal_all: on });
         if (!saved || !saved.length) throw new Error("not_allowed");
         toast(on ? t("{who} теперь видит весь журнал", { who }) : t("{who} видит только свои действия", { who }));
+      } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+      await load().catch(() => {}); draw();
+    }
+    async function setPoint(sel) {
+      const u = list.find((x) => x.user_id === sel.dataset.point);
+      if (!u) return;
+      const pt = points.find((p) => p.id === sel.value), who = u.full_name || u.email;
+      sel.disabled = true;
+      try {
+        const saved = await Api.patch("app_users", [["user_id", "eq." + u.user_id]], { point_id: sel.value || null });
+        if (!saved || !saved.length) throw new Error("not_allowed");
+        toast(pt ? t("{who}: точка «{p}»", { who, p: pt.name }) : t("{who}: точка не выбрана", { who }));
       } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
       await load().catch(() => {}); draw();
     }
@@ -2067,7 +2087,7 @@
       $("#copyLink").onclick = () => copyText(signupLink());
       $("#uTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; draw(); } };
       $("#uList").onclick = (e) => { touched = Date.now(); const b = e.target.closest("[data-do]"); if (b) act(b); };
-      $("#uList").onchange = (e) => { const c = e.target.closest("[data-admin]"); if (c) { touched = Date.now(); setAdmin(c); } const j = e.target.closest("[data-journal]"); if (j) { touched = Date.now(); setJournal(j); } const a = e.target.closest("[data-accountant]"); if (a) { touched = Date.now(); setAccountant(a); } };
+      $("#uList").onchange = (e) => { const c = e.target.closest("[data-admin]"); if (c) { touched = Date.now(); setAdmin(c); } const j = e.target.closest("[data-journal]"); if (j) { touched = Date.now(); setJournal(j); } const a = e.target.closest("[data-accountant]"); if (a) { touched = Date.now(); setAccountant(a); } const pt = e.target.closest("[data-point]"); if (pt) { touched = Date.now(); setPoint(pt); } };
       $("#uResets").onclick = (e) => { const b = e.target.closest("[data-rs]"); if (b) decideReset(b); };
       try { await load(); draw(); }
       catch (_) { $("#uList").innerHTML = `<div class="card empty"><div class="big">${I.users}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; }
@@ -2108,7 +2128,7 @@
       logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"),
       reset_request: t("Просит сменить пароль"), reset_approved: t("Разрешил(а) сменить пароль"), reset_rejected: t("Отклонил(а) смену пароля"),
       reset_done: t("Задал(а) новый пароль после разрешения"), reset_mailed: t("Письмо владельцу для смены пароля") };
-    const KIND = { spend_requests: t("Заявка"), cash_ops: t("Касса"), counterparties: t("Контрагент"), counterparty_accounts: t("Счёт контрагента"), cash_desks: t("Касса"),
+    const KIND = { spend_requests: t("Заявка"), cash_ops: t("Касса"), cash_points: t("Точка"), cash_handovers: t("Сдача выручки"), counterparties: t("Контрагент"), counterparty_accounts: t("Счёт контрагента"), cash_desks: t("Касса"),
       app_users: t("Пользователь"), expense_items: t("Статья расходов"), bank_companies: t("Предприятие"), bank_connections: t("Счёт в банке"), feedback: t("Замечание"), password_reset_requests: t("Смена пароля") };
     const FIELD = { status: t("Статус"), amount: t("Сумма"), purpose: t("Назначение"), recipient_name: t("Получатель"), recipient_code: t("Код ЕДРПОУ / ИНН"),
       recipient_iban: "IBAN", source_account: t("Счёт"), cash_desk_id: t("Касса"), source_kind: t("Откуда платим"), pay_by: t("Оплатить до"), urgent: t("Срочно"),
@@ -2116,7 +2136,7 @@
       parent_id: t("Главный контрагент"), balance: t("Остаток"), balance_at: t("Остаток на"), active: t("Активна"), role: t("Роль"), sections: t("Разделы"),
       lang: t("Язык"), site_title: t("Название сайта"), full_name: t("Имя"), email: "Email", phone: t("Телефон"), file_name: t("Файл"), expense_item_id: t("Статья расходов"),
       bank_status: t("Статус в банке"), bank_error: t("Ошибка банка"), iban: "IBAN", bank_name: t("Банк"), label: t("Подпись"),
-      text: t("Текст"), owner_note: t("Ответ"), screenshot_path: t("Фото"), page: t("Страница"), section: t("Раздел"), device: t("Устройство"), doc_no: t("Номер"), author_name: t("Автор"), is_admin: t("Администратор"), journal_all: t("Видит весь журнал"), is_accountant: t("Бухгалтер"), main_manual: t("Основной счёт"),
+      text: t("Текст"), owner_note: t("Ответ"), screenshot_path: t("Фото"), page: t("Страница"), section: t("Раздел"), device: t("Устройство"), doc_no: t("Номер"), author_name: t("Автор"), is_admin: t("Администратор"), journal_all: t("Видит весь журнал"), is_accountant: t("Бухгалтер"), point_id: t("Точка продавца"), pair_id: t("Перемещение"), day: t("Дата"), cash_op_id: t("ПКО"), desk_id: t("Касса"), main_manual: t("Основной счёт"),
       run_id: t("Запуск"), attempt: t("Попытка"), trigger: t("Как запущено"), failed_step: t("Шаг с ошибкой"), tag: t("Копия"), size_mb: t("Размер копии, МБ"),
       db_mb: t("Размер базы, МБ"), tables: t("Таблиц"), rows: t("Записей"), files: t("Файлов"), problems: t("Что не так") };
     // «11.12 23:07»; another year adds it: «11.12.25 23:07».
@@ -3228,13 +3248,23 @@
     return { render, count };
   })();
 
-  /* ================= CASH: journal of one desk ================= */
-  // Each row is a cash order (ПКО in, РКО out) with the desk balance after it. Rows are never deleted, only cancelled.
+  /* ================= CASH: desks for the period, and the journal of one desk ================= */
+  // #/cash: one row per desk for the period (as in the bank). #/cash/<desk>: its ПКО and РКО.
+  // Moves between desks and to or from the bank are not turnover: they change the balance but not «Приход» or «Расход».
+  const CASH_KINDS = {
+    in: [["retail", t("Розничная выручка")], ["buyer", t("Оплата от покупателя")], ["accountable_return", t("Возврат от подотчётного лица")],
+      ["supplier_return", t("Возврат от поставщика")], ["from_bank", t("Получение наличных в банке")], ["loan_in", t("Получение займа или кредита")],
+      ["loan_return", t("Возврат займа работником")], ["other_in", t("Прочий приход")]],
+    out: [["supplier", t("Оплата поставщику")], ["salary", t("Выплата заработной платы")], ["accountable", t("Выдача подотчётному лицу")],
+      ["buyer_refund", t("Возврат покупателю")], ["to_bank", t("Взнос наличными в банк")], ["loan_out", t("Выдача займа")], ["other_out", t("Прочий расход")]]
+  };
+  const CASH_KIND = Object.fromEntries([...CASH_KINDS.in, ...CASH_KINDS.out, ["from_desk", t("Перемещение из другой кассы")], ["to_desk", t("Перемещение в другую кассу")]]);
+  const CASH_INTERNAL = ["from_bank", "to_bank", "from_desk", "to_desk"];
+
   const Cash = (() => {
     const PER = [["today", t("Сегодня")], ["7d", t("7 дней")], ["month", t("Этот месяц")], ["prev", t("Прошлый месяц")], ["all", t("Всё время")]];
-    const flt = { period: "today", from: "", to: "", dir: "", company: "", q: "" };
-    const KEY = "adonai.cash.desk";
-    let desks = [], desk = "", data = null, rid = 0, companies = [];
+    const flt = { period: "today", from: "", to: "", dir: "", kind: "", company: "", q: "" };
+    let desks = [], desk = "", data = null, rid = 0, companies = [], period = [], points = [];
     const range = (p) => {
       const td = isoToday(), m1 = td.slice(0, 7) + "-01";
       return p === "today" ? [td, td] : p === "7d" ? [addDays(td, -6), td] : p === "month" ? [m1, td]
@@ -3242,84 +3272,161 @@
     };
     const setPer = (p) => { flt.period = p; if (p !== "custom") [flt.from, flt.to] = range(p); };
     setPer(flt.period);
+    const subPath = () => { const m = location.hash.match(/^#\/cash\/([^?#]+)/); return m ? decodeURIComponent(m[1]) : ""; };
     const KP = new Intl.DateTimeFormat("en-CA", { timeZone: KYIV, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
     const kyiv = (ts) => { const p = {}; KP.formatToParts(new Date(ts)).forEach((x) => { p[x.type] = x.value; }); return { d: `${p.year}-${p.month}-${p.day}`, tm: `${p.hour}:${p.minute}` }; };
     // Kyiv wall clock (date + time) → the exact moment the database keeps.
     const toIso = (d, tm) => { const g = Date.parse(d + "T" + tm + ":00Z"); const k = kyiv(g); return new Date(g - (Date.parse(k.d + "T" + k.tm + ":00Z") - g)).toISOString(); };
     const stamp = (ts) => { const k = kyiv(ts); return fmtD(k.d) + " " + k.tm; };
     const noOf = (o) => docNo(o.direction === "in" ? "cash_in" : "cash_out", o.doc_no);
-    const deskOf = () => desks.find((d) => d.id === desk) || null;
+    const deskOf = (id) => desks.find((d) => d.id === (id || desk)) || null;
+    const can = () => isBoss() || state.sections.includes("cash");
     const ERR = {
       not_allowed: t("Нет прав на это действие."), bad_amount: t("Укажите сумму больше нуля."), bad_time: t("Проверьте дату и время."),
       too_long: t("Слишком длинный текст."), bad_desk: t("Касса не найдена или закрыта."), cancelled: t("Запись уже отменена."),
       linked: t("Запись создана из заявки: сумму и вид менять нельзя."), direction_locked: t("Приход нельзя превратить в расход. Отмените запись и внесите новую."),
-      not_found: t("Запись не найдена. Обновите страницу."), bad_name: t("Укажите название кассы")
+      not_found: t("Запись не найдена. Обновите страницу."), bad_name: t("Укажите название кассы"), bad_kind: t("Этот вид не подходит к записи."),
+      use_transfer: t("Это перемещение между кассами: меняйте его через «Перемещение»."), same_desk: t("Выберите две разные кассы."),
+      other_currency: t("У касс разная валюта."), handover_taken: t("Эту сдачу уже принял другой ордер. Обновите страницу.")
     };
     const errText = (e) => { const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
     const num = (v) => { const s = String(v || "").replace(/\s/g, "").replace(",", "."); return s === "" ? null : Number(s); };
+    const pArgs = () => { const p = {}; if (flt.from) p.from = flt.from; if (flt.to) p.to = flt.to; return p; };
+    const perName = () => { const p = PER.find(([k]) => k === flt.period); return p ? p[1].toLowerCase() : (flt.from ? fmtD(flt.from) : "…") + " – " + (flt.to ? fmtD(flt.to) : "…"); };
 
     async function loadDesks() {
       const res = await Api.rpc("cash_desks_list");
       desks = Array.isArray(res) ? res : [];
-      const saved = localStorage.getItem(KEY);
-      if (!desks.some((d) => d.id === desk)) desk = (desks.find((d) => d.id === saved && d.active) || desks.find((d) => d.active) || desks[0] || {}).id || "";
     }
+    async function loadPoints() {
+      try { const r = await Api.rpc("cash_points_list"); points = (r && r.points) || []; } catch (_) { points = []; }
+    }
+
+    /* ---------- the list: one row per desk ---------- */
+    async function loadPeriod() {
+      const my = ++rid;
+      const res = await Api.rpc("cash_period", { p: pArgs() });
+      if (my !== rid) return false;
+      period = Array.isArray(res) ? res : [];
+      return true;
+    }
+    async function reloadList() {
+      try { if (!(await loadPeriod())) return; } catch (e) { period = []; toast(errText(e)); }
+      drawPeriodList();
+    }
+    function drawPeriodList() {
+      const box = $("#cList"); if (!box) return;
+      const now = desks.reduce((a, d) => (a[d.currency] = (a[d.currency] || 0) + Number(d.balance || 0), a), {});
+      $("#cSub").textContent = Object.keys(now).length ? t("Сейчас во всех кассах: {sum}", { sum: Object.keys(now).map((c) => money(now[c]) + " " + cur(c)).join(" · ") }) : "";
+      const pend = period.filter((d) => Number(d.pending_n));
+      const pb = $("#cPend");
+      pb.innerHTML = pend.length ? `<a class="cash-pend" href="#/handover">${I.clock}<span>${esc(t("Ждут приёма от точек"))}:</span>${pend.map((d) => `<b>${esc(d.name)} · ${Number(d.pending_n)} · ${money(d.pending_sum)} ${esc(cur(d.currency))}</b>`).join("")}</a>` : "";
+      if (!period.length) {
+        box.innerHTML = `<div class="card empty"><div class="big">${I.cash}</div><h3>${t("Касс пока нет")}</h3><p>${t("Добавьте кассу и её остаток. Дальше каждый приход и расход попадёт в журнал.")}</p>${can() ? `<p><button type="button" class="btn btn-primary" data-newdesk>${I.plus}${t("Добавить кассу")}</button></p>` : ""}</div>`;
+        const nb = $("[data-newdesk]", box); if (nb) nb.onclick = () => openDesks("new");
+        return;
+      }
+      const amt = (v, sign, cls) => `<span class="num ${cls || ""}">${sign || ""}${money(v)}</span>`;
+      const z = (v, sign, cls) => Number(v) ? amt(v, sign, cls) : `<span class="faint">0</span>`;
+      const lastTxt = (ts) => !ts ? t("Операций ещё не было") : (kyiv(ts).d === isoToday() ? t("сегодня") : kyiv(ts).d === addDays(isoToday(), -1) ? t("вчера") : longDate(kyiv(ts).d)) + ", " + kyiv(ts).tm;
+      const row = (d) => {
+        const mv = Number(d.moves_in) - Number(d.moves_out);
+        const flags = [];
+        if (Number(d.moves_in) || Number(d.moves_out)) flags.push(`<span class="flag idle" title="${esc(t("Перемещения и банк: не оборот"))}">${esc(t("перемещения"))} ${mv >= 0 ? "+" : "−"}${money(Math.abs(mv))}</span>`);
+        if (Number(d.pending_n)) flags.push(`<span class="flag wait">${esc(t("ждёт приёма {n} · {sum}", { n: Number(d.pending_n), sum: money(d.pending_sum) }))}</span>`);
+        if (!d.active) flags.push(`<span class="flag idle">${esc(t("закрыта"))}</span>`);
+        return `<a class="al-row" href="#/cash/${esc(encodeURIComponent(d.id))}">
+          <div class="al-acc">
+            <div class="al-name"><b class="al-co">${esc(d.name)}</b></div>
+            <div class="al-sub"><span>${esc(d.company || t("Без организации"))}${d.currency !== "UAH" ? " · " + esc(d.currency) : ""}</span>${flags.join("")}</div>
+          </div>
+          <div class="al-num al-open" data-l="${esc(t("На начало"))}">${amt(d.opening)}</div>
+          <div class="al-num" data-l="${esc(t("Приход"))}">${z(d.income, "+", "in-text")}</div>
+          <div class="al-num" data-l="${esc(t("Расход"))}">${z(d.expense, "−", "out-text")}</div>
+          <div class="al-num al-close" data-l="${esc(t("На конец"))}">${amt(d.closing)}<span class="cur">${esc(cur(d.currency))}</span></div>
+          <div class="al-flow"><span>${esc(t("На начало"))} ${amt(d.opening)}</span><span>${amt(d.income, "+", "in-text")}</span><span>${amt(d.expense, "−", "out-text")}</span></div>
+          <div class="al-last"><span>${esc(lastTxt(d.last_op_at))}</span><span class="faint">${esc(nf0.format(d.ops || 0) + " " + pl("запись|записи|записей", Number(d.ops || 0)) + " · " + perName())}</span></div>
+          <span class="acc2-go">${I.chevron}</span>
+        </a>`;
+      };
+      const groups = new Map();
+      period.forEach((d) => { const k = d.company || ""; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(d); });
+      const keys = [...groups.keys()].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)));
+      const head = `<div class="al-head"><span>${t("Касса")}</span><span>${t("На начало")}</span><span>${t("Приход")}</span><span>${t("Расход")}</span><span>${t("На конец")}</span><span>${t("Последняя операция")}</span><span></span></div>`;
+      const curs = [...new Set(period.map((d) => d.currency))];
+      const foot = curs.map((c) => {
+        const rows = period.filter((d) => d.currency === c);
+        if (rows.length < 2) return "";
+        const s = (k) => rows.reduce((a, d) => a + Number(d[k] || 0), 0);
+        return `<div class="al-row al-total"><div class="al-acc"><div class="al-name"><b>${t("Итого")} · ${esc(c)}</b></div><div class="al-sub">${rows.length} ${pl("касса|кассы|касс", rows.length)}</div></div>
+          <div class="al-num al-open" data-l="${esc(t("На начало"))}">${amt(s("opening"))}</div>
+          <div class="al-num" data-l="${esc(t("Приход"))}">${amt(s("income"), "+", "in-text")}</div>
+          <div class="al-num" data-l="${esc(t("Расход"))}">${amt(s("expense"), "−", "out-text")}</div>
+          <div class="al-num al-close" data-l="${esc(t("На конец"))}">${amt(s("closing"))}<span class="cur">${esc(cur(c))}</span></div>
+          <div class="al-flow"><span>${esc(t("На начало"))} ${amt(s("opening"))}</span><span>${amt(s("income"), "+", "in-text")}</span><span>${amt(s("expense"), "−", "out-text")}</span></div><div class="al-last"></div><span></span></div>`;
+      }).join("");
+      box.innerHTML = `<div class="card al-table">${head}${keys.map((k) => (keys.length > 1 ? `<div class="al-group">${esc(k || t("Без организации"))}</div>` : "") + groups.get(k).map(row).join("")).join("")}${foot}</div>`;
+    }
+
+    /* ---------- one desk ---------- */
     async function load() {
       if (!desk) { data = null; return true; }
       const my = ++rid;
       const p = { desk };
-      ["from", "to", "dir", "company", "q"].forEach((k) => { if (flt[k]) p[k] = flt[k]; });
+      ["from", "to", "dir", "kind", "company", "q"].forEach((k) => { if (flt[k]) p[k] = flt[k]; });
       const res = await Api.rpc("cash_journal", { p });
       if (my !== rid) return false;
       data = res; companies = (res && res.companies) || companies;
       return true;
     }
     async function reload() {
+      if (!desk) return reloadList();
       try { if (!(await load())) return; } catch (e) { data = null; toast(errText(e)); }
-      drawDesks(); drawTot(); drawList();
+      drawHead(); drawTot(); drawList();
     }
-
-    function drawDesks() {
+    function drawHead() {
       const d = deskOf();
-      $("#cSub").textContent = d ? t("Сейчас в кассе: {sum}", { sum: money(d.balance) + " " + cur(d.currency) }) : "";
-      const box = $("#cDesks");
-      const act = desks.filter((x) => x.active || x.id === desk);
-      box.classList.toggle("hidden", act.length < 2);
-      box.innerHTML = act.map((x) => `<button type="button" class="cd ${x.id === desk ? "on" : ""}" data-desk="${esc(x.id)}"><span>${I.cash}${esc(x.name)}</span><b class="num">${money(x.balance)}<i>${esc(cur(x.currency))}</i></b></button>`).join("");
+      $("#cTitle").textContent = d ? d.name : (data && data.desk ? data.desk.name : t("Касса"));
+      $("#cSub").textContent = d ? t("Сейчас в кассе: {sum}", { sum: money(d.balance) + " " + cur(d.currency) }) + " · " + (d.company || t("Без организации")) : "";
+      const pb = $("#cPend"), pn = data && data.pending;
+      pb.innerHTML = pn && Number(pn.n) ? `<button type="button" class="cash-pend" id="cPendGo">${I.clock}<span>${esc(t("Ждут приёма от точек"))}:</span><b>${Number(pn.n)} · ${money(pn.sum)} ${esc(cur(data.desk.currency))}</b>${can() ? `<em>${esc(t("Принять ПКО"))}</em>` : ""}</button>` : "";
+      const g = $("#cPendGo"); if (g && can()) g.onclick = () => openForm(null, "in", "retail");
     }
     function drawTot() {
       const box = $("#cTot");
       if (!data) { box.classList.add("hidden"); return; }
       const c = cur(data.desk.currency), tt = data.totals || {};
-      const part = (k, label, v, sign) => `<button type="button" class="rt-part${k && flt.dir === k ? " on" : ""}"${k ? ` data-dir="${k}"` : ""}><span>${esc(label)}</span><b class="num">${sign}${money(v)}<i>${esc(c)}</i></b></button>`;
+      const part = (k, label, v, sign, attr) => `<button type="button" class="rt-part${k && (flt.dir === k || flt.kind === k) ? " on" : ""}"${attr || ""}><span>${esc(label)}</span><b class="num">${sign}${money(v)}<i>${esc(c)}</i></b></button>`;
+      const mv = Number(tt.moves_in || 0) - Number(tt.moves_out || 0);
       box.classList.remove("hidden");
       box.innerHTML = `<div class="rt-all"><span>${esc(flt.to && flt.to < isoToday() ? t("Остаток на {date}", { date: fmtD(flt.to) }) : t("Остаток сейчас"))}</span><b class="num">${money(data.closing)}<i>${esc(c)}</i></b></div>
-        <div class="rt-parts">${flt.from ? part("", t("На начало"), data.opening, "") : ""}${part("in", t("Приход") + (data.filtered ? " · " + t("по отбору") : ""), tt.income, "+")}${part("out", t("Расход") + (data.filtered ? " · " + t("по отбору") : ""), tt.expense, "−")}</div>`;
+        <div class="rt-parts">${flt.from ? part("", t("На начало"), data.opening, "") : ""}${part("in", t("Приход") + (data.filtered ? " · " + t("по отбору") : ""), tt.income, "+", ' data-dir="in"')}${part("out", t("Расход") + (data.filtered ? " · " + t("по отбору") : ""), tt.expense, "−", ' data-dir="out"')}${Number(tt.moves_in) || Number(tt.moves_out) ? part("internal", t("Перемещения и банк"), Math.abs(mv), mv >= 0 ? "+" : "−", ' data-kind="internal"') : ""}</div>`;
     }
+    function who(o) {
+      if (o.kind === "to_desk") return "→ " + (o.peer_desk || t("другая касса"));
+      if (o.kind === "from_desk") return "← " + (o.peer_desk || t("другая касса"));
+      return o.counterparty || CASH_KIND[o.kind] || (o.direction === "in" ? t("Без плательщика") : t("Без получателя"));
+    }
+    const handedDiff = (o) => o.kind === "retail" && Number(o.handed_n) && Math.abs(Number(o.handed) - Number(o.amount)) > 0.004;
     function row(o) {
       const inc = o.direction === "in", x = !!o.cancelled_at;
       const late = o.entered_at && Math.abs(Date.parse(o.entered_at) - Date.parse(o.op_at)) > 3600e3;
-      const who = o.counterparty || (inc ? t("Без плательщика") : t("Без получателя"));
+      const kindTxt = o.counterparty || ["to_desk", "from_desk"].includes(o.kind) ? CASH_KIND[o.kind] || "" : "";
+      const diff = handedDiff(o);
       return `<button type="button" class="cj ${x ? "cj-x" : ""}" data-op="${o.id}">
         <span class="cj-tm num">${esc(kyiv(o.op_at).tm)}</span>
         <span class="cj-no num ${inc ? "in" : "out"}">${esc(noOf(o))}</span>
-        <span class="cj-who"><b>${esc(who)}</b><i>${esc(o.purpose || "")}</i>${late ? `<em class="cj-late">${esc(t("внесено позже: {at}, {who}", { at: stamp(o.entered_at), who: o.entered_by_name || "—" }))}</em>` : ""}${x ? `<em class="cj-cn">${t("отменена")}</em>` : ""}</span>
-        <span class="cj-co">${esc(o.company || t("без предприятия"))}</span>
+        <span class="cj-who"><b>${esc(who(o))}</b><i>${esc([kindTxt, o.purpose || ""].filter(Boolean).join(" · "))}</i>${diff ? `<em class="cj-cn">${esc(t("сдано точками {a}, расхождение {d}", { a: money(o.handed), d: money(Number(o.amount) - Number(o.handed)) }))}</em>` : ""}${late ? `<em class="cj-late">${esc(t("внесено позже: {at}, {who}", { at: stamp(o.entered_at), who: o.entered_by_name || "—" }))}</em>` : ""}${x ? `<em class="cj-cn">${t("отменена")}</em>` : ""}</span>
+        <span class="cj-co">${esc(o.internal ? t("не оборот") : o.company || t("без предприятия"))}</span>
         <span class="cj-sum num ${inc ? "in" : ""}">${inc ? "+" : "−"}${money(o.amount)}</span>
         <span class="cj-bal num" title="${esc(t("Остаток после"))}">${x ? "" : money(o.balance_after)}</span>
       </button>`;
     }
     function drawList() {
       const box = $("#cList");
-      $("#cFlt").classList.toggle("hidden", !desks.length);
-      if (!desks.length) {
-        box.innerHTML = `<div class="card empty"><div class="big">${I.cash}</div><h3>${t("Касс пока нет")}</h3><p>${t("Добавьте кассу и её остаток. Дальше каждый приход и расход попадёт в журнал.")}</p><p><button type="button" class="btn btn-primary" data-newdesk>${I.plus}${t("Добавить кассу")}</button></p></div>`;
-        $("[data-newdesk]", box).onclick = () => openDesks("new");
-        return;
-      }
       if (!data) { box.innerHTML = `<div class="card empty"><p>${t("Не получилось. Попробуйте ещё раз.")}</p></div>`; return; }
       const rows = data.rows || [];
-      const on = flt.dir || flt.company || flt.q;
+      const on = flt.dir || flt.kind || flt.company || flt.q;
       if (!rows.length) {
         box.innerHTML = `<div class="card empty"><div class="big">${I.cash}</div><h3>${on ? t("Нет записей по этим отборам.") : t("За этот период записей нет")}</h3><p>${on ? `<button type="button" class="btn" data-reset>${t("Сбросить")}</button>` : t("Нажмите «Приход» или «Расход», чтобы внести запись.")}</p></div>`;
         const r = $("[data-reset]", box); if (r) r.onclick = reset;
@@ -3336,41 +3443,57 @@
     }
     function drawFilters() {
       const opt = (v, l, c) => `<option value="${esc(v)}"${String(c) === String(v) ? " selected" : ""}>${esc(l)}</option>`;
-      $("#cFlt").innerHTML = `
-        <select class="sel-sm" id="cPer">${PER.map(([k, n]) => opt(k, n, flt.period)).join("")}${opt("custom", t("Свои даты"), flt.period)}</select>
-        ${dateRange("cDates", flt.from, flt.to)}
-        <div class="seg seg-sm" id="cDir">${[["", t("Все")], ["in", t("Приход")], ["out", t("Расход")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${flt.dir === k ? "on" : ""}">${n}</button>`).join("")}</div>
-        <select class="sel-sm" id="cCo">${opt("", t("Все предприятия"), flt.company)}${opt("none", t("Без предприятия"), flt.company)}${companies.map((c) => opt(c.id, c.name, flt.company)).join("")}</select>
-        <input class="input in-sm au-q" id="cQ" type="search" placeholder="${esc(t("Поиск: №, кто, назначение"))}" autocomplete="off">
-        <button type="button" class="link-btn ${flt.dir || flt.company || flt.q || flt.period !== "month" ? "" : "hidden"}" id="cReset">${t("Сбросить")}</button>`;
+      const per = `<select class="sel-sm" id="cPer">${PER.map(([k, n]) => opt(k, n, flt.period)).join("")}${opt("custom", t("Свои даты"), flt.period)}</select>${dateRange("cDates", flt.from, flt.to)}`;
+      if (!desk) {
+        $("#cFlt").innerHTML = per;
+      } else {
+        const kinds = [...CASH_KINDS.in, ...CASH_KINDS.out, ["from_desk", CASH_KIND.from_desk], ["to_desk", CASH_KIND.to_desk]];
+        $("#cFlt").innerHTML = `${per}
+          <div class="seg seg-sm" id="cDir">${[["", t("Все")], ["in", t("Приход")], ["out", t("Расход")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${flt.dir === k ? "on" : ""}">${n}</button>`).join("")}</div>
+          <select class="sel-sm" id="cKind">${opt("", t("Все виды"), flt.kind)}${opt("internal", t("Перемещения и банк"), flt.kind)}${kinds.map(([k, n]) => opt(k, n, flt.kind)).join("")}</select>
+          <select class="sel-sm" id="cCo">${opt("", t("Все предприятия"), flt.company)}${opt("none", t("Без предприятия"), flt.company)}${companies.map((c) => opt(c.id, c.name, flt.company)).join("")}</select>
+          <input class="input in-sm au-q" id="cQ" type="search" placeholder="${esc(t("Поиск: №, кто, назначение"))}" autocomplete="off">
+          <button type="button" class="link-btn ${flt.dir || flt.kind || flt.company || flt.q || flt.period !== "today" ? "" : "hidden"}" id="cReset">${t("Сбросить")}</button>`;
+        $("#cDir").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b) return; flt.dir = b.dataset.k; drawFilters(); reload(); };
+        $("#cKind").onchange = (e) => { flt.kind = e.target.value; drawFilters(); reload(); };
+        $("#cCo").onchange = (e) => { flt.company = e.target.value; drawFilters(); reload(); };
+        const q = $("#cQ"); q.value = flt.q; let qt;
+        q.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { const v = q.value.trim(); if (v !== flt.q) { flt.q = v; $("#cReset").classList.remove("hidden"); reload(); } }, 350); };
+        $("#cReset").onclick = reset;
+      }
       $("#cPer").onchange = (e) => { setPer(e.target.value); drawFilters(); reload(); };
-      wireRange("cDates", (k, v) => { flt[k] = v; flt.period = "custom"; $("#cPer").value = "custom"; $("#cReset").classList.remove("hidden"); reload(); });
-      $("#cDir").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b) return; flt.dir = b.dataset.k; drawFilters(); reload(); };
-      $("#cCo").onchange = (e) => { flt.company = e.target.value; drawFilters(); reload(); };
-      const q = $("#cQ"); q.value = flt.q; let qt;
-      q.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { const v = q.value.trim(); if (v !== flt.q) { flt.q = v; $("#cReset").classList.toggle("hidden", !v && !flt.dir && !flt.company && flt.period === "month"); reload(); } }, 350); };
-      $("#cReset").onclick = reset;
+      wireRange("cDates", (k, v) => { flt[k] = v; flt.period = "custom"; $("#cPer").value = "custom"; const r = $("#cReset"); if (r) r.classList.remove("hidden"); reload(); });
     }
-    function reset() { flt.dir = ""; flt.company = ""; flt.q = ""; setPer("month"); drawFilters(); reload(); }
+    function reset() { flt.dir = ""; flt.kind = ""; flt.company = ""; flt.q = ""; setPer("today"); drawFilters(); reload(); }
 
     async function render(main) {
-      const can = isBoss() || state.sections.includes("cash");
+      desk = subPath();
+      const c = can();
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
-          <div><h1 class="page-title">${t("Касса")}</h1><div class="page-sub" id="cSub"></div></div>
-          <div class="cash-acts">${can ? `<button class="btn btn-primary" id="cAddIn">${I.plus}${t("Приход")}</button><button class="btn" id="cAddOut">−&nbsp;${t("Расход")}</button>` : ""}<button class="btn icon-btn" id="cDesksBtn" title="${esc(t("Кассы"))}" aria-label="${esc(t("Кассы"))}">${I.pen}</button></div>
+          <div>${desk ? `<a class="back-link" href="#/cash">${I.back}${t("Все кассы")}</a>` : ""}<h1 class="page-title" id="cTitle">${t("Касса")}</h1><div class="page-sub" id="cSub"></div></div>
+          <div class="cash-acts">${c ? `<button class="btn btn-primary" id="cAddIn">${I.plus}${t("Приход")}</button><button class="btn" id="cAddOut">−&nbsp;${t("Расход")}</button><button class="btn icon-btn" id="cMove" title="${esc(t("Перемещение между кассами"))}" aria-label="${esc(t("Перемещение между кассами"))}">${I.swap}</button>` : ""}<button class="btn icon-btn" id="cDesksBtn" title="${esc(t("Кассы и точки"))}" aria-label="${esc(t("Кассы и точки"))}">${I.pen}</button></div>
         </div>
-        <div class="cash-desks fade-in hidden" id="cDesks"></div>
+        <div id="cPend"></div>
         <div class="r-tot fade-in hidden" id="cTot"></div>
         <div class="r-flt fade-in" id="cFlt"></div>
         <div id="cList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
       const ai = $("#cAddIn"); if (ai) ai.onclick = () => openForm(null, "in");
       const ao = $("#cAddOut"); if (ao) ao.onclick = () => openForm(null, "out");
+      const mv = $("#cMove"); if (mv) mv.onclick = () => openTransfer(null);
       $("#cDesksBtn").onclick = () => openDesks("");
-      $("#cDesks").onclick = (e) => { const b = e.target.closest("[data-desk]"); if (!b || b.dataset.desk === desk) return; desk = b.dataset.desk; localStorage.setItem(KEY, desk); drawDesks(); reload(); };
-      $("#cTot").onclick = (e) => { const b = e.target.closest("[data-dir]"); if (!b) return; flt.dir = flt.dir === b.dataset.dir ? "" : b.dataset.dir; drawFilters(); reload(); };
+      $("#cTot").onclick = (e) => {
+        const b = e.target.closest("[data-dir],[data-kind]"); if (!b) return;
+        if (b.dataset.kind) { flt.kind = flt.kind === b.dataset.kind ? "" : b.dataset.kind; flt.dir = ""; }
+        else { flt.dir = flt.dir === b.dataset.dir ? "" : b.dataset.dir; flt.kind = ""; }
+        drawFilters(); reload();
+      };
       $("#cList").onclick = (e) => { const b = e.target.closest("[data-op]"); if (b) openOp(Number(b.dataset.op)); };
-      try { await loadDesks(); } catch (e) { desks = []; toast(errText(e)); }
+      try { await Promise.all([loadDesks(), loadPoints()]); } catch (e) { desks = []; toast(errText(e)); }
+      if (!companies.length && desks.length) {  // the company list comes with a desk's journal
+        try { const j = await Api.rpc("cash_journal", { p: { desk: desks[0].id, from: isoToday(), to: isoToday() } }); companies = (j && j.companies) || []; } catch (_) { /* no list: forms offer «Без организации» */ }
+      }
+      if (desk && !deskOf()) { location.replace("#/cash"); return; }
       drawFilters();
       await reload();
       drawFilters();
@@ -3382,27 +3505,31 @@
       const o = ((data && data.rows) || []).find((x) => x.id === id); if (!o) return;
       const inc = o.direction === "in", c = cur(data.desk.currency);
       const kv = (k, v) => v ? `<dl class="kv"><dt>${esc(k)}</dt><dd><span>${esc(v)}</span></dd></dl>` : "";
-      const can = (isBoss() || state.sections.includes("cash")) && !o.cancelled_at;
+      const ok = can() && !o.cancelled_at;
+      const move = ["to_desk", "from_desk"].includes(o.kind);
+      const diff = handedDiff(o);
       openDrawer(`
         <div class="d-hero">
           <div class="op-ava ${inc ? "in" : "out"}">${inc ? "+" : "−"}</div>
           <div class="d-amount num ${inc ? "in" : ""}${o.cancelled_at ? " cj-x-sum" : ""}">${inc ? "+" : "−"}${money(o.amount)} ${esc(c)}</div>
-          <div class="d-sub"><b class="doc-no">${esc(noOf(o))}</b> · ${inc ? t("Приход") : t("Расход")} · ${esc(stamp(o.op_at))}</div>
+          <div class="d-sub"><b class="doc-no">${esc(noOf(o))}</b> · ${esc(CASH_KIND[o.kind] || (inc ? t("Приход") : t("Расход")))} · ${esc(stamp(o.op_at))}</div>
           ${o.purpose ? `<div class="d-purpose">${esc(o.purpose)}</div>` : ""}
         </div>
         ${o.cancelled_at ? `<div class="cj-cbox">${esc(t("Отменена {at}, {who}", { at: stamp(o.cancelled_at), who: o.cancelled_by_name || "—" }))}${o.cancel_reason ? ": " + esc(o.cancel_reason) : ""}</div>` : ""}
+        ${diff ? `<div class="cj-cbox">${esc(t("Точки сдали {a}, в ордере {b}. Расхождение {d}.", { a: money(o.handed) + " " + c, b: money(o.amount) + " " + c, d: money(Number(o.amount) - Number(o.handed)) + " " + c }))}</div>` : ""}
         ${kv(t("Касса"), data.desk.name)}
-        ${kv(inc ? t("От кого") : t("Кому"), o.counterparty)}
+        ${move ? kv(inc ? t("Из кассы") : t("В кассу"), (o.peer_desk || "") + (o.peer_doc_no ? " · " + docNo(inc ? "cash_out" : "cash_in", o.peer_doc_no) : "")) : kv(inc ? t("От кого") : t("Кому"), o.counterparty)}
         ${kv(t("Код ЕДРПОУ / ИНН"), o.counterparty_code)}
-        ${kv(t("Предприятие"), o.company || t("без предприятия"))}
+        ${o.kind === "retail" && Number(o.handed_n) ? kv(t("Сдано точками"), money(o.handed) + " " + c + " · " + o.handed_n + " " + pl("сдача|сдачи|сдач", Number(o.handed_n))) : ""}
+        ${o.internal ? kv(t("Оборот"), t("не считается: это перемещение денег")) : kv(t("Предприятие"), o.company || t("без предприятия"))}
         ${o.cancelled_at ? "" : kv(t("Остаток после"), money(o.balance_after) + " " + c)}
         ${kv(t("Заявка"), o.spend_request_id ? docNo("spend", o.spend_request_id) : "")}
         ${kv(t("Внесено"), stamp(o.entered_at) + (o.entered_by_name ? ", " + o.entered_by_name : ""))}
-        ${can ? `<div class="d-actions"><button class="btn btn-primary" id="opEdit">${t("Изменить")}</button>${o.spend_request_id ? "" : `<button class="btn btn-danger" id="opCancel">${t("Отменить запись")}</button>`}</div>` : ""}`);
-      const ed = $("#opEdit"); if (ed) ed.onclick = () => openForm(o, o.direction);
+        ${ok ? `<div class="d-actions"><button class="btn btn-primary" id="opEdit">${t("Изменить")}</button>${o.spend_request_id ? "" : `<button class="btn btn-danger" id="opCancel">${move ? t("Отменить перемещение") : t("Отменить запись")}</button>`}</div>` : ""}`);
+      const ed = $("#opEdit"); if (ed) ed.onclick = () => move ? openTransfer(o) : openForm(o, o.direction);
       const cn = $("#opCancel");
       if (cn) cn.onclick = async () => {
-        const why = prompt(t("Почему отменяете {no}? Запись останется в журнале зачёркнутой.", { no: noOf(o) }), "");
+        const why = prompt(move ? t("Почему отменяете перемещение? Оба ордера останутся в журналах зачёркнутыми.") : t("Почему отменяете {no}? Запись останется в журнале зачёркнутой.", { no: noOf(o) }), "");
         if (why === null) return;
         cn.disabled = true;
         try { await Api.rpc("cash_op_cancel", { p_id: o.id, p_reason: why }); closeDrawer(); toast(t("Запись отменена")); await refresh(); }
@@ -3410,31 +3537,86 @@
       };
     }
 
-    function openForm(o, dir) {
+    // ПКО or РКО. The kind decides which fields show, as in 1С.
+    const WHO = { buyer: t("Покупатель"), buyer_refund: t("Покупатель"), supplier: t("Поставщик"), supplier_return: t("Поставщик"),
+      accountable: t("Сотрудник"), accountable_return: t("Сотрудник"), salary: t("Сотрудник"), loan_out: t("Сотрудник"), loan_return: t("Сотрудник"), loan_in: t("Займодавец") };
+    const NO_WHO = ["retail", "from_bank", "to_bank"];
+    async function openForm(o, dir, kind0) {
       const inc = dir === "in";
-      const d0 = o ? data.desk : deskOf();
+      const d0 = o ? data.desk : deskOf() || desks.find((x) => x.active);
       if (!d0) { openDesks("new"); return; }
       const now = kyiv(o ? o.op_at : Date.now());
       const act = desks.filter((x) => x.active);
       const coSel = o ? o.company_id || "" : d0.company_id || "";
-      openDrawer(`<h2 class="d-title">${o ? esc(noOf(o)) + " · " + (inc ? t("Приход") : t("Расход")) : inc ? t("Приход в кассу") : t("Расход из кассы")}</h2>
+      const kinds = CASH_KINDS[dir];
+      const k0 = o ? o.kind : kind0 || (inc ? "retail" : "supplier");
+      openDrawer(`<h2 class="d-title">${o ? esc(noOf(o)) + " · " + (inc ? t("ПКО") : t("РКО")) : inc ? t("Приходный кассовый ордер") : t("Расходный кассовый ордер")}</h2>
         <form id="cForm" class="cf" autocomplete="off">
+          <div class="field"><label for="cfKind">${t("Вид операции")}</label><select class="select input" id="cfKind">${kinds.map(([k, n]) => `<option value="${k}"${k === k0 ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
           ${!o && act.length > 1 ? `<div class="field"><label for="cfDesk">${t("Касса")}</label><select class="select input" id="cfDesk">${act.map((x) => `<option value="${esc(x.id)}"${x.id === d0.id ? " selected" : ""}>${esc(x.name)} · ${esc(cur(x.currency))}</option>`).join("")}</select></div>` : `<div class="field-note">${t("Касса")}: <b>${esc(d0.name)}</b></div>`}
-          <div class="field"><label for="cfAmt">${t("Сумма")}</label><input class="input num cf-amt" id="cfAmt" inputmode="decimal" value="${o ? esc(String(o.amount).replace(".", L.decimal)) : ""}" ${o && o.spend_request_id ? "disabled" : ""} placeholder="0${esc(L.decimal)}00"></div>
+          <div class="field" id="cfHoBox"></div>
+          <div class="field"><label for="cfAmt">${t("Сумма")}</label><input class="input num cf-amt" id="cfAmt" inputmode="decimal" value="${o ? esc(String(o.amount).replace(".", L.decimal)) : ""}" ${o && o.spend_request_id ? "disabled" : ""} placeholder="0${esc(L.decimal)}00"><div class="field-note cf-diff hidden" id="cfDiff"></div></div>
           <div class="field two"><div><label for="cfDate">${t("Дата")}</label><input class="input" type="date" id="cfDate" value="${esc(now.d)}"></div><div><label for="cfTime">${t("Время")}</label><input class="input" type="time" id="cfTime" value="${esc(now.tm)}"></div></div>
-          <div class="field"><label for="cfWho">${inc ? t("От кого") : t("Кому выдали")}${openBtn("cfWhoOpen")}</label><input class="input" id="cfWho" list="cfWhoList" maxlength="200" value="${o ? esc(o.counterparty || "") : ""}" placeholder="${esc(t("Имя или контрагент из справочника"))}"><datalist id="cfWhoList"></datalist></div>
+          <div class="field" id="cfWhoBox"><label for="cfWho"><span id="cfWhoLbl"></span>${openBtn("cfWhoOpen")}</label><input class="input" id="cfWho" list="cfWhoList" maxlength="200" value="${o ? esc(o.counterparty || "") : ""}" placeholder="${esc(t("Имя или контрагент из справочника"))}"><datalist id="cfWhoList"></datalist></div>
           ${companies.length ? `<div class="field"><label for="cfCo">${t("Предприятие")}${openBtn("cfCoOpen")}</label><select class="select input" id="cfCo"><option value="">${t("Без предприятия")}</option>${companies.map((c) => `<option value="${esc(c.id)}"${c.id === coSel ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>` : ""}
           <div class="field"><label for="cfPur">${t("Назначение")}</label><textarea class="input" id="cfPur" rows="2" maxlength="500">${o ? esc(o.purpose || "") : ""}</textarea></div>
           ${o ? `<div class="field-note">${esc(t("Внесено {at}, {who}. Это время не меняется.", { at: stamp(o.entered_at), who: o.entered_by_name || "—" }))}</div>` : ""}
           <div class="d-actions"><button class="btn btn-primary" type="submit">${o ? t("Сохранить") : inc ? t("Внести приход") : t("Внести расход")}</button></div>
         </form>`);
+      const deskNow = () => ($("#cfDesk") ? $("#cfDesk").value : d0.id);
+      // Handovers from the points of this desk: pending ones, and those this order already took.
+      let hos = [], picked = new Set(), auto = null;
+      const amtIn = $("#cfAmt");
+      const sumPicked = () => hos.filter((h) => picked.has(h.id)).reduce((a, h) => a + Number(h.amount), 0);
+      const drawDiff = () => {
+        const box = $("#cfDiff"), on = $("#cfKind").value === "retail" && picked.size;
+        box.classList.toggle("hidden", !on);
+        if (!on) return;
+        const a = num(amtIn.value) || 0, s = sumPicked(), d = Math.round((a - s) * 100) / 100;
+        box.classList.toggle("bad", d !== 0);
+        box.innerHTML = d === 0 ? `<span>${esc(t("Совпадает с тем, что сдали точки"))}</span><b class="num">${money(s)}</b>` : `<span>${esc(t("Точки сдали {s}. Расхождение", { s: money(s) }))}</span><b class="num">${d > 0 ? "+" : "−"}${money(Math.abs(d))}</b>`;
+      };
+      const drawHos = () => {
+        const box = $("#cfHoBox"), on = $("#cfKind").value === "retail";
+        box.classList.toggle("hidden", !on || !hos.length);
+        if (!on || !hos.length) { drawDiff(); return; }
+        box.innerHTML = `<label>${t("Что сдали точки")}</label><div class="ho-pick">${hos.map((h) => `<label class="check-row"><input type="checkbox" data-ho="${h.id}"${picked.has(h.id) ? " checked" : ""}> <span>${esc(fmtD(h.day))} · ${esc(h.point)}</span><b class="num">${money(h.amount)}</b></label>`).join("")}</div>`;
+        $$("[data-ho]", box).forEach((b) => b.onchange = () => {
+          const id = Number(b.dataset.ho); b.checked ? picked.add(id) : picked.delete(id);
+          const s = sumPicked();
+          if (!o && (auto === null || num(amtIn.value) === auto || !amtIn.value)) { amtIn.value = s ? String(s.toFixed(2)).replace(".", L.decimal) : ""; auto = s; }
+          drawDiff();
+        });
+        drawDiff();
+      };
+      const loadHos = async () => {
+        try {
+          const r = await Api.rpc("handover_list", { p: { desk: deskNow(), from: addDays(isoToday(), -62) } });
+          hos = (Array.isArray(r) ? r : []).filter((h) => !h.cancelled_at && (!h.cash_op_id || (o && h.cash_op_id === o.id)));
+          if (o) hos.forEach((h) => { if (h.cash_op_id === o.id) picked.add(h.id); });
+          else if (kind0 === "retail") { hos.forEach((h) => picked.add(h.id)); const s = sumPicked(); if (s) { amtIn.value = String(s.toFixed(2)).replace(".", L.decimal); auto = s; } }
+        } catch (_) { hos = []; }
+        drawHos();
+      };
+      const kindNow = () => $("#cfKind").value;
+      const showKind = () => {
+        const k = kindNow();
+        $("#cfWhoBox").classList.toggle("hidden", NO_WHO.includes(k));
+        $("#cfWhoLbl").textContent = WHO[k] || (inc ? t("От кого") : t("Кому выдали"));
+        drawHos();
+      };
+      $("#cfKind").onchange = showKind;
+      if ($("#cfDesk")) $("#cfDesk").onchange = () => { picked = new Set(); loadHos(); };
+      amtIn.addEventListener("input", drawDiff);
+      showKind();
+      loadHos();
       // Names from the directory: the one picked keeps its link to the counterparty card.
-      let picked = o && o.counterparty_id ? { id: o.counterparty_id, name: o.counterparty } : null, sug = [], st;
-      const who = $("#cfWho");
-      who.oninput = () => {
+      let pickedCp = o && o.counterparty_id ? { id: o.counterparty_id, name: o.counterparty } : null, sug = [], st;
+      const whoIn = $("#cfWho");
+      whoIn.oninput = () => {
         clearTimeout(st);
         st = setTimeout(async () => {
-          const v = who.value.trim();
+          const v = whoIn.value.trim();
           if (v.length < 2) return;
           try { const res = await Api.rpc("spend_recipients", { q: v }); sug = Array.isArray(res) ? res.slice(0, 20) : []; $("#cfWhoList").innerHTML = sug.map((c) => `<option value="${esc(c.name)}">${c.code ? esc(c.code) : ""}</option>`).join(""); } catch (_) { sug = []; }
           cfOpen();
@@ -3442,54 +3624,98 @@
         cfOpen();
       };
       // Arrows that open the card of who and which company is picked, over this form.
-      const whoNow = () => { const n = who.value.trim(); return sug.find((c) => c.name === n) || (picked && picked.name === n ? picked : null); };
+      const whoNow = () => { const n = whoIn.value.trim(); return sug.find((c) => c.name === n) || (pickedCp && pickedCp.name === n ? pickedCp : null); };
       const cfOpen = () => {
         $("#cfWhoOpen").classList.toggle("hidden", !whoNow());
         const co = $("#cfCo"), b = $("#cfCoOpen"); if (b) b.classList.toggle("hidden", !(co && co.value));
       };
-      who.addEventListener("change", cfOpen);
+      whoIn.addEventListener("change", cfOpen);
       $("#cfWhoOpen").onclick = () => { const h = whoNow(); if (h) Cps.peek(h.id); };
       if ($("#cfCo")) { $("#cfCo").addEventListener("change", cfOpen); $("#cfCoOpen").onclick = () => { if ($("#cfCo").value) Cps.peekCompany($("#cfCo").value); }; }
       cfOpen();
       $("#cForm").onsubmit = async (e) => {
         e.preventDefault();
-        const amt = num($("#cfAmt").value);
-        if (!(amt > 0)) { toast(ERR.bad_amount); $("#cfAmt").focus(); return; }
+        const amt = num(amtIn.value);
+        if (!(amt > 0)) { toast(ERR.bad_amount); amtIn.focus(); return; }
         const dv = $("#cfDate").value, tv = $("#cfTime").value || "00:00";
         if (!dv) { toast(ERR.bad_time); return; }
-        const name = who.value.trim();
-        const hit = sug.find((c) => c.name === name) || (picked && picked.name === name ? picked : null);
+        const k = kindNow();
+        const name = NO_WHO.includes(k) ? "" : whoIn.value.trim();
+        const hit = name ? whoNow() : null;
         const p = {
-          id: o ? o.id : null, desk_id: o ? null : ($("#cfDesk") ? $("#cfDesk").value : d0.id), direction: dir, amount: amt,
+          id: o ? o.id : null, desk_id: o ? null : deskNow(), direction: dir, kind: k, amount: amt,
           op_at: toIso(dv, tv), counterparty_id: hit ? hit.id : null, counterparty_name: hit ? null : name,
-          company_id: $("#cfCo") ? $("#cfCo").value || null : (o ? o.company_id : d0.company_id) || null, purpose: $("#cfPur").value.trim()
+          company_id: $("#cfCo") ? $("#cfCo").value || null : (o ? o.company_id : d0.company_id) || null, purpose: $("#cfPur").value.trim(),
+          handovers: k === "retail" ? [...picked] : []
         };
         const b = $("button[type=submit]", e.target); b.disabled = true;
         try {
           const id = Number(await Api.rpc("cash_op_save", { p }));
-          if (!o && p.desk_id !== desk) { desk = p.desk_id; localStorage.setItem(KEY, desk); }
           closeDrawer();
+          if (!o && p.desk_id !== desk) { location.hash = "#/cash/" + encodeURIComponent(p.desk_id); return; }
           await refresh();
           const saved = ((data && data.rows) || []).find((x) => x.id === id);
           toast(!o && saved ? t("Записано: {no}", { no: noOf(saved) }) : t("Сохранено"));
         } catch (ex) { b.disabled = false; toast(errText(ex)); }
       };
-      if (!o) setTimeout(() => { const a = $("#cfAmt"); if (a && !(window.matchMedia && matchMedia("(pointer: coarse)").matches)) a.focus(); }, 300);
+      if (!o) setTimeout(() => { if (!(window.matchMedia && matchMedia("(pointer: coarse)").matches)) amtIn.focus(); }, 300);
     }
 
-    /* ---------- desks ---------- */
+    // «Перемещение денежных средств между кассами»: one document, РКО in one desk and ПКО in the other.
+    function openTransfer(o) {
+      const act = desks.filter((x) => x.active);
+      if (act.length < 2 && !o) { toast(t("Для перемещения нужны хотя бы две кассы.")); openDesks("new"); return; }
+      const fromId = o ? (o.direction === "out" ? data.desk.id : o.peer_desk_id) : desk || act[0].id;
+      const toId = o ? (o.direction === "out" ? o.peer_desk_id : data.desk.id) : (act.find((x) => x.id !== fromId) || {}).id;
+      const now = kyiv(o ? o.op_at : Date.now());
+      const opts = (sel) => desks.filter((x) => x.active || x.id === sel).map((x) => `<option value="${esc(x.id)}"${x.id === sel ? " selected" : ""}>${esc(x.name)} · ${esc(money(x.balance))} ${esc(cur(x.currency))}</option>`).join("");
+      openDrawer(`<h2 class="d-title">${t("Перемещение между кассами")}</h2>
+        <form id="tForm" class="cf" autocomplete="off">
+          <div class="field two"><div><label for="tFrom">${t("Из кассы")}</label><select class="select input" id="tFrom">${opts(fromId)}</select></div><div><label for="tTo">${t("В кассу")}</label><select class="select input" id="tTo">${opts(toId)}</select></div></div>
+          <div class="field"><label for="tAmt">${t("Сумма")}</label><input class="input num cf-amt" id="tAmt" inputmode="decimal" value="${o ? esc(String(o.amount).replace(".", L.decimal)) : ""}" placeholder="0${esc(L.decimal)}00"></div>
+          <div class="field two"><div><label for="tDate">${t("Дата")}</label><input class="input" type="date" id="tDate" value="${esc(now.d)}"></div><div><label for="tTime">${t("Время")}</label><input class="input" type="time" id="tTime" value="${esc(now.tm)}"></div></div>
+          <div class="field"><label for="tPur">${t("Комментарий")}</label><textarea class="input" id="tPur" rows="2" maxlength="500">${o ? esc(o.purpose || "") : ""}</textarea></div>
+          <div class="field-note">${esc(t("Создаст РКО в одной кассе и ПКО в другой. В приход и расход не входит."))}</div>
+          <div class="d-actions"><button class="btn btn-primary" type="submit">${o ? t("Сохранить") : t("Переместить")}</button></div>
+        </form>`);
+      $("#tForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const amt = num($("#tAmt").value);
+        if (!(amt > 0)) { toast(ERR.bad_amount); $("#tAmt").focus(); return; }
+        if ($("#tFrom").value === $("#tTo").value) { toast(ERR.same_desk); return; }
+        const dv = $("#tDate").value; if (!dv) { toast(ERR.bad_time); return; }
+        const b = $("button[type=submit]", e.target); b.disabled = true;
+        try {
+          await Api.rpc("cash_transfer_save", { p: { id: o ? o.id : null, from_desk: $("#tFrom").value, to_desk: $("#tTo").value, amount: amt, op_at: toIso(dv, $("#tTime").value || "00:00"), purpose: $("#tPur").value.trim() } });
+          closeDrawer(); toast(o ? t("Сохранено") : t("Деньги перемещены")); await refresh();
+        } catch (ex) { b.disabled = false; toast(errText(ex)); }
+      };
+    }
+
+    /* ---------- desks and points ---------- */
     function openDesks(focus) {
-      const coOpts = (sel) => `<option value="">${t("Без предприятия")}</option>` + companies.map((c) => `<option value="${esc(c.id)}"${sel === c.id ? " selected" : ""}>${esc(c.name)}</option>`).join("");
+      const coOpts = (sel) => `<option value="">${t("Без организации")}</option>` + companies.map((c) => `<option value="${esc(c.id)}"${sel === c.id ? " selected" : ""}>${esc(c.name)}</option>`).join("");
+      const deskOpts = (sel) => `<option value="">${t("Не выбрана")}</option>` + desks.map((d) => `<option value="${esc(d.id)}"${sel === d.id ? " selected" : ""}>${esc(d.name)}</option>`).join("");
+      const ok = can();
       const form = (d) => `<form class="card desk" data-desk-form="${d ? esc(d.id) : "new"}">
-          <div class="field"><label>${t("Название кассы")}</label><input class="input" name="dname" maxlength="80" value="${d ? esc(d.name) : ""}" placeholder="${esc(t("Например: Касса магазина на Центральной"))}"></div>
-          <div class="field two">${companies.length ? `<div><label>${t("Предприятие")}</label><select class="select input" name="company">${coOpts(d && d.company_id)}</select></div>` : ""}
+          <div class="field"><label>${t("Название кассы")}</label><input class="input" name="dname" maxlength="80" value="${d ? esc(d.name) : ""}" placeholder="${esc(t("Например: Кременчук"))}"></div>
+          <div class="field two"><div><label>${t("Предприятие")}</label><select class="select input" name="company">${coOpts(d && d.company_id)}</select></div>
             <div><label>${t("Валюта")}</label><select class="select input" name="currency" ${d && Number(d.ops) ? "disabled" : ""}>${["UAH", "USD", "EUR"].map((c) => `<option ${(d ? d.currency : "UAH") === c ? "selected" : ""}>${c}</option>`).join("")}</select></div></div>
           ${d && Number(d.ops) ? `<div class="field-note">${esc(t("Остаток на начало журнала: {sum}. Сейчас в кассе: {now}.", { sum: money(d.opening) + " " + cur(d.currency), now: money(d.balance) + " " + cur(d.currency) }))}</div>`
             : `<div class="field"><label>${t("Сколько денег в кассе сейчас")}</label><input class="input num" name="balance" inputmode="decimal" value="${d ? esc(String(Number(d.opening).toFixed(2)).replace(".", L.decimal)) : ""}" placeholder="0${esc(L.decimal)}00"><div class="field-note">${t("Это остаток на начало журнала.")}</div></div>`}
           ${d ? `<label class="check-row"><input type="checkbox" name="active" ${d.active ? "checked" : ""}> ${t("Касса работает")}</label>` : ""}
-          <button class="btn btn-primary" type="submit">${d ? t("Сохранить") : t("Добавить кассу")}</button>
+          ${ok ? `<button class="btn btn-primary" type="submit">${d ? t("Сохранить") : t("Добавить кассу")}</button>` : ""}
         </form>`;
-      openDrawer(`<h2 class="d-title">${t("Кассы")}</h2>${desks.map(form).join("")}<div class="d-section">${t("Новая касса")}</div>${form(null)}`);
+      const pform = (pt) => `<form class="card desk" data-point-form="${pt ? esc(pt.id) : "new"}">
+          <div class="field"><label>${t("Название точки")}</label><input class="input" name="pname" maxlength="80" value="${pt ? esc(pt.name) : ""}" placeholder="${esc(t("Например: магазин на Соборной"))}"></div>
+          <div class="field two"><div><label>${t("Куда везут выручку")}</label><select class="select input" name="desk">${deskOpts(pt && pt.desk_id)}</select></div>
+            <div><label>${t("Предприятие")}</label><select class="select input" name="company">${coOpts(pt && pt.company_id)}</select></div></div>
+          ${pt ? `<label class="check-row"><input type="checkbox" name="active" ${pt.active ? "checked" : ""}> ${t("Точка работает")}</label>` : ""}
+          ${ok ? `<button class="btn btn-primary" type="submit">${pt ? t("Сохранить") : t("Добавить точку")}</button>` : ""}
+        </form>`;
+      openDrawer(`<h2 class="d-title">${t("Кассы")}</h2>${desks.map(form).join("")}${ok ? `<div class="d-section">${t("Новая касса")}</div>${form(null)}` : ""}
+        <h2 class="d-title d-title-2">${t("Точки")}</h2><p class="muted small">${t("Продавец точки вносит, сколько передал инкассатору. Кассир принимает это ПКО «Розничная выручка».")}</p>
+        ${points.map(pform).join("")}${ok ? `<div class="d-section">${t("Новая точка")}</div>${pform(null)}` : ""}`);
       $$("[data-desk-form]").forEach((f) => f.onsubmit = async (e) => {
         e.preventDefault();
         const el = (n) => f.elements.namedItem(n);
@@ -3499,15 +3725,153 @@
         if (bal !== null && !Number.isFinite(bal)) { toast(t("Остаток — это число")); return; }
         const b = $("button[type=submit]", f); b.disabled = true;
         try {
-          const nid = await Api.rpc("cash_desk_save", { p: { id, name: el("dname").value, company_id: el("company") ? el("company").value || null : (desks.find((x) => x.id === id) || {}).company_id || null,
+          await Api.rpc("cash_desk_save", { p: { id, name: el("dname").value, company_id: el("company").value || null,
             currency: el("currency").value, balance: bal === null ? (id ? null : 0) : bal, active: el("active") ? el("active").checked : true } });
-          if (!id && nid) { desk = nid; localStorage.setItem(KEY, desk); }
           closeDrawer(); toast(t("Касса сохранена")); await refresh(); drawFilters();
+        } catch (ex) { b.disabled = false; toast(errText(ex)); }
+      });
+      $$("[data-point-form]").forEach((f) => f.onsubmit = async (e) => {
+        e.preventDefault();
+        const el = (n) => f.elements.namedItem(n);
+        const id = f.dataset.pointForm === "new" ? null : f.dataset.pointForm;
+        if (!el("pname").value.trim()) { toast(t("Укажите название точки")); return; }
+        const b = $("button[type=submit]", f); b.disabled = true;
+        try {
+          await Api.rpc("cash_point_save", { p: { id, name: el("pname").value.trim(), desk_id: el("desk").value || null, company_id: el("company").value || null, active: el("active") ? el("active").checked : true } });
+          closeDrawer(); toast(t("Точка сохранена")); await loadPoints(); await refresh();
         } catch (ex) { b.disabled = false; toast(errText(ex)); }
       });
       if (focus === "new") setTimeout(() => { const n = $('[data-desk-form="new"] input[name=dname]'); if (n) n.focus(); }, 350);
     }
 
+    return { render };
+  })();
+
+  /* ================= HANDOVER («Сдача выручки»): the seller enters what went to the collector ================= */
+  const Handover = (() => {
+    const PER = [["today", t("Сегодня")], ["7d", t("7 дней")], ["month", t("Этот месяц")], ["prev", t("Прошлый месяц")]];
+    const flt = { period: "today", from: "", to: "", status: "", point: "" };
+    let info = { points: [], mine: null, all: false }, rows = [];
+    const range = (p) => {
+      const td = isoToday(), m1 = td.slice(0, 7) + "-01";
+      return p === "today" ? [td, td] : p === "7d" ? [addDays(td, -6), td] : p === "month" ? [m1, td] : [addDays(m1, -1).slice(0, 7) + "-01", addDays(m1, -1)];
+    };
+    const setPer = (p) => { flt.period = p; if (p !== "custom") [flt.from, flt.to] = range(p); };
+    setPer(flt.period);
+    const num = (v) => { const s = String(v || "").replace(/\s/g, "").replace(",", "."); return s === "" ? null : Number(s); };
+    const ERR = { not_allowed: t("Нет прав на это действие."), bad_amount: t("Укажите сумму больше нуля."), bad_time: t("Дата не может быть в будущем."),
+      bad_point: t("Точка не найдена или закрыта."), received: t("Касса уже приняла эти деньги. Изменить можно только через кассира."), cancelled: t("Запись уже отменена.") };
+    const errText = (e) => { const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : t("Не получилось. Попробуйте ещё раз."); };
+    const diffOf = (h) => h.cash_op_id && h.op_handed != null && Math.abs(Number(h.op_amount) - Number(h.op_handed)) > 0.004;
+    const status = (h) => h.cancelled_at ? ["bad", t("отменена")] : !h.cash_op_id ? ["wait", t("ждёт приёма")]
+      : diffOf(h) ? ["bad", t("расхождение")] : ["ok", t("принято")];
+
+    async function load() {
+      const p = {}; ["from", "to", "status", "point"].forEach((k) => { if (flt[k]) p[k] = flt[k]; });
+      const r = await Api.rpc("handover_list", { p });
+      rows = Array.isArray(r) ? r : [];
+    }
+    async function reload() { try { await load(); } catch (e) { rows = []; toast(errText(e)); } draw(); }
+
+    function draw() {
+      const box = $("#hList"); if (!box) return;
+      const act = rows.filter((h) => !h.cancelled_at);
+      const sum = act.reduce((a, h) => a + Number(h.amount), 0), wait = act.filter((h) => !h.cash_op_id), bad = act.filter(diffOf);
+      $("#hTot").innerHTML = `<div class="rt-all"><span>${esc(t("Сдано"))}</span><b class="num">${money(sum)}<i>₴</i></b></div><div class="rt-parts">
+        <span class="rt-part"><span>${esc(t("Ждёт приёма"))}</span><b class="num">${wait.length} · ${money(wait.reduce((a, h) => a + Number(h.amount), 0))}</b></span>
+        ${bad.length ? `<span class="rt-part"><span>${esc(t("Расхождения"))}</span><b class="num">${bad.length}</b></span>` : ""}</div>`;
+      if (!rows.length) { box.innerHTML = `<div class="card empty"><div class="big">${I.cash}</div><h3>${t("За этот период записей нет")}</h3></div>`; return; }
+      box.innerHTML = `<div class="card journal">${rows.map((h) => {
+        const [k, s] = status(h);
+        const more = h.cash_op_id ? t("ПКО {no}", { no: docNo("cash_in", h.op_doc_no) }) + (diffOf(h) ? " · " + t("в ордере {a}, сдано {b}", { a: money(h.op_amount), b: money(h.op_handed) }) : "") : "";
+        return `<button type="button" class="cj ${h.cancelled_at ? "cj-x" : ""}" data-h="${h.id}">
+          <span class="cj-tm num">${esc(fmtD(h.day))}</span>
+          <span class="cj-no"><span class="status ${k}">${esc(s)}</span></span>
+          <span class="cj-who"><b>${esc(h.point)}</b><i>${esc([more, h.note || ""].filter(Boolean).join(" · "))}</i></span>
+          <span class="cj-co">${esc(h.entered_by_name || "")}</span>
+          <span class="cj-sum num">${money(h.amount)}</span>
+          <span class="cj-bal num">${esc(h.desk || "")}</span>
+        </button>`;
+      }).join("")}</div>`;
+    }
+    function drawForm() {
+      const box = $("#hForm");
+      const pts = info.points.filter((p) => p.active);
+      if (!pts.length) { box.innerHTML = `<div class="card empty"><p>${info.all ? t("Точек пока нет. Добавьте их в «Касса» → карандаш → «Точки».") : t("Вам ещё не назначена точка. Попросите владельца отметить её в «Пользователях».")}</p></div>`; return; }
+      const sel = info.mine && pts.some((p) => p.id === info.mine) ? info.mine : pts[0].id;
+      box.innerHTML = `<form class="card ho-form" id="hF" autocomplete="off">
+        ${pts.length > 1 ? `<select class="select input" id="hPoint" aria-label="${esc(t("Точка"))}">${pts.map((p) => `<option value="${esc(p.id)}"${p.id === sel ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>` : `<b class="ho-pt">${esc(pts[0].name)}</b>`}
+        <input class="input" type="date" id="hDay" value="${esc(isoToday())}" max="${esc(isoToday())}" aria-label="${esc(t("Дата"))}">
+        <input class="input num cf-amt" id="hAmt" inputmode="decimal" placeholder="${esc(t("Сумма"))}" aria-label="${esc(t("Сумма"))}">
+        <input class="input" id="hNote" maxlength="300" placeholder="${esc(t("Комментарий, если нужно"))}">
+        <button class="btn btn-primary" type="submit">${I.send}${t("Передал инкассатору")}</button>
+      </form>`;
+      $("#hF").onsubmit = async (e) => {
+        e.preventDefault();
+        const amt = num($("#hAmt").value);
+        if (!(amt > 0)) { toast(ERR.bad_amount); $("#hAmt").focus(); return; }
+        const pt = $("#hPoint") ? $("#hPoint").value : pts[0].id;
+        const b = $("button[type=submit]", e.target); b.disabled = true;
+        try {
+          await Api.rpc("handover_save", { p: { point_id: pt, day: $("#hDay").value, amount: amt, note: $("#hNote").value.trim() } });
+          toast(t("Записано: {sum} передано инкассатору", { sum: money(amt) + " ₴" }));
+          $("#hAmt").value = ""; $("#hNote").value = ""; b.disabled = false;
+          await reload();
+        } catch (ex) { b.disabled = false; toast(errText(ex)); }
+      };
+    }
+    function drawFilters() {
+      const opt = (v, l, c) => `<option value="${esc(v)}"${String(c) === String(v) ? " selected" : ""}>${esc(l)}</option>`;
+      $("#hFlt").innerHTML = `<select class="sel-sm" id="hPer">${PER.map(([k, n]) => opt(k, n, flt.period)).join("")}${opt("custom", t("Свои даты"), flt.period)}</select>${dateRange("hDates", flt.from, flt.to)}
+        <div class="seg seg-sm" id="hSt">${[["", t("Все")], ["pending", t("Ждут приёма")], ["received", t("Принято")], ["diff", t("Расхождения")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${flt.status === k ? "on" : ""}">${n}</button>`).join("")}</div>
+        ${info.all && info.points.length > 1 ? `<select class="sel-sm" id="hPt">${opt("", t("Все точки"), flt.point)}${info.points.map((p) => opt(p.id, p.name, flt.point)).join("")}</select>` : ""}`;
+      $("#hPer").onchange = (e) => { setPer(e.target.value); drawFilters(); reload(); };
+      wireRange("hDates", (k, v) => { flt[k] = v; flt.period = "custom"; $("#hPer").value = "custom"; reload(); });
+      $("#hSt").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b) return; flt.status = b.dataset.k; drawFilters(); reload(); };
+      const pt = $("#hPt"); if (pt) pt.onchange = (e) => { flt.point = e.target.value; reload(); };
+    }
+    function openH(id) {
+      const h = rows.find((x) => x.id === id); if (!h) return;
+      const [k, s] = status(h);
+      const kv = (a, v) => v ? `<dl class="kv"><dt>${esc(a)}</dt><dd><span>${esc(v)}</span></dd></dl>` : "";
+      const edit = !h.cancelled_at && !h.cash_op_id;
+      openDrawer(`<div class="d-hero"><div class="d-amount num">${money(h.amount)} ₴</div><div class="d-sub">${esc(h.point)} · ${esc(fmtD(h.day))} · <span class="status ${k}">${esc(s)}</span></div>${h.note ? `<div class="d-purpose">${esc(h.note)}</div>` : ""}</div>
+        ${diffOf(h) ? `<div class="cj-cbox">${esc(t("Кассир принял {a}, а точки сдали {b}.", { a: money(h.op_amount) + " ₴", b: money(h.op_handed) + " ₴" }))}</div>` : ""}
+        ${h.cancelled_at ? `<div class="cj-cbox">${esc(t("Отменена {at}, {who}", { at: fmtD(String(h.cancelled_at).slice(0, 10)), who: h.cancelled_by_name || "—" }))}${h.cancel_reason ? ": " + esc(h.cancel_reason) : ""}</div>` : ""}
+        ${kv(t("Касса"), h.desk)}
+        ${kv(t("Принято"), h.cash_op_id ? docNo("cash_in", h.op_doc_no) + " · " + money(h.op_amount) + " ₴" : "")}
+        ${kv(t("Внёс"), (h.entered_by_name || "") + ", " + new Date(h.entered_at).toLocaleString(L.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: KYIV }))}
+        ${edit ? `<form id="hE" class="cf"><div class="field two"><div><label for="heAmt">${t("Сумма")}</label><input class="input num" id="heAmt" inputmode="decimal" value="${esc(String(h.amount).replace(".", L.decimal))}"></div><div><label for="heDay">${t("Дата")}</label><input class="input" type="date" id="heDay" value="${esc(h.day)}" max="${esc(isoToday())}"></div></div>
+          <div class="field"><label for="heNote">${t("Комментарий")}</label><input class="input" id="heNote" maxlength="300" value="${esc(h.note || "")}"></div>
+          <div class="d-actions"><button class="btn btn-primary" type="submit">${t("Сохранить")}</button><button type="button" class="btn btn-danger" id="heCancel">${t("Отменить запись")}</button></div></form>` : ""}`);
+      const f = $("#hE");
+      if (f) {
+        f.onsubmit = async (e) => {
+          e.preventDefault();
+          const amt = num($("#heAmt").value); if (!(amt > 0)) { toast(ERR.bad_amount); return; }
+          try { await Api.rpc("handover_save", { p: { id: h.id, day: $("#heDay").value, amount: amt, note: $("#heNote").value.trim() } }); closeDrawer(); toast(t("Сохранено")); await reload(); }
+          catch (ex) { toast(errText(ex)); }
+        };
+        $("#heCancel").onclick = async () => {
+          const why = prompt(t("Почему отменяете? Запись останется зачёркнутой."), ""); if (why === null) return;
+          try { await Api.rpc("handover_cancel", { p_id: h.id, p_reason: why }); closeDrawer(); toast(t("Запись отменена")); await reload(); }
+          catch (ex) { toast(errText(ex)); }
+        };
+      }
+    }
+    async function render(main) {
+      main.innerHTML = `<div class="page-head fade-in cash-head"><div><h1 class="page-title">${t("Сдача выручки")}</h1><div class="page-sub" id="hSub">${esc(t("Сколько денег точка передала инкассатору"))}</div></div></div>
+        <div id="hForm"></div>
+        <div class="r-tot fade-in" id="hTot"></div>
+        <div class="r-flt fade-in" id="hFlt"></div>
+        <div id="hList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
+      $("#hList").onclick = (e) => { const b = e.target.closest("[data-h]"); if (b) openH(Number(b.dataset.h)); };
+      try { const r = await Api.rpc("cash_points_list"); info = { points: (r && r.points) || [], mine: r && r.mine, all: !!(r && r.all) }; }
+      catch (_) { info = { points: [], mine: null, all: false }; }
+      drawForm(); drawFilters();
+      if (!info.points.length && !info.all) { $("#hList").innerHTML = ""; $("#hTot").classList.add("hidden"); return; }
+      await reload();
+    }
     return { render };
   })();
 

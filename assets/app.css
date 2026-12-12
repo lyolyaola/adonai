@@ -1488,3 +1488,27 @@ a.hm-card:hover { background: var(--bg-hover); }
 .iban-chips .chip.on .chip-main { color: inherit; }
 .iban-chips .chip.old { opacity: .55; }
 @media (max-width: 640px) { .cp-acc .op-meta { display: flex; } }
+
+/* ---------- Cash v43: desks list, handovers ---------- */
+.cash-pend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; width: 100%; margin: 0 0 12px; padding: 8px 12px; border: 0; border-radius: 12px; background: var(--warn-soft); color: var(--warn); font-size: 13px; text-align: left; text-decoration: none; cursor: pointer; }
+.cash-pend svg { width: 16px; height: 16px; flex: none; }
+.cash-pend b { font-weight: 700; color: var(--text); }
+.cash-pend em { margin-left: auto; font-style: normal; font-weight: 700; }
+.al-group { padding: 10px 14px 4px; font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
+.seg-sm button { padding: 5px 10px; font-size: 12.5px; }
+.cj-no .status { padding: 2px 8px; font-size: 11px; gap: 5px; }
+.cj-no .status::before { width: 6px; height: 6px; }
+.cf-diff { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; color: var(--in); }
+.cf-diff.bad { color: var(--out); font-weight: 600; }
+.ho-pick { display: grid; gap: 2px; max-height: 220px; overflow: auto; padding: 4px 8px; border-radius: 12px; background: var(--bg-soft); }
+.ho-pick .check-row { display: flex; align-items: center; gap: 8px; margin: 0; padding: 5px 0; font-size: 13px; }
+.ho-pick .check-row span { flex: 1; }
+.ho-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; margin-bottom: 12px; }
+.ho-form .input { flex: 1 1 140px; min-width: 0; }
+.ho-form .cf-amt { flex: 1 1 120px; font-size: 18px; font-weight: 700; }
+.ho-form .btn { flex: 1 1 100%; justify-content: center; }
+.ho-pt { flex: 1 1 100%; font-size: 15px; }
+.d-title-2 { margin-top: 26px; }
+.u-point { align-items: center; cursor: default; }
+.u-point > span { flex: 1; }
+@media (min-width: 720px) { .ho-form .btn { flex: 0 0 auto; } .ho-pt { flex: 0 0 auto; } }
