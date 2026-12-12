@@ -3454,31 +3454,49 @@
       drawHead(); drawBank(); drawSummary(); drawTot(); drawList();
       if (openAfter) { const id = openAfter; openAfter = null; openOp(id); }
     }
-    // «Не оприходовано из банка»: cash taken out of (or paid into) a bank account that no desk has yet. One press puts it in a desk.
+    // «Не оприходовано из банка»: cash taken out of (or paid into) a bank account that no desk has yet.
+    // «Оприходовать» opens a filled ПКО (РКО for a deposit): the person picks the desk and confirms.
     function drawBank() {
       const box = $("#cBank"); if (!box) return;
       const rows = can() ? bank.pending : [];
       if (!rows.length) { box.innerHTML = ""; return; }
-      const act = desks.filter((x) => x.active);
       const sum = rows.reduce((a, r) => a + Number(r.amount), 0);
-      const pick = (r) => {
-        const ok = act.filter((x) => x.currency === r.currency);
-        if (!ok.length) return "";
-        const def = ok.find((x) => x.id === desk) || ok[0];
-        return ok.length === 1 ? `<button class="btn btn-sm" data-bl="${esc(r.id)}" data-bd="${esc(def.id)}">${esc(t("В кассу {d}", { d: def.name }))}</button>`
-          : `<select class="select input input-sm" data-bsel="${esc(r.id)}">${ok.map((x) => `<option value="${esc(x.id)}"${x.id === def.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select><button class="btn btn-sm" data-bl="${esc(r.id)}">${esc(t("В кассу"))}</button>`;
-      };
       box.innerHTML = `<div class="card cb-card fade-in"><div class="cb-head"><b>${esc(t("Не оприходовано из банка"))}</b><span class="num">${rows.length} · ${money(sum)}</span></div>
         ${rows.map((r) => `<div class="cb-row"><span class="num cb-d">${esc(stamp(r.at))}</span>
           <span class="cb-w"><b>${esc(r.kind === "from_bank" ? t("Снятие наличных") : t("Взнос наличных"))} · ${esc(r.company)}</b><i>${accLink(r.account)}${r.who ? " · " + esc(r.who) : ""}</i></span>
-          <span class="num cb-s">${r.kind === "from_bank" ? "+" : "−"}${money(r.amount)}</span><span class="cb-a">${pick(r)}</span></div>`).join("")}</div>`;
-      box.onclick = async (e) => {
+          <span class="num cb-s">${r.kind === "from_bank" ? "+" : "−"}${money(r.amount)}</span><span class="cb-a"><button class="btn btn-sm btn-primary" data-bl="${esc(r.id)}">${esc(r.kind === "from_bank" ? t("Оприходовать") : t("Списать в банк"))}</button></span></div>`).join("")}</div>`;
+      box.onclick = (e) => {
         const b = e.target.closest("[data-bl]"); if (!b) return;
-        const sel = $(`[data-bsel="${b.dataset.bl}"]`, box), dk = b.dataset.bd || (sel && sel.value);
-        if (!dk) return;
-        b.disabled = true;
-        try { await Api.rpc("cash_bank_link", { p: { tx: b.dataset.bl, desk: dk } }); toast(t("Деньги в кассе")); await refresh(); }
-        catch (ex) { b.disabled = false; toast(errText(ex)); }
+        const r = rows.find((x) => String(x.id) === b.dataset.bl); if (r) bankDoc(r);
+      };
+    }
+    function bankDoc(r) {
+      const inc = r.kind === "from_bank";
+      const ok = desks.filter((x) => x.active && x.currency === r.currency);
+      const row = (k, v) => v ? `<dl class="kv"><dt>${esc(k)}</dt><dd><span>${v}</span></dd></dl>` : "";
+      openDrawer(`
+        <div class="d-hero">
+          <div class="d-amount num">${inc ? "+" : "−"}${money(r.amount)} ${esc(cur(r.currency))}</div>
+          <div class="d-sub">${esc(inc ? t("ПКО · Получение наличных в банке") : t("РКО · Взнос наличных в банк"))}</div>
+        </div>
+        <div class="d-section">${t("Из выписки банка")}</div>
+        ${row(t("Дата"), esc(stamp(r.at)))}
+        ${row(t("Предприятие"), esc(r.company || ""))}
+        ${row(t("Счёт"), accLink(r.account))}
+        ${row(t("Контрагент в банке"), esc(r.who || ""))}
+        ${row(t("Номер в банке"), esc(r.doc || ""))}
+        <div class="d-section">${t("Касса")}</div>
+        ${ok.length ? `<div class="field"><select class="select" id="bdDesk" aria-label="${t("Касса")}"><option value="">${esc(t("Выберите кассу"))}</option>${ok.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select></div>`
+          : `<div class="hint hint-warn">${esc(t("Нет кассы в этой валюте."))}</div>`}
+        <div class="hint">${esc(t("Сумма, предприятие и счёт берутся из банка. Строка уйдёт из «Не оприходовано», повтора не будет."))}</div>
+        <div class="d-actions"><button class="btn btn-primary" id="bdGo" disabled>${esc(inc ? t("Провести ПКО") : t("Провести РКО"))}</button></div>`);
+      const sel = $("#bdDesk"), go = $("#bdGo");
+      if (sel) sel.onchange = () => { go.disabled = !sel.value; };
+      go.onclick = async () => {
+        if (!sel || !sel.value) return;
+        go.disabled = true;
+        try { await Api.rpc("cash_bank_link", { p: { tx: r.id, desk: sel.value } }); closeDrawer(); toast(t("Деньги в кассе")); await refresh(); }
+        catch (ex) { go.disabled = false; toast(errText(ex)); }
       };
     }
     function drawHead() {
