@@ -1879,7 +1879,7 @@
     async function load() {
       const since = new Date(Date.now() - 24 * 3600e3).toISOString();
       const [u, r] = await Promise.all([
-        Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,journal_all,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
+        Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,journal_all,is_accountant,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
         Api.select("password_reset_requests", [["select", "id,email,user_id,user_name,code,device,created_at"], ["status", "eq.pending"], ["created_at", "gte." + since], ["order", "created_at.desc"]]).catch(() => ({ data: [] }))
       ]);
       list = u.data || [];
@@ -1903,6 +1903,8 @@
         ? `<label class="u-admin"><input type="checkbox" data-admin="${uid}"${u.is_admin ? " checked" : ""}><span><b>${t("Администратор")}</b><small>${t("одобряет заявки и смену паролей, открывает разделы, видит журнал и замечания")}</small></span></label>` : "";
       const jBox = isBoss() && u.status === "active" && !self && !owner && !u.is_admin
         ? `<label class="u-admin"><input type="checkbox" data-journal="${uid}"${u.journal_all ? " checked" : ""}><span><b>${t("Видит весь журнал")}</b><small>${t("на главной видит действия всех сотрудников, а не только свои")}</small></span></label>` : "";
+      const aBox = isBoss() && u.status === "active" && !self && !owner
+        ? `<label class="u-admin"><input type="checkbox" data-accountant="${uid}"${u.is_accountant ? " checked" : ""}><span><b>${t("Бухгалтер")}</b><small>${t("на главной видит оборот с начала года по всем предприятиям против лимита")}</small></span></label>` : "";
       if (owner) body = `<div class="u-self">${I.sparkle} ${self ? t("Это вы. ") : ""}${t("Владелец, полный доступ ко всему")}</div>`;
       else if (self) body = `<div class="u-self">${I.sparkle} ${t("Это вы. ")}${u.is_admin ? t("Администратор. Свой доступ меняет владелец.") : ""}</div>`;
       else if (u.is_admin && !meOwner()) body = `<div class="u-self">${I.sparkle} ${t("Администратор. Изменить может только владелец.")}</div>`;
@@ -1914,12 +1916,12 @@
             : `<button class="btn btn-primary" data-do="enable" data-id="${uid}">${I.check}${t("Открыть доступ")}</button>`;
         body = `${u.status === "pending" ? `<div class="u-asked"><span>${t("Просит")}</span><div class="ptags">${tags(u.requested_sections)}</div></div>` : ""}
           <details class="u-edit"${u.status === "pending" ? " open" : ""}><summary>${u.status === "active" ? esc(t("Разделы: {list}", { list: permList(u.sections).join(", ") || t("не отмечены") })) : t("Какие разделы открыть")}</summary>${picker(u.user_id, start, true)}</details>
-          ${adminBox}${jBox}<div class="u-actions">${btns}</div>`;
+          ${adminBox}${jBox}${aBox}<div class="u-actions">${btns}</div>`;
       }
       return `<div class="card u-card" data-card="${uid}">
         <div class="u-top">
           ${Photos.ava(u.user_id, u.full_name || u.email, "u-ava")}
-          <div class="u-id"><div class="u-name">${esc(u.full_name || t("Без имени"))}${u.is_admin ? ` <span class="ptag adm">${t("Администратор")}</span>` : ""}</div><div class="u-mail">${plainEmail(u.email)}</div></div>
+          <div class="u-id"><div class="u-name">${esc(u.full_name || t("Без имени"))}${u.is_admin ? ` <span class="ptag adm">${t("Администратор")}</span>` : ""}${u.is_accountant ? ` <span class="ptag adm">${t("Бухгалтер")}</span>` : ""}</div><div class="u-mail">${plainEmail(u.email)}</div></div>
           <span class="status ${st[0]}">${esc(st[1])}</span>
         </div>
         <div class="u-facts">
@@ -1960,6 +1962,18 @@
         const saved = await Api.patch("app_users", [["user_id", "eq." + u.user_id]], { journal_all: on });
         if (!saved || !saved.length) throw new Error("not_allowed");
         toast(on ? t("{who} теперь видит весь журнал", { who }) : t("{who} видит только свои действия", { who }));
+      } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+      await load().catch(() => {}); draw();
+    }
+    async function setAccountant(box) {
+      const u = list.find((x) => x.user_id === box.dataset.accountant);
+      if (!u) return;
+      const on = box.checked, who = u.full_name || u.email;
+      box.disabled = true;
+      try {
+        const saved = await Api.patch("app_users", [["user_id", "eq." + u.user_id]], { is_accountant: on });
+        if (!saved || !saved.length) throw new Error("not_allowed");
+        toast(on ? t("{who} теперь бухгалтер", { who }) : t("{who} больше не бухгалтер", { who }));
       } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
       await load().catch(() => {}); draw();
     }
@@ -2030,7 +2044,7 @@
       $("#copyLink").onclick = () => copyText(signupLink());
       $("#uTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; draw(); } };
       $("#uList").onclick = (e) => { touched = Date.now(); const b = e.target.closest("[data-do]"); if (b) act(b); };
-      $("#uList").onchange = (e) => { const c = e.target.closest("[data-admin]"); if (c) { touched = Date.now(); setAdmin(c); } const j = e.target.closest("[data-journal]"); if (j) { touched = Date.now(); setJournal(j); } };
+      $("#uList").onchange = (e) => { const c = e.target.closest("[data-admin]"); if (c) { touched = Date.now(); setAdmin(c); } const j = e.target.closest("[data-journal]"); if (j) { touched = Date.now(); setJournal(j); } const a = e.target.closest("[data-accountant]"); if (a) { touched = Date.now(); setAccountant(a); } };
       $("#uResets").onclick = (e) => { const b = e.target.closest("[data-rs]"); if (b) decideReset(b); };
       try { await load(); draw(); }
       catch (_) { $("#uList").innerHTML = `<div class="card empty"><div class="big">${I.users}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; }
@@ -2079,7 +2093,7 @@
       parent_id: t("Главный контрагент"), balance: t("Остаток"), balance_at: t("Остаток на"), active: t("Активна"), role: t("Роль"), sections: t("Разделы"),
       lang: t("Язык"), site_title: t("Название сайта"), full_name: t("Имя"), email: "Email", phone: t("Телефон"), file_name: t("Файл"), expense_item_id: t("Статья расходов"),
       bank_status: t("Статус в банке"), bank_error: t("Ошибка банка"), iban: "IBAN", bank_name: t("Банк"), label: t("Подпись"),
-      text: t("Текст"), owner_note: t("Ответ"), screenshot_path: t("Фото"), page: t("Страница"), section: t("Раздел"), device: t("Устройство"), doc_no: t("Номер"), author_name: t("Автор"), is_admin: t("Администратор"), journal_all: t("Видит весь журнал") };
+      text: t("Текст"), owner_note: t("Ответ"), screenshot_path: t("Фото"), page: t("Страница"), section: t("Раздел"), device: t("Устройство"), doc_no: t("Номер"), author_name: t("Автор"), is_admin: t("Администратор"), journal_all: t("Видит весь журнал"), is_accountant: t("Бухгалтер") };
     // «11.12 23:07»; another year adds it: «11.12.25 23:07».
     const KYF = new Intl.DateTimeFormat("en-GB", { timeZone: KYIV, day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
     const KYD = (ts) => { const p = {}; KYF.formatToParts(new Date(ts)).forEach((x) => { p[x.type] = x.value; }); return `${p.day}.${p.month}${p.year !== isoToday().slice(2, 4) ? "." + p.year : ""} ${p.hour}:${p.minute}`; };
@@ -2309,6 +2323,7 @@
     };
     const noInternal = (d) => (d.dataset === "ops" && d.internal === "exclude") || d.dataset === "kpi" || d.dataset === "forecast";
     function subQ(c, d) {
+      if (d.dataset === "limits") return [span(d), t("без своих взносов и возвратов")].join(" · ");
       const p = d.dataset === "balances" || d.dataset === "kpi" ? t("сейчас") : d.dataset === "forecast" ? t("оценка") : span(d);
       return [p, noInternal(d) ? t("без внутренних перемещений") : d.internal === "only" ? t("только внутренние перемещения") : ""].filter(Boolean).join(" · ");
     }
@@ -2360,11 +2375,35 @@
         <div class="ch-x fc-x"><span>${esc(dt(rows[0].k, { day: "numeric", month: "short" }))}</span><span>${t("сегодня")}</span><span>${esc(dt(last.k, { day: "numeric", month: "short" }))}</span></div>
         <div class="fc-note">${t("Пунктир — оценка по среднему за 90 дней, не обещание.")}</div>`;
     }
+    // Income since 1 January against each company's single-tax limit, fullest first.
+    function drawLimit(d) {
+      const rows = d.rows || [];
+      if (!rows.length) return empty();
+      const mln = (v) => ((Number(v) || 0) / 1e6).toFixed(2).replace(".", ",");
+      const G = [[1, t("1 гр.")], [2, t("2 гр.")], [3, t("3 гр.")], [0, t("без лимита")]];
+      const grp = (r) => d.edit
+        ? `<select class="lm-g${r.lim && !r.ok ? " unsure" : ""}" data-tg="${esc(r.id)}" title="${esc(t("Группа единого налога"))}">${G.map(([g, n]) => `<option value="${g}"${(Number(r.g) || 0) === g ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`
+        : `<span class="lm-g${r.lim && !r.ok ? " unsure" : ""}">${esc(r.g ? t("{g} гр.", { g: r.g }) : t("без лимита"))}</span>`;
+      const over = rows.filter((r) => Number(r.pct) >= 95).length, near = rows.filter((r) => Number(r.pct) >= 80 && Number(r.pct) < 95).length;
+      const unsure = rows.some((r) => r.lim && !r.ok);
+      return `${over || near ? `<div class="lm-sum">${over ? `<span class="bad">${esc(t("{n} у лимита или сверх", { n: over }))}</span>` : ""}${near ? `<span class="warn">${esc(t("{n} выше 80%", { n: near }))}</span>` : ""}</div>` : ""}
+        <div class="lm">${rows.map((r) => {
+          const pct = Number(r.pct), lvl = !r.lim ? "" : pct >= 95 ? "bad" : pct >= 80 ? "warn" : "ok";
+          const tip = `${r.k} · ${whole(r.v)} ₴${r.lim ? " " + t("из") + " " + whole(r.lim) + " ₴" : ""}${r.lim && !r.ok ? " · " + t("группу нужно уточнить") : ""}`;
+          return `<div class="lm-r${r.lim && !r.ok ? " unsure" : ""}" title="${esc(tip)}">
+            <span class="lm-n">${esc(String(r.k).replace(/^(ФОП|ТОВ)[, ]+/i, ""))}</span>${grp(r)}
+            <span class="lm-b">${r.lim ? `<i class="${lvl}" style="width:${Math.min(100, Math.max(0.5, pct)).toFixed(1)}%"></i>` : ""}</span>
+            <b class="num">${r.lim ? `${mln(r.v)}<em>/${mln(r.lim)}</em>` : esc(mln(r.v))}</b>
+            <span class="lm-p num ${lvl}">${r.lim ? (r.ok ? "" : "? ") + Math.round(pct) + "%" : "—"}</span></div>`;
+        }).join("")}</div>
+        <div class="fc-note">${esc(t("Суммы в млн ₴."))}${unsure ? " " + esc(t("«?» — группа не подтверждена, выберите верную.")) : ""} ${esc(t("Лимит: {s}", { s: d.source || "" }))}</div>`;
+    }
     function drawQ(c, d) {
       if (!d) return empty();
       if (d.dataset === "kpi") return drawKpi(d);
       if (d.dataset === "waterfall") return drawWf(d);
       if (d.dataset === "forecast") return drawFc(d);
+      if (d.dataset === "limits") return drawLimit(d);
       const rows = d.rows || [], ms = d.measures && d.measures.length ? d.measures : ["v"], x = d.x;
       if (!rows.length || rows.every((r) => (r.v || []).every((v) => !Number(v)))) return empty();
       const m0 = ms[0], v0 = (r) => Number((r.v || [])[0]) || 0;
@@ -2437,7 +2476,7 @@
         `<div class="ch-legs">${ser.map((s) => sw(s.color, String(s.name).replace(/^(ФОП|ТОВ)[, ]+/i, ""))).join("")}</div>`;
     }
     function legendQ(c, d) {
-      if (!d || d.split || ["kpi", "waterfall", "forecast"].includes(d.dataset)) return "";
+      if (!d || d.split || ["kpi", "waterfall", "forecast", "limits"].includes(d.dataset)) return "";
       const ms = d.measures || [];
       if (c.type === "hbar" && d.prev) return `<span class="ch-lg">${sw("var(--accent)", t("сейчас"))}<span class="ch-sw"><s></s>${t("прошлый")}</span></span>`;
       if (ms.length < 2 || c.type === "number" || c.type === "table" || c.type === "pie") return "";
@@ -2472,7 +2511,7 @@
       } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
     }
 
-    const wideOf = (c) => c.q ? ["kpi", "forecast", "bar", "line", "stack"].includes(c.type) : !(c.type === "hbar" || c.type === "pie");
+    const wideOf = (c) => c.q ? ["kpi", "forecast", "bar", "line", "stack", "limit"].includes(c.type) : !(c.type === "hbar" || c.type === "pie");
     function render(main) {
       const list = state.charts || [];
       const hints = HINTS();
@@ -2490,6 +2529,14 @@
         if (rm) { const id = rm.dataset.rm, c = list.find((x) => x.id === id); save(list.filter((x) => x.id !== id), t("Убрано: {n}", { n: c ? name(c) : "" })); return; }
         const h = e.target.closest("[data-hint]"); if (h) { Ai.ask(t("Построй на главной график: ") + h.textContent); return; }
         if (e.target.closest("#chReset")) save(null, t("Стандартные графики вернулись"));
+      };
+      $("#hmWrap").onchange = async (e) => {
+        const s = e.target.closest("[data-tg]"); if (!s) return;
+        const c = list.find((x) => x.id === (s.closest("[data-ch]") || {}).dataset?.ch);
+        s.disabled = true;
+        try { await Api.rpc("app_company_tax_group_set", { p_company: s.dataset.tg, p_group: Number(s.value) }); toast(t("Группа сохранена")); }
+        catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+        if (c) load(c); else s.disabled = false;
       };
       list.forEach(load);
     }
