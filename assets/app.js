@@ -2605,8 +2605,8 @@
     let list = [], users = [], open = null, more = false, busy = false;
     const flt = { user: "", section: "", action: "", from: isoToday(), to: isoToday(), q: "" };
     let rid = 0;
-    const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы"), site: t("Сайт") };
-    const ACTS = { insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"), backup: t("Ночная копия базы"), release: t("Обновление сайта"),
+    const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы"), site: t("Сайт"), system: t("Фоновые задачи") };
+    const ACTS = { insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"), backup: t("Ночная копия базы"), release: t("Обновление сайта"), job_off: t("Задача выключена после 3 сбоев"),
       logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"),
       reset_request: t("Просит сменить пароль"), reset_approved: t("Разрешил(а) сменить пароль"), reset_rejected: t("Отклонил(а) смену пароля"),
       reset_done: t("Задал(а) новый пароль после разрешения"), reset_mailed: t("Письмо владельцу для смены пароля") };
@@ -2654,6 +2654,7 @@
         return [BKS.ok, d.size_mb != null ? t("{n} МБ", { n: n0.format(d.size_mb) }) : "", d.tables != null ? t("таблиц {n}", { n: n0.format(d.tables) }) : "",
           d.rows != null ? t("записей {n}", { n: n0.format(d.rows) }) : "", (d.problems || []).length ? (d.problems || []).join("; ") : ""].filter(Boolean).join(" · ");
       }
+      if (e.action === "job_off") { const d = e.new_data || {}; return [d.job, d.error].filter(Boolean).join(" · "); }
       if (e.action === "import") { const d = e.new_data || {}; const errs = (d.errors || []).length; return t("новых операций: {n}", { n: d.new_ops || 0 }) + (errs ? " · " + t("ошибки: {list}", { list: d.errors.join(", ") }) : ""); }
       if (e.action === "update") {
         const ks = Object.keys(e.new_data || {});
@@ -2663,7 +2664,7 @@
     }
     function row(e) {
       const who = e.user_name || (e.user_id ? "" : t("Автоматически"));
-      const obj = e.action === "release" ? t("Версия {v}", { v: String(e.row_id || "").replace(/^v/, "") }) : [e.tbl ? KIND[e.tbl] || e.tbl : "", numOf(e), e.obj || ""].filter(Boolean).join(" ");
+      const obj = e.action === "job_off" ? "" : e.action === "release" ? t("Версия {v}", { v: String(e.row_id || "").replace(/^v/, "") }) : [e.tbl ? KIND[e.tbl] || e.tbl : "", numOf(e), e.obj || ""].filter(Boolean).join(" ");
       const bad = e.note === "error" || e.action === "delete";
       return `<button type="button" class="ar ${open === e.id ? "on" : ""}" data-ae="${e.id}">
         <span class="ar-at num">${esc(KYD(e.at))}</span>
@@ -2675,6 +2676,7 @@
     }
     function detail(e) {
       if (e.action === "login") return "";
+      if (e.action === "job_off") return `<div class="ar-det"><p>${esc(t("Задача «{j}» упала 3 раза подряд и выключена, чтобы не нагружать базу. Claude проверит и включит её снова.", { j: (e.new_data || {}).job || "" }))}</p>${(e.new_data || {}).error ? `<p class="muted">${esc(e.new_data.error)}</p>` : ""}</div>`;
       if (e.action === "release") { const d = e.new_data || {}; return `<div class="ar-det"><ul class="rl-list">${RL.map(([k, c, l]) => (d[k] || []).map((x) => `<li class="${c}"><b>${esc(l)}:</b>${esc(x)}</li>`).join("")).join("")}</ul></div>`; }
       const o = e.old_data || {}, n = e.new_data || {};
       const ks = [...new Set([...Object.keys(o), ...Object.keys(n)])].filter((k) => !["id", "created_at", "created_by", "payload"].includes(k));
