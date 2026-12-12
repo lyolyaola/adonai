@@ -114,6 +114,7 @@
     receipt: ic('<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>'),
     key: ic('<circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3"/><path d="m17 6 2.5 2.5M14.5 8.5 17 11"/>'),
     layers: ic('<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>'),
+    home: ic('<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5h4v5"/>'),
     clock: ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
     wallet: ic('<path d="M3 7a2 2 0 0 1 2-2h13v4"/><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M16 13.5h2"/>'),
     back: ic('<path d="M15 18l-6-6 6-6"/>'),
@@ -132,6 +133,9 @@
   /* ---------------- sections & roles ---------------- */
   // ERP-style structure: documents and movements grouped by area, reference books, reports.
   const NAV = [
+    { title: "", items: [
+      { id: "home", name: t("Главная"), icon: "home", ready: true, perm: "any" }
+    ]},
     { title: t("Финансы"), items: [
       { id: "bank", name: t("Банк"), icon: "bank", ready: true, perm: ["bank"] },
       { id: "spend", name: t("Заявки на расходы"), icon: "clipboard", ready: true, perm: ["requests", "payments"] },
@@ -163,7 +167,6 @@
     ]},
     { title: t("Администрирование"), items: [
       { id: "users", name: t("Пользователи"), icon: "users", ready: true },
-      { id: "audit", name: t("Журнал регистрации"), icon: "clock", ready: true },
       { id: "feedback", name: t("Замечания"), icon: "clipboard", ready: true }
     ]}
   ];
@@ -192,6 +195,7 @@
   ];
   const permList = (arr) => (arr || []).filter((x) => PERM_NAME[x]).map((x) => PERM_NAME[x]);
   const isBoss = () => state.role === "owner" || !!state.admin;
+  const seesJournal = () => isBoss() || !!state.journal;
   const accessLabel = () => state.role === "owner" ? t("Владелец") : state.admin ? t("Администратор") : (permList(state.sections).join(", ") || t("Разделы не открыты"));
 
   const SOON = {
@@ -210,8 +214,9 @@
   };
   const allSections = NAV.flatMap((g) => g.items);
   const canSee = (role, id) => {
-    if (role === "owner" || state.admin) return true;
     const sec = allSections.find((x) => x.id === id);
+    if (sec && sec.perm === "any") return !!role;
+    if (role === "owner" || state.admin) return true;
     return !!(role && sec && sec.perm && sec.perm.some((x) => state.sections.includes(x)));
   };
 
@@ -267,6 +272,7 @@
       const acc = await Api.rpc("app_my_access");
       state.role = acc ? acc.role : null;
       state.admin = !!(acc && acc.admin);
+      state.journal = !!(acc && acc.journal);
       state.sections = acc && Array.isArray(acc.sections) ? acc.sections : [];
       state.title = acc && typeof acc.title === "string" ? acc.title : "";
     } catch (e) {
@@ -962,7 +968,7 @@
     const nav = NAV.map((g) => {
       const items = g.items.filter((it) => canSee(state.role, it.id));
       if (!items.length) return "";
-      return `<div class="nav-group"><div class="nav-title">${esc(g.title)}</div>${items.map((it) => `
+      return `<div class="nav-group">${g.title ? `<div class="nav-title">${esc(g.title)}</div>` : ""}${items.map((it) => `
         <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.ready ? (it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : it.id === "feedback" ? '<span class="badge-count hidden" data-fb-badge></span>' : "") : `<span class="soon">${t("скоро")}</span>`}</a>`).join("")}</div>`;
     }).join("");
     root.innerHTML = `
@@ -997,6 +1003,7 @@
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.target.matches("[data-name-in]")) { if (e.target.closest("#aiBox")) { Ai.close(); return; } closeDrawer(); closeMenu(); } });
     state.companiesReady = loadCompanies();
     lastSync(); setInterval(lastSync, 60000);
+    Activity.start();
     if (isBoss()) Users.count();
     if (isBoss() || state.sections.includes("payments")) Spend.count();
     Fb.count();
@@ -1222,7 +1229,7 @@
     if (id === "users") return Users.render(main);
     if (id === "spend") return Spend.render(main);
     if (id === "counterparties") return Cps.render(main);
-    if (id === "audit") return Audit.render(main);
+    if (id === "home") return Audit.render(main);
     if (id === "cash") return Cash.render(main);
     if (id === "feedback") return Fb.render(main);
     renderSoon(main, allSections.find((s) => s.id === id));
@@ -1833,7 +1840,7 @@
     async function load() {
       const since = new Date(Date.now() - 24 * 3600e3).toISOString();
       const [u, r] = await Promise.all([
-        Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
+        Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,journal_all,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
         Api.select("password_reset_requests", [["select", "id,email,user_id,user_name,code,device,created_at"], ["status", "eq.pending"], ["created_at", "gte." + since], ["order", "created_at.desc"]]).catch(() => ({ data: [] }))
       ]);
       list = u.data || [];
@@ -1855,6 +1862,8 @@
       let body = "";
       const adminBox = meOwner() && u.status === "active" && !self
         ? `<label class="u-admin"><input type="checkbox" data-admin="${uid}"${u.is_admin ? " checked" : ""}><span><b>${t("Администратор")}</b><small>${t("одобряет заявки и смену паролей, открывает разделы, видит журнал и замечания")}</small></span></label>` : "";
+      const jBox = isBoss() && u.status === "active" && !self && !owner && !u.is_admin
+        ? `<label class="u-admin"><input type="checkbox" data-journal="${uid}"${u.journal_all ? " checked" : ""}><span><b>${t("Видит весь журнал")}</b><small>${t("на главной видит действия всех сотрудников, а не только свои")}</small></span></label>` : "";
       if (owner) body = `<div class="u-self">${I.sparkle} ${self ? t("Это вы. ") : ""}${t("Владелец, полный доступ ко всему")}</div>`;
       else if (self) body = `<div class="u-self">${I.sparkle} ${t("Это вы. ")}${u.is_admin ? t("Администратор. Свой доступ меняет владелец.") : ""}</div>`;
       else if (u.is_admin && !meOwner()) body = `<div class="u-self">${I.sparkle} ${t("Администратор. Изменить может только владелец.")}</div>`;
@@ -1866,7 +1875,7 @@
             : `<button class="btn btn-primary" data-do="enable" data-id="${uid}">${I.check}${t("Открыть доступ")}</button>`;
         body = `${u.status === "pending" ? `<div class="u-asked"><span>${t("Просит")}</span><div class="ptags">${tags(u.requested_sections)}</div></div>` : ""}
           <details class="u-edit"${u.status === "pending" ? " open" : ""}><summary>${u.status === "active" ? esc(t("Разделы: {list}", { list: permList(u.sections).join(", ") || t("не отмечены") })) : t("Какие разделы открыть")}</summary>${picker(u.user_id, start, true)}</details>
-          ${adminBox}<div class="u-actions">${btns}</div>`;
+          ${adminBox}${jBox}<div class="u-actions">${btns}</div>`;
       }
       return `<div class="card u-card" data-card="${uid}">
         <div class="u-top">
@@ -1900,6 +1909,18 @@
       try {
         await Api.rpc("pw_reset_decide", { p_id: r.id, p_ok: ok });
         toast(ok ? t("Разрешено. У человека 30 минут, чтобы задать новый пароль.") : t("Запрос отклонён"));
+      } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+      await load().catch(() => {}); draw();
+    }
+    async function setJournal(box) {
+      const u = list.find((x) => x.user_id === box.dataset.journal);
+      if (!u) return;
+      const on = box.checked, who = u.full_name || u.email;
+      box.disabled = true;
+      try {
+        const saved = await Api.patch("app_users", [["user_id", "eq." + u.user_id]], { journal_all: on });
+        if (!saved || !saved.length) throw new Error("not_allowed");
+        toast(on ? t("{who} теперь видит весь журнал", { who }) : t("{who} видит только свои действия", { who }));
       } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
       await load().catch(() => {}); draw();
     }
@@ -1970,7 +1991,7 @@
       $("#copyLink").onclick = () => copyText(signupLink());
       $("#uTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; draw(); } };
       $("#uList").onclick = (e) => { touched = Date.now(); const b = e.target.closest("[data-do]"); if (b) act(b); };
-      $("#uList").onchange = (e) => { const c = e.target.closest("[data-admin]"); if (c) { touched = Date.now(); setAdmin(c); } };
+      $("#uList").onchange = (e) => { const c = e.target.closest("[data-admin]"); if (c) { touched = Date.now(); setAdmin(c); } const j = e.target.closest("[data-journal]"); if (j) { touched = Date.now(); setJournal(j); } };
       $("#uResets").onclick = (e) => { const b = e.target.closest("[data-rs]"); if (b) decideReset(b); };
       try { await load(); draw(); }
       catch (_) { $("#uList").innerHTML = `<div class="card empty"><div class="big">${I.users}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; }
@@ -1986,6 +2007,21 @@
   /* ================= SPEND REQUESTS (заявки на расходы) ================= */
 
   /* ---------------- «Журнал регистрации»: every change, who and when (owner only) ---------------- */
+  /* Active time: a minute counts when the person clicked, typed or scrolled in it. The database counts each minute once. */
+  const Activity = (() => {
+    let busy = false, timer = null;
+    const mark = () => { busy = true; };
+    function start() {
+      if (timer) return;
+      ["pointerdown", "keydown", "wheel", "touchstart"].forEach((e) => window.addEventListener(e, mark, { passive: true, capture: true }));
+      mark();
+      timer = setInterval(() => { if (!busy || !Api.signedIn) return; busy = false; Api.rpc("app_activity_ping").catch(() => {}); }, 60e3);
+      Api.rpc("app_activity_ping").catch(() => {});
+    }
+    return { start };
+  })();
+
+  /* «Главная»: the day per person, then the journal. The owner and admins see everyone, others only themselves. */
   const Audit = (() => {
     let list = [], users = [], open = null, more = false, busy = false;
     const flt = { user: "", section: "", action: "", from: isoToday(), to: isoToday(), q: "" };
@@ -2003,7 +2039,7 @@
       parent_id: t("Главный контрагент"), balance: t("Остаток"), balance_at: t("Остаток на"), active: t("Активна"), role: t("Роль"), sections: t("Разделы"),
       lang: t("Язык"), site_title: t("Название сайта"), full_name: t("Имя"), email: "Email", phone: t("Телефон"), file_name: t("Файл"), expense_item_id: t("Статья расходов"),
       bank_status: t("Статус в банке"), bank_error: t("Ошибка банка"), iban: "IBAN", bank_name: t("Банк"), label: t("Подпись"),
-      text: t("Текст"), owner_note: t("Ответ"), screenshot_path: t("Фото"), page: t("Страница"), section: t("Раздел"), device: t("Устройство"), doc_no: t("Номер"), author_name: t("Автор"), is_admin: t("Администратор") };
+      text: t("Текст"), owner_note: t("Ответ"), screenshot_path: t("Фото"), page: t("Страница"), section: t("Раздел"), device: t("Устройство"), doc_no: t("Номер"), author_name: t("Автор"), is_admin: t("Администратор"), journal_all: t("Видит весь журнал") };
     // «11.12 23:07»; another year adds it: «11.12.25 23:07».
     const KYF = new Intl.DateTimeFormat("en-GB", { timeZone: KYIV, day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
     const KYD = (ts) => { const p = {}; KYF.formatToParts(new Date(ts)).forEach((x) => { p[x.type] = x.value; }); return `${p.day}.${p.month}${p.year !== isoToday().slice(2, 4) ? "." + p.year : ""} ${p.hour}:${p.minute}`; };
@@ -2068,11 +2104,38 @@
     }
     // The newest filters win: an answer to older filters is dropped.
     async function reload() { busy = true; let ok = true; try { ok = await load(); } catch (_) { list = []; toast(t("Не получилось. Попробуйте ещё раз.")); } if (!ok) return; busy = false; open = null; draw(); }
+    const dur = (m) => m >= 60 ? t("{h} ч {m} мин", { h: Math.floor(m / 60), m: m % 60 }) : t("{m} мин", { m });
+    const hm = (ts) => ts ? new Date(ts).toLocaleTimeString(L.locale, { hour: "2-digit", minute: "2-digit", timeZone: KYIV }) : "";
+    let dayRid = 0;
+    async function loadDay() {
+      const box = $("#auDay"); if (!box) return;
+      const my = ++dayRid;
+      let rows = [];
+      try { rows = await Api.rpc("app_activity_summary", { p: { from: flt.from || null, to: flt.to || null } }); } catch (_) { if (my === dayRid) box.innerHTML = ""; return; }
+      if (my !== dayRid || !$("#auDay")) return;
+      rows = Array.isArray(rows) ? rows : [];
+      const sel = $("#auUser");
+      if (sel && !isBoss()) rows.forEach((r) => { if (![...sel.options].some((o) => o.value === r.user_id)) sel.insertAdjacentHTML("beforeend", `<option value="${esc(r.user_id)}">${esc(r.name)}</option>`); });
+      const one = (flt.from || isoToday()) === (flt.to || isoToday());
+      const title = one && (flt.from || isoToday()) === isoToday() ? t("Сегодня") : one ? new Date(flt.from + "T12:00:00Z").toLocaleDateString(L.locale, { day: "numeric", month: "long", timeZone: "UTC" }) : t("За период");
+      box.innerHTML = `<div class="card dy">
+        <div class="dy-head"><b>${esc(title)}</b><span title="${esc(t("Минута считается, если в ней было нажатие, ввод или прокрутка на сайте"))}">${t("Активное время считается по нажатиям и вводу")}</span></div>
+        ${rows.length ? rows.map((r) => `<button type="button" class="dy-row ${flt.user === r.user_id ? "on" : ""}" ${seesJournal() ? `data-dy="${esc(r.user_id)}"` : "disabled"}>
+          <span class="dy-who">${Photos.ava(r.user_id, r.name, "ava-xs")}<span>${esc(r.name)}</span></span>
+          <span class="dy-n" title="${esc(t("Активное время"))}">${I.clock}<b>${esc(dur(r.minutes))}</b></span>
+          <span class="dy-n" title="${esc(t("Документов создано: заявки и касса"))}">${I.receipt}<b>${r.docs}</b><i>${t("док.")}</i></span>
+          <span class="dy-n" title="${esc(t("Изменений данных"))}">${I.pen}<b>${r.changes}</b><i>${t("изм.")}</i></span>
+          <span class="dy-t num">${r.first_at ? esc(hm(r.first_at) + "–" + hm(r.last_at)) : ""}</span>
+        </button>`).join("") : `<div class="dy-empty">${t("За этот день действий нет.")}</div>`}
+      </div>`;
+    }
     async function render(main) {
+      const boss = seesJournal();
       main.innerHTML = `
-        <div class="page-head fade-in"><div><h1 class="page-title">${t("Журнал регистрации")}</h1><div class="page-sub">${t("Кто, что и когда изменил. Записи нельзя изменить или удалить.")}</div></div></div>
+        <div class="page-head fade-in"><div><h1 class="page-title">${t("Главная")}</h1><div class="page-sub">${boss ? t("Журнал регистрации: кто, что и когда изменил. Записи нельзя изменить или удалить.") : t("Ваши действия на сайте")}</div></div></div>
+        <div id="auDay" class="fade-in"></div>
         <div class="r-flt fade-in" id="auFlt">
-          <select class="sel-sm" id="auUser"><option value="">${t("Все пользователи")}</option><option value="auto">${t("Автоматически")}</option></select>
+          ${boss ? `<select class="sel-sm" id="auUser"><option value="">${t("Все пользователи")}</option><option value="auto">${t("Автоматически")}</option></select>` : ""}
           <select class="sel-sm" id="auSec"><option value="">${t("Все разделы")}</option>${Object.entries(SEC).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select>
           <select class="sel-sm" id="auAct"><option value="">${t("Все действия")}</option>${Object.entries(ACTS).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select>
           <input class="input in-sm au-q" id="auQ" type="search" placeholder="${t("Поиск: № документа, текст")}" autocomplete="off">
@@ -2080,14 +2143,17 @@
           <button type="button" class="link-btn hidden" id="auReset">${t("Сбросить")}</button>
         </div>
         <div id="auList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
-      const bind = (id, k) => { const el = $(id); el.value = flt[k]; el.onchange = () => { flt[k] = el.value; reload(); }; };
+      if (!boss) flt.user = "";
+      const bind = (id, k) => { const el = $(id); if (!el) return; el.value = flt[k]; el.onchange = () => { flt[k] = el.value; reload(); if (k === "user") loadDay(); }; };
       bind("#auUser", "user"); bind("#auSec", "section"); bind("#auAct", "action");
-      wireRange("auDates", (k, v) => { flt[k] = v; reload(); });
+      wireRange("auDates", (k, v) => { flt[k] = v; reload(); loadDay(); });
       const qi = $("#auQ"); qi.value = flt.q; let qt;
       qi.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { const v = qi.value.trim(); if (v !== flt.q) { flt.q = v; reload(); } }, 350); };
-      $("#auReset").onclick = () => { Object.keys(flt).forEach((k) => { flt[k] = ""; }); ["#auUser", "#auSec", "#auAct", "#auQ"].forEach((id) => { $(id).value = ""; }); $("#auDates").outerHTML = dateRange("auDates", "", ""); wireRange("auDates", (k, v) => { flt[k] = v; reload(); }); reload(); };
+      $("#auReset").onclick = () => { Object.keys(flt).forEach((k) => { flt[k] = ""; }); ["#auUser", "#auSec", "#auAct", "#auQ"].forEach((id) => { if ($(id)) $(id).value = ""; }); $("#auDates").outerHTML = dateRange("auDates", "", ""); wireRange("auDates", (k, v) => { flt[k] = v; reload(); loadDay(); }); reload(); loadDay(); };
+      $("#auDay").onclick = (ev) => { const b = ev.target.closest("[data-dy]"); if (!b) return; flt.user = flt.user === b.dataset.dy ? "" : b.dataset.dy; const u = $("#auUser"); if (u) u.value = flt.user; reload(); loadDay(); };
       $("#auList").onclick = (ev) => { const b = ev.target.closest("[data-ae]"); if (!b) return; const id = Number(b.dataset.ae); open = open === id ? null : id; draw(); };
-      try {
+      loadDay();
+      if (isBoss()) try {
         const { data } = await Api.select("app_users", [["select", "user_id,full_name,email"], ["order", "full_name.asc"]]);
         users = data || [];
         $("#auUser").insertAdjacentHTML("beforeend", users.map((u) => `<option value="${esc(u.user_id)}">${esc(u.full_name || u.email)}</option>`).join(""));
