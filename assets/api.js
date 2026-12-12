@@ -172,6 +172,39 @@
       if (!res.ok && !d.error) d.error = "http_" + res.status;
       return d;
     },
+    // The same, answered as a stream of events ("data: {...}" lines); onEvent gets each one. Returns the last "done" event.
+    async fnStream(name, body, onEvent, retried) {
+      const res = await fetch(CFG.supabaseUrl + "/functions/v1/" + name, {
+        method: "POST",
+        headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + (await token()), "Content-Type": "application/json", Accept: "text/event-stream" },
+        body: JSON.stringify(Object.assign({}, body, { stream: true }))
+      });
+      if (res.status === 401 && !retried) { await refresh(); return this.fnStream(name, body, onEvent, true); }
+      const type = res.headers.get("Content-Type") || "";
+      if (!res.ok || !/event-stream/.test(type) || !res.body) {
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok && !d.error) d.error = "http_" + res.status;
+        return d;
+      }
+      const reader = res.body.getReader(), dec = new TextDecoder();
+      let buf = "", done = null;
+      const take = (chunk) => {
+        const line = chunk.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("");
+        if (!line) return;
+        let ev; try { ev = JSON.parse(line); } catch (_) { return; }
+        if (ev.t === "done") done = ev;
+        try { onEvent && onEvent(ev); } catch (_) {}
+      };
+      for (;;) {
+        const { value, done: end } = await reader.read();
+        if (value) buf += dec.decode(value, { stream: true });
+        let k;
+        while ((k = buf.indexOf("\n\n")) >= 0) { take(buf.slice(0, k)); buf = buf.slice(k + 2); }
+        if (end) break;
+      }
+      if (buf.trim()) take(buf);
+      return done || { error: "failed" };
+    },
     // Private file storage (request invoices and receipts).
     async upload(bucket, path, file) {
       const res = await fetch(storageUrl("object/" + bucket + "/" + encPath(path)), {

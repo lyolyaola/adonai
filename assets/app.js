@@ -694,8 +694,14 @@
     const mq = (q) => !!(window.matchMedia && window.matchMedia(q).matches);
     const phone = () => mq("(max-width: 640px)");
     const touch = () => mq("(pointer: coarse)");
-    try { msgs = JSON.parse(sessionStorage.getItem(KEY) || "[]").filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string").slice(-30); } catch (_) { msgs = []; }
-    const store = () => { try { sessionStorage.setItem(KEY, JSON.stringify(msgs.slice(-30))); } catch (_) {} };
+    // The conversation stays on this device for this person, also after the page is closed.
+    let owner = null, live = null;
+    const keyFor = () => KEY + "." + ((Api.user && Api.user.id) || "anon");
+    function load() {
+      const k = keyFor(); if (owner === k) return; owner = k;
+      try { msgs = JSON.parse(localStorage.getItem(k) || sessionStorage.getItem(KEY) || "[]").filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string").slice(-40); } catch (_) { msgs = []; }
+    }
+    const store = () => { try { localStorage.setItem(owner || keyFor(), JSON.stringify(msgs.slice(-40))); } catch (_) {} };
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const canSay = "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance === "function";
     let speak = false; // reading answers aloud was taken out (Dec 12): she found it confusing
@@ -706,23 +712,36 @@
       const f = $("#aiForm"); if (f) f.classList.toggle("hidden", !!fb);
       const fbBtn = $('[data-ai="fb"]'); if (fbBtn) fbBtn.classList.toggle("on", !!fb);
       if (fb) { drawFb(log); return; }
-      const typing = busy ? '<div class="ai-msg typing" aria-label="…"><i></i><i></i><i></i></div>' : "";
-      log.innerHTML = msgs.length ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${fmt(m.text)}</div>`).join("") + typing
-        : `<div class="ai-intro">${t("Я отвечаю по данным сайта: счета, операции, контрагенты, заявки. Ничего не меняю и не плачу.")}</div>
-           <div class="ai-hints">${[t("Сколько денег на счетах?"), t("Расходы за эту неделю"), t("Заявки на согласовании")].map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>`;
-      log.scrollTop = log.scrollHeight;
+      const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+      const think = (st) => `<span class="ai-think"><i></i><i></i><i></i>${st ? `<em>${esc(st)}</em>` : ""}</span>`;
+      const typing = busy ? (live && live.text ? `<div class="ai-msg live">${fmt(live.text)}${live.st ? `<div>${think(live.st)}</div>` : ""}</div>`
+        : `<div class="ai-msg typing">${think(live && live.st ? live.st : t("Думаю…"))}</div>`) : "";
+      log.innerHTML = msgs.length || busy ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${fmt(m.text)}</div>`).join("") + typing
+        : `<div class="ai-intro">${t("Спрашивайте про деньги, операции, заявки и кассы: отвечу цифрами. Попросите график, и я поставлю его на главную. Ничего не плачу и не отправляю.")}</div>
+           <div class="ai-hints">${[t("Сколько денег на счетах?"), t("Топ-10 получателей платежей за месяц"), t("Приход по каждому ФОП по неделям за 3 месяца"), t("Расходы по контрагентам за прошлый месяц, круговая"), t("Заявки на согласовании")].map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>`;
+      if (stick || !busy) log.scrollTop = log.scrollHeight;
+    }
+    // The field grows with the text, up to about a third of the screen.
+    function sizeIn() {
+      const i = $("#aiIn"); if (!i) return;
+      i.style.height = "auto";
+      const max = Math.max(96, Math.round((window.visualViewport ? visualViewport.height : window.innerHeight) * 0.32));
+      i.style.height = Math.min(max, i.scrollHeight + 2) + "px";
+      i.style.overflowY = i.scrollHeight + 2 > max ? "auto" : "hidden";
     }
     function open() {
+      load();
       if (box()) { $("#aiIn").focus(); return; }
       const el = document.createElement("section");
       el.id = "aiBox"; el.className = "ai"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", t("ИИ-помощник"));
       el.innerHTML = `<div class="ai-grab" data-ai="grow" aria-hidden="true"></div><div class="ai-head">${I.sparkle}<b>${t("ИИ-помощник")}</b>
         <button type="button" class="chip ai-fb" data-ai="fb" title="${t("Сообщить о проблеме или идее")}">${I.pen}<span>${t("Замечание")}</span></button>
+        <button type="button" class="icon-btn" data-ai="clear" title="${t("Новый разговор")}" aria-label="${t("Новый разговор")}">${I.plus}</button>
         <button type="button" class="icon-btn ai-grow" data-ai="grow" title="${t("Развернуть")}" aria-label="${t("Развернуть")}">${I.chevron || "↕"}</button>
         <button type="button" class="icon-btn" data-ai="close" aria-label="${t("Закрыть")}">${I.x}</button></div>
         <div class="ai-log" id="aiLog" aria-live="polite"></div>
         <div class="ai-st hidden" id="aiSt" role="status"></div>
-        <form class="ai-form" id="aiForm"><textarea class="input" id="aiIn" rows="1" maxlength="1000" placeholder="${esc(t("Спросите про деньги, операции, заявки…"))}" aria-label="${esc(t("Вопрос"))}"></textarea>
+        <form class="ai-form" id="aiForm"><textarea class="input" id="aiIn" rows="2" maxlength="2000" enterkeyhint="send" placeholder="${esc(t("Спросите или попросите график…"))}" aria-label="${esc(t("Вопрос"))}"></textarea>
           <button type="submit" class="icon-btn ai-send" aria-label="${t("Отправить")}">${I.send}</button></form>`;
       document.body.appendChild(el);
       document.body.classList.add("ai-open");
@@ -741,9 +760,10 @@
       fit();
       $("#aiForm").onsubmit = (e) => { e.preventDefault(); send(); };
       $("#aiIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
-      draw();
-      // On a phone the keyboard would cover half the page: it opens only when they tap the field.
-      if (!touch()) setTimeout(() => { const i = $("#aiIn"); if (i) i.focus(); }, 50);
+      $("#aiIn").addEventListener("input", sizeIn);
+      draw(); sizeIn();
+      // The field is ready to type in at once, on a phone too (the panel keeps above the keyboard).
+      const fi = $("#aiIn"); if (fi) { try { fi.focus({ preventScroll: true }); } catch (_) { fi.focus(); } }
     }
     function grow(on) {
       const b = box(); if (!b) return;
@@ -836,7 +856,7 @@
       const a = b.dataset.ai;
       if (a === "close") close();
       if (a === "grow") grow();
-      if (a === "clear") { msgs = []; store(); if (canSay) speechSynthesis.cancel(); draw(); $("#aiIn").focus(); }
+      if (a === "clear") { if (busy) return; msgs = []; store(); if (canSay) speechSynthesis.cancel(); draw(); $("#aiIn").focus(); }
       if (a === "speak") {
         speak = !speak; try { localStorage.setItem(SPK, speak ? "1" : "0"); } catch (_) {}
         b.classList.toggle("on", speak); b.setAttribute("aria-pressed", String(speak));
@@ -855,13 +875,22 @@
       const q = i.value.trim(); if (!q) return;
       if (rec) { rec.onend = null; try { rec.abort(); } catch (_) {} rec = null; const mb = $('[data-ai="mic"]'); if (mb) mb.classList.remove("on"); }
       status("");
-      i.value = ""; msgs.push({ role: "user", text: q }); busy = true; store(); draw();
-      const hist = msgs.filter((m) => !m.err).slice(-12).map((m) => ({ role: m.role, text: m.text }));
+      i.value = ""; sizeIn(); msgs.push({ role: "user", text: q }); busy = true; live = { text: "", st: "" }; store(); draw();
+      const hist = msgs.filter((m) => !m.err).slice(-20).map((m) => ({ role: m.role, text: m.text }));
       const h = here();
-      const r = await aiCall({ lang: L.lang, messages: hist, page: location.hash || "#/", section: h.section, device: `${window.innerWidth}×${window.innerHeight} · ${navigator.userAgent}` });
-      busy = false;
-      if (r && typeof r.text === "string" && r.text.trim()) { msgs.push({ role: "assistant", text: r.text.trim() }); if (speak) say(r.text); if (r.saved_feedback) Fb.count();
-        if (Array.isArray(r.charts)) { state.charts = r.charts; state.chartsDefault = false; if (state.route === "home") Home.render($("#main")); } }
+      const setCharts = (list) => { if (!Array.isArray(list)) return; state.charts = list; state.chartsDefault = false; if (state.route === "home") Home.render($("#main")); };
+      let paint = 0;
+      const later = () => { if (!paint) paint = requestAnimationFrame(() => { paint = 0; draw(); }); };
+      let r;
+      try {
+        r = await Api.fnStream("ai", { lang: L.lang, messages: hist, page: location.hash || "#/", section: h.section, device: `${window.innerWidth}×${window.innerHeight} · ${navigator.userAgent}` }, (ev) => {
+          if (ev.t === "delta" && typeof ev.d === "string") { live.text += ev.d; live.st = ""; later(); }
+          else if (ev.t === "status") { if (ev.br && live.text && !/\n\n$/.test(live.text)) live.text += "\n\n"; live.st = String(ev.s || ""); later(); }
+          else if (ev.t === "charts") setCharts(ev.charts);
+        });
+      } catch (_) { r = { error: "net" }; }
+      busy = false; live = null;
+      if (r && typeof r.text === "string" && r.text.trim()) { msgs.push({ role: "assistant", text: r.text.trim() }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
       else msgs.push({ role: "assistant", text: aiErr(r && r.error), err: true });
       store(); draw();
     }
@@ -2190,14 +2219,14 @@
     const STATUS = () => ({ draft: t("Черновик"), pending: t("На согласовании"), approved: t("Одобрена"), sent: t("Создан в Привате"), paid: t("Оплачена"), rejected: t("Отклонена"), cancelled: t("Отменена") });
     const COLORS = ["var(--accent)", "var(--in)", "var(--out)", "var(--warn)", "#38bdf8", "#c084fc", "#94a3b8"];
     const HINTS = () => [
-      ["bank", t("Расходы по дням за этот месяц")],
-      ["bank", t("Кому больше всего платили за 30 дней, топ-10")],
-      ["bank", t("Приход и расход по месяцам за год")],
-      ["bank", t("Приход и расход по предприятиям за прошлый месяц")],
-      ["bank", t("От кого больше всего поступлений за 90 дней")],
-      ["cash", t("Остатки в кассах")],
-      ["requests", t("Заявки по статусам с начала года")],
-      ["*", t("Кто сколько работал на сайте за неделю")]
+      ["bank", t("Приход по каждому ФОП по неделям за 3 месяца")],
+      ["bank", t("Топ-10 получателей платежей за месяц")],
+      ["bank", t("Расходы по контрагентам за прошлый месяц, круговая")],
+      ["bank", t("Приход и расход по месяцам за год линией")],
+      ["bank", t("На каком ФОП больше всего денег")],
+      ["bank", t("Расходы по дням недели за 3 месяца")],
+      ["cash", t("Приход и расход по кассам за месяц")],
+      ["requests", t("Заявки по неделям: сколько и на какую сумму")]
     ].filter(([s]) => s === "*" || (s === "requests" ? (canSee(state.role, "spend")) : canSee(state.role, s === "cash" ? "cash" : "bank"))).map(([, h]) => h);
     const short = (n) => { const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(".", ",") + t(" млн") : a >= 1e3 ? Math.round(n / 1e3) + t(" тыс") : String(Math.round(n)); };
     const unit = (c) => c.source === "requests" ? "" : c.source === "activity" ? "" : " ₴";
@@ -2251,10 +2280,181 @@
       return `${top}<div class="ch-plot ch-cols">${rows.map((r) => `<span class="ch-col" title="${tip(r)}">${ser.map(([k, cls]) => `<i class="${cls}" style="height:${((Number(r[k]) || 0) / max * 100).toFixed(1)}%"></i>`).join("")}</span>`).join("")}</div>${axis}`;
     }
     const legend = (c) => two(c) ? `<span class="ch-lg"><i class="in"></i>${t("приход")}<i class="out"></i>${t("расход")}</span>` : "";
+    /* Charts made from a query (public.app_chart_query): any grouping, period and measures. */
+    const MNAME = () => ({ income: t("приход"), expense: t("расход"), net: t("итог"), count: t("кол-во"), avg: t("средний"), max: t("наибольший"), amount: t("сумма"), balance: t("остаток") });
+    const WD = () => [t("Пн"), t("Вт"), t("Ср"), t("Чт"), t("Пт"), t("Сб"), t("Вс")];
+    const SPAL = ["var(--accent)", "#38bdf8", "var(--in)", "var(--warn)", "#c084fc", "var(--out)", "#94a3b8"];
+    const whole = (v) => money(Math.round(Number(v) || 0)).replace(/[,.]00$/, "");
+    const fv = (m, v) => m === "count" ? String(Math.round(Number(v) || 0)) : whole(v) + " ₴";
+    const sv = (m, v) => m === "count" ? String(Math.round(Number(v) || 0)) : short(Number(v) || 0);
+    const dt = (k, o) => new Date(String(k).slice(0, 10) + "T12:00:00Z").toLocaleDateString(L.locale, Object.assign({ timeZone: "UTC" }, o));
+    const keyLabel = (x, k) => {
+      if (k === null || k === undefined || k === "") return "—";
+      if (k === "__other") return t("Остальные");
+      if (x === "day" || x === "week") return dt(k, { day: "numeric", month: "short" });
+      if (x === "month") return dt(k, { month: "short", year: "2-digit" });
+      if (x === "quarter") { const d = new Date(String(k).slice(0, 10) + "T12:00:00Z"); return t("{q} кв. {y}", { q: Math.floor(d.getUTCMonth() / 3) + 1, y: String(d.getUTCFullYear()).slice(2) }); }
+      if (x === "year") return String(k).slice(0, 4);
+      if (x === "weekday") return WD()[(Number(k) || 1) - 1] || String(k);
+      if (x === "status") return STATUS()[k] || String(k);
+      if (x === "direction") return k === "in" ? t("приход") : k === "out" ? t("расход") : String(k);
+      if (x === "internal" || x === "urgent") return k === "yes" || k === true || k === "true" ? t("да") : t("нет");
+      return String(k);
+    };
+    const span = (d) => {
+      if (!d || !d.from || !d.to) return "";
+      if (d.from === d.to) return dt(d.from, { day: "numeric", month: "short" });
+      const y = d.from.slice(0, 4) !== d.to.slice(0, 4);
+      return dt(d.from, y ? { day: "numeric", month: "short", year: "2-digit" } : { day: "numeric", month: "short" }) + " – " + dt(d.to, { day: "numeric", month: "short", year: y ? "2-digit" : undefined });
+    };
+    const noInternal = (d) => (d.dataset === "ops" && d.internal === "exclude") || d.dataset === "kpi" || d.dataset === "forecast";
+    function subQ(c, d) {
+      const p = d.dataset === "balances" || d.dataset === "kpi" ? t("сейчас") : d.dataset === "forecast" ? t("оценка") : span(d);
+      return [p, noInternal(d) ? t("без внутренних перемещений") : d.internal === "only" ? t("только внутренние перемещения") : ""].filter(Boolean).join(" · ");
+    }
+    const empty = () => `<div class="ch-empty">${t("Нет данных за этот период.")}</div>`;
+    const sw = (color, name) => `<span class="ch-sw"><i style="background:${color}"></i>${esc(name)}</span>`;
+    const mColor = (m, i) => m === "income" ? "var(--in)" : m === "expense" ? "var(--out)" : SPAL[i % SPAL.length];
+
+    function drawKpi(d) {
+      const wk = Number(d.week) || 0;
+      return `<div class="kpi">
+        <div><span>${t("На счетах")}</span><b class="num">${esc(whole(d.balance))} ₴</b></div>
+        <div><span>${t("За 7 дней")}</span><b class="num ${wk < 0 ? "neg" : wk > 0 ? "pos" : ""}">${wk > 0 ? "+" : wk < 0 ? "−" : ""}${esc(whole(Math.abs(wk)))} ₴</b></div>
+        <div><span>${t("Заявки ждут")}</span><b class="num">${esc(String(Number(d.pending) || 0))}</b>${Number(d.pending_sum) ? `<em class="num">${esc(whole(d.pending_sum))} ₴</em>` : ""}</div></div>`;
+    }
+    function drawWf(d) {
+      const st = Number(d.start) || 0, inc = Number(d.income) || 0, ex = Number(d.expense) || 0, it = Number(d.internal) || 0, end = Number(d.end) || 0;
+      const a1 = st + inc, a2 = a1 - ex, a3 = a2 + it;
+      const steps = [
+        [t("Было"), 0, st, "base", whole(st) + " ₴"],
+        [t("Приход"), st, a1, "in", "+" + whole(inc) + " ₴"],
+        [t("Расход"), a1, a2, "out", "−" + whole(ex) + " ₴"],
+        ...(it ? [[t("Внутренние, не оборот"), a2, a3, "mid", (it > 0 ? "+" : "−") + whole(Math.abs(it)) + " ₴"]] : []),
+        [t("Стало"), 0, end, "base", whole(end) + " ₴"]
+      ];
+      const lo = Math.min(0, ...steps.map((s) => Math.min(s[1], s[2]))), hi = Math.max(1, ...steps.map((s) => Math.max(s[1], s[2])));
+      const pc = (v) => ((v - lo) / (hi - lo) * 100).toFixed(2);
+      const top = (d.top || []).slice(0, 4);
+      return `<div class="wf">${steps.map(([n, a, b, cls, txt]) => `<div class="wf-r"><span class="wf-l">${esc(n)}</span>
+          <span class="wf-t"><i class="${cls}" style="left:${pc(Math.min(a, b))}%;width:${Math.max(0.6, pc(Math.max(a, b)) - pc(Math.min(a, b))).toFixed(2)}%"></i></span>
+          <b class="num">${esc(txt)}</b></div>`).join("")}</div>
+        ${top.length ? `<div class="wf-top"><span>${t("Больше всего ушло:")}</span> ${top.map((x) => `<span title="${esc(x.k + ": " + whole(x.v) + " ₴")}">${esc(String(x.k).replace(/^(ТОВ|ФОП)[, ]+/i, ""))} <b class="num">${esc(short(Number(x.v) || 0))}</b></span>`).join(" · ")}</div>` : ""}`;
+    }
+    function drawFc(d) {
+      const rows = (d.rows || []).filter((r) => r && r.b !== null && r.b !== undefined);
+      if (rows.length < 2) return empty();
+      const vals = rows.map((r) => Number(r.b) || 0), lo = Math.min(...vals), hi = Math.max(...vals), rng = (hi - lo) || 1;
+      const xy = (r, i) => `${(i / (rows.length - 1) * 100).toFixed(2)},${(96 - ((Number(r.b) || 0) - lo) / rng * 88).toFixed(2)}`;
+      const k = rows.findIndex((r) => r.f), cut = k < 0 ? rows.length : k;
+      const past = rows.slice(0, cut).map((r, i) => xy(r, i)).join(" ");
+      const fut = k < 0 ? "" : rows.slice(Math.max(0, cut - 1)).map((r, i) => xy(r, i + Math.max(0, cut - 1))).join(" ");
+      const xNow = ((cut - 1) / (rows.length - 1) * 100).toFixed(2);
+      const last = rows[rows.length - 1], avg = Number(d.avg) || 0;
+      return `<div class="fc-head"><span>${t("Сейчас")} <b class="num">${esc(whole(d.balance))} ₴</b></span><span>→ ${esc(dt(last.k, { day: "numeric", month: "short" }))} ≈ <b class="num">${esc(whole(d.end))} ₴</b></span>
+          <em>${t("в среднем {v} в день", { v: (avg >= 0 ? "+" : "−") + whole(Math.abs(avg)) + " ₴" })}</em></div>
+        <div class="ch-plot fc"><svg viewBox="0 0 100 100" preserveAspectRatio="none" class="ch-line">
+          <line x1="${xNow}" x2="${xNow}" y1="0" y2="100" class="now" vector-effect="non-scaling-stroke"/>
+          <polyline class="one" points="${past}" vector-effect="non-scaling-stroke"/>${fut ? `<polyline class="one est" points="${fut}" vector-effect="non-scaling-stroke"/>` : ""}</svg>
+          <div class="ch-hit">${rows.map((r) => `<span title="${esc(dt(r.k, { day: "numeric", month: "short" }) + ": " + whole(r.b) + " ₴" + (r.f ? " · " + t("оценка") : ""))}"></span>`).join("")}</div></div>
+        <div class="ch-x fc-x"><span>${esc(dt(rows[0].k, { day: "numeric", month: "short" }))}</span><span>${t("сегодня")}</span><span>${esc(dt(last.k, { day: "numeric", month: "short" }))}</span></div>
+        <div class="fc-note">${t("Пунктир — оценка по среднему за 90 дней, не обещание.")}</div>`;
+    }
+    function drawQ(c, d) {
+      if (!d) return empty();
+      if (d.dataset === "kpi") return drawKpi(d);
+      if (d.dataset === "waterfall") return drawWf(d);
+      if (d.dataset === "forecast") return drawFc(d);
+      const rows = d.rows || [], ms = d.measures && d.measures.length ? d.measures : ["v"], x = d.x;
+      if (!rows.length || rows.every((r) => (r.v || []).every((v) => !Number(v)))) return empty();
+      const m0 = ms[0], v0 = (r) => Number((r.v || [])[0]) || 0;
+      if (c.type === "number" || (!x && c.type !== "table")) {
+        const r = rows[0];
+        return `<div class="ch-num">${ms.map((m, i) => `<div><span>${esc(MNAME()[m] || m)}</span><b class="num">${esc(fv(m, (r.v || [])[i]))}</b></div>`).join("")}</div>`;
+      }
+      if (d.split) return drawSplit(c, d);
+      if (c.type === "table") {
+        return `<div class="ch-tw"><table class="ch-tbl"><thead><tr><th></th>${ms.map((m) => `<th>${esc(MNAME()[m] || m)}</th>`).join("")}</tr></thead><tbody>
+          ${rows.map((r) => `<tr><td>${esc(keyLabel(x, r.k))}</td>${ms.map((m, i) => `<td class="num">${esc(fv(m, (r.v || [])[i]))}</td>`).join("")}</tr>`).join("")}
+          ${d.rest && d.rest.n ? `<tr class="rest"><td>${t("и ещё {n}", { n: d.rest.n })}</td>${ms.map((m, i) => `<td class="num">${esc(fv(m, (d.rest.v || [])[i]))}</td>`).join("")}</tr>` : ""}</tbody></table></div>`;
+      }
+      if (c.type === "hbar") {
+        const prev = d.prev && d.prev.v ? d.prev.v : null;
+        const max = Math.max(1, ...rows.map((r) => Math.max(...ms.map((_, i) => Math.abs(Number((r.v || [])[i]) || 0)), prev && prev[r.k] ? Number(prev[r.k]) : 0)));
+        const w = (v) => Math.max(0.5, Math.abs(Number(v) || 0) / max * 100).toFixed(1);
+        return `<div class="ch-h">${rows.map((r) => {
+            const p = prev ? Number(prev[r.k]) : NaN, cur = v0(r);
+            const dlt = prev && p > 0 ? Math.round((cur - p) / p * 100) : null;
+            return `<div class="ch-hr${prev ? " cmp" : ""}" title="${esc(keyLabel(x, r.k) + ": " + ms.map((m, i) => fv(m, (r.v || [])[i])).join(" / ") + (prev ? " · " + t("прошлый период: {v}", { v: p > 0 ? fv(m0, p) : "0" }) : ""))}">
+              <span class="ch-hl">${esc(keyLabel(x, r.k))}</span>
+              <span class="ch-hb">${ms.map((m, i) => `<i style="width:${w((r.v || [])[i])}%;background:${mColor(m, i)}"></i>`).join("")}${prev && p > 0 ? `<s style="left:${w(p)}%"></s>` : ""}</span>
+              <b class="num">${esc(ms.map((m, i) => sv(m, (r.v || [])[i])).join(" / "))}</b>${prev ? `<em class="${!dlt ? "" : (dlt > 0) === (m0 === "expense") ? "bad" : "good"}">${dlt === null ? t("новый") : (dlt > 0 ? "+" : "") + dlt + "%"}</em>` : ""}</div>`;
+          }).join("")}
+          ${d.rest && d.rest.n ? `<div class="ch-more">${t("и ещё {n} на {v}", { n: d.rest.n, v: sv(m0, (d.rest.v || [])[0]) + (m0 === "count" ? "" : " ₴") })}</div>` : ""}</div>`;
+      }
+      if (c.type === "pie") {
+        const items = rows.map((r) => ({ k: keyLabel(x, r.k), v: Math.max(0, v0(r)) })).filter((i) => i.v > 0);
+        const top = items.slice(0, 6), other = items.slice(6).reduce((s, i) => s + i.v, 0) + (d.rest && d.rest.v ? Math.max(0, Number(d.rest.v[0]) || 0) : 0);
+        if (other > 0) top.push({ k: t("Остальные"), v: other });
+        const sum = top.reduce((s, i) => s + i.v, 0) || 1; let a0 = 0;
+        const arcs = top.map((i, n) => { const f = i.v / sum; const s = `<circle r="15.915" cx="21" cy="21" fill="none" stroke="${COLORS[n % COLORS.length]}" stroke-width="7" stroke-dasharray="${(f * 100).toFixed(2)} ${(100 - f * 100).toFixed(2)}" stroke-dashoffset="${(25 - a0 * 100).toFixed(2)}"><title>${esc(i.k)}</title></circle>`; a0 += f; return s; }).join("");
+        return `<div class="ch-pie"><svg viewBox="0 0 42 42" class="ch-donut">${arcs}</svg><div class="ch-leg">${top.map((i, n) => `<div title="${esc(i.k + ": " + fv(m0, i.v))}"><i style="background:${COLORS[n % COLORS.length]}"></i><span>${esc(i.k)}</span><b class="num">${esc(sv(m0, i.v))}</b><em>${Math.round(i.v / sum * 100)}%</em></div>`).join("")}</div></div>`;
+      }
+      // Columns or lines, one series per measure.
+      const ser = ms.map((m, i) => ({ m, i, color: mColor(m, i) }));
+      const all = rows.flatMap((r) => ser.map((s) => Number((r.v || [])[s.i]) || 0));
+      return cols(c.type === "line", rows.map((r) => ({ k: keyLabel(x, r.k), vals: ser.map((s) => Number((r.v || [])[s.i]) || 0) })), ser.map((s) => ({ color: s.color, name: MNAME()[s.m] || s.m, m: s.m })), all, false);
+    }
+    // keys: [{k, vals[]}], ser: [{color, name, m}]
+    function cols(line, keys, ser, all, stack) {
+      const lo = Math.min(0, ...all), hi = Math.max(0, ...all, 1e-9);
+      const top = stack ? Math.max(1e-9, ...keys.map((k) => k.vals.reduce((s, v) => s + Math.max(0, v), 0))) : hi;
+      const rng = (top - lo) || 1, m = ser[0].m;
+      const step = Math.max(1, Math.ceil(keys.length / 6));
+      const axis = `<div class="ch-x">${keys.map((k, i) => `<span>${i % step === 0 ? esc(k.k) : ""}</span>`).join("")}</div>`;
+      const tip = (k) => esc(k.k + ": " + ser.map((s, i) => (ser.length > 1 ? s.name + " " : "") + fv(s.m, k.vals[i])).join(" · "));
+      const head = `<div class="ch-max num">${esc(sv(m, top))}${m === "count" ? "" : " ₴"}${lo < 0 ? ` · ${esc(sv(m, lo))}` : ""}</div>`;
+      if (line) {
+        const y = (v) => (100 - (v - lo) / rng * 100).toFixed(2);
+        const pts = (i) => keys.map((k, n) => `${(keys.length === 1 ? 50 : n / (keys.length - 1) * 100).toFixed(2)},${y(k.vals[i])}`).join(" ");
+        return `${head}<div class="ch-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" class="ch-line">${ser.map((s, i) => `<polyline style="stroke:${s.color}" points="${pts(i)}" vector-effect="non-scaling-stroke"/>`).join("")}</svg>
+          <div class="ch-hit">${keys.map((k) => `<span title="${tip(k)}"></span>`).join("")}</div></div>${axis}`;
+      }
+      const zero = lo < 0 ? (0 - lo) / rng * 100 : 0;
+      return `${head}<div class="ch-plot ch-cols${stack ? " stk" : ""}">${keys.map((k) => `<span class="ch-col" title="${tip(k)}">${stack
+          ? `<span class="stk-c">${ser.map((s, i) => k.vals[i] > 0 ? `<i style="height:${(k.vals[i] / rng * 100).toFixed(2)}%;background:${s.color}"></i>` : "").join("")}</span>`
+          : ser.map((s, i) => { const v = k.vals[i], h = Math.abs(v) / rng * 100; return `<b class="bw"><i style="bottom:${(v < 0 ? zero - h : zero).toFixed(2)}%;height:${h.toFixed(2)}%;background:${v < 0 ? "var(--out)" : s.color}"></i></b>`; }).join("")}</span>`).join("")}</div>${axis}`;
+    }
+    function drawSplit(c, d) {
+      const x = d.x, m = (d.measures || ["v"])[0];
+      const names = Array.isArray(d.series) && d.series.length ? d.series.slice() : [...new Set((d.rows || []).map((r) => r.s))];
+      if (names.includes("__other")) { names.splice(names.indexOf("__other"), 1); names.push("__other"); }
+      const ks = [...new Set((d.rows || []).map((r) => r.k))];
+      const by = new Map(); (d.rows || []).forEach((r) => by.set(r.k + "\u0001" + r.s, Number((r.v || [])[0]) || 0));
+      const ser = names.map((n, i) => ({ name: keyLabel("", n), color: n === "__other" ? "#94a3b8" : SPAL[i % SPAL.length], m }));
+      const keys = ks.map((k) => ({ k: keyLabel(x, k), vals: names.map((n) => by.get(k + "\u0001" + n) || 0) }));
+      return cols(c.type === "line", keys, ser, keys.flatMap((k) => k.vals), c.type !== "line") +
+        `<div class="ch-legs">${ser.map((s) => sw(s.color, String(s.name).replace(/^(ФОП|ТОВ)[, ]+/i, ""))).join("")}</div>`;
+    }
+    function legendQ(c, d) {
+      if (!d || d.split || ["kpi", "waterfall", "forecast"].includes(d.dataset)) return "";
+      const ms = d.measures || [];
+      if (c.type === "hbar" && d.prev) return `<span class="ch-lg">${sw("var(--accent)", t("сейчас"))}<span class="ch-sw"><s></s>${t("прошлый")}</span></span>`;
+      if (ms.length < 2 || c.type === "number" || c.type === "table" || c.type === "pie") return "";
+      return `<span class="ch-lg">${ms.map((m, i) => sw(mColor(m, i), MNAME()[m] || m)).join("")}</span>`;
+    }
 
     async function load(c) {
       const el = $(`[data-ch="${c.id}"] .ch-body`); if (!el) return;
       let d;
+      if (c.q && typeof c.q === "object") {
+        try { d = await Api.rpc("app_chart_query", { q: Object.assign({}, c.q, { lang: L.lang }) }); }
+        catch (_) { el.innerHTML = `<div class="ch-empty">${t("Не получилось загрузить.")}</div>`; return; }
+        if (!el.isConnected) return;
+        try { el.innerHTML = drawQ(c, d); } catch (_) { el.innerHTML = empty(); }
+        const s = $(`[data-ch="${c.id}"] .ch-sub`); if (s) s.innerHTML = esc(subQ(c, d || {})) + legendQ(c, d);
+        return;
+      }
       try { d = await Api.rpc("app_chart_data", { p: { source: c.source, type: c.type, period: c.period, group: c.group, dir: c.dir, company: c.company, top: c.top } }); }
       catch (_) { el.innerHTML = `<div class="ch-empty">${t("Не получилось загрузить.")}</div>`; return; }
       if (!el.isConnected) return;
@@ -2272,12 +2472,13 @@
       } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
     }
 
+    const wideOf = (c) => c.q ? ["kpi", "forecast", "bar", "line", "stack"].includes(c.type) : !(c.type === "hbar" || c.type === "pie");
     function render(main) {
       const list = state.charts || [];
       const hints = HINTS();
       main.innerHTML = `<div id="hmWrap">
         <div class="page-head fade-in"><div><h1 class="page-title">${t("Главная")}</h1></div></div>
-        ${list.length ? `<div class="ch-grid fade-in">${list.map((c) => `<div class="card ch ${c.type === "hbar" || c.type === "pie" ? "" : "ch-wide"}" data-ch="${esc(c.id)}">
+        ${list.length ? `<div class="ch-grid fade-in">${list.map((c) => `<div class="card ch ${wideOf(c) ? "ch-wide" : ""} ch-${esc(c.type || "bar")}" data-ch="${esc(c.id)}">
             <div class="ch-head"><div class="ch-t"><b>${esc(name(c))}</b><span class="ch-sub"></span></div>
               <button type="button" class="icon-btn ch-x-btn" data-rm="${esc(c.id)}" title="${t("Убрать с главной")}" aria-label="${t("Убрать с главной")}">${I.x}</button></div>
             <div class="ch-body"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`).join("")}</div>`
