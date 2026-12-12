@@ -151,7 +151,6 @@
     { title: t("Продажи"), items: [
       { id: "handover", name: t("Сдача выручки"), icon: "cash", ready: true, perm: ["shops", "cash"] },
       { id: "sales", name: t("Продажи"), icon: "receipt", perm: ["sales"] },
-      { id: "shops", name: t("Магазины и точки"), icon: "store", perm: ["shops"] }
     ]},
     { title: t("Склад"), items: [
       { id: "stock", name: t("Остатки товаров"), icon: "warehouse", perm: ["stock"] },
