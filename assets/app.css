@@ -1583,3 +1583,8 @@ a.hm-card:hover { background: var(--bg-hover); }
 .u-desks { align-items: center; }
 .u-desk-list { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; font-size: 13px; font-weight: 600; }
 .u-desk-list label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+/* v47: «Кассы и точки» as a page in «Администрирование» */
+.desk-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.desk-cols .desk { margin: 0 0 10px; padding: 12px 14px; }
+.desk-h { font-size: 15px; font-weight: 600; margin: 2px 0 8px; }
+@media (max-width: 900px) { .desk-cols { grid-template-columns: 1fr; } }
