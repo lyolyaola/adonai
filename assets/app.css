@@ -1554,3 +1554,29 @@ a.hm-card:hover { background: var(--bg-hover); }
 .cnt-row b { text-align: right; }
 .cnt-row i { grid-column: 1 / -1; font-style: normal; color: var(--text-3); font-size: 11px; }
 .cnt-row .neg { color: var(--red, #d33); } .cnt-row .pos { color: var(--green, #2a8); }
+
+/* v45 — cash journal: one «+ Отбор» button, chosen filters as small chips */
+.fadd { position: relative; display: inline-flex; }
+.fadd-btn { height: 32px; padding: 0 10px; border-radius: 9px; border: 1px dashed var(--line-strong); background: transparent; display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.fadd-btn svg { width: 13px; height: 13px; }
+.fadd-btn:hover { border-color: var(--accent); color: var(--accent); }
+.fchip { display: inline-flex; align-items: center; gap: 4px; height: 28px; max-width: 260px; padding: 0 4px 0 9px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); font-size: 12.5px; }
+.fchip i { font-style: normal; color: var(--text-3); flex: none; }
+.fchip b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fchip button { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 0; background: transparent; color: var(--text-2); font-size: 15px; line-height: 1; display: grid; place-items: center; }
+.fchip button:hover { background: var(--line-strong); color: var(--text); }
+.fpick { position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; width: 270px; max-width: 86vw; padding: 5px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--bg-elev); box-shadow: var(--shadow-md); display: grid; gap: 2px; }
+.fpick-it, .fpick-list button { text-align: left; border: 0; background: transparent; padding: 6px 9px; border-radius: 8px; font-size: 13px; display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.fpick-it:hover, .fpick-it:focus, .fpick-list button:hover, .fpick-list button:focus { background: var(--line); outline: none; }
+.fpick-list { max-height: 228px; overflow-y: auto; display: grid; gap: 1px; }
+.fpick-list b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fpick-list i { font-style: normal; font-size: 11.5px; color: var(--text-3); white-space: nowrap; margin-left: auto; flex: none; }
+.fpick-h { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--text-2); padding: 2px 2px 4px; }
+.fpick-back { border: 0; background: transparent; width: 22px; height: 22px; border-radius: 6px; font-size: 17px; line-height: 1; color: var(--text-2); }
+.fpick-back:hover { background: var(--line); }
+.fpick .input.in-sm { height: 32px; font-size: 13px; padding: 0 10px; }
+.fpick-none { padding: 8px 9px; font-size: 12.5px; color: var(--text-3); }
+.fpick-sum { display: flex; align-items: center; gap: 6px; padding: 2px; }
+.fpick-sum .input { width: 90px; }
+.fpick-sum .btn { height: 32px; padding: 0 12px; }
+.cj-co b { font-weight: 600; color: var(--text-2); }
