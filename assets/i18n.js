@@ -998,6 +998,7 @@
     "Пересчитать деньги в кассе": ["Перерахувати гроші в касі", "Count the cash in the desk"],
     "Пересчёт": ["Перерахунок", "Count"],
     // cash journal filters v45
+    "Вид операции документа": ["Вид операції документа", "Document operation type"],
     "Кассы кассира": ["Каси касира", "Cashier's cash desks"],
     "видит документы только этих касс": ["бачить документи лише цих кас", "sees documents of these cash desks only"],
     "{who}: видит все кассы": ["{who}: бачить усі каси", "{who}: sees all cash desks"],
