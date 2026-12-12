@@ -1633,3 +1633,57 @@ span.rc-c { color: var(--text-3); } .rc-t { font-weight: 700; }
 .rc-dw { display: grid; gap: 2px; min-width: 0; } .rc-dw a { color: inherit; } .rc-dw i { color: var(--text-3); font-style: normal; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .rc-pur { white-space: nowrap; } .rc-as { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .rc-as .input-sm { height: 30px; font-size: 12px; max-width: 220px; } .rc-as .check-row { font-size: 11px; }
 .jr-closed { opacity: .62; }
+
+/* v52: auto ПКО from the bank, signatures, cash book */
+.cj.cj-auto { background: var(--accent-soft); }
+.cj.cj-new { box-shadow: inset 3px 0 0 var(--warn); }
+.cj-auto-t { color: var(--accent-text); font-weight: 600; }
+.cj-unchk { color: var(--warn); font-weight: 700; }
+.cj-chk { display: inline-block; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--text); font-weight: 700; background: var(--bg-elev); cursor: pointer; }
+.cj-chk:hover { background: var(--bg-hover); }
+.cj-nosign { color: var(--text-3); font-style: normal; font-size: 11px; }
+.cash-unchk { background: var(--accent-soft); color: var(--accent-text); }
+.auto-box { margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); font-size: 13px; }
+.auto-h { display: flex; justify-content: space-between; gap: 8px; color: var(--accent-text); }
+.auto-h span, .auto-sub { color: var(--text-2); }
+.auto-st { margin-top: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.auto-mv { margin-top: 8px; }
+.auto-ask { margin: 8px 0 4px; font-weight: 600; }
+.sig-box { margin: 10px 0; }
+.sig-h { font-size: 12px; font-weight: 700; color: var(--text-2); margin-bottom: 4px; }
+.sig-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sig-slot { border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; font-size: 12px; min-height: 74px; }
+.sig-l { color: var(--text-3); }
+.sig-img img { display: block; max-width: 100%; height: 44px; object-fit: contain; background: #fff; border-radius: 6px; }
+.sig-m { color: var(--text-3); font-size: 11px; }
+.sig-none { color: var(--text-3); padding: 8px 0; }
+.sig-pad { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.sig-card { background: var(--bg-elev); border-radius: 14px; padding: 12px; max-width: 100%; }
+.sig-t { font-weight: 700; margin-bottom: 8px; }
+.sig-card canvas { display: block; background: #fff; border: 1px solid var(--line-strong); border-radius: 10px; touch-action: none; }
+.sig-hint { font-size: 12px; color: var(--text-3); margin: 6px 0; }
+.rules { display: flex; flex-wrap: wrap; gap: 6px; }
+.cb-flt { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cb-sum { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 10px 14px; font-size: 12px; }
+.cb-sum span { display: block; color: var(--text-3); }
+.cb-sum b { font-size: 15px; }
+.cb-day { padding: 0; overflow: hidden; margin-top: 10px; }
+.cb-dh { display: flex; justify-content: space-between; gap: 8px; padding: 7px 12px; font-size: 12.5px; background: var(--bg-soft); }
+.cb-dh span { color: var(--text-2); }
+.cb-end { border-top: 1px solid var(--line); }
+.cb-t { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.cb-t th { text-align: left; font-size: 11px; color: var(--text-3); font-weight: 600; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.cb-t td { padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.cb-t td i { display: block; font-style: normal; color: var(--text-3); font-size: 11px; }
+.cb-t tbody tr { cursor: pointer; }
+.cb-t tbody tr:hover { background: var(--bg-hover); }
+.cb-t tr.cj-auto { background: var(--accent-soft); }
+.cb-t tfoot td { font-weight: 700; border-bottom: 0; }
+.cb-t .num { text-align: right; white-space: nowrap; }
+.cb-pur { color: var(--text-2); max-width: 260px; }
+.cb-sg { color: var(--text-2); font-size: 11px; }
+.cb-none { padding: 8px 12px; font-size: 12.5px; }
+.cb-fact { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; padding: 7px 12px; font-size: 12.5px; border-top: 1px solid var(--line); }
+.cb-fact > span:first-child { color: var(--text-2); }
+.cb-fact i { font-style: normal; color: var(--text-3); font-size: 11px; }
+@media (max-width: 640px) { .cb-sum { grid-template-columns: 1fr 1fr; } .cb-pur { max-width: 140px; } }
