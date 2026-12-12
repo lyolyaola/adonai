@@ -3901,7 +3901,7 @@
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
           <div><h1 class="page-title" id="cTitle">${t("Касса")}</h1><div class="page-sub" id="cSub"></div></div>
-          <div class="cash-acts">${c ? `<button class="btn jb jb-in" id="cAddIn"><b>+</b>${t("Приход")}</button><button class="btn jb jb-out" id="cAddOut"><b>−</b>${t("Расход")}</button><button class="btn jb" id="cCount" title="${esc(t("Пересчитать деньги в кассе"))}">${I.cash}${t("Пересчёт")}</button>` : ""}</div>
+          <div class="cash-acts">${c ? `<button class="btn jb jb-in" id="cAddIn"><b>+</b>${t("Приход")}</button><button class="btn jb jb-out" id="cAddOut"><b>−</b>${t("Расход")}</button><button class="btn jb" id="cCount" title="${esc(t("Пересчитать деньги в кассе"))}">${I.cash}${t("Ввести факт")}</button>` : ""}</div>
         </div>
         <div id="cPend"></div>
         <div id="cBank"></div>
@@ -4488,7 +4488,6 @@
           <div class="cash-acts"><button class="btn jb" id="bPrint">${t("Печать")}</button></div>
         </div>
         <div class="r-flt fade-in cb-flt" id="bFlt"></div>
-        <div id="bSum"></div>
         <div id="bList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
       try {
         await loadDesks();
@@ -4500,7 +4499,6 @@
       if (!bk.desk) { $("#bList").innerHTML = `<div class="card empty">${esc(t("Нет касс, к которым у вас есть доступ."))}</div>`; return; }
       drawBookFlt();
       $("#bPrint").onclick = () => printBook();
-      $("#bSum").onclick = (e) => { const a = e.target.closest("[data-sdesk]"); if (!a) return; e.preventDefault(); if (!desks.some((x) => x.active && x.id === a.dataset.sdesk)) return; bk.desk = a.dataset.sdesk; drawBookFlt(); loadBook(); };
       $("#bList").onclick = (e) => {
         const f = e.target.closest("[data-fact]"); if (f) { openFact(f.dataset.fact); return; }
         const b = e.target.closest("[data-op]"); if (b) { goDoc(Number(b.dataset.op), bk.desk); }
@@ -4523,12 +4521,9 @@
       const p = { desk: bk.desk, from: bk.from || isoToday(), to: bk.to || isoToday() };
       if (bk.co) p.cos = [bk.co];
       try {
-        const jp = { from: p.from, to: p.to }; if (p.cos) jp.cos = p.cos;
-        const [r, j] = await Promise.all([Api.rpc("cash_book", { p }), Api.rpc("cash_journal", { p: jp }).catch(() => null)]);
+        const r = await Api.rpc("cash_book", { p });
         if (my !== bid || state.route !== "cashbook") return;
         book = r; drawBook();
-        const per = (j && j.by_desk) || [], bs = $("#bSum");
-        if (bs) bs.innerHTML = per.length > 1 ? deskTable(per, r.from === r.to ? longDate(r.from) : fmtD(r.from) + " – " + fmtD(r.to), bk.desk) : "";
       } catch (e) { if (my === bid) { $("#bList").innerHTML = `<div class="card empty">${esc(errText(e))}</div>`; } }
     }
     function drawBook() {
