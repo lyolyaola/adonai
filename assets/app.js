@@ -114,6 +114,9 @@
     receipt: ic('<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>'),
     key: ic('<circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3"/><path d="m17 6 2.5 2.5M14.5 8.5 17 11"/>'),
     layers: ic('<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>'),
+    sliders: ic('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'),
+    up: ic('<path d="M6 15l6-6 6 6"/>'),
+    down: ic('<path d="M6 9l6 6 6-6"/>'),
     home: ic('<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5h4v5"/>'),
     clock: ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
     wallet: ic('<path d="M3 7a2 2 0 0 1 2-2h13v4"/><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M16 13.5h2"/>'),
@@ -273,6 +276,7 @@
       state.role = acc ? acc.role : null;
       state.admin = !!(acc && acc.admin);
       state.journal = !!(acc && acc.journal);
+      state.home = acc && Array.isArray(acc.home) ? acc.home : null;
       state.sections = acc && Array.isArray(acc.sections) ? acc.sections : [];
       state.title = acc && typeof acc.title === "string" ? acc.title : "";
     } catch (e) {
@@ -1229,7 +1233,7 @@
     if (id === "users") return Users.render(main);
     if (id === "spend") return Spend.render(main);
     if (id === "counterparties") return Cps.render(main);
-    if (id === "home") return Audit.render(main);
+    if (id === "home") return Home.render(main);
     if (id === "cash") return Cash.render(main);
     if (id === "feedback") return Fb.render(main);
     renderSoon(main, allSections.find((s) => s.id === id));
@@ -2015,8 +2019,9 @@
       if (timer) return;
       ["pointerdown", "keydown", "wheel", "touchstart"].forEach((e) => window.addEventListener(e, mark, { passive: true, capture: true }));
       mark();
-      timer = setInterval(() => { if (!busy || !Api.signedIn) return; busy = false; Api.rpc("app_activity_ping").catch(() => {}); }, 60e3);
-      Api.rpc("app_activity_ping").catch(() => {});
+      const ping = () => Api.rpc("app_activity_ping", { p: { route: state.route || "" } }).catch(() => {});
+      timer = setInterval(() => { if (!busy || !Api.signedIn) return; busy = false; ping(); }, 60e3);
+      setTimeout(ping, 3000);
     }
     return { start };
   })();
@@ -2129,11 +2134,16 @@
         </button>`).join("") : `<div class="dy-empty">${t("За этот день действий нет.")}</div>`}
       </div>`;
     }
-    async function render(main) {
+    // The day box (#auDay) and the journal (jEl) are blocks of the home page; either may be absent.
+    async function mount(jEl) {
       const boss = seesJournal();
-      main.innerHTML = `
-        <div class="page-head fade-in"><div><h1 class="page-title">${t("Главная")}</h1><div class="page-sub">${boss ? t("Журнал регистрации: кто, что и когда изменил. Записи нельзя изменить или удалить.") : t("Ваши действия на сайте")}</div></div></div>
-        <div id="auDay" class="fade-in"></div>
+      if (!boss) flt.user = "";
+      const day = $("#auDay");
+      if (day) day.onclick = (ev) => { const b = ev.target.closest("[data-dy]"); if (!b) return; flt.user = flt.user === b.dataset.dy ? "" : b.dataset.dy; const u = $("#auUser"); if (u) u.value = flt.user; if ($("#auList")) reload(); loadDay(); };
+      loadDay();
+      if (!jEl) return;
+      jEl.innerHTML = `
+        <div class="hm-h">${I.history || I.clock}<b>${t("Журнал регистрации")}</b></div>
         <div class="r-flt fade-in" id="auFlt">
           ${boss ? `<select class="sel-sm" id="auUser"><option value="">${t("Все пользователи")}</option><option value="auto">${t("Автоматически")}</option></select>` : ""}
           <select class="sel-sm" id="auSec"><option value="">${t("Все разделы")}</option>${Object.entries(SEC).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select>
@@ -2143,14 +2153,12 @@
           <button type="button" class="link-btn hidden" id="auReset">${t("Сбросить")}</button>
         </div>
         <div id="auList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
-      if (!boss) flt.user = "";
       const bind = (id, k) => { const el = $(id); if (!el) return; el.value = flt[k]; el.onchange = () => { flt[k] = el.value; reload(); if (k === "user") loadDay(); }; };
       bind("#auUser", "user"); bind("#auSec", "section"); bind("#auAct", "action");
       wireRange("auDates", (k, v) => { flt[k] = v; reload(); loadDay(); });
       const qi = $("#auQ"); qi.value = flt.q; let qt;
       qi.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { const v = qi.value.trim(); if (v !== flt.q) { flt.q = v; reload(); } }, 350); };
       $("#auReset").onclick = () => { Object.keys(flt).forEach((k) => { flt[k] = ""; }); ["#auUser", "#auSec", "#auAct", "#auQ"].forEach((id) => { if ($(id)) $(id).value = ""; }); $("#auDates").outerHTML = dateRange("auDates", "", ""); wireRange("auDates", (k, v) => { flt[k] = v; reload(); loadDay(); }); reload(); loadDay(); };
-      $("#auDay").onclick = (ev) => { const b = ev.target.closest("[data-dy]"); if (!b) return; flt.user = flt.user === b.dataset.dy ? "" : b.dataset.dy; const u = $("#auUser"); if (u) u.value = flt.user; reload(); loadDay(); };
       $("#auList").onclick = (ev) => { const b = ev.target.closest("[data-ae]"); if (!b) return; const id = Number(b.dataset.ae); open = open === id ? null : id; draw(); };
       loadDay();
       if (isBoss()) try {
@@ -2160,6 +2168,140 @@
         $("#auUser").value = flt.user;
       } catch (_) { /* the filter keeps «all» */ }
       await reload();
+    }
+    return { mount };
+  })();
+
+  /* «Главная»: blocks each person picks and orders; the assistant can suggest a layout. */
+  const Home = (() => {
+    const DEFAULT = ["day", "journal"];
+    const SMALL = ["money", "requests", "cash", "links"];
+    const BLOCKS = () => [
+      { id: "day", name: t("Сегодня по людям"), hint: t("время работы, документы и изменения за день"), icon: "clock", ok: true },
+      { id: "journal", name: t("Журнал регистрации"), hint: t("кто, что и когда изменил"), icon: "receipt", ok: true },
+      { id: "money", name: t("Деньги на счетах"), hint: t("остаток на всех счетах и движение за сегодня"), icon: "wallet", ok: canSee(state.role, "bank") },
+      { id: "requests", name: t("Заявки на расходы"), hint: t("сколько ждут решения, одобрены и ушли в банк"), icon: "clipboard", ok: canSee(state.role, "spend") },
+      { id: "cash", name: t("Кассы"), hint: t("остаток в каждой кассе"), icon: "cash", ok: canSee(state.role, "cash") },
+      { id: "links", name: t("Быстрые кнопки"), hint: t("ваши разделы в одно нажатие"), icon: "sparkle", ok: true }
+    ].filter((b) => b.ok);
+    const avail = () => BLOCKS().map((b) => b.id);
+    const mine = () => { const a = avail(); const m = (state.home || []).filter((x) => a.includes(x)); return m.length ? m : DEFAULT.filter((x) => a.includes(x)); };
+    let draft = null, aiNote = "", aiBusy = false;
+
+    function body() {
+      const list = mine(); let html = "", row = [];
+      const flush = () => { if (row.length) html += `<div class="hm-row fade-in">${row.join("")}</div>`; row = []; };
+      list.forEach((id) => {
+        if (SMALL.includes(id)) { row.push(`<div class="hm-cell" id="hm-${id}"><div class="card hm-card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`); return; }
+        flush();
+        html += id === "day" ? `<div id="auDay" class="fade-in"></div>` : `<div id="hmJournal"></div>`;
+      });
+      flush();
+      return html;
+    }
+    const card = (href, icon, title, inner) => `<a class="card hm-card" href="${href}"><div class="hm-t">${I[icon] || ""}<span>${esc(title)}</span></div>${inner}</a>`;
+    const fail = (id) => { const el = $("#hm-" + id); if (el) el.innerHTML = `<div class="card hm-card"><div class="hm-sub">${t("Не получилось загрузить.")}</div></div>`; };
+    async function loadMoney() {
+      try {
+        const [bal, sum] = await Promise.all([
+          Api.select("site_balances", [["select", "currency,balance"]]),
+          Api.rpc("site_operations_summary", { p_from: isoToday(), p_to: isoToday() })
+        ]);
+        const by = {}; (bal.data || []).forEach((b) => { by[b.currency] = (by[b.currency] || 0) + Number(b.balance || 0); });
+        const curs = Object.keys(by).sort((a, b) => (a === "UAH" ? -1 : b === "UAH" ? 1 : a.localeCompare(b)));
+        const main = curs[0] || "UAH", rest = curs.slice(1);
+        const el = $("#hm-money"); if (!el) return;
+        el.innerHTML = card("#/bank", "wallet", t("Деньги на счетах"), `<div class="hm-big num">${money(by[main] || 0)}<span class="cur">${esc(cur(main))}</span></div>
+          ${rest.length ? `<div class="hm-sub num">${rest.map((c) => esc(money(by[c]) + " " + cur(c))).join(" · ")}</div>` : ""}
+          <div class="hm-sub num"><span class="pos">+${money((sum && sum.income) || 0)}</span> · <span class="neg">−${money((sum && sum.expense) || 0)}</span> ${t("сегодня")}</div>`);
+      } catch (_) { fail("money"); }
+    }
+    async function loadRequests() {
+      try {
+        const n = async (st) => (await Api.select("spend_requests", [["select", "id"], ["status", "eq." + st]], { count: true, range: [0, 0] })).total || 0;
+        const [p, a, b] = await Promise.all([n("pending"), n("approved"), n("sent")]);
+        const el = $("#hm-requests"); if (!el) return;
+        el.innerHTML = card("#/spend", "clipboard", t("Заявки на расходы"), `<div class="hm-big num">${p}<span class="cur">${t("ждут решения")}</span></div>
+          <div class="hm-sub num">${t("одобрены")} ${a} · ${t("в банке")} ${b}</div>`);
+      } catch (_) { fail("requests"); }
+    }
+    async function loadCash() {
+      try {
+        const res = await Api.rpc("cash_desks_list");
+        const desks = (Array.isArray(res) ? res : []).filter((d) => d.active);
+        const el = $("#hm-cash"); if (!el) return;
+        el.innerHTML = card("#/cash", "cash", t("Кассы"), desks.length
+          ? `<div class="hm-list">${desks.slice(0, 4).map((d) => `<div class="hm-li"><span>${esc(d.name)}</span><b class="num">${esc(money(d.balance) + " " + cur(d.currency))}</b></div>`).join("")}${desks.length > 4 ? `<div class="hm-sub">${t("и ещё {n}", { n: desks.length - 4 })}</div>` : ""}</div>`
+          : `<div class="hm-sub">${t("Касс пока нет.")}</div>`);
+      } catch (_) { fail("cash"); }
+    }
+    function loadLinks() {
+      const el = $("#hm-links"); if (!el) return;
+      const items = allSections.filter((x) => x.id !== "home" && x.ready && canSee(state.role, x.id));
+      el.innerHTML = `<div class="card hm-card"><div class="hm-t">${I.sparkle}<span>${t("Быстрые кнопки")}</span></div><div class="hm-links">${items.map((x) => `<a class="chip" href="#/${x.id}">${I[x.icon] || ""}${esc(x.name)}</a>`).join("") || `<span class="hm-sub">${t("Разделы не открыты")}</span>`}</div></div>`;
+    }
+
+    function editor() {
+      const box = $("#hmEdit"); if (!box) return;
+      if (!draft) { box.innerHTML = ""; return; }
+      const all = BLOCKS(), on = draft.filter((x) => all.some((b) => b.id === x));
+      const order = [...on, ...all.map((b) => b.id).filter((x) => !on.includes(x))];
+      box.innerHTML = `<div class="card hm-ed fade-in">
+        <div class="hm-ed-h"><b>${t("Что показывать на главной")}</b><span>${t("Отметьте блоки и расставьте стрелками")}</span></div>
+        ${order.map((id, i) => { const b = all.find((x) => x.id === id), sel = on.includes(id), k = on.indexOf(id);
+          return `<div class="hm-opt ${sel ? "on" : ""}"><label><input type="checkbox" data-hb="${id}"${sel ? " checked" : ""}><span>${I[b.icon] || ""}<b>${esc(b.name)}</b><small>${esc(b.hint)}</small></span></label>
+            <span class="hm-mv">${sel ? `<button type="button" class="icon-btn" data-mv="${id}" data-d="-1" ${k === 0 ? "disabled" : ""} title="${t("Выше")}">${I.up}</button><button type="button" class="icon-btn" data-mv="${id}" data-d="1" ${k === on.length - 1 ? "disabled" : ""} title="${t("Ниже")}">${I.down}</button>` : ""}</span></div>`; }).join("")}
+        <div class="hm-ai"><input class="input in-sm" id="hmAsk" maxlength="300" placeholder="${t("Попросите помощника, например: деньги и кассы наверх")}" autocomplete="off">
+          <button type="button" class="btn" id="hmAiBtn" ${aiBusy ? "disabled" : ""}>${I.sparkle}${aiBusy ? t("Думаю…") : t("Предложить")}</button></div>
+        ${aiNote ? `<div class="hm-note">${I.sparkle}<span>${esc(aiNote)}</span></div>` : ""}
+        <div class="hm-ed-f"><button type="button" class="btn btn-primary" id="hmSave" ${on.length ? "" : "disabled"}>${I.check}${t("Сохранить")}</button><button type="button" class="btn" id="hmCancel">${t("Отмена")}</button><button type="button" class="link-btn" id="hmDefault">${t("Как было сначала")}</button></div>
+      </div>`;
+      box.onchange = (e) => { const c = e.target.closest("[data-hb]"); if (!c) return; const id = c.dataset.hb; draft = c.checked ? [...on.filter((x) => x !== id), id] : on.filter((x) => x !== id); editor(); };
+      box.onclick = async (e) => {
+        const m = e.target.closest("[data-mv]");
+        if (m) { const i = on.indexOf(m.dataset.mv), j = i + Number(m.dataset.d); if (i < 0 || j < 0 || j >= on.length) return; const a = [...on]; [a[i], a[j]] = [a[j], a[i]]; draft = a; editor(); return; }
+        if (e.target.closest("#hmCancel")) { draft = null; aiNote = ""; editor(); return; }
+        if (e.target.closest("#hmDefault")) { draft = DEFAULT.filter((x) => avail().includes(x)); aiNote = ""; await save(null); return; }
+        if (e.target.closest("#hmSave")) { await save(on); return; }
+        if (e.target.closest("#hmAiBtn")) await suggest();
+      };
+      const ask = $("#hmAsk"); if (ask) ask.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); suggest(); } };
+    }
+    async function suggest() {
+      if (aiBusy) return;
+      const ask = $("#hmAsk"), text = ask ? ask.value.trim() : "";
+      aiBusy = true; editor(); if ($("#hmAsk")) $("#hmAsk").value = text;
+      const r = await aiCall({ mode: "home", lang: L.lang, request: text, current: draft, available: BLOCKS().map((b) => ({ id: b.id, name: b.name, hint: b.hint })) });
+      aiBusy = false;
+      if (r && r.home && Array.isArray(r.home.blocks) && r.home.blocks.length) { draft = r.home.blocks.filter((x) => avail().includes(x)); aiNote = (r.home.reason || "") + " " + t("Проверьте и нажмите «Сохранить»."); }
+      else { aiNote = aiErr(r && r.error); }
+      editor(); if ($("#hmAsk")) $("#hmAsk").value = text;
+    }
+    async function save(list) {
+      try {
+        const r = await Api.rpc("app_home_save", { p: { blocks: list } });
+        state.home = Array.isArray(r) ? r : null;
+        draft = null; aiNote = "";
+        toast(t("Главная сохранена"));
+        render($("#main"));
+      } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+    }
+
+    async function render(main) {
+      const all = seesJournal();
+      main.innerHTML = `
+        <div class="page-head fade-in"><div><h1 class="page-title">${t("Главная")}</h1><div class="page-sub">${all ? t("Журнал регистрации: кто, что и когда изменил. Записи нельзя изменить или удалить.") : t("Ваши действия на сайте")}</div></div>
+          <button type="button" class="btn" id="hmSet">${I.sliders}${t("Настроить")}</button></div>
+        <div id="hmEdit"></div>
+        <div id="hmBody">${body()}</div>`;
+      $("#hmSet").onclick = () => { draft = draft ? null : [...mine()]; aiNote = ""; editor(); };
+      editor();
+      const list = mine();
+      if (list.includes("money")) loadMoney();
+      if (list.includes("requests")) loadRequests();
+      if (list.includes("cash")) loadCash();
+      if (list.includes("links")) loadLinks();
+      if (list.includes("day") || list.includes("journal")) await Audit.mount($("#hmJournal"));
     }
     return { render };
   })();
