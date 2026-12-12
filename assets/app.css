@@ -1773,3 +1773,7 @@ span.rc-c { color: var(--text-3); } .rc-t { font-weight: 700; }
 .cp-term-add #cpTermNo { flex: 1 1 160px; height: 32px; padding: 0 8px; font-size: 13px; text-transform: uppercase; }
 .cp-term-add #cpTermAsk { flex: 1 1 100%; }
 .cp-term-add #cpTermAsk:empty { display: none; }
+
+/* v61: a shop's settings in its card */
+.cp-pt .field { margin-bottom: 6px; }
+.cp-pt .check-row { font-size: 13px; }

@@ -175,7 +175,6 @@
     ]},
     { title: t("Администрирование"), items: [
       { id: "users", name: t("Пользователи"), icon: "users", ready: true },
-      { id: "desks", name: t("Кассы и точки"), icon: "cash", ready: true },
       { id: "audit", name: t("Журнал регистрации"), icon: "clock", ready: true, perm: "any" },
       { id: "feedback", name: t("Замечания"), icon: "clipboard", ready: true }
     ]}
@@ -4383,6 +4382,7 @@
 
     /* ---------- desks and points: «Администрирование» → «Кассы и точки», owner and admins ---------- */
     async function renderDesks(main) {
+      deskOnly = false;
       main.innerHTML = `<div class="page-head fade-in"><div><h1 class="page-title">${t("Кассы и точки")}</h1><div class="page-sub">${t("Кассы фирмы и точки, которые сдают в них выручку.")}</div></div></div>
         <div id="dPage"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
       try {
@@ -4409,6 +4409,17 @@
         const o = e.target.closest("[data-rp-open]"); if (o) Cps.peek(Number(o.dataset.rpOpen));
       };
     }
+    // «Кассы»: the list of desks in a drawer, from the cash book's head.
+    let deskOnly = false;
+    async function openDeskList() {
+      deskOnly = true;
+      openDrawer(`<h2 class="d-title">${t("Кассы")}</h2><div id="dPage"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`);
+      try {
+        await loadDesks();
+        if (!companies.length) { const r = await Api.rpc("cash_journal", { p: { from: isoToday(), to: isoToday() } }); companies = (r && r.companies) || []; }
+      } catch (e) { toast(errText(e)); }
+      drawDesks();
+    }
     function drawDesks(focus) {
       const page = $("#dPage"); if (!page) return;
       const coOpts = (sel) => `<option value="">${t("Без организации")}</option>` + companies.map((c) => `<option value="${esc(c.id)}"${sel === c.id ? " selected" : ""}>${esc(c.name)}</option>`).join("");
@@ -4434,7 +4445,8 @@
           ${pt ? `<label class="check-row"><input type="checkbox" name="active" ${pt.active ? "checked" : ""}> ${t("Точка работает")}</label>` : ""}
           ${ok ? `<button class="btn btn-primary" type="submit">${pt ? t("Сохранить") : t("Добавить точку")}</button>` : ""}
         </form>`;
-      page.innerHTML = `<div class="desk-cols fade-in"><div><h2 class="desk-h">${t("Кассы")}</h2>${desks.map(form).join("")}${ok ? `<div class="d-section">${t("Новая касса")}</div>${form(null)}` : ""}
+      page.innerHTML = deskOnly ? `<div class="fade-in">${desks.map(form).join("")}${ok ? `<div class="d-section">${t("Новая касса")}</div>${form(null)}` : ""}</div>`
+        : `<div class="desk-cols fade-in"><div><h2 class="desk-h">${t("Кассы")}</h2>${desks.map(form).join("")}${ok ? `<div class="d-section">${t("Новая касса")}</div>${form(null)}` : ""}
         </div><div><h2 class="desk-h">${t("Точки")}</h2><p class="muted small">${t("Продавец точки вносит, сколько передал инкассатору. Кассир принимает это ПКО «Розничная выручка».")}</p>
         ${points.map(pform).join("")}${ok ? `<div class="d-section">${t("Новая точка")}</div>${pform(null)}` : ""}</div></div>`;
       $$("[data-resp]").forEach(wireResp);
@@ -4487,7 +4499,7 @@
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
           <div><h1 class="page-title">${t("Кассовая книга")}</h1><div class="page-sub" id="bSub"></div></div>
-          <div class="cash-acts"><button class="btn jb" id="bPrint">${t("Печать")}</button></div>
+          <div class="cash-acts">${can() ? `<button class="btn jb" id="bDesks">${I.cash}${t("Кассы")}</button>` : ""}<button class="btn jb" id="bPrint">${t("Печать")}</button></div>
         </div>
         <div class="r-flt fade-in cb-flt" id="bFlt"></div>
         <div id="bList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
@@ -4501,6 +4513,7 @@
       if (!bk.desk) { $("#bList").innerHTML = `<div class="card empty">${esc(t("Нет касс, к которым у вас есть доступ."))}</div>`; return; }
       drawBookFlt();
       $("#bPrint").onclick = () => printBook();
+      if ($("#bDesks")) $("#bDesks").onclick = () => openDeskList();
       $("#bList").onclick = (e) => {
         const f = e.target.closest("[data-fact]"); if (f) { openFact(f.dataset.fact); return; }
         const b = e.target.closest("[data-op]"); if (b) { goDoc(Number(b.dataset.op), bk.desk); }
@@ -5091,6 +5104,7 @@
     let all = [], q = "", kind = "", sort = "last", loaded = false;
     const canEdit = () => isBoss() || state.sections.includes("bank");
     const canSpend = () => canSee(state.role, "spend");
+    const canCash = () => isBoss() || state.sections.includes("cash");
     const KINDS = {
       supplier: ["idle", t("Поставщик")], buyer: ["idle", t("Покупатель")], external: ["idle", t("Поставщик и покупатель")], own: ["info", t("Собственное предприятие")],
       bank: ["idle", t("Банк")], budget: ["wait", t("Бюджет и налоги")], nocode: ["idle", t("Без кода")], person: ["info", t("Физлицо")],
@@ -5135,6 +5149,7 @@
       main.innerHTML = `
         <div class="page-head fade-in">
           <div><h1 class="page-title">${t("Контрагенты")}</h1><div class="page-sub" id="cpSub">${t("Справочник сам пополняется из банковских выписок")}</div></div>
+          ${canCash() ? `<button class="btn jb" id="cpNewShop">${I.plus}${t("Торговая точка")}</button>` : ""}
         </div>
         <div class="card filters cp-filters fade-in">
           <label class="search">${I.search}<input class="input" id="cpQ" type="search" autocomplete="off" placeholder="${esc(t("Название, код, IBAN или заметка"))}" value="${esc(q)}"></label>
@@ -5145,6 +5160,16 @@
         </div>
         <div class="card cp-list" id="cpList"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`;
       $("#cpSort").value = sort;
+      const ns = $("#cpNewShop");
+      if (ns) ns.onclick = async () => {
+        const name = (prompt(t("Название новой торговой точки")) || "").trim(); if (!name) return;
+        try {
+          await Api.rpc("cash_point_save", { p: { name, active: true } });
+          await load(); kind = "shop"; draw();
+          const c = all.find((x) => x.kind === "shop" && x.name === name); if (c) openCard(c.id);
+          toast(t("Точка добавлена"));
+        } catch (e) { toast(/bad_name/.test(String(e.message)) ? t("Укажите название точки") : t("Не получилось. Попробуйте ещё раз.")); }
+      };
       let tm;
       $("#cpQ").oninput = (e) => { clearTimeout(tm); tm = setTimeout(() => { q = e.target.value; draw(); }, 150); };
       $("#cpSort").onchange = (e) => { sort = e.target.value; draw(); };
@@ -5210,6 +5235,32 @@
       bad_point: t("Выберите магазин из списка."), not_found: t("Запись не найдена. Обновите страницу.") };
     const termErr = (e) => { const m = String((e && e.message) || ""); const k = Object.keys(TERR).find((x) => m.includes(x)); return k ? TERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
     const termAsk = (q, btns) => `<div class="ask-box"><div class="ask-q">${esc(q)}</div><div class="ask-btns">${btns.map(([k, n, primary]) => `<button type="button" class="btn btn-sm${primary ? " btn-primary" : ""}" data-ans="${k}">${esc(n)}</button>`).join("")}</div></div>`;
+    async function drawPoint(c) {
+      const box = $("#cpPoint"); if (!box) return;
+      let pts, desks, sellers = null;
+      try { const r = await Api.rpc("cash_points_list"); pts = (r && r.points) || []; desks = (r && r.desks) || []; } catch (_) { box.innerHTML = ""; return; }
+      if (isBoss()) { try { const { data } = await Api.select("app_users", [["select", "user_id,full_name,email,status"], ["point_id", "eq." + c.point_id]]); sellers = (data || []).filter((u) => u.status === "active"); } catch (_) { sellers = null; } }
+      if (!box.isConnected) return;
+      const pt = pts.find((x) => x.id === c.point_id); if (!pt) { box.innerHTML = ""; return; }
+      const can = canCash();
+      const deskName = (pt.desk || (desks.find((d) => d.id === pt.desk_id) || {}).name) || t("Не выбрана");
+      const coName = pt.company || t("Без организации");
+      box.innerHTML = `<div class="d-section">${t("Точка")}</div>
+        ${can ? `<form class="cp-pt" id="cpPtForm" novalidate>
+          <div class="field two"><div><label for="cpPtDesk">${t("Куда везут выручку")}</label><select class="select input" id="cpPtDesk"><option value="">${esc(t("Не выбрана"))}</option>${desks.map((d) => `<option value="${esc(d.id)}"${d.id === pt.desk_id ? " selected" : ""}>${esc(d.name)}</option>`).join("")}</select></div>
+            <div><label for="cpPtCo">${t("Предприятие")}</label><select class="select input" id="cpPtCo"><option value="">${esc(t("Без организации"))}</option>${state.companies.map((x) => `<option value="${esc(x.id)}"${x.id === pt.company_id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div></div>
+          <label class="check-row"><input type="checkbox" id="cpPtAct"${pt.active ? " checked" : ""}> ${t("Точка работает")}</label>
+        </form>`
+        : `<dl class="kv"><dt>${esc(t("Куда везут выручку"))}</dt><dd><span>${esc(deskName)}</span></dd></dl><dl class="kv"><dt>${esc(t("Предприятие"))}</dt><dd><span>${esc(coName)}</span></dd></dl>${pt.active ? "" : `<div class="hint">${esc(t("Точка не работает"))}</div>`}`}
+        ${sellers ? `<dl class="kv"><dt>${esc(t("Продавцы"))}</dt><dd><span>${sellers.length ? esc(sellers.map((u) => u.full_name || u.email).join(", ")) : esc(t("нет, назначаются в «Пользователях»"))}</span></dd></dl>` : ""}`;
+      const f = $("#cpPtForm");
+      if (f) f.onchange = async () => {
+        try {
+          await Api.rpc("cash_point_save", { p: { id: pt.id, name: pt.name, desk_id: $("#cpPtDesk").value || null, company_id: $("#cpPtCo").value || null, active: $("#cpPtAct").checked } });
+          toast(t("Точка сохранена"));
+        } catch (e) { toast(/bad_desk|bad_company/.test(String(e.message)) ? t("Выберите из списка.") : t("Не получилось. Попробуйте ещё раз.")); drawPoint(c); }
+      };
+    }
     async function drawTerms(c) {
       const box = $("#cpTerms"); if (!box) return;
       const can = isBoss() || state.sections.includes("cash");
@@ -5307,7 +5358,7 @@
         ${row(t("Последняя операция"), c.last_op ? longDate(c.last_op) : "")}
         ${cos.length ? row(t("Работали с нами"), cos.join(", ")) : ""}
         ${c.note ? row(t("Заметка"), c.note) : ""}
-        ${c.kind === "shop" && c.point_id ? `<div id="cpTerms"></div>` : ""}
+        ${c.kind === "shop" && c.point_id ? `<div id="cpPoint"></div><div id="cpTerms"></div>` : ""}
         <div class="d-section">${t("Счета")} · ${accs.length}</div>
         <div class="cp-accs" id="cpAccs">${accRows(accs)}</div>
         ${kids.length ? `<div class="d-section">${t("Дочерние предприятия")} · ${kids.length}</div>
@@ -5330,7 +5381,7 @@
           <button class="btn" type="submit">${t("Сохранить")}</button>
         </form>` : ""}`;
       drawOps(ops, total, id);
-      if (c.kind === "shop" && c.point_id) drawTerms(c);
+      if (c.kind === "shop" && c.point_id) { drawPoint(c); drawTerms(c); }
       $$("[data-copy]", $("#drawerBody")).forEach((b) => b.onclick = () => copyText(b.dataset.copy));
       $$("[data-open-cp]", $("#drawerBody")).forEach((b) => b.onclick = () => openCard(Number(b.dataset.openCp), over ? "push" : undefined));
       // Main account: owner, admin or accountant marks it; the mark wins over «last paid».
