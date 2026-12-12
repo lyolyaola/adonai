@@ -95,7 +95,9 @@
     if (res.status === 401 && !retried) { await refresh(); return request(path, { method, query, body, range, count, prefer }, true); }
     if (!res.ok && res.status !== 206) {
       const d = await res.json().catch(() => ({}));
-      throw new Error(d.message || "request_failed_" + res.status);
+      const err = new Error(d.message || "request_failed_" + res.status);
+      err.details = d.details || ""; err.code = d.code || res.status;
+      throw err;
     }
     const text = await res.text();
     const data = text ? JSON.parse(text) : null;

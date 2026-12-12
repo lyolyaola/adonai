@@ -1267,7 +1267,7 @@ body.ai-open .fab { display: none; }
 .ptag.adm { font-size: 11px; vertical-align: 2px; background: var(--accent-soft); color: var(--accent-text); }
 
 /* «Обновить» next to the last-update line in «Банк» */
-.sync-btn { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+.sync-btn { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
 .sync-btn svg { width: 13px; height: 13px; }
 .sync-btn:hover:not(:disabled) { color: var(--text); border-color: var(--text-3); }
 .sync-btn.busy { cursor: default; opacity: .8; }
@@ -1777,3 +1777,28 @@ span.rc-c { color: var(--text-3); } .rc-t { font-weight: 700; }
 /* v61: a shop's settings in its card */
 .cp-pt .field { margin-bottom: 6px; }
 .cp-pt .check-row { font-size: 13px; }
+
+/* v62: «Учёт» (Бух и Упр / только Упр) and postings */
+.gl-acc { margin: 2px 0 6px; }
+.gl-lines { display: grid; gap: 4px; margin: 4px 0 8px; }
+.gl-ln { display: grid; grid-template-columns: auto auto 1fr; gap: 2px 12px; align-items: baseline; padding: 6px 10px; border-radius: 10px; background: var(--bg-soft); font-size: 13px; }
+.gl-dk { color: var(--text-3); white-space: nowrap; }
+.gl-dk b { color: var(--text); font-weight: 700; }
+.gl-sum { text-align: right; font-weight: 700; }
+.gl-nm { grid-column: 1 / -1; font-style: normal; font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc-tag { display: inline-block; padding: 0 6px; margin-right: 6px; border-radius: 6px; font-size: 10.5px; font-weight: 700; line-height: 16px; background: var(--bg-soft); color: var(--text-3); vertical-align: 1px; }
+.acc-tag.on { background: var(--accent-soft); color: var(--accent-text); }
+
+/* v63: «Справочники» → «Кассы», a compact list */
+.dl { padding: 0; overflow: hidden; }
+.dl-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; width: 100%; padding: 8px 14px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.dl-row:last-child { border-bottom: 0; }
+.dl-row:hover { background: var(--bg-soft); }
+.dl-row.off { opacity: .6; }
+.dl-name { min-width: 0; display: flex; flex-direction: column; }
+.dl-name b { font-weight: 600; }
+.dl-name i { font-style: normal; font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dl-tags { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.dl-bal { font-weight: 600; white-space: nowrap; }
+.dl-bal .cur { margin-left: 3px; color: var(--text-3); font-weight: 400; }
+@media (max-width: 600px) { .dl-row { grid-template-columns: 1fr auto; } .dl-tags { grid-column: 1 / -1; justify-content: flex-start; } }
