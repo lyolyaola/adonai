@@ -1687,3 +1687,30 @@ span.rc-c { color: var(--text-3); } .rc-t { font-weight: 700; }
 .cb-fact > span:first-child { color: var(--text-2); }
 .cb-fact i { font-style: normal; color: var(--text-3); font-size: 11px; }
 @media (max-width: 640px) { .cb-sum { grid-template-columns: 1fr 1fr; } .cb-pur { max-width: 140px; } }
+
+/* v53: shop and terminal in bank rows, item, terminals page */
+.acq-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2, inherit); }
+.acq-tag svg { width: 12px; height: 12px; flex: none; opacity: .7; }
+.acq-term { opacity: .75; }
+.acq-none { color: var(--bad, #c0392b); font-weight: 600; }
+.item-tag { padding: 0 6px; border-radius: 6px; background: var(--chip, rgba(127,127,127,.12)); font-size: 11px; }
+.ask-box { margin: 6px 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--chip, rgba(127,127,127,.1)); }
+.ask-q { font-size: 13px; margin-bottom: 8px; }
+.ask-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.acq-fix { margin-top: 6px; }
+.tm-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.tm-tools .search { flex: 1 1 220px; }
+.tm-add { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.tm-add .input-sm, .tm-row .input-sm { height: 32px; padding: 0 8px; font-size: 13px; }
+.tm-add #tmNew { width: 130px; text-transform: uppercase; }
+.tm-list { padding: 4px 0; }
+.tm-row { display: grid; grid-template-columns: 110px minmax(160px, 1.2fr) minmax(120px, 1fr) auto; gap: 6px 10px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line, rgba(127,127,127,.15)); font-size: 13px; }
+.tm-row:last-child { border-bottom: 0; }
+.tm-row.none .tm-no, .tm-row.none .tm-bn { color: var(--bad, #c0392b); }
+.tm-row.off { opacity: .55; }
+.tm-row [data-nt] { text-transform: uppercase; }
+.tm-names { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.tm-names:empty { display: none; }
+.tm-act { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; white-space: nowrap; }
+.tm-hint { margin-bottom: 8px; }
+@media (max-width: 640px) { .tm-row { grid-template-columns: 90px 1fr; } .tm-row [data-tn], .tm-act { grid-column: auto; } }
