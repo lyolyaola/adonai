@@ -218,7 +218,8 @@
     { title: t("Финансы"), items: [
       { id: "bank", name: t("Банк"), icon: "bank", ready: true, perm: ["bank"] },
       { id: "cash", name: t("Касса"), icon: "cash", ready: true, perm: ["cash"] },
-      { id: "spend", name: t("Заявки на расходы"), icon: "clipboard", ready: true, perm: ["requests", "payments"] }
+      { id: "spend", name: t("Заявки на расходы"), icon: "clipboard", ready: true, perm: ["requests", "payments"] },
+      { id: "payroll", name: t("Зарплата"), icon: "wallet", ready: true, perm: ["salary"] }
     ]},
     { title: t("Продажи"), items: [
       { id: "handover", name: t("Сдача выручки"), icon: "cash", ready: true, perm: ["shops", "cash"] },
@@ -240,7 +241,7 @@
       { id: "counterparties", name: t("Контрагенты"), icon: "handshake", ready: true, perm: ["bank", "payments"] },
       { id: "desks", name: t("Кассы"), icon: "cash", ready: true, perm: ["cash"] },
       { id: "items", name: t("Номенклатура"), icon: "box", perm: ["stock", "production", "sales"] },
-      { id: "staff", name: t("Сотрудники"), icon: "users" }
+      { id: "staff", name: t("Сотрудники"), icon: "users", ready: true, perm: ["salary"] }
     ]},
     { title: t("Аналитика"), items: [
       { id: "reports", name: t("Отчёты"), icon: "chart", ready: true, perm: ["reports"] }
@@ -262,11 +263,12 @@
     { id: "stock", name: t("Склады"), icon: "warehouse", about: t("Остатки, приход, перемещения") },
     { id: "production", name: t("Производство"), icon: "factory", about: t("Выпуск, сырьё, рецептуры") },
     { id: "fleet", name: t("Автопарк"), icon: "truck", about: t("Машины, путевые листы, топливо") },
+    { id: "salary", name: t("Зарплата"), icon: "wallet", about: t("Сотрудники, ставки, табель") },
     { id: "reports", name: t("Отчёты"), icon: "chart", about: t("Сводки по всей фирме") }
   ];
   const PERM_NAME = Object.fromEntries(PERMS.map((x) => [x.id, x.name]));
   const TEMPLATES = [
-    { name: t("Бухгалтерия"), perms: ["bank", "cash", "reports", "requests", "payments"] },
+    { name: t("Бухгалтерия"), perms: ["bank", "cash", "reports", "requests", "payments", "salary"] },
     { name: t("Менеджер продаж"), perms: ["sales", "shops", "requests"] },
     { name: t("Магазин / точка"), perms: ["shops", "requests"] },
     { name: t("Кладовщик"), perms: ["stock", "requests"] },
@@ -1458,6 +1460,8 @@
     if (id === "reports") return Reports.render(main);
     if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
+    if (id === "staff") return Pay.renderStaff(main);
+    if (id === "payroll") return Pay.render(main);
     renderSoon(main, allSections.find((s) => s.id === id));
   }
 
@@ -2687,7 +2691,7 @@
     let list = [], users = [], open = null, more = false, busy = false;
     const flt = { user: "", section: "", action: "", from: isoToday(), to: isoToday(), q: "" };
     let rid = 0;
-    const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы"), site: t("Сайт"), system: t("Фоновые задачи") };
+    const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы"), site: t("Сайт"), system: t("Фоновые задачи"), salary: t("Зарплата") };
     const ACTS = { seq_start: t("Восстановление последовательности начато"), seq_done: t("Последовательность проводок восстановлена"), insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"), backup: t("Ночная копия базы"), release: t("Обновление сайта"), job_off: t("Задача выключена после 3 сбоев"),
       logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"),
       reset_request: t("Просит сменить пароль"), reset_approved: t("Разрешил(а) сменить пароль"), reset_rejected: t("Отклонил(а) смену пароля"),
@@ -5559,6 +5563,196 @@
       };
     }
     return { render };
+  })();
+
+  /* ================= ЗАРПЛАТА ================= */
+  // «Справочники → Сотрудники» (ставка за час по месяцам) и «Зарплата» → табель: часы днём и ночью по дням (Оля, Dec 13).
+  const Pay = (() => {
+    const ERR = { not_allowed: t("Нет прав на это действие."), bad_name: t("Укажите ФИО сотрудника."), bad_hours: t("В сутках не больше 24 часов."),
+      bad_rate: t("Ставка не может быть меньше нуля."), not_found: t("Запись не найдена. Обновите страницу.") };
+    const errText = (e) => { const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
+    const can = () => isBoss() || state.sections.includes("salary");
+    const num = (v) => { const x = String(v || "").replace(/\s/g, "").replace(",", "."); return x === "" ? null : Number(x); };
+    const ym = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+    let staff = [], companies = [], q = "", showFired = false;
+    let month = ym(new Date()), sheet = null, tq = "";
+    const rateTxt = (r) => r == null ? "" : money(r);
+    const hrs = (x) => { const n = Number(x) || 0; return n ? String(Math.round(n * 100) / 100).replace(".", L.decimal) : ""; };
+    const coName = (id) => (companies.find((c) => c.id === id) || {}).name || "";
+    const monthName = (m) => { const [y, mo] = m.split("-").map(Number); const s = new Date(y, mo - 1, 1).toLocaleDateString(L.locale, { month: "long", year: "numeric" }); return s.charAt(0).toUpperCase() + s.slice(1); };
+    const shiftMonth = (m, k) => { const [y, mo] = m.split("-").map(Number); return ym(new Date(y, mo - 1 + k, 1)); };
+    async function loadStaff() { const r = await Api.rpc("staff_list"); staff = (r && r.staff) || []; companies = (r && r.companies) || []; }
+
+    /* ---------- Сотрудники: список строкой, карточка по нажатию ---------- */
+    async function renderStaff(main) {
+      main.innerHTML = `<div class="page-head fade-in"><div><h1 class="page-title">${t("Сотрудники")}</h1><div class="page-sub" id="stSub"></div></div>
+          <div class="cash-acts">${can() ? `<button class="btn jb" id="stNew">${I.plus}${t("Сотрудник")}</button>` : ""}</div></div>
+        <div class="st-tools fade-in"><label class="search">${I.search}<input class="input" id="stQ" type="search" autocomplete="off" placeholder="${esc(t("ФИО или должность"))}" value="${esc(q)}"></label>
+          <label class="check-row st-fired"><input type="checkbox" id="stFired"${showFired ? " checked" : ""}> ${t("Уволенные")}</label></div>
+        <div id="stList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
+      try { await loadStaff(); } catch (e) { $("#stList").innerHTML = `<div class="card empty"><p>${esc(errText(e))}</p></div>`; return; }
+      if (state.route !== "staff") return;
+      const nb = $("#stNew"); if (nb) nb.onclick = () => openCard(null);
+      $("#stQ").oninput = (e) => { q = e.target.value; drawStaff(); };
+      $("#stFired").onchange = (e) => { showFired = e.target.checked; drawStaff(); };
+      drawStaff();
+    }
+    const isFired = (s) => s.fired_on && s.fired_on < isoToday();
+    function drawStaff() {
+      const box = $("#stList"); if (!box || state.route !== "staff") return;
+      const w = refNorm(q).split(" ").filter(Boolean);
+      const list = staff.filter((s) => (showFired || !isFired(s)) && (!w.length || w.every((x) => refNorm([s.full_name, s.position, coName(s.company_id)].join(" ")).includes(x))));
+      const sub = $("#stSub"); if (sub) sub.textContent = t("Работают: {n}", { n: staff.filter((s) => !isFired(s)).length }) + (staff.some(isFired) ? " · " + t("уволены: {n}", { n: staff.filter(isFired).length }) : "");
+      if (!list.length) { box.innerHTML = `<div class="card empty"><p>${esc(staff.length ? t("Ничего не нашлось") : t("Сотрудников пока нет."))}</p></div>`; return; }
+      box.innerHTML = `<div class="card dl fade-in">${list.map((s) => `<button type="button" class="dl-row${isFired(s) ? " off" : ""}" data-st="${esc(String(s.id))}">
+          <span class="dl-name"><b>${esc(s.full_name)}</b><i>${esc([s.position, coName(s.company_id)].filter(Boolean).join(" · ") || t("Должность не указана"))}</i></span>
+          <span class="dl-tags">${isFired(s) ? `<span class="flag idle">${esc(t("уволен {d}", { d: fmtD(s.fired_on) }))}</span>` : ""}${s.rate == null ? `<span class="flag wait">${esc(t("нет ставки"))}</span>` : ""}</span>
+          <span class="dl-bal num">${s.rate == null ? "" : rateTxt(s.rate) + `<span class="cur">${esc(t("₴/ч"))}</span>`}</span></button>`).join("")}</div>`;
+      box.onclick = (e) => { const b = e.target.closest("[data-st]"); if (b) openCard(Number(b.dataset.st)); };
+    }
+    const fmtD = (d) => d ? d.split("-").reverse().join(".") : "";
+    const rateRow = (r) => `<div class="st-rate" data-rate><input class="input input-sm" type="month" data-rf value="${esc(r ? r.from.slice(0, 7) : month)}" aria-label="${esc(t("С месяца"))}">
+        <input class="input input-sm num" data-rv inputmode="decimal" value="${r ? esc(String(Number(r.rate).toFixed(2)).replace(".", L.decimal)) : ""}" placeholder="0${esc(L.decimal)}00" aria-label="${esc(t("Ставка за час"))}"><span class="muted">${esc(t("₴/ч"))}</span>
+        <button type="button" class="icon-btn" data-rx aria-label="${esc(t("Убрать"))}">×</button></div>`;
+    let cardPush = false;
+    async function openCard(id) {
+      if (!staff.length && id) { try { await loadStaff(); } catch (ex) { toast(errText(ex)); return; } }
+      const s = id ? staff.find((x) => x.id === id) : null; if (id && !s) { toast(t("Карточка недоступна")); return; }
+      const ok = can();
+      const coOpts = `<option value="">${t("Без организации")}</option>` + companies.map((c) => `<option value="${esc(c.id)}"${s && s.company_id === c.id ? " selected" : ""}>${esc(c.name)}</option>`).join("");
+      const html = `<h2 class="d-title">${s ? esc(s.full_name) : t("Новый сотрудник")}</h2>
+        <form class="card desk" id="stForm"><fieldset class="st-fs"${ok ? "" : " disabled"}>
+          <div class="field"><label>${t("ФИО")}</label><input class="input" name="fio" maxlength="120" value="${s ? esc(s.full_name) : ""}" placeholder="${esc(t("Прізвище Ім'я По батькові"))}"></div>
+          <div class="field two"><div><label>${t("Должность")}</label><input class="input" name="pos" maxlength="80" value="${s ? esc(s.position || "") : ""}"></div>
+            <div><label>${t("Организация")}</label><select class="select input" name="company" data-ref="co">${coOpts}</select></div></div>
+          <div class="field two"><div><label>${t("Принят")}</label><input class="input" type="date" name="hired" value="${s ? esc(s.hired_on || "") : ""}"></div>
+            <div><label>${t("Уволен")}</label><input class="input" type="date" name="fired" value="${s ? esc(s.fired_on || "") : ""}"></div></div>
+          <div class="field"><label>${t("Ставка за час")}</label><div id="stRates">${((s && s.rates) || []).map(rateRow).join("") || rateRow(null)}</div>
+            ${ok ? `<button type="button" class="btn btn-sm" id="stRateAdd">${I.plus}${t("Новая ставка")}</button>` : ""}<div class="field-note">${t("Новая ставка действует с выбранного месяца. Прошлые месяцы считаются по старой.")}</div></div>
+          <div class="field"><label>${t("Примечание")}</label><input class="input" name="note" maxlength="200" value="${s ? esc(s.note || "") : ""}"></div>
+          ${ok ? `<button class="btn btn-primary" type="submit">${s ? t("Сохранить") : t("Добавить сотрудника")}</button>` : ""}
+        </fieldset></form>`;
+      cardPush = $("#drawer").classList.contains("show");
+      if (cardPush) pushDrawer(html); else openDrawer(html);
+      const f = $("#stForm"), el = (n) => f.elements.namedItem(n);
+      const rates = $("#stRates");
+      rates.onclick = (e) => { const x = e.target.closest("[data-rx]"); if (x) x.closest("[data-rate]").remove(); };
+      const ra = $("#stRateAdd"); if (ra) ra.onclick = () => { rates.insertAdjacentHTML("beforeend", rateRow(null)); const r = rates.lastElementChild; $("[data-rv]", r).focus(); };
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        if (el("fio").value.trim().length < 2) { toast(ERR.bad_name); el("fio").focus(); return; }
+        const rs = [];
+        for (const r of $$("[data-rate]", rates)) {
+          const m = $("[data-rf]", r).value, v = $("[data-rv]", r).value.trim();
+          if (!m && !v) continue;
+          const n = num(v);
+          if (!/^\d{4}-\d{2}$/.test(m) || !Number.isFinite(n) || n < 0) { toast(t("Ставка: укажите месяц и сумму за час")); $("[data-rv]", r).focus(); return; }
+          if (rs.some((x) => x.from === m + "-01")) { toast(t("Две ставки с одного месяца")); return; }
+          rs.push({ from: m + "-01", rate: Math.round(n * 100) / 100 });
+        }
+        const b = $("button[type=submit]", f); b.disabled = true;
+        try {
+          await Api.rpc("staff_save", { p: { id: s ? s.id : null, full_name: el("fio").value, position: el("pos").value, company_id: el("company").value || null,
+            hired_on: el("hired").value || null, fired_on: el("fired").value || null, note: el("note").value, rates: rs } });
+          toast(t("Сотрудник сохранён"));
+          try { await loadStaff(); } catch (_) { /* keep the old list */ }
+          if (cardPush) { cardPush = false; closeTop(); } else closeDrawer();
+          if (state.route === "staff") drawStaff();
+          if (state.route === "payroll") loadSheet();
+        } catch (ex) { b.disabled = false; toast(errText(ex)); }
+      };
+      if (!s) setTimeout(() => el("fio").focus(), 350);
+    }
+
+    /* ---------- Зарплата → табель за месяц ---------- */
+    async function render(main) {
+      main.innerHTML = `<div class="page-head fade-in"><div><h1 class="page-title">${t("Табель")}</h1><div class="page-sub" id="tsSub"></div></div>
+          <div class="cash-acts"><div class="ts-mon"><button type="button" class="btn jb" id="tsPrev" aria-label="${esc(t("Прошлый месяц"))}">‹</button><b id="tsMon"></b><button type="button" class="btn jb" id="tsNext" aria-label="${esc(t("Следующий месяц"))}">›</button></div>
+          ${can() ? `<a class="btn jb" href="#/staff">${I.users}${t("Сотрудники")}</a>` : ""}</div></div>
+        <div class="st-tools fade-in"><label class="search">${I.search}<input class="input" id="tsQ" type="search" autocomplete="off" placeholder="${esc(t("ФИО или должность"))}" value="${esc(tq)}"></label>
+          <span class="ts-legend muted">${esc(t("В клетке: часы днём, под ними ночные."))}</span></div>
+        <div id="tsBox"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
+      $("#tsPrev").onclick = () => { month = shiftMonth(month, -1); loadSheet(); };
+      $("#tsNext").onclick = () => { month = shiftMonth(month, 1); loadSheet(); };
+      $("#tsQ").oninput = (e) => { tq = e.target.value; drawSheet(); };
+      loadSheet();
+    }
+    let sid = 0;
+    async function loadSheet() {
+      const my = ++sid;
+      const mon = $("#tsMon"); if (mon) mon.textContent = monthName(month);
+      try {
+        const r = await Api.rpc("timesheet_month", { p_month: month + "-01" });
+        if (my !== sid) return;
+        sheet = r;
+      } catch (e) { const b = $("#tsBox"); if (b) b.innerHTML = `<div class="card empty"><p>${esc(errText(e))}</p></div>`; return; }
+      drawSheet();
+    }
+    function dayInfo(d) {
+      const [y, mo] = month.split("-").map(Number); const dt = new Date(y, mo - 1, d); const wd = dt.getDay();
+      return { wd: dt.toLocaleDateString(L.locale, { weekday: "short" }).slice(0, 2), off: wd === 0 || wd === 6, today: isoToday() === month + "-" + String(d).padStart(2, "0") };
+    }
+    function drawSheet() {
+      const box = $("#tsBox"); if (!box || state.route !== "payroll" || !sheet) return;
+      const days = sheet.days, D = Array.from({ length: days }, (_, i) => i + 1), di = D.map(dayInfo);
+      const w = refNorm(tq).split(" ").filter(Boolean);
+      const list = (sheet.staff || []).filter((s) => !w.length || w.every((x) => refNorm([s.full_name, s.position].join(" ")).includes(x)));
+      const tot = list.reduce((a, s) => [a[0] + Number(s.hours || 0), a[1] + Number(s.night || 0)], [0, 0]);
+      const sub = $("#tsSub"); if (sub) sub.textContent = t("Сотрудников: {n}", { n: (sheet.staff || []).length }) + " · " + t("часов: {h}, из них ночных: {n}", { h: hrs(tot[0] + tot[1]) || "0", n: hrs(tot[1]) || "0" });
+      if (!list.length) { box.innerHTML = `<div class="card empty"><p>${esc((sheet.staff || []).length ? t("Ничего не нашлось") : t("В этом месяце нет сотрудников. Добавьте их в «Справочники → Сотрудники»."))}</p></div>`; return; }
+      const cell = (s, d) => { const c = (s.cells || {})[d]; const h = c ? Number(c[0]) : 0, n = c ? Number(c[1]) : 0;
+        return `<td class="ts-c${di[d - 1].off ? " off" : ""}${di[d - 1].today ? " now" : ""}" data-e="${s.id}" data-d="${d}">${h || n ? `<b>${hrs(h)}</b>${n ? `<i>${hrs(n)}</i>` : ""}` : ""}</td>`; };
+      box.innerHTML = `<div class="card ts-wrap fade-in"><table class="ts${can() ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th>${D.map((d) => `<th class="${di[d - 1].off ? "off" : ""}${di[d - 1].today ? " now" : ""}"><b>${d}</b><i>${esc(di[d - 1].wd)}</i></th>`).join("")}<th class="ts-t">${t("Днём")}</th><th class="ts-t">${t("Ночью")}</th><th class="ts-t">${t("₴/ч")}</th></tr></thead>
+        <tbody>${list.map((s) => `<tr data-row="${s.id}"><th class="ts-n"><a data-card="${s.id}" title="${esc(s.position || "")}">${esc(s.full_name)}</a></th>${D.map((d) => cell(s, d)).join("")}<td class="ts-t num" data-th>${hrs(s.hours)}</td><td class="ts-t num" data-tn>${hrs(s.night)}</td><td class="ts-t num${s.rate == null ? " warn" : ""}">${s.rate == null ? "—" : rateTxt(s.rate)}</td></tr>`).join("")}</tbody>
+        <tfoot><tr><th class="ts-n">${t("Итого")}</th>${D.map((d) => { const x = list.reduce((a, s) => { const c = (s.cells || {})[d]; return c ? a + Number(c[0]) + Number(c[1]) : a; }, 0); return `<td class="${di[d - 1].off ? "off" : ""}">${hrs(x)}</td>`; }).join("")}<td class="ts-t num">${hrs(tot[0])}</td><td class="ts-t num">${hrs(tot[1])}</td><td></td></tr></tfoot></table></div>`;
+      box.onclick = (e) => {
+        const a = e.target.closest("[data-card]"); if (a) { openCard(Number(a.dataset.card)); return; }
+        const c = e.target.closest("td[data-e]"); if (c && can()) editCell(c);
+      };
+    }
+    // a small box over the cell: day and night hours; Enter saves and goes to the next day
+    function closePop() { const p = $("#tsPop"); if (p) p.remove(); $$(".ts-c.sel").forEach((x) => x.classList.remove("sel")); }
+    function editCell(td) {
+      closePop();
+      const e = Number(td.dataset.e), d = Number(td.dataset.d);
+      const s = (sheet.staff || []).find((x) => x.id === e); if (!s) return;
+      const c = (s.cells || {})[d] || [0, 0];
+      td.classList.add("sel");
+      const pop = document.createElement("div");
+      pop.id = "tsPop"; pop.className = "ts-pop card";
+      pop.innerHTML = `<div class="ts-pop-h"><b>${esc(s.full_name)}</b><span class="muted">${esc(new Date(month + "-" + String(d).padStart(2, "0") + "T12:00").toLocaleDateString(L.locale, { weekday: "short", day: "numeric", month: "long" }))}</span></div>
+        <div class="ts-pop-f"><label>${t("Днём")}<input class="input input-sm num" id="tpH" inputmode="decimal" value="${esc(hrs(c[0]))}"></label><label>${t("Ночью")}<input class="input input-sm num" id="tpN" inputmode="decimal" value="${esc(hrs(c[1]))}"></label></div>
+        <div class="ts-pop-q">${[[8, 0], [12, 0], [16, 8], [24, 0], [0, 0]].map(([h, n]) => `<button type="button" class="chip" data-q="${h},${n}">${h || n ? h + (n ? "+" + n : "") : esc(t("Пусто"))}</button>`).join("")}</div>
+        <div class="ts-pop-a"><button type="button" class="btn btn-sm" id="tpX">${t("Отмена")}</button><button type="button" class="btn btn-sm btn-primary" id="tpOk">${t("Записать")}</button></div>`;
+      document.body.appendChild(pop);
+      const r = td.getBoundingClientRect(), pw = pop.offsetWidth || 260, ph = pop.offsetHeight || 170;
+      let x = r.left + r.width / 2 - pw / 2, y = r.bottom + 6;
+      if (y + ph > innerHeight - 8) y = Math.max(8, r.top - ph - 6);
+      pop.style.left = Math.max(8, Math.min(x, innerWidth - pw - 8)) + "px"; pop.style.top = y + "px";
+      const H = $("#tpH"), N = $("#tpN");
+      const save = async (next) => {
+        const h = H.value.trim() ? num(H.value) : 0, n = N.value.trim() ? num(N.value) : 0;
+        if (!Number.isFinite(h) || !Number.isFinite(n) || h < 0 || n < 0 || h + n > 24) { toast(ERR.bad_hours); H.focus(); return; }
+        $("#tpOk").disabled = true;
+        try {
+          await Api.rpc("timesheet_set", { p: { cells: [{ e, d: month + "-" + String(d).padStart(2, "0"), h, n }] } });
+          s.cells = s.cells || {};
+          const old = s.cells[d] || [0, 0];
+          if (h || n) s.cells[d] = [h, n]; else delete s.cells[d];
+          s.hours = Number(s.hours || 0) - Number(old[0]) + h; s.night = Number(s.night || 0) - Number(old[1]) + n;
+          closePop(); drawSheet();
+          if (next && d < sheet.days) { const nx = $(`td[data-e="${e}"][data-d="${d + 1}"]`); if (nx) editCell(nx); }
+        } catch (ex) { const ok = $("#tpOk"); if (ok) ok.disabled = false; toast(errText(ex)); }
+      };
+      pop.onclick = (ev) => { const qb = ev.target.closest("[data-q]"); if (qb) { const [h, n] = qb.dataset.q.split(","); H.value = h === "0" ? "" : h; N.value = n === "0" ? "" : n; save(false); } };
+      $("#tpX").onclick = closePop; $("#tpOk").onclick = () => save(false);
+      pop.onkeydown = (ev) => { if (ev.key === "Escape") closePop(); if (ev.key === "Enter") { ev.preventDefault(); save(true); } };
+      if (window.matchMedia && matchMedia("(pointer: fine)").matches) { H.focus(); H.select(); }
+    }
+    document.addEventListener("click", (e) => { const p = $("#tsPop"); if (p && !p.contains(e.target) && !e.target.closest("td[data-e]")) closePop(); });
+    addEventListener("hashchange", closePop);
+
+    return { render, renderStaff, openCard };
   })();
 
   /* ================= COUNTERPARTIES ================= */
