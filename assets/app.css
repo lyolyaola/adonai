@@ -1916,3 +1916,28 @@ table.ts { border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-
   .st-rate { grid-template-columns: 1fr 90px auto 32px; }
   .ts-wrap { max-height: calc(100vh - 240px); }
 }
+
+/* Зарплата → ведомость (v73) */
+.flag.ok { background: var(--in-soft); color: var(--in); }
+.ts-lock { margin: 0 0 8px; padding: 7px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-size: 12.5px; font-weight: 600; }
+.ts-lock[hidden] { display: none; }
+.pr-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; font-size: 13px; }
+.pr-bar .pr-no { font-weight: 700; }
+.pr-bar .pr-who { font-size: 12.5px; }
+.pr-bar .pr-acts { margin-left: auto; display: flex; gap: 6px; }
+.pr td.pr-c { padding: 0 6px; text-align: right; white-space: nowrap; min-width: 64px; }
+.pr td.pr-c i { font-style: normal; color: var(--accent-text); font-weight: 600; }
+.pr td.pr-c.warn { color: var(--warn); font-weight: 600; }
+.pr td.pr-c.neg { color: var(--out); }
+.pr .sum { font-weight: 600; }
+.pr .big { font-weight: 700; background: var(--accent-soft); }
+.pr thead th { padding: 4px 6px; white-space: nowrap; }
+.pr thead th.ed { color: var(--accent-text); }
+.pr td.pr-c.ed { padding: 0; background: color-mix(in srgb, var(--accent-soft) 35%, transparent); }
+.pr .pr-in { width: 76px; height: 29px; border: 0; background: transparent; text-align: right; padding: 0 6px; font: inherit; color: inherit; }
+.pr .pr-in:focus { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--bg-elev); }
+.pr .pr-in:disabled { opacity: .5; }
+@media (max-width: 640px) {
+  .pr-bar .pr-acts { margin-left: 0; width: 100%; }
+  .pr-bar .pr-acts .btn { flex: 1; }
+}

@@ -1439,7 +1439,7 @@
     const seller = !isBoss() && state.sections.includes("shops") && !state.sections.includes("cash") && canSee(state.role, "handover");
     const first = (seller && allSections.find((s) => s.id === "handover")) || allSections.find((s) => canSee(state.role, s.id) && s.ready) || allSections.find((s) => canSee(state.role, s.id));
     if (!first) { renderNothing($("#main")); return; }
-    const sid = id === "cashbook" ? "cash" : id;
+    const sid = id === "cashbook" ? "cash" : id === "paysheet" ? "payroll" : id;
     if (!id || !allSections.some((s) => s.id === sid) || !canSee(state.role, sid)) { location.replace("#/" + first.id); return; }
     state.route = id;
     $$(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.nav === sid));
@@ -1462,6 +1462,7 @@
     if (id === "feedback") return Fb.render(main);
     if (id === "staff") return Pay.renderStaff(main);
     if (id === "payroll") return Pay.render(main);
+    if (id === "paysheet") return Pay.renderSheet(main);
     renderSoon(main, allSections.find((s) => s.id === id));
   }
 
@@ -1991,7 +1992,9 @@
     const acq = new Map(), itm = new Map(), asked = new Set();
     let bItems = null, bPoints = null;
     const BERR = { not_allowed: t("Нет прав на это действие."), bad_point: t("Выберите магазин из списка."), bad_terminal: t("Номер терминала: латинские буквы и цифры, от 4 знаков."),
-      not_acq: t("Это не платёж эквайринга."), bad_item: t("Выберите статью затрат."), not_found: t("Запись не найдена. Обновите страницу.") };
+      not_acq: t("Это не платёж эквайринга."), bad_item: t("Выберите статью затрат."), not_found: t("Запись не найдена. Обновите страницу."),
+      locked: t("Ведомость отправлена на утверждение, менять нельзя. Сначала верните её в черновик."), no_rate: t("У кого-то есть часы, но нет ставки. Укажите ставку в карточке сотрудника."),
+      bad_amount: t("Сумма не может быть меньше нуля."), bad_status: t("Статус ведомости уже изменился. Обновите страницу.") };
     const bErr = (e) => { const g = glErr(e); if (g) return g; const m = String((e && e.message) || ""); const k = Object.keys(BERR).find((x) => m.includes(x)); return k ? BERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
     async function bankItems() {
       if (bItems) return bItems;
@@ -5659,6 +5662,7 @@
           if (cardPush) { cardPush = false; closeTop(); } else closeDrawer();
           if (state.route === "staff") drawStaff();
           if (state.route === "payroll") loadSheet();
+          if (state.route === "paysheet") loadPay();
         } catch (ex) { b.disabled = false; toast(errText(ex)); }
       };
       if (!s) setTimeout(() => el("fio").focus(), 350);
@@ -5668,7 +5672,8 @@
     async function render(main) {
       main.innerHTML = `<div class="page-head fade-in"><div><h1 class="page-title">${t("Табель")}</h1><div class="page-sub" id="tsSub"></div></div>
           <div class="cash-acts"><div class="ts-mon"><button type="button" class="btn jb" id="tsPrev" aria-label="${esc(t("Прошлый месяц"))}">‹</button><b id="tsMon"></b><button type="button" class="btn jb" id="tsNext" aria-label="${esc(t("Следующий месяц"))}">›</button></div>
-          ${can() ? `<a class="btn jb" href="#/staff">${I.users}${t("Сотрудники")}</a>` : ""}</div></div>
+          ${can() ? `<a class="btn jb" href="#/staff">${I.users}${t("Сотрудники")}</a>` : ""}<a class="btn jb jb-wide" href="#/paysheet" aria-pressed="false" title="${esc(t("Ведомость за месяц: начислено, удержано, к выплате"))}">${I.clipboard}${t("Ведомость")}</a></div></div>
+        <div class="ts-lock" id="tsLock" hidden></div>
         <div class="st-tools fade-in"><label class="search">${I.search}<input class="input" id="tsQ" type="search" autocomplete="off" placeholder="${esc(t("ФИО или должность"))}" value="${esc(tq)}"></label>
           <span class="ts-legend muted">${esc(t("В клетке: часы днём, под ними ночные."))}</span></div>
         <div id="tsBox"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
@@ -5694,6 +5699,8 @@
     }
     function drawSheet() {
       const box = $("#tsBox"); if (!box || state.route !== "payroll" || !sheet) return;
+      const locked = sheet.status && sheet.status !== "draft", edit = can() && !locked;
+      const lk = $("#tsLock"); if (lk) { lk.hidden = !locked; lk.textContent = locked ? (sheet.status === "approved" ? t("Ведомость за месяц утверждена. Табель закрыт для изменений.") : t("Ведомость за месяц на утверждении. Табель закрыт для изменений.")) : ""; }
       const days = sheet.days, D = Array.from({ length: days }, (_, i) => i + 1), di = D.map(dayInfo);
       const w = refNorm(tq).split(" ").filter(Boolean);
       const list = (sheet.staff || []).filter((s) => !w.length || w.every((x) => refNorm([s.full_name, s.position].join(" ")).includes(x)));
@@ -5702,12 +5709,12 @@
       if (!list.length) { box.innerHTML = `<div class="card empty"><p>${esc((sheet.staff || []).length ? t("Ничего не нашлось") : t("В этом месяце нет сотрудников. Добавьте их в «Справочники → Сотрудники»."))}</p></div>`; return; }
       const cell = (s, d) => { const c = (s.cells || {})[d]; const h = c ? Number(c[0]) : 0, n = c ? Number(c[1]) : 0;
         return `<td class="ts-c${di[d - 1].off ? " off" : ""}${di[d - 1].today ? " now" : ""}" data-e="${s.id}" data-d="${d}">${h || n ? `<b>${hrs(h)}</b>${n ? `<i>${hrs(n)}</i>` : ""}` : ""}</td>`; };
-      box.innerHTML = `<div class="card ts-wrap fade-in"><table class="ts${can() ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th>${D.map((d) => `<th class="${di[d - 1].off ? "off" : ""}${di[d - 1].today ? " now" : ""}"><b>${d}</b><i>${esc(di[d - 1].wd)}</i></th>`).join("")}<th class="ts-t">${t("Днём")}</th><th class="ts-t">${t("Ночью")}</th><th class="ts-t">${t("₴/ч")}</th></tr></thead>
+      box.innerHTML = `<div class="card ts-wrap fade-in"><table class="ts${edit ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th>${D.map((d) => `<th class="${di[d - 1].off ? "off" : ""}${di[d - 1].today ? " now" : ""}"><b>${d}</b><i>${esc(di[d - 1].wd)}</i></th>`).join("")}<th class="ts-t">${t("Днём")}</th><th class="ts-t">${t("Ночью")}</th><th class="ts-t">${t("₴/ч")}</th></tr></thead>
         <tbody>${list.map((s) => `<tr data-row="${s.id}"><th class="ts-n"><a data-card="${s.id}" title="${esc(s.position || "")}">${esc(s.full_name)}</a></th>${D.map((d) => cell(s, d)).join("")}<td class="ts-t num" data-th>${hrs(s.hours)}</td><td class="ts-t num" data-tn>${hrs(s.night)}</td><td class="ts-t num${s.rate == null ? " warn" : ""}">${s.rate == null ? "—" : rateTxt(s.rate)}</td></tr>`).join("")}</tbody>
         <tfoot><tr><th class="ts-n">${t("Итого")}</th>${D.map((d) => { const x = list.reduce((a, s) => { const c = (s.cells || {})[d]; return c ? a + Number(c[0]) + Number(c[1]) : a; }, 0); return `<td class="${di[d - 1].off ? "off" : ""}">${hrs(x)}</td>`; }).join("")}<td class="ts-t num">${hrs(tot[0])}</td><td class="ts-t num">${hrs(tot[1])}</td><td></td></tr></tfoot></table></div>`;
       box.onclick = (e) => {
         const a = e.target.closest("[data-card]"); if (a) { openCard(Number(a.dataset.card)); return; }
-        const c = e.target.closest("td[data-e]"); if (c && can()) editCell(c);
+        const c = e.target.closest("td[data-e]"); if (c && edit) editCell(c);
       };
     }
     // a small box over the cell: day and night hours; Enter saves and goes to the next day
@@ -5749,10 +5756,108 @@
       pop.onkeydown = (ev) => { if (ev.key === "Escape") closePop(); if (ev.key === "Enter") { ev.preventDefault(); save(true); } };
       if (window.matchMedia && matchMedia("(pointer: fine)").matches) { H.focus(); H.select(); }
     }
+    /* ---------- Зарплата → ведомость за месяц: начислено, удержано, к выплате; согласование ---------- */
+    // Колонки как в файле Оли. Ручные суммы (премия, отпускные, на карту, аванс, штраф, по заявке) правятся в черновике.
+    const PCOLS = [
+      ["base", "Осн.", "Основная и дополнительная: дневные часы × ставка"], ["night_pay", "Ночные", "Ночные часы × ставка × 1,2"],
+      ["bonus", "Премия", "", 1], ["tax", "Налог", "ПДФО + ВС + ЕСВ с суммы на карту"], ["accrued", "Начислено", "", 0, "sum"],
+      ["vacation", "Отпускные", "", 1], ["card", "На карту", "", 1], ["adv", "Аванс нал.", "II аванс наличными", 1], ["fine", "Штраф", "", 1],
+      ["withheld", "Удержано", "На карту + аванс + налог + штраф", 0, "sum"], ["paid_req", "По заявке", "Выплачено по заявке", 1], ["rest", "К выплате", "", 0, "big"]];
+    const FIELDS = PCOLS.filter((c) => c[3]).map((c) => c[0]);
+    let pay = null, pq = "";
+    const m0 = (v) => { const n = Number(v) || 0; return n ? money(n) : ""; };
+    const whenTxt = (iso) => iso ? new Date(iso).toLocaleString(L.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+    async function renderSheet(main) {
+      main.innerHTML = `<div class="page-head fade-in"><div><h1 class="page-title">${t("Ведомость")}</h1><div class="page-sub" id="prSub"></div></div>
+          <div class="cash-acts"><div class="ts-mon"><button type="button" class="btn jb" id="prPrev" aria-label="${esc(t("Прошлый месяц"))}">‹</button><b id="prMon"></b><button type="button" class="btn jb" id="prNext" aria-label="${esc(t("Следующий месяц"))}">›</button></div>
+          <a class="btn jb jb-wide btn-lit" href="#/payroll" aria-pressed="true" title="${esc(t("Вернуться к табелю"))}">${I.clipboard}${t("Ведомость")}</a></div></div>
+        <div class="pr-bar fade-in" id="prBar"></div>
+        <div class="st-tools fade-in"><label class="search">${I.search}<input class="input" id="prQ" type="search" autocomplete="off" placeholder="${esc(t("ФИО или должность"))}" value="${esc(pq)}"></label></div>
+        <div id="prBox"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
+      $("#prPrev").onclick = () => { month = shiftMonth(month, -1); loadPay(); };
+      $("#prNext").onclick = () => { month = shiftMonth(month, 1); loadPay(); };
+      $("#prQ").oninput = (e) => { pq = e.target.value; drawPay(); };
+      loadPay();
+    }
+    let pid = 0;
+    async function loadPay(focus) {
+      const my = ++pid;
+      const mon = $("#prMon"); if (mon) mon.textContent = monthName(month);
+      try {
+        const r = await Api.rpc("payroll_get", { p_month: month + "-01" });
+        if (my !== pid) return;
+        pay = r;
+      } catch (e) { const b = $("#prBox"); if (b) b.innerHTML = `<div class="card empty"><p>${esc(errText(e))}</p></div>`; return; }
+      drawPay(focus);
+    }
+    function drawBar() {
+      const bar = $("#prBar"); if (!bar || !pay) return;
+      const sh = pay.sheet || { status: "draft" }, st = sh.status, own = !!pay.is_owner;
+      const label = st === "approved" ? [`flag ok`, t("Утверждена")] : st === "pending" ? ["flag wait", t("На утверждении")] : ["flag idle", t("Черновик")];
+      const who = st === "approved" ? t("утвердил(а) {n} {d}", { n: sh.approved_by || "", d: whenTxt(sh.approved_at) }) : st === "pending" ? t("отправил(а) {n} {d}", { n: sh.sent_by || "", d: whenTxt(sh.sent_at) }) : t("Суммы можно править. Табель открыт.");
+      const btn = (to, txt, cls) => `<button type="button" class="btn btn-sm${cls ? " " + cls : ""}" data-to="${to}">${esc(txt)}</button>`;
+      const acts = !can() ? "" : st === "draft" ? btn("pending", t("На утверждение"), "btn-primary")
+        : st === "pending" ? (own ? btn("approved", t("Утвердить"), "btn-primary") : "") + btn("draft", t("Вернуть в черновик"))
+        : own ? btn("draft", t("Вернуть в черновик")) : "";
+      bar.innerHTML = `<span class="pr-no num">${esc(sh.number || t("Ведомость не создана"))}</span><span class="${label[0]}">${esc(label[1])}</span><span class="muted pr-who">${esc(who.trim())}</span><span class="pr-acts">${acts}</span>`;
+      bar.onclick = async (e) => {
+        const b = e.target.closest("[data-to]"); if (!b) return;
+        b.disabled = true;
+        try {
+          await Api.rpc("payroll_status", { p: { month: month + "-01", to: b.dataset.to } });
+          toast(b.dataset.to === "approved" ? t("Ведомость утверждена") : b.dataset.to === "pending" ? t("Ведомость отправлена на утверждение") : t("Ведомость снова черновик"));
+          loadPay();
+        } catch (ex) { b.disabled = false; toast(errText(ex)); }
+      };
+    }
+    function drawPay(focus) {
+      const box = $("#prBox"); if (!box || state.route !== "paysheet" || !pay) return;
+      drawBar();
+      const st = (pay.sheet || {}).status || "draft", edit = can() && st === "draft";
+      const all = pay.lines || [], w = refNorm(pq).split(" ").filter(Boolean);
+      const list = all.filter((s) => !w.length || w.every((x) => refNorm([s.full_name, s.position].join(" ")).includes(x)));
+      const T = pay.totals || {};
+      const sub = $("#prSub"); if (sub) sub.textContent = t("Сотрудников: {n}", { n: all.length }) + " · " + t("начислено {a}, к выплате {r}", { a: money(Number(T.accrued) || 0), r: money(Number(T.rest) || 0) });
+      if (!list.length) { box.innerHTML = `<div class="card empty"><p>${esc(all.length ? t("Ничего не нашлось") : t("В этом месяце нет сотрудников. Добавьте их в «Справочники → Сотрудники»."))}</p></div>`; return; }
+      const taxTip = (s) => t("ПДФО {a} · ВС {b} · ЕСВ {c}", { a: money(Number(s.pdfo) || 0), b: money(Number(s.vs) || 0), c: money(Number(s.esv) || 0) });
+      const cell = (s, c) => {
+        const k = c[0], v = s[k];
+        if (c[3] && edit) return `<td class="pr-c ed"><input class="pr-in num" data-e="${s.e}" data-f="${k}" inputmode="decimal" value="${esc(Number(v) ? String(Number(v)).replace(".", L.decimal) : "")}" aria-label="${esc(t(c[1]) + ": " + s.full_name)}"></td>`;
+        return `<td class="pr-c num${c[4] ? " " + c[4] : ""}${k === "rest" && Number(v) < 0 ? " neg" : ""}"${k === "tax" && Number(v) ? ` title="${esc(taxTip(s))}"` : ""}>${m0(v)}</td>`;
+      };
+      box.innerHTML = `<div class="card ts-wrap fade-in"><table class="ts pr${edit ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th><th title="${esc(t("Часы днём / ночью"))}">${t("Часы")}</th><th>${t("₴/ч")}</th>${PCOLS.map((c) => `<th${c[2] ? ` title="${esc(t(c[2]))}"` : ""} class="${c[3] ? "ed" : ""}${c[4] ? " " + c[4] : ""}">${esc(t(c[1]))}</th>`).join("")}</tr></thead>
+        <tbody>${list.map((s) => `<tr><th class="ts-n"><a data-card="${s.e}" title="${esc(s.position || "")}">${esc(s.full_name)}</a></th>
+          <td class="pr-c num">${hrs(s.hours) || (Number(s.night) ? "0" : "")}${Number(s.night) ? `<i> / ${hrs(s.night)}</i>` : ""}</td><td class="pr-c num${s.rate == null && (Number(s.hours) || Number(s.night)) ? " warn" : ""}">${s.rate == null ? (Number(s.hours) || Number(s.night) ? "—" : "") : rateTxt(s.rate)}</td>${PCOLS.map((c) => cell(s, c)).join("")}</tr>`).join("")}</tbody>
+        <tfoot><tr><th class="ts-n">${t("Итого")}</th><td class="pr-c num">${hrs(T.hours)}${Number(T.night) ? `<i> / ${hrs(T.night)}</i>` : ""}</td><td></td>${PCOLS.map((c) => `<td class="pr-c num${c[4] ? " " + c[4] : ""}">${m0(T[c[0]])}</td>`).join("")}</tr></tfoot></table></div>`;
+      box.onclick = (e) => { const a = e.target.closest("[data-card]"); if (a) openCard(Number(a.dataset.card)); };
+      if (!edit) return;
+      const ins = $$(".pr-in", box);
+      const save = async (inp, go) => {
+        const e = Number(inp.dataset.e), f = inp.dataset.f, s = all.find((x) => x.e === e);
+        const v = inp.value.trim() ? num(inp.value) : 0;
+        if (!Number.isFinite(v) || v < 0) { toast(ERR.bad_amount); inp.focus(); inp.select(); return; }
+        const r = Math.round(v * 100) / 100;
+        if (s && Number(s[f] || 0) === r) { if (go) go(); return; }
+        inp.disabled = true;
+        try {
+          await Api.rpc("payroll_set", { p: { month: month + "-01", e, f, v: r } });
+          await loadPay(go ? go.key : null);
+        } catch (ex) { inp.disabled = false; toast(errText(ex)); inp.focus(); }
+      };
+      ins.forEach((inp, i) => {
+        inp.onfocus = () => inp.select();
+        inp.onkeydown = (ev) => {
+          if (ev.key === "Enter") { ev.preventDefault(); const nx = ins[i + FIELDS.length] || ins[i + 1]; const go = () => nx && nx.focus(); go.key = nx ? nx.dataset.e + ":" + nx.dataset.f : null; inp.dataset.done = "1"; save(inp, go); }
+          if (ev.key === "Escape") { const s = all.find((x) => x.e === Number(inp.dataset.e)); inp.value = s && Number(s[inp.dataset.f]) ? String(Number(s[inp.dataset.f])).replace(".", L.decimal) : ""; inp.blur(); }
+        };
+        inp.onchange = () => { if (inp.dataset.done) { delete inp.dataset.done; return; } save(inp, null); };
+      });
+      if (focus) { const [e, f] = focus.split(":"); const x = $(`.pr-in[data-e="${e}"][data-f="${f}"]`, box); if (x) x.focus(); }
+    }
     document.addEventListener("click", (e) => { const p = $("#tsPop"); if (p && !p.contains(e.target) && !e.target.closest("td[data-e]")) closePop(); });
     addEventListener("hashchange", closePop);
 
-    return { render, renderStaff, openCard };
+    return { render, renderSheet, renderStaff, openCard };
   })();
 
   /* ================= COUNTERPARTIES ================= */
