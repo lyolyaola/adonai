@@ -97,6 +97,7 @@
       const d = await res.json().catch(() => ({}));
       const err = new Error(d.message || "request_failed_" + res.status);
       err.details = d.details || ""; err.code = d.code || res.status;
+      if (err.message === "read_only") setTimeout(() => window.dispatchEvent(new Event("adonai-readonly")), 60);
       throw err;
     }
     const text = await res.text();

@@ -91,6 +91,8 @@
       return new File([blob], name, { type: "image/jpeg", lastModified: Date.now() });
     } catch (_) { return file; }
   }
+  // A director only looks: the database refuses a change with read_only, and this line replaces the generic error.
+  window.addEventListener("adonai-readonly", () => toast(t("Директор только смотрит")));
   function toast(text) {
     let t = $(".toast");
     if (!t) { t = document.createElement("div"); t.className = "toast"; document.body.appendChild(t); }
@@ -213,7 +215,8 @@
   // ERP-style structure: documents and movements grouped by area, reference books, reports.
   const NAV = [
     { title: "", items: [
-      { id: "home", name: t("Главная"), icon: "home", ready: true, perm: "any" }
+      { id: "home", name: t("Главная"), icon: "home", ready: true, perm: "any" },
+      { id: "tasks", name: t("Задания"), icon: "check", ready: true, perm: "any" }
     ]},
     { title: t("Финансы"), items: [
       { id: "bank", name: t("Банк"), icon: "bank", ready: true, perm: ["bank"] },
@@ -279,7 +282,7 @@
   const permList = (arr) => (arr || []).filter((x) => PERM_NAME[x]).map((x) => PERM_NAME[x]);
   const isBoss = () => state.role === "owner" || !!state.admin;
   const seesJournal = () => isBoss() || !!state.journal;
-  const accessLabel = () => state.role === "owner" ? t("Владелец") : state.admin ? t("Администратор") : (permList(state.sections).join(", ") || t("Разделы не открыты"));
+  const accessLabel = () => state.role === "owner" ? t("Владелец") : state.admin ? t("Администратор") : state.director ? t("Директор") : (permList(state.sections).join(", ") || t("Разделы не открыты"));
 
   const SOON = {
     cash: { lead: t("Наличные по всем точкам в одном месте, вместе с безналом из банка."), list: [[t("Приход и расход"), t("по каждой точке и кассиру")], [t("Инкассация"), t("сдача выручки и её путь до банка")], [t("Сверка с терминалами"), t("наличные плюс оплаты картой за день")]] },
@@ -300,7 +303,8 @@
     const sec = allSections.find((x) => x.id === id);
     if (sec && sec.perm === "any") return !!role;
     if (role === "owner" || state.admin) return true;
-    return !!(role && sec && sec.perm && sec.perm.some((x) => state.sections.includes(x)));
+    // A director sees every section (state.view) but may change nothing (state.sections is empty).
+    return !!(role && sec && sec.perm && sec.perm.some((x) => (state.view || state.sections).includes(x)));
   };
 
   /* ---------------- app state ---------------- */
@@ -384,7 +388,9 @@
       state.journal = !!(acc && acc.journal);
       state.charts = acc && Array.isArray(acc.charts) ? acc.charts : [];
       state.chartsDefault = !!(acc && acc.charts_default);
-      state.sections = acc && Array.isArray(acc.sections) ? acc.sections : [];
+      state.director = !!(acc && acc.director);
+      state.view = acc && Array.isArray(acc.sections) ? acc.sections : [];
+      state.sections = state.director ? [] : state.view;
       state.title = acc && typeof acc.title === "string" ? acc.title : "";
     } catch (e) {
       await Api.signOut(); renderLogin(); hideSplash(); return;
@@ -403,7 +409,7 @@
   // A phone or tablet: there the browser may keep the password and fill it after Face ID or a fingerprint.
   const MOBILE = /iPhone|iPad|iPod|Android|Mobile|Tablet/i.test(navigator.userAgent || "") || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
     || !!(window.matchMedia && matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches);
-  const pwField = (id, ac) => `<input class="input" id="${id}" type="password" autocomplete="${ac}" placeholder="${esc(t("Буквы, цифры и знак, от 6 символов"))}" required>`;
+  const pwField = (id, ac) => `<input class="input" id="${id}" type="password" autocomplete="${ac}" placeholder="${esc(t("Буквы и цифры, от 6 символов"))}" required>`;
   const flipEye = (i) => { i.type = i.type === "password" ? "text" : "password"; };
   const wireEyes = (scope) => $$("[data-eye]", scope).forEach((b) => b.onclick = () => flipEye($("#" + b.dataset.eye)));
   // A real form, so the browser can offer to keep the password.
@@ -413,7 +419,7 @@
     btn.onclick = go;
     box.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input")) { e.preventDefault(); go(); } });
   };
-  const pwState = (a, b) => ({ len: a.length >= 6, mix: /\p{L}/u.test(a) && /\d/.test(a) && /[^\p{L}\d\s]/u.test(a), same: a.length > 0 && a === b });
+  const pwState = (a, b) => ({ len: a.length >= 6, mix: /\p{L}/u.test(a) && /\d/.test(a), same: a.length > 0 && a === b });
 
   // Section checkboxes with ready-made sets. compact = small toggles for the users page.
   function picker(key, selected, compact) {
@@ -516,50 +522,40 @@
   function registerForm() {
     return `<${FORM} id="regForm" class="login-box" novalidate>
       <h2>${t("Заявка на доступ")}</h2>
-      <p class="lead">${t("Заполните форму. Владелец проверит заявку и откроет доступ.")}</p>
+      <p class="lead">${t("Владелец проверит заявку и откроет нужные разделы.")}</p>
       <div class="form-error hidden" id="regError"></div>
       <div class="field"><label for="rName">${t("Имя и фамилия")}</label>
         <input class="input" id="rName" type="text" autocomplete="name" maxlength="120" required></div>
       <div class="field"><label for="rEmail">${t("Почта")}</label>
-        <input class="input" id="rEmail" type="email" autocomplete="email" inputmode="email" required></div>
+        <input class="input" id="rEmail" type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" required></div>
       <div class="field"><label for="rPhone">${t("Телефон")} <span class="opt">${t("необязательно")}</span></label>
         <input class="input" id="rPhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="40"></div>
-      <div class="field"><label>${t("Какие разделы нужны")}</label>
-        <p class="field-hint">${t("Выберите готовый набор или отметьте разделы сами. Владелец проверит и может поправить.")}</p>
-        ${picker("reg", [], false)}</div>
-      <div class="field"><label for="rComment">${t("Где работаете")} <span class="opt">${t("точка, склад или машина")}</span></label>
-        <input class="input" id="rComment" type="text" maxlength="300" placeholder="${t("Например: магазин на Центральной")}"></div>
       <div class="field"><label for="rPw1">${t("Придумайте пароль")}</label>
         <div class="pw-wrap">${pwField("rPw1", "new-password")}${eyeBtn("rPw1")}</div></div>
-      <div class="field"><label for="rPw2">${t("Повторите пароль")}</label>
-        <div class="pw-wrap">${pwField("rPw2", "new-password")}${eyeBtn("rPw2")}</div></div>
-      <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Буквы, цифры и знак, например ! или -")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
+      <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Есть буквы и цифры")}</li></ul>
       <button class="btn btn-primary" id="regBtn" type="submit">${t("Отправить заявку")}</button>
       <div class="login-foot">${I.lock}<span>${t("Пароль вводится только здесь. Никому его не отправляйте.")}</span></div>
     </${FORM}>`;
   }
   function wireRegister() {
-    const p1 = $("#rPw1"), p2 = $("#rPw2"), err = $("#regError"), btn = $("#regBtn");
+    const p1 = $("#rPw1"), err = $("#regError"), btn = $("#regBtn");
     const check = () => {
-      const ok = pwState(p1.value, p2.value);
+      const ok = pwState(p1.value, p1.value);
       $$(".pw-rules li").forEach((li) => li.classList.toggle("ok", ok[li.dataset.rule]));
-      return ok.len && ok.mix && ok.same;
+      return ok.len && ok.mix;
     };
-    p1.oninput = check; p2.oninput = check;
-    wirePicker($("[data-picker=reg]"));
+    p1.oninput = check;
     const fail = (t) => { err.textContent = t; err.classList.remove("hidden"); err.scrollIntoView({ block: "center", behavior: "smooth" }); };
     onSend($("#regForm"), btn, async () => {
       err.classList.add("hidden");
-      const name = $("#rName").value.trim(), email = $("#rEmail").value.trim(), phone = $("#rPhone").value.trim(), comment = $("#rComment").value.trim();
-      const picked = pickerValue($("[data-picker=reg]"));
+      const name = $("#rName").value.trim(), email = $("#rEmail").value.trim(), phone = $("#rPhone").value.trim();
       if (!name) return fail(t("Напишите имя и фамилию."));
       if (!/^\S+@\S+\.\S+$/.test(email)) return fail(t("Проверьте почту."));
-      if (!picked.length) return fail(t("Отметьте хотя бы один раздел."));
-      if (!check()) return fail(t("В пароле нужны буквы, цифры и знак, не меньше 6 символов, и оба поля должны совпадать."));
+      if (!check()) return fail(t("В пароле нужны буквы и цифры, не меньше 6 символов."));
       btn.disabled = true; btn.textContent = t("Отправляем…");
       try {
-        const r = await Api.signUp(email, p1.value, { full_name: name, phone, comment, requested_sections: picked, lang: L.lang });
-        p1.value = ""; p2.value = "";
+        const r = await Api.signUp(email, p1.value, { full_name: name, phone, lang: L.lang });
+        p1.value = "";
         history.replaceState(null, "", location.pathname + location.search);
         if (r.session) { boot(); return; }
         renderCheckMail(email);
@@ -602,7 +598,7 @@
     <div class="form-error hidden" id="npErr"></div>
     <div class="field"><label for="np1">${t("Новый пароль")}</label><div class="pw-wrap">${pwField("np1", "new-password")}${eyeBtn("np1")}</div></div>
     <div class="field"><label for="np2">${t("Повторите пароль")}</label><div class="pw-wrap">${pwField("np2", "new-password")}${eyeBtn("np2")}</div></div>
-    <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Буквы, цифры и знак, например ! или -")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
+    <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Есть буквы и цифры")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
     <button class="btn btn-primary" id="npSave" type="submit">${t("Сохранить пароль")}</button>`;
   // Checks the two boxes as they are typed; save(password) does the rest and throws a text to show.
   function wireNewPw(box, save) {
@@ -613,7 +609,7 @@
     setTimeout(() => p1.focus(), 300);
     onSend(box, btn, async () => {
       err.classList.add("hidden");
-      if (!check()) { err.textContent = t("В пароле нужны буквы, цифры и знак, не меньше 6 символов, и оба поля должны совпадать."); err.classList.remove("hidden"); return; }
+      if (!check()) { err.textContent = t("В пароле нужны буквы и цифры, не меньше 6 символов, и оба поля должны совпадать."); err.classList.remove("hidden"); return; }
       btn.disabled = true; btn.textContent = t("Сохраняем…");
       try { await save(p1.value); }
       catch (ex) { err.textContent = String(ex && ex.message || t("Не получилось сменить пароль. Попробуйте ещё раз.")); err.classList.remove("hidden"); btn.disabled = false; btn.textContent = t("Сохранить пароль"); }
@@ -1112,7 +1108,7 @@
       const items = g.items.filter((it) => canSee(state.role, it.id));
       if (!items.length) return "";
       return `<div class="nav-group">${g.title ? `<div class="nav-title">${esc(g.title)}</div>` : ""}${items.map((it) => `
-        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.ready ? (it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : it.id === "feedback" ? '<span class="badge-count hidden" data-fb-badge></span>' : "") : `<span class="soon">${t("скоро")}</span>`}</a>`).join("")}</div>`;
+        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.ready ? (it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : it.id === "feedback" ? '<span class="badge-count hidden" data-fb-badge></span>' : it.id === "tasks" ? '<span class="badge-count hidden" data-tasks-badge></span>' : "") : `<span class="soon">${t("скоро")}</span>`}</a>`).join("")}</div>`;
     }).join("");
     root.innerHTML = `
       <div class="app">
@@ -1148,8 +1144,9 @@
     lastSync(); setInterval(lastSync, 60000);
     Activity.start();
     if (isBoss()) Users.count();
-    if (isBoss() || state.sections.includes("payments")) Spend.count();
+    if (isBoss() || state.director || state.sections.includes("payments")) Spend.count();
     Fb.count();
+    Tasks.count();
     myName();
   }
   // Writes the sign-out to the journal while the login still works, then ends it.
@@ -1288,7 +1285,7 @@
         <div class="field"><label for="pw2">${t("Повторите пароль")}</label>
           <div class="pw-wrap">${pwField("pw2", "new-password")}
           <button type="button" class="pw-eye" data-eye="pw2" aria-label="${t("Показать пароль")}">${I.eye}</button></div></div>
-        <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Буквы, цифры и знак, например ! или -")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
+        <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Есть буквы и цифры")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
         <button class="btn btn-primary" id="pwSave" type="submit">${t("Сохранить пароль")}</button>
       </${FORM}>
       <div class="prof-out">
@@ -1312,7 +1309,7 @@
     setTimeout(() => p1.focus(), 350);
     onSend($("#pwForm"), btn, async () => {
       err.classList.add("hidden");
-      if (!check()) { err.textContent = t("В пароле нужны буквы, цифры и знак, не меньше 6 символов, и оба поля должны совпадать."); err.classList.remove("hidden"); return; }
+      if (!check()) { err.textContent = t("В пароле нужны буквы и цифры, не меньше 6 символов, и оба поля должны совпадать."); err.classList.remove("hidden"); return; }
       btn.disabled = true; btn.textContent = t("Сохраняем…");
       try {
         await Api.updatePassword(p1.value);
@@ -1460,6 +1457,7 @@
     if (id === "reports") return Reports.render(main);
     if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
+    if (id === "tasks") return Tasks.render(main);
     if (id === "staff") return Pay.renderStaff(main);
     if (id === "payroll") return Pay.render(main);
     if (id === "paysheet") return Pay.renderSheet(main);
@@ -2049,7 +2047,7 @@
           o.direction === "D" ? Api.rpc("bank_tx_item", { p: { tx: o.id } }) : null,
           o.direction === "D" ? bankItems() : null]);
         a = (Array.isArray(ai) && ai.find((x) => x.id === o.id)) || null; ti = it;
-        if (a && (isBoss() || state.sections.includes("cash"))) await bankPoints();
+        if (a && (isBoss() || (state.view || state.sections).includes("cash"))) await bankPoints();
       } catch (_) { return; }
       if (!box.isConnected) return;
       if (a) acq.set(o.id, a);
@@ -2438,7 +2436,7 @@
     async function load() {
       const since = new Date(Date.now() - 24 * 3600e3).toISOString();
       const [u, r] = await Promise.all([
-        Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,journal_all,is_accountant,point_id,cash_desks,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
+        Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,is_director,journal_all,is_accountant,point_id,cash_desks,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
         Api.select("password_reset_requests", [["select", "id,email,user_id,user_name,code,device,created_at"], ["status", "eq.pending"], ["created_at", "gte." + since], ["order", "created_at.desc"]]).catch(() => ({ data: [] }))
       ]);
       list = u.data || [];
@@ -2455,6 +2453,7 @@
     const grp = (title, html) => html ? `<div class="u-grp-h">${esc(title)}</div>${html}` : "";
     // one short block: what this person sees and may do, in plain words
     function sees(u) {
+      if (u.is_director) return `<div class="u-sees"><div class="u-sees-h">${t("Что видит и может")}</div><div class="u-sees-r"><span>${t("Разделы")}</span><b>${t("все, только просмотр")}</b></div><div class="u-sees-r"><span>${t("Может")}</span><b>${t("свою «Главную», задания сотрудникам, видит весь журнал и кто как работает; ничего не меняет")}</b></div></div>`;
       const secs = u.sections || [], rows = [];
       rows.push([t("Разделы"), permList(secs).join(", ") || t("никакие")]);
       if (secs.includes("cash") || u.is_admin) {
@@ -2481,11 +2480,13 @@
       const uid = esc(u.user_id);
       const start = u.status === "active" ? u.sections : (u.sections && u.sections.length ? u.sections : u.requested_sections);
       let body = "";
-      const adminBox = meOwner() && u.status === "active" && !self
+      const adminBox = meOwner() && u.status === "active" && !self && !u.is_director
         ? `<label class="u-admin"><input type="checkbox" data-admin="${uid}"${u.is_admin ? " checked" : ""}><span><b>${t("Администратор")}</b><small>${t("одобряет новых пользователей и смену паролей, открывает им разделы, видит весь журнал и замечания")}</small></span></label>` : "";
-      const jBox = isBoss() && u.status === "active" && !self && !owner && !u.is_admin
+      const dirBox = meOwner() && u.status === "active" && !self && !owner
+        ? `<label class="u-admin"><input type="checkbox" data-director="${uid}"${u.is_director ? " checked" : ""}><span><b>${t("Директор")}</b><small>${t("видит все разделы и графики, даёт задания, видит, кто как работает; ничего не меняет")}</small></span></label>` : "";
+      const jBox = isBoss() && u.status === "active" && !self && !owner && !u.is_admin && !u.is_director
         ? `<label class="u-admin"><input type="checkbox" data-journal="${uid}"${u.journal_all ? " checked" : ""}><span><b>${t("Видит весь журнал")}</b><small>${t("на главной видит действия всех сотрудников, а не только свои")}</small></span></label>` : "";
-      const aBox = isBoss() && u.status === "active" && !self && !owner
+      const aBox = isBoss() && u.status === "active" && !self && !owner && !u.is_director
         ? `<label class="u-admin"><input type="checkbox" data-accountant="${uid}"${u.is_accountant ? " checked" : ""}><span><b>${t("Бухгалтер")}</b><small>${t("на главной видит оборот с начала года по всем организациям против лимита")}</small></span></label>` : "";
       // the shop a seller works at: they enter only its handovers
       const pBox = isBoss() && u.status === "active" && !self && !owner && (points.length || u.point_id) && ((u.sections || []).includes("shops") || u.point_id)
@@ -2494,7 +2495,7 @@
       const dBox = isBoss() && u.status === "active" && !self && !owner && !u.is_admin && (u.sections || []).includes("cash") && uDesks.length > 1
         ? `<div class="u-admin u-desks"><span><b>${t("Кассы кассира")}</b><small>${t("какие кассы видит в разделе «Касса»; отмечены все — видит все")}</small></span><span class="u-desk-list">${uDesks.map((d) => `<label><input type="checkbox" data-udesk="${uid}" value="${esc(d.id)}"${!u.cash_desks || u.cash_desks.includes(d.id) ? " checked" : ""}>${esc(d.name)}</label>`).join("")}</span></div>` : "";
       if (owner) body = `<div class="u-self">${I.sparkle} ${self ? t("Это вы. ") : ""}${t("Владелец, полный доступ ко всему")}</div>`;
-      else if (self) body = `<div class="u-self">${I.sparkle} ${t("Это вы. ")}${u.is_admin ? t("Администратор. Свой доступ меняет владелец.") : ""}</div>`;
+      else if (self) body = `<div class="u-self">${I.sparkle} ${t("Это вы. ")}${u.is_admin ? t("Администратор. Свой доступ меняет владелец.") : u.is_director ? t("Директор. Свой доступ меняет владелец.") : ""}</div>`;
       else if (u.is_admin && !meOwner()) body = `<div class="u-self">${I.sparkle} ${t("Администратор. Изменить может только владелец.")}</div>`;
       else {
         const btns = u.status === "pending"
@@ -2502,14 +2503,14 @@
           : u.status === "active"
             ? `<button class="btn btn-primary" data-do="save" data-id="${uid}" disabled>${t("Сохранить доступ")}</button><button class="btn btn-danger" data-do="disable" data-id="${uid}">${t("Отключить")}</button>`
             : `<button class="btn btn-primary" data-do="enable" data-id="${uid}">${I.check}${t("Открыть доступ")}</button>`;
-        body = `${u.status === "pending" ? `<div class="u-asked"><span>${t("Просит")}</span><div class="ptags">${tags(u.requested_sections)}</div></div>` : ""}
-          ${u.status === "active" ? `<div class="u-grp-h">${t("Доступ к разделам")}</div>` : ""}<details class="u-edit"${u.status === "pending" ? " open" : ""}><summary>${u.status === "active" ? t("Изменить разделы") : t("Какие разделы открыть")}</summary>${picker(u.user_id, start, true)}</details>
-          ${grp(t("Права"), adminBox + jBox + aBox)}${grp(t("Касса и точка"), pBox + dBox)}<div class="u-actions">${btns}</div>`;
+        body = `${u.status === "pending" && (u.requested_sections || []).length ? `<div class="u-asked"><span>${t("Просит")}</span><div class="ptags">${tags(u.requested_sections)}</div></div>` : ""}
+          ${u.status === "active" ? `<div class="u-grp-h">${t("Доступ к разделам")}</div>` : ""}<details class="u-edit"${u.status === "pending" && !u.is_director ? " open" : ""}><summary>${u.status === "active" ? t("Изменить разделы") : t("Какие разделы открыть")}</summary>${picker(u.user_id, start, true)}</details>
+          ${grp(t("Права"), dirBox + adminBox + jBox + aBox)}${grp(t("Касса и точка"), pBox + dBox)}<div class="u-actions">${btns}</div>`;
       }
       return `<div class="card u-card" data-card="${uid}">
         <div class="u-top">
           ${Photos.ava(u.user_id, u.full_name || u.email, "u-ava")}
-          <div class="u-id"><div class="u-name">${esc(u.full_name || t("Без имени"))}${u.is_admin ? ` <span class="ptag adm">${t("Администратор")}</span>` : ""}${u.is_accountant ? ` <span class="ptag adm">${t("Бухгалтер")}</span>` : ""}</div><div class="u-mail">${plainEmail(u.email)}</div></div>
+          <div class="u-id"><div class="u-name">${esc(u.full_name || t("Без имени"))}${u.is_admin ? ` <span class="ptag adm">${t("Администратор")}</span>` : ""}${u.is_director ? ` <span class="ptag adm">${t("Директор")}</span>` : ""}${u.is_accountant ? ` <span class="ptag adm">${t("Бухгалтер")}</span>` : ""}</div><div class="u-mail">${plainEmail(u.email)}</div></div>
           <span class="status ${st[0]}">${esc(st[1])}</span>
         </div>
         <div class="u-facts">
@@ -2591,6 +2592,19 @@
       } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
       await load().catch(() => {}); draw();
     }
+    async function setDirector(box) {
+      const u = list.find((x) => x.user_id === box.dataset.director);
+      if (!u) return;
+      const on = box.checked, who = u.full_name || u.email;
+      if (on && !confirm(t("Сделать {who} директором? Директор видит все разделы, графики и кто как работает, даёт задания, но ничего не меняет.", { who }))) { box.checked = false; return; }
+      box.disabled = true;
+      try {
+        const saved = await Api.patch("app_users", [["user_id", "eq." + u.user_id]], { is_director: on });
+        if (!saved || !saved.length) throw new Error("not_allowed");
+        toast(on ? t("{who} теперь директор", { who }) : t("{who} больше не директор", { who }));
+      } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+      await load().catch(() => {}); draw();
+    }
     async function setAdmin(box) {
       const u = list.find((x) => x.user_id === box.dataset.admin);
       if (!u) return;
@@ -2626,7 +2640,7 @@
       const who = u.full_name || u.email;
       let body = null, done = "";
       if (what === "approve" || what === "enable" || what === "save") {
-        if (!secs.length) { toast(t("Отметьте хотя бы один раздел")); return; }
+        if (!secs.length && !u.is_director) { toast(t("Отметьте хотя бы один раздел")); return; }
         body = { status: "active", sections: secs };
         done = what === "save" ? t("Доступ сохранён") : t("Доступ открыт: {who}", { who });
       }
@@ -2648,7 +2662,7 @@
         <div class="page-head fade-in"><div><h1 class="page-title">${t("Пользователи")}</h1><div class="page-sub">${t("Заявки на доступ и разделы сотрудников")}</div></div></div>
         <div class="card invite fade-in">
           <div class="acc-ico">${I.handshake}</div>
-          <div class="invite-txt"><b>${t("Ссылка для новых сотрудников")}</b><span>${t("Человек открывает её, отмечает нужные разделы и ждёт, пока вы откроете доступ. До этого он не видит никаких данных.")}</span>
+          <div class="invite-txt"><b>${t("Ссылка для новых сотрудников")}</b><span>${t("Человек открывает её, пишет имя, почту и пароль и ждёт, пока вы откроете доступ и отметите разделы. До этого он не видит никаких данных.")}</span>
           <code class="invite-link">${esc(signupLink())}</code></div>
           <button class="btn btn-primary" id="copyLink">${I.copy}${t("Копировать")}</button>
         </div>
@@ -2658,7 +2672,7 @@
       $("#copyLink").onclick = () => copyText(signupLink());
       $("#uTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; draw(); } };
       $("#uList").onclick = (e) => { touched = Date.now(); const b = e.target.closest("[data-do]"); if (b) act(b); };
-      $("#uList").onchange = (e) => { const c = e.target.closest("[data-admin]"); if (c) { touched = Date.now(); setAdmin(c); } const j = e.target.closest("[data-journal]"); if (j) { touched = Date.now(); setJournal(j); } const a = e.target.closest("[data-accountant]"); if (a) { touched = Date.now(); setAccountant(a); } const pt = e.target.closest("[data-point]"); if (pt) { touched = Date.now(); setPoint(pt); } const ud = e.target.closest("[data-udesk]"); if (ud) { touched = Date.now(); setDesks(ud); } };
+      $("#uList").onchange = (e) => { const dr = e.target.closest("[data-director]"); if (dr) { touched = Date.now(); setDirector(dr); } const c = e.target.closest("[data-admin]"); if (c) { touched = Date.now(); setAdmin(c); } const j = e.target.closest("[data-journal]"); if (j) { touched = Date.now(); setJournal(j); } const a = e.target.closest("[data-accountant]"); if (a) { touched = Date.now(); setAccountant(a); } const pt = e.target.closest("[data-point]"); if (pt) { touched = Date.now(); setPoint(pt); } const ud = e.target.closest("[data-udesk]"); if (ud) { touched = Date.now(); setDesks(ud); } };
       $("#uResets").onclick = (e) => { const b = e.target.closest("[data-rs]"); if (b) decideReset(b); };
       try { await load(); draw(); }
       catch (_) { $("#uList").innerHTML = `<div class="card empty"><div class="big">${I.users}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; }
@@ -2694,7 +2708,7 @@
     let list = [], users = [], open = null, more = false, busy = false;
     const flt = { user: "", section: "", action: "", from: isoToday(), to: isoToday(), q: "" };
     let rid = 0;
-    const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы"), site: t("Сайт"), system: t("Фоновые задачи"), salary: t("Зарплата") };
+    const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы"), site: t("Сайт"), system: t("Фоновые задачи"), salary: t("Зарплата"), tasks: t("Задания") };
     const ACTS = { seq_start: t("Восстановление последовательности начато"), seq_done: t("Последовательность проводок восстановлена"), insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"), backup: t("Ночная копия базы"), release: t("Обновление сайта"), job_off: t("Задача выключена после 3 сбоев"),
       logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"),
       reset_request: t("Просит сменить пароль"), reset_approved: t("Разрешил(а) сменить пароль"), reset_rejected: t("Отклонил(а) смену пароля"),
@@ -3182,6 +3196,8 @@
     let src = null, list = [], over = [], tab = "", busy = false, touched = 0;
     const flt = { kind: "", co: "", acc: "", cp: "", from: isoToday(), to: isoToday(), who: "" };
     const canPay = () => isBoss() || state.sections.includes("payments");
+    // A director sees all requests, like the one who pays, but has no buttons.
+    const seeAll = () => canPay() || !!state.director;
     const isOwner = () => isBoss();
     const myId = () => Api.user && Api.user.id;
     const ST = {
@@ -3248,13 +3264,13 @@
 
     async function loadAll() {
       const jobs = [Api.rpc("spend_sources"), Api.select("spend_requests", [["select", "*"], ["order", "created_at.desc"], ["limit", "500"]])];
-      if (canPay()) jobs.push(Api.rpc("spend_overview"));
+      if (seeAll()) jobs.push(Api.rpc("spend_overview"));
       const [s, l, o] = await Promise.all(jobs);
       src = s; list = (l && l.data) || []; over = o || [];
       badge();
     }
     function badge() {
-      const n = canPay() ? list.filter((r) => r.status === "pending").length : 0;
+      const n = seeAll() ? list.filter((r) => r.status === "pending").length : 0;
       $$("[data-spend-badge]").forEach((b) => { b.textContent = n; b.classList.toggle("hidden", !n); });
     }
     async function count() {
@@ -3266,7 +3282,7 @@
 
     /* ---------- page ---------- */
     async function render(main) {
-      const pay = canPay();
+      const pay = seeAll();
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
           <div><h1 class="page-title">${t("Заявки на расходы")}</h1>${pay ? "" : `<div class="page-sub">${t("Ваши заявки на оплату")}</div>`}</div>
@@ -3282,7 +3298,7 @@
       fab.title = t("Нажмите, чтобы создать заявку. Кнопку можно перетащить.");
       fab.innerHTML = I.plus + `<span>${esc(t("Новая заявка"))}</span>`;
       document.body.appendChild(fab);
-      floatBtn(fab, "adonai.fab.spend", () => openForm(null));
+      if (state.director) fab.remove(); else floatBtn(fab, "adonai.fab.spend", () => openForm(null));
       $("#rTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; drawList(); } };
       $("#rList").onclick = (e) => { const c = e.target.closest("[data-rq]"); if (c) openDetail(Number(c.dataset.rq)); };
       try { await loadAll(); }
@@ -3325,7 +3341,7 @@
       const late = r.pay_by && r.pay_by < isoToday() && r.status === "pending";
       const cash = r.source_kind === "cash";
       const item = itemName(r.expense_item_id);
-      const by = canPay() && r.created_by_name ? r.created_by_name : "";
+      const by = seeAll() && r.created_by_name ? r.created_by_name : "";
       return `<button type="button" class="jr ${r.urgent && r.status === "pending" ? "jr-urgent" : ""}${closedRq(r) ? " jr-closed" : ""}" data-rq="${r.id}" title="${esc([r.recipient_name, r.purpose, item].filter(Boolean).join("\n"))}">
         <span class="jr-no num">${esc(docNo("spend", r.id))}<i>${esc(shortDate(kyivDay(r.created_at)))}</i></span>
         <span class="jr-kind ${cash ? "cash" : "bank"}" title="${cash ? t("Нал") : t("Безнал")}">${cash ? I.cash : I.bank}</span>
@@ -3341,7 +3357,7 @@
     // Filters above the journal. Built once per load, so typing keeps focus.
     function drawFilters() {
       const box = $("#rFlt"); if (!box) return;
-      const pay = canPay();
+      const pay = seeAll();
       const cos = (src && src.companies) || [];
       const opt = (v, label, cur) => `<option value="${esc(v)}"${String(cur) === String(v) ? " selected" : ""}>${esc(label)}</option>`;
       const keys = [...new Set(list.map(srcKey))]
@@ -3370,7 +3386,7 @@
     }
 
     function drawList() {
-      const tabs = canPay() ? TABS_PAY : TABS_MY;
+      const tabs = seeAll() ? TABS_PAY : TABS_MY;
       if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
       const base = list.filter(passF);
       const counts = Object.fromEntries(tabs.map(([k]) => [k, base.filter((r) => inTab(r, k)).length]));
@@ -3414,7 +3430,7 @@
       const pay = canPay();
       const kv = (k, v, copy) => v ? `<dl class="kv"><dt>${esc(k)}</dt><dd><span>${esc(v)}</span>${copy ? `<button class="copy" data-copy="${esc(copy === true ? v : copy)}" title="${t("Скопировать")}">${I.copy}</button>` : ""}</dd></dl>` : "";
       const acc = r.source_kind === "bank" ? accOf(r.source_account) : null;
-      const s = pay ? overOf(r) : null;
+      const s = seeAll() ? overOf(r) : null;
       const editable = ["draft", "pending", "rejected"].includes(r.status) && (mine || pay);
       const cancellable = (pay && ["draft", "pending", "approved", "rejected", "sent"].includes(r.status)) || (mine && ["draft", "pending", "rejected"].includes(r.status));
       const btn = [];
@@ -5412,6 +5428,144 @@
   })();
 
   /* ================= FEEDBACK («Замечания», owner only) ================= */
+  /* Задания (Оля, Dec 13): руководитель (владелец, администратор, директор) даёт задание человеку, тот отмечает «Выполнено».
+     Руководитель видит все задания и полосу «Кто как работает»: открыто, просрочено, сделано за 30 дней, минуты на сайте сегодня. */
+  const Tasks = (() => {
+    let data = { can_give: false, tasks: [], people: [], stats: [] }, act = [], tab = "", st = "open", open = null;
+    const myId = () => Api.user && Api.user.id;
+    const today = () => isoToday();
+    const overdue = (r) => r.status === "open" && r.due && r.due < today();
+    const sd = (d) => d ? new Date(d + "T12:00:00Z").toLocaleDateString(L.locale, { day: "2-digit", month: "2-digit", timeZone: "UTC" }) : "";
+    const dur = (m) => { m = Number(m || 0); return m >= 60 ? Math.floor(m / 60) + t(" ч ") + (m % 60) + t(" мин") : m + t(" мин"); };
+    const ST = { open: t("В работе"), done: t("Выполнено"), cancelled: t("Отменено") };
+    const fail = (ex) => {
+      const m = String((ex && ex.message) || "");
+      toast(/read_only/.test(m) ? t("Директор только смотрит") : /closed/.test(m) ? t("Задание уже закрыто") : /bad_assignee/.test(m) ? t("Выберите, кому задание") : /bad_title/.test(m) ? t("Напишите, что сделать") : /not_allowed/.test(m) ? t("Нет прав на это действие") : t("Не получилось. Попробуйте ещё раз."));
+    };
+    async function count() {
+      try {
+        const n = await Api.rpc("task_my_open");
+        $$("[data-tasks-badge]").forEach((b) => { b.textContent = n || 0; b.classList.toggle("hidden", !n); });
+      } catch (_) { /* badge stays hidden */ }
+    }
+    async function load() {
+      const [d, a] = await Promise.all([
+        Api.rpc("task_list", { p: { days: 60 } }),
+        seesJournal() ? Api.rpc("app_activity_summary", { p: { from: null, to: null } }).catch(() => []) : Promise.resolve([])
+      ]);
+      data = d || data; act = Array.isArray(a) ? a : [];
+      if (!tab) tab = data.can_give ? "all" : "mine";
+    }
+    const inTab = (r) => tab === "mine" ? r.assignee === myId() : tab === "given" ? r.created_by === myId() : true;
+    const inSt = (r) => st === "all" || r.status === st;
+    function row(r) {
+      const late = overdue(r);
+      return `<div class="tk-wrap ${open === r.id ? "on" : ""}"><button type="button" class="tk st-${r.status}${late ? " late" : ""}" data-tk="${r.id}">
+        <span class="tk-ck">${r.status === "done" ? I.check : ""}</span>
+        <span class="tk-due num" title="${esc(t("Срок"))}">${r.due ? esc(sd(r.due)) : "—"}</span>
+        <span class="tk-txt"><b>${esc(r.title)}</b>${r.note ? `<i> · ${esc(r.note)}</i>` : ""}</span>
+        <span class="tk-who" title="${esc(t("Кому"))}">${Photos.ava(r.assignee, r.assignee_name, "ava-xs")}<span>${esc(r.assignee_name || "")}</span></span>
+        <span class="tk-st">${late ? `<span class="flag bad">${t("Просрочено")}</span>` : esc(ST[r.status] || r.status)}</span>
+      </button>${open === r.id ? detail(r) : ""}</div>`;
+    }
+    function detail(r) {
+      const me = myId(), giver = r.created_by === me || isBoss(), mine = r.assignee === me;
+      const btn = [];
+      if (r.status === "open" && (mine || giver)) btn.push(`<input class="input in-sm" id="tkNote" maxlength="1000" placeholder="${esc(t("Что сделано (необязательно)"))}"><button type="button" class="btn btn-primary btn-sm" data-tks="done">${I.check}${t("Выполнено")}</button>`);
+      if (r.status === "open" && (r.created_by === me || isBoss())) btn.push(`<button type="button" class="btn btn-sm" data-tke="1">${I.pen}${t("Изменить")}</button>`);
+      if (r.status !== "open" && (mine || giver)) btn.push(`<button type="button" class="btn btn-sm" data-tks="open">${t("Вернуть в работу")}</button>`);
+      if (r.status === "open" && giver) btn.push(`<button type="button" class="btn btn-sm btn-danger" data-tks="cancelled">${t("Отменить")}</button>`);
+      return `<div class="tk-det">
+        ${r.note ? `<p class="tk-full">${esc(r.note).replace(/\n/g, "<br>")}</p>` : ""}
+        <div class="tk-meta">${esc(t("Дал(а)"))}: ${esc(r.created_by_name || "")} · ${esc(new Date(r.created_at).toLocaleDateString(L.locale, { timeZone: KYIV }))}${r.done_at ? " · " + esc(t("выполнено")) + " " + esc(new Date(r.done_at).toLocaleDateString(L.locale, { timeZone: KYIV })) : ""}</div>
+        ${r.done_note ? `<div class="tk-meta"><b>${t("Ответ")}:</b> ${esc(r.done_note)}</div>` : ""}
+        ${btn.length ? `<div class="tk-act">${btn.join("")}</div>` : ""}
+      </div>`;
+    }
+    // «Кто как работает»: one narrow line per person.
+    function people() {
+      if (!data.can_give) return "";
+      const by = new Map();
+      (data.stats || []).forEach((s) => by.set(s.id, { ...s }));
+      act.forEach((a) => { const v = by.get(a.user_id) || { id: a.user_id, name: a.name, open: 0, overdue: 0, done30: 0, late30: 0 }; v.minutes = a.minutes; v.docs = a.docs; v.changes = a.changes; by.set(a.user_id, v); });
+      const rows = [...by.values()].sort((x, y) => (y.overdue - x.overdue) || ((y.minutes || 0) - (x.minutes || 0)) || String(x.name).localeCompare(String(y.name)));
+      if (!rows.length) return "";
+      return `<div class="card tk-ppl fade-in"><div class="tk-ppl-h"><b>${t("Кто как работает")}</b><span>${t("задания и время на сайте сегодня")}</span></div>
+        ${rows.map((p) => `<div class="tk-p">
+          <span class="tk-p-who">${Photos.ava(p.id, p.name, "ava-xs")}<span>${esc(p.name || "")}</span></span>
+          <span class="tk-n" title="${esc(t("Открытых заданий"))}">${t("в работе")} <b>${p.open || 0}</b></span>
+          <span class="tk-n ${p.overdue ? "bad" : ""}" title="${esc(t("Просрочено"))}">${t("просроч.")} <b>${p.overdue || 0}</b></span>
+          <span class="tk-n" title="${esc(t("Выполнено за 30 дней, из них позже срока"))}">${t("сделано за 30 дн.")} <b>${p.done30 || 0}</b>${p.late30 ? `<i class="bad"> (${t("с опозданием")} ${p.late30})</i>` : ""}</span>
+          <span class="tk-n" title="${esc(t("Активное время на сайте сегодня"))}">${I.clock}<b>${esc(dur(p.minutes))}</b></span>
+          <span class="tk-n" title="${esc(t("Изменений данных сегодня"))}">${I.pen}<b>${p.changes || 0}</b></span>
+        </div>`).join("")}</div>`;
+    }
+    function draw() {
+      const box = $("#tkList"); if (!box) return;
+      const tabs = data.can_give ? [["all", t("Все")], ["given", t("Я дал(а)")], ["mine", t("Мне")]] : [["mine", t("Мне")]];
+      const base = data.tasks.filter(inTab);
+      $("#tkTabs").innerHTML = (tabs.length > 1 ? `<div class="seg seg-sm">${tabs.map(([k, n]) => `<button type="button" data-tt="${k}" class="${tab === k ? "on" : ""}">${esc(n)}</button>`).join("")}</div>` : "")
+        + `<div class="seg seg-sm">${[["open", t("В работе")], ["done", t("Выполнено")], ["all", t("Все")]].map(([k, n]) => `<button type="button" data-ts="${k}" class="${st === k ? "on" : ""}">${esc(n)} <span class="num">${base.filter((r) => k === "all" || r.status === k).length}</span></button>`).join("")}</div>`;
+      $("#tkPpl").innerHTML = people();
+      const rows = base.filter(inSt);
+      box.innerHTML = rows.length ? `<div class="card journal tk-list">${rows.map(row).join("")}</div>`
+        : `<div class="card empty"><p>${data.tasks.length ? t("Нет заданий по этим отборам.") : data.can_give ? t("Заданий пока нет. Нажмите «Задание», чтобы дать первое.") : t("Заданий для вас пока нет.")}</p></div>`;
+      const n = data.tasks.filter((r) => r.assignee === myId() && r.status === "open").length;
+      $("#tkSub").textContent = data.can_give ? t("Вы даёте задания и видите, кто как работает") : t("Мне в работе: {n}", { n });
+    }
+    function form(r) {
+      const ppl = data.people || [];
+      openDrawer(`<form class="tk-form" id="tkForm" novalidate>
+        <h2>${r ? t("Изменить задание") : t("Новое задание")}</h2>
+        <div class="field"><label for="tkTitle">${t("Что сделать")}</label><input class="input" id="tkTitle" maxlength="200" required value="${esc(r ? r.title : "")}"></div>
+        <div class="tk-row">
+          <div class="field"><label for="tkWho">${t("Кому")}</label><select class="select" id="tkWho"><option value="">${t("Выберите")}</option>${ppl.map((p) => `<option value="${esc(p.id)}"${r && r.assignee === p.id ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
+          <div class="field"><label for="tkDue">${t("Срок")} <span class="opt">${t("необязательно")}</span></label><input class="input" id="tkDue" type="date" value="${esc(r && r.due ? r.due : "")}"></div>
+        </div>
+        <div class="field"><label for="tkNoteF">${t("Подробности")} <span class="opt">${t("необязательно")}</span></label><textarea class="input" id="tkNoteF" rows="3" maxlength="2000">${esc(r && r.note ? r.note : "")}</textarea></div>
+        <div class="d-actions"><button type="submit" class="btn btn-primary" id="tkSave">${I.send}${r ? t("Сохранить") : t("Дать задание")}</button></div>
+      </form>`);
+      $("#tkForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const title = $("#tkTitle").value.trim(), who = $("#tkWho").value;
+        if (!title) { toast(t("Напишите, что сделать")); return; }
+        if (!who) { toast(t("Выберите, кому задание")); return; }
+        const b = $("#tkSave"); b.disabled = true;
+        try {
+          await Api.rpc("task_save", { p: { id: r ? r.id : null, title, assignee: who, due: $("#tkDue").value || null, note: $("#tkNoteF").value.trim() || null } });
+          closeDrawer(); toast(r ? t("Сохранено") : t("Задание отправлено"));
+          await load(); draw(); count();
+        } catch (ex) { fail(ex); b.disabled = false; }
+      };
+    }
+    async function setStatus(id, status) {
+      const note = status === "done" && $("#tkNote") ? $("#tkNote").value.trim() : null;
+      if (status === "cancelled" && !confirm(t("Отменить задание?"))) return;
+      try { await Api.rpc("task_set_status", { p: { id, status, note } }); }
+      catch (ex) { fail(ex); return; }
+      toast(status === "done" ? t("Отмечено: выполнено") : status === "open" ? t("Задание снова в работе") : t("Задание отменено"));
+      await load().catch(() => {}); draw(); count();
+    }
+    async function render(main) {
+      main.innerHTML = `
+        <div class="page-head fade-in"><div><h1 class="page-title">${t("Задания")}</h1><div class="page-sub" id="tkSub"></div></div><div id="tkNewBox"></div></div>
+        <div id="tkPpl"></div>
+        <div class="tk-bar fade-in" id="tkTabs"></div>
+        <div id="tkList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
+      try { await load(); }
+      catch (_) { $("#tkList").innerHTML = `<div class="card empty"><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; return; }
+      if (data.can_give) { $("#tkNewBox").innerHTML = `<button type="button" class="btn btn-primary btn-sm" id="tkNew">${I.plus}${t("Задание")}</button>`; $("#tkNew").onclick = () => form(null); }
+      $("#tkTabs").onclick = (e) => { const a = e.target.closest("[data-tt]"); if (a) { tab = a.dataset.tt; open = null; draw(); } const b = e.target.closest("[data-ts]"); if (b) { st = b.dataset.ts; open = null; draw(); } };
+      $("#tkList").onclick = (e) => {
+        const s = e.target.closest("[data-tks]"); if (s) { setStatus(open, s.dataset.tks); return; }
+        if (e.target.closest("[data-tke]")) { form(data.tasks.find((x) => x.id === open)); return; }
+        const b = e.target.closest("[data-tk]"); if (b) { const id = Number(b.dataset.tk); open = open === id ? null : id; draw(); }
+      };
+      draw();
+    }
+    return { render, count };
+  })();
+
   const Fb = (() => {
     const ST = [["new", t("Новое")], ["discuss", t("Обсуждаем")], ["done", t("Сделано")], ["rejected", t("Отклонено")]];
     const stName = (s) => (ST.find((x) => x[0] === s) || [s, s])[1];
@@ -5865,7 +6019,7 @@
   const Cps = (() => {
     let all = [], q = "", kind = "", sort = "last", loaded = false;
     const canEdit = () => isBoss() || state.sections.includes("bank");
-    const canSpend = () => canSee(state.role, "spend");
+    const canSpend = () => !state.director && canSee(state.role, "spend");
     const canCash = () => isBoss() || state.sections.includes("cash");
     const KINDS = {
       supplier: ["idle", t("Поставщик")], buyer: ["idle", t("Покупатель")], external: ["idle", t("Поставщик и покупатель")], own: ["info", t("Собственная организация")],
