@@ -1,7 +1,7 @@
 // Adonai accounting. Values in integer kopecks when aggregating on the client.
 window.renderLedger = async function(main,{Api,esc:E,money,isoToday,fmtD,lang}){
  const T=(ru,uk,en)=>lang==='uk'?uk:lang==='en'?en:ru;
- const names={osv:T("Оборотно-сальдовая ведомость","Оборотно-сальдова відомість","Trial balance"),grid:T("Шахматка","Шахова відомість","Debit / credit matrix"),book:T("Главная книга","Головна книга","General ledger"),analysis:T("Анализ счёта","Аналіз рахунку","Account analysis"),card:T("Карточка счёта","Картка рахунку","Account card"),docs:T("Журнал проводок","Журнал проведень","Journal entries"),plan:T("План счетов","План рахунків","Chart of accounts"),checks:T("Журнал проверок","Журнал перевірок","Check history")};
+ const names={osv:T("Оборотно-сальдовая ведомость","Оборотно-сальдова відомість","Trial balance"),grid:T("Шахматка","Шахова відомість","Debit / credit matrix"),book:T("Главная книга","Головна книга","General ledger"),analysis:T("Анализ счёта","Аналіз рахунку","Account analysis"),card:T("Карточка счёта","Картка рахунку","Account card"),docs:T("Журнал проводок","Журнал проведень","Journal entries"),plan:T("План счетов","План рахунків","Chart of accounts"),contracts:T("Договоры","Договори","Contracts"),checks:T("Журнал проверок","Журнал перевірок","Check history")};
  const title=T("Бухгалтерия","Бухгалтерія","Accounting"),all=T("Все организации","Усі організації","All companies"),tot=T("Итого","Разом","Total"),dt=T("Дт","Дт","Dr"),ct=T("Кт","Кт","Cr"),acct=T("Счёт","Рахунок","Account"),open=T("На начало","На початок","Opening"),end=T("На конец","На кінець","Closing"),turn=T("Обороты","Обороти","Turnover"),date=T("Дата","Дата","Date"),empty=T("Нет данных за выбранный период","Немає даних за вибраний період","No data in this period");
  const root=document.createElement('section');root.className='ld';main.replaceChildren(root);
  let tab='osv',from=isoToday().slice(0,7)+'-01',to=isoToday(),company='',account='311',pair=null,page=0,version=0,data,detail,expanded=new Set(),back=null;
@@ -70,7 +70,7 @@ window.renderLedger = async function(main,{Api,esc:E,money,isoToday,fmtD,lang}){
  async function reviewPayments(ticket){
    const host=$('#ldreview');
    const active=()=>ticket===version&&root.isConnected&&host.isConnected;
-   let count=0,total,issues=[];
+   let count=0,total,issues=[],refs=[];
    const heading=T('Проверка назначений платежей','Перевірка призначень платежів','Payment reference review');
    const rule=T('Период в назначении наступит позже месяца платежа или отстаёт на год и более. Сверьте с платёжным поручением. Возможна оплата задолженности.','Період у призначенні пізніший за місяць платежу або відстає на рік чи більше. Звірте з платіжною інструкцією. Можлива сплата боргу.','The stated period is in the future or at least a year earlier. Check the payment order for possible arrears.');
    function show(message,bad){
@@ -83,6 +83,7 @@ window.renderLedger = async function(main,{Api,esc:E,money,isoToday,fmtD,lang}){
        if(i===0)total=Number(a.n);
        if(!Number.isSafeInteger(total)||total!==Number(a.n)||a.rows.length!==Math.min(100,total-count))throw Error('incomplete');
        for(const r of a.rows){
+         if(r.src==='bank'&&/догов|згідно з дог\./iu.test(r.purpose||''))refs.push(tr([E(fmtD(r.d)),E([r.company,r.num].filter(Boolean).join(' · ')),E(r.who||'—'),E(money(r.amount)),'<div class="lddoc">'+E(r.purpose)+'</div>']));
          const p=periods(r);
          if(!p.length)continue;
          issues.push(tr([E(fmtD(r.d)),E([r.company,r.num].filter(Boolean).join(' · ')),E(money(r.amount)),'<strong class="ldwarn">'+E(p.join(', '))+'</strong>','<div class="lddoc">'+E(r.purpose)+'</div>']));
@@ -90,6 +91,7 @@ window.renderLedger = async function(main,{Api,esc:E,money,isoToday,fmtD,lang}){
        count+=a.rows.length;
        if(count===total){
          show(T('Проводок','Проведень','Entries')+' '+count+' · '+review+' '+issues.length,issues.length>0);
+         if(refs.length)host.innerHTML+='<details class="ldnote"><summary>'+T('Упоминания договоров в платежах','Згадки договорів у платежах','Contract references in payments')+' · '+refs.length+'</summary>'+table([date,T('Документ','Документ','Document'),T('Контрагент','Контрагент','Partner'),'UAH',T('Назначение','Призначення','Reference')],refs)+'</details>';
          return;
        }
        host.textContent=heading+' · '+count+' / '+total;
@@ -104,21 +106,89 @@ window.renderLedger = async function(main,{Api,esc:E,money,isoToday,fmtD,lang}){
  const totals=card?box(open,signed(cents(a.opening)))+box(dt,money(a.debit))+box(ct,money(a.credit))+box(end,signed(cents(a.opening)+cents(a.debit)-cents(a.credit))):box(T('Проводок','Проведень','Entries'),a.n)+box(tot,money(a.sum));
  return (pair?warn(dt+' '+pair.dt+'  /  '+ct+' '+pair.ct):'')+'<div class="ldstats">'+totals+'</div>'+table([date,T('Документ','Документ','Document'),dt,ct,...(card?[turn+' '+dt,turn+' '+ct,T('Сальдо','Сальдо','Balance')]:[T('Сумма','Сума','Amount')])],out)+(a.n>100?'<div class="ldbar">'+(page?btn('prev','← '+T('Назад','Назад','Previous')):'')+'<span>'+(page*100+1)+'–'+Math.min((page+1)*100,a.n)+' / '+a.n+'</span>'+(page*100+100<a.n?btn('next',T('Далее','Далі','Next')+' →'):'')+'</div>':'')
  }
+ 
+ const contracts=()=>'<div id="ldcontracts">'+warn(T('Загрузка…','Завантаження…','Loading…'))+'</div>';
+ async function partners(ticket){
+   const host=$('#ldcontracts'), active=()=>ticket===version&&host?.isConnected;
+   const link=c=>'<a href="#/counterparties/'+Number(c.id)+'">'+E(c.name)+'</a>';
+   const heading=T('Контрагент','Контрагент','Partner'), firm=T('Организация','Організація','Company');
+   const endDate=T('Действует до','Діє до','Valid until'), basis=T('Где хранится оригинал','Де зберігається оригінал','Original document location');
+   try{
+     const list=await Api.select('site_counterparties',[['select','id,name,code,kind,accounts'],['order','name.asc,id.asc']],{count:true,range:[0,999]});
+     const cards=list.data;
+     while(cards.length<list.total){
+       if(!active())return;
+       const {data:more}=await Api.select('site_counterparties',[['select','id,name,code,kind,accounts'],['order','name.asc,id.asc']],{range:[cards.length,cards.length+999]});
+       if(!more?.length)throw Error('incomplete');
+       cards.push(...more);
+     }
+     if(cards.length!==list.total||cards.some(c=>!Array.isArray(c.accounts)))throw Error('incomplete');
+     const byId=new Map(cards.map(c=>[String(c.id),c])), shared=new Map(), flags=[];
+     for(const c of cards)for(const a of new Set(c.accounts)){
+       if(!shared.has(a))shared.set(a,[]);
+       shared.get(a).push(c);
+     }
+     for(const [a,cs] of shared)if(cs.length>1)flags.push(tr(['…'+E(a.slice(-4)),cs.map(link).join('<br>')]));
+     if(!active())return;
+     if(tab==='checks'){
+       host.innerHTML=flags.length?warn(T('Весь справочник · один IBAN у нескольких контрагентов. Сверьте получателя перед оплатой.','Увесь довідник · спільний IBAN. Перевірте одержувача до оплати.','Directory-wide · shared IBAN. Verify the payee before payment.'),true)+table(['IBAN',heading],flags):'';
+       return;
+     }
+     const query=[['select','*'],['order','signed_on.desc,id.asc']];
+     if(company)query.push(['company_id','eq.'+company]);
+     const rows=[];
+     do{
+       const res=await Api.select('partner_contracts',query,{range:[rows.length,rows.length+999],count:true});
+       if(!active())return;
+       rows.push(...res.data);
+       if(res.total===null||(!res.data.length&&rows.length<res.total))throw Error('incomplete');
+       if(rows.length>=res.total)break;
+     }while(active());
+     const editable=await Api.rpc('contract_write_allowed');
+     if(!active())return;
+     const companies=data.gl.companies;
+     const renderRows=q=>table([firm,heading,'№',date,endDate,basis],rows.flatMap(r=>{
+       const c=byId.get(String(r.counterparty_id)),name=companies.find(b=>b.id===r.company_id)?.name||'—';
+       if(q&&![name,c?.name,c?.code,r.number,r.evidence].join(' ').toLowerCase().includes(q))return [];
+       return [tr([E(name),c?link(c):'—',E(r.number),E(fmtD(r.signed_on)),r.ends_on?'<span class="'+(r.ends_on<isoToday()?'ldwarn':'')+'">'+E(fmtD(r.ends_on))+'</span>':'—','<div class="lddoc">'+E(r.evidence)+'</div>'])];
+     }));
+     const choose=T('Выберите…','Виберіть…','Select…');
+     const fields=editable?'<details class="ldnote"><summary>'+T('Добавить по оригиналу','Додати за оригіналом','Add from original')+'</summary><form class="ldbar" id="contractAdd"><label>'+firm+'<select data-native name="company_id" required>'+opts([['',choose],...companies.map(b=>[b.id,b.name])],company)+'</select></label><label>'+heading+'<select data-native name="counterparty_id" required>'+opts([['',choose],...cards.filter(c=>c.kind!=="shop").map(c=>[String(c.id),c.name+" · "+(c.code||"")])],'')+'</select></label><label>№ <input name="number" required maxlength="80"></label><label>'+date+' <input type="date" name="signed_on" required></label><label>'+endDate+' <input type="date" name="ends_on"></label><label>'+basis+' <input name="evidence" required maxlength="350"></label><button type="submit">'+T('Сохранить','Зберегти','Save')+'</button><span role="alert"></span></form></details>':'';
+     host.innerHTML=warn(T('Все даты · только внесённые договоры. Упоминания в платежах смотрите в журнале проверок.','Усі дати · лише внесені договори. Згадки в платежах дивіться у журналі перевірок.','All dates · registered contracts only. See check history for payment references.'))+fields+'<div class="ldnote"><input type="search" id="contractFind" placeholder="'+heading+' / №"></div><div id="contractRows"></div>';
+     const search=$('#contractFind'),box=$('#contractRows');
+     search.oninput=()=>{box.innerHTML=rows.length?renderRows(search.value.trim().toLowerCase()):warn(T('Договоры ещё не внесены','Договори ще не внесені','No contracts registered'))};
+     search.oninput();
+     const form=$('#contractAdd');
+     if(form)form.onsubmit=async e=>{
+       e.preventDefault();
+       const body=Object.fromEntries(new FormData(form)), submit=form.querySelector('[type=submit]'),err=form.querySelector('[role=alert]');
+       if(submit.disabled)return;
+       submit.disabled=true;
+       try{
+         body.ends_on=body.ends_on||null;
+         body.number=body.number.trim();body.evidence=body.evidence.trim();
+         if(!body.number||!body.evidence||!body.counterparty_id||!body.company_id||body.ends_on&&body.ends_on<body.signed_on)throw Error();
+         await Api.addContract(body);
+         if(active()){company=body.company_id;load(true)}
+       }catch{submit.disabled=false;err.textContent=T('Проверьте даты, реквизиты, права и дубли. Перед повтором обновите список.','Перевірте дати, реквізити, права й дублікати. Оновіть список.','Check dates, fields, access and duplicates. Refresh before retrying.')}
+     };
+   }catch{if(active())host.innerHTML=warn(T('Не удалось проверить справочник. Обновите страницу.','Не вдалося перевірити довідник. Оновіть сторінку.','Directory check unavailable. Refresh.'),true)}
+ }
  function checks(){
  const stamp=t=>new Date(t).toLocaleString('uk-UA',{timeZone:'Europe/Kyiv',dateStyle:'short',timeStyle:'short'});
  const defs={diff:T('Расхождения','Розбіжності','Differences'),missing:T('Нет остатков','Немає залишків','Missing balances'),gaps:T('Пропуск выписки','Пропуск виписки','Missing statement'),dup:T('Дубли','Дублікати','Duplicates'),unp:T('Без проводки','Без проведення','Unposted'),sync:T('Проверить подключение и токен','Перевірити підключення й токен','Check connection and token'),seq:T('Проводки требуют проверки','Перевірити проведення','Review posting order')};
  let out=detail.rows.map(r=>tr([E(fmtD(r.day)),E(stamp(r.run_at)),E(r.n),E(r.pending),r.errors?'<details><summary>'+E(r.errors)+' · '+T('Проверить','Перевірити','Review')+'</summary>'+(r.issues||[]).map(i=>'<p>'+E(i.name)+(i.tail?' · …'+E(i.tail):'')+'<br>'+Object.keys(defs).filter(k=>i[k]).map(k=>defs[k]+(typeof i[k]==='number'?' × '+i[k]:'')).join(', ')+'</p>').join('')+'</details>':r.pending?T('Предварительно','Попередньо','Provisional'):T('Сходится','Збігається','Matched')]));
- return '<div id="ldreview" role="status">'+warn(T('Проверяем назначения…','Перевіряємо призначення…','Checking payment references…'))+'</div>'+(!detail.last||Date.now()-Date.parse(detail.last)>26*3600000?warn(T('Нет свежей сверки','Немає свіжої звірки','Check overdue'),true):'')+warn(T('Банк · три предыдущих дня при каждом запуске. Раскройте результат для деталей. Предварительные остатки ещё не подтверждены банком.','Банк · три попередні дні за кожного запуску. Розгорніть результат для деталей. Попередні залишки ще не підтверджені банком.','Bank · previous three days per run. Expand for details. Provisional balances are not final.'))+table([date,T('Проверено · Киев','Перевірено · Київ','Run · Kyiv'),T('Счетов','Рахунків','Accounts'),T('Предварительно','Попередньо','Provisional'),T('Результат','Результат','Result')],out)
+ return '<div id="ldcontracts"></div><div id="ldreview" role="status">'+warn(T('Проверяем назначения…','Перевіряємо призначення…','Checking payment references…'))+'</div>'+(!detail.last||Date.now()-Date.parse(detail.last)>26*3600000?warn(T('Нет свежей сверки','Немає свіжої звірки','Check overdue'),true):'')+warn(T('Банк · три предыдущих дня при каждом запуске. Раскройте результат для деталей. Предварительные остатки ещё не подтверждены банком.','Банк · три попередні дні за кожного запуску. Розгорніть результат для деталей. Попередні залишки ще не підтверджені банком.','Bank · previous three days per run. Expand for details. Provisional balances are not final.'))+table([date,T('Проверено · Киев','Перевірено · Київ','Run · Kyiv'),T('Счетов','Рахунків','Accounts'),T('Предварительно','Попередньо','Provisional'),T('Результат','Результат','Result')],out)
  }
  function plan(){return table([acct,T('Название','Назва','Name'),T('Основной счёт','Основний рахунок','Parent'),T('Тип','Тип','Type')],data.accounts.map(r=>tr([btn('account:'+r.code,r.code),E(label(r)),E(r.parent||'—'),E(r.kind)],r.parent?'ldsub':'')))}
  function draw(){
  const accView=['book','analysis','card'].includes(tab);
  const toolbar='<div class="ldbar">'+(back?btn('back','← '+names[back]):'')+'<select aria-label="'+all+'" id="ldco">'+opts([['',all],...data.gl.companies.map(c=>[c.id,c.name])],company)+'</select><input type="date" aria-label="'+open+'" id="ldfrom" value="'+E(from)+'"><span>–</span><input type="date" aria-label="'+end+'" id="ldto" value="'+E(to)+'">'+btn('refresh',T('Обновить','Оновити','Refresh'))+'</div>';
- root.innerHTML='<div class="page-head"><h1 class="page-title">'+title+'</h1></div>'+toolbar+'<div class="ldtabs">'+Object.keys(names).filter(k=>k!=='checks'||data.bank).map(k=>btn('tab:'+k,names[k],k===tab?'ldon':'')).join('')+'</div>'+
+ root.innerHTML='<div class="page-head"><h1 class="page-title">'+title+'</h1></div>'+(tab==='contracts'?toolbar.replace(/<input type="date".*?<\/span><input type="date"[^>]*>/,''):toolbar)+'<div class="ldtabs">'+Object.keys(names).filter(k=>!['checks','contracts'].includes(k)||data.bank).map(k=>btn('tab:'+k,names[k],k===tab?'ldon':'')).join('')+'</div>'+
  (data.seq?.busy||data.seq?.broken?warn(T('Проводки требуют пересчёта. Итоги предварительные.','Проведення потребують перерахунку. Підсумки попередні.','Postings need recalculation. Totals are provisional.'),true):'')+
  '<div class="ldpanel"><div class="ldbar"><h2>'+names[tab]+'</h2>'+(accView?'<select id="ldac" aria-label="'+acct+'">'+opts(cards(),account)+'</select>':'')+'</div>'+
- ({osv,grid,book,analysis,docs,card:docs,plan,checks})[tab]()+'</div>'+
- (['plan','checks'].includes(tab)?'':warn(T('Гривны · банк и касса · документы «Бух и Упр». Сальдо рассчитано по загруженным проводкам.','Гривні · банк і каса · документи «Бух і Упр». Сальдо за завантаженими проведеннями.','UAH · bank and cash · dual-ledger entries only. Balances use imported postings.')));
+ ({osv,grid,book,analysis,docs,card:docs,plan,contracts,checks})[tab]()+'</div>'+
+ (['plan','checks','contracts'].includes(tab)?'':warn(T('Гривны · банк и касса · документы «Бух и Упр». Сальдо рассчитано по загруженным проводкам.','Гривні · банк і каса · документи «Бух і Упр». Сальдо за завантаженими проведеннями.','UAH · bank and cash · dual-ledger entries only. Balances use imported postings.')));
  }
  async function load(fresh=false){
  const ticket=++version;
@@ -127,7 +197,7 @@ window.renderLedger = async function(main,{Api,esc:E,money,isoToday,fmtD,lang}){
  if(!from||!to||to<from||(Date.parse(to)-Date.parse(from))/86400000>800)throw Error('bad_period');
  if(fresh||!data){let next=await rpc('summary');if(ticket!==version||!root.isConnected)return;data=next}
  if(tab==='docs'||tab==='card'||tab==='checks'){const next=await (tab==='checks'?rpc('checks'):rpc('docs',{page,...(tab==='card'?{account}:pair||{})}));if(ticket!==version||!root.isConnected)return;detail=next}
- draw();if(tab==='checks')void reviewPayments(ticket)
+ draw();if(tab==='checks')void reviewPayments(ticket);if(tab==='checks'||tab==='contracts')void partners(ticket)
  }catch(e){if(ticket!==version)return;const invalid=String(e).includes('bad_period');root.innerHTML=warn(invalid?T('Проверьте даты. Максимум 800 дней между датами.','Перевірте дати. Максимум 800 днів між датами.','Check dates. Maximum range 800 days.'):T('Не удалось получить отчёт. Проверьте соединение и доступ.','Не вдалося отримати звіт. Перевірте з’єднання та доступ.','Report unavailable. Check access and connection.'),true)+btn('refresh',T('Повторить','Повторити','Retry'))+btn('reset',T('Текущий месяц · ОСВ','Поточний місяць · ОСВ','Current month · Trial balance'))}
  }
  root.onchange=e=>{let id=e.target.id,v=e.target.value;if(!['ldco','ldac','ldfrom','ldto'].includes(id))return;
