@@ -5840,7 +5840,7 @@
       if (!list.length) { box.innerHTML = `<div class="card empty"><p>${esc(staff.length ? t("Ничего не нашлось") : t("Сотрудников пока нет."))}</p></div>`; return; }
       box.innerHTML = `<div class="card dl fade-in">${list.map((s) => `<button type="button" class="dl-row${isFired(s) ? " off" : ""}" data-st="${esc(String(s.id))}">
           <span class="dl-name"><b>${esc(s.full_name)}</b><i>${esc([s.position, coName(s.company_id)].filter(Boolean).join(" · ") || t("Должность не указана"))}</i></span>
-          <span class="dl-tags">${isFired(s) ? `<span class="flag idle">${esc(t("уволен {d}", { d: fmtD(s.fired_on) }))}</span>` : ""}${s.rate == null ? `<span class="flag wait">${esc(t("нет ставки"))}</span>` : ""}</span>
+          <span class="dl-tags">${isFired(s) ? `<span class="flag idle">${esc(t("уволен {d}", { d: fmtD(s.fired_on) }))}</span>` : ""}${s.is_fop || !s.company_id ? `<span class="flag idle">${esc(t("ФОП"))}</span>` : ""}${s.rate == null ? `<span class="flag wait">${esc(t("нет ставки"))}</span>` : ""}</span>
           <span class="dl-bal num">${s.rate == null ? "" : rateTxt(s.rate) + `<span class="cur">${esc(t("₴/ч"))}</span>`}</span></button>`).join("")}</div>`;
       box.onclick = (e) => { const b = e.target.closest("[data-st]"); if (b) openCard(Number(b.dataset.st)); };
     }
@@ -5863,6 +5863,8 @@
             <div><label>${t("Уволен")}</label><input class="input" type="date" name="fired" value="${s ? esc(s.fired_on || "") : ""}"></div></div>
           <div class="field"><label>${t("Ставка за час на руки")}</label><div id="stRates">${((s && s.rates) || []).map(rateRow).join("") || rateRow(null)}</div>
             ${ok ? `<button type="button" class="btn btn-sm" id="stRateAdd">${I.plus}${t("Новая ставка")}</button>` : ""}<div class="field-note">${t("Новая ставка действует с выбранного месяца. Прошлые месяцы считаются по старой.")}${" " + t("Налоги сайт добавит сверху сам.")}</div></div>
+          <label class="check-row"><input type="checkbox" name="fop"${!s || s.is_fop || !s.company_id ? " checked" : ""}${!s || !s.company_id ? " disabled" : ""}> ${t("ФОП по договору услуг: налоги платит сам")}</label>
+          <div class="field-note" id="stFopNote"${s && s.company_id ? " hidden" : ""}>${t("В МК все работают как ФОП по договору услуг.")}</div>
           <label class="check-row"><input type="checkbox" name="esvmin"${s && s.esv_no_min ? " checked" : ""}> ${t("ЕСВ без минимума: совместитель или человек с инвалидностью")}</label>
           <div class="field"><label>${t("Примечание")}</label><input class="input" name="note" maxlength="200" value="${s ? esc(s.note || "") : ""}"></div>
           ${ok ? `<button class="btn btn-primary" type="submit">${s ? t("Сохранить") : t("Добавить сотрудника")}</button>` : ""}
@@ -5871,6 +5873,7 @@
       if (cardPush) pushDrawer(html); else openDrawer(html);
       const f = $("#stForm"), el = (n) => f.elements.namedItem(n);
       const rates = $("#stRates");
+      el("company").addEventListener("change", () => { const mk = !el("company").value; el("fop").disabled = mk; if (mk) el("fop").checked = true; $("#stFopNote").hidden = !mk; });
       rates.onclick = (e) => { const x = e.target.closest("[data-rx]"); if (x) x.closest("[data-rate]").remove(); };
       const ra = $("#stRateAdd"); if (ra) ra.onclick = () => { rates.insertAdjacentHTML("beforeend", rateRow(null)); const r = rates.lastElementChild; $("[data-rv]", r).focus(); };
       f.onsubmit = async (e) => {
@@ -5888,7 +5891,7 @@
         const b = $("button[type=submit]", f); b.disabled = true;
         try {
           await Api.rpc("staff_save", { p: { id: s ? s.id : null, full_name: el("fio").value, position: el("pos").value, company_id: el("company").value || null,
-            hired_on: el("hired").value || null, fired_on: el("fired").value || null, note: el("note").value, esv_no_min: el("esvmin").checked, rates: rs } });
+            hired_on: el("hired").value || null, fired_on: el("fired").value || null, note: el("note").value, esv_no_min: el("esvmin").checked, is_fop: !!el("company").value && el("fop").checked, rates: rs } });
           toast(t("Сотрудник сохранён"));
           try { await loadStaff(); } catch (_) { /* keep the old list */ }
           if (cardPush) { cardPush = false; closeTop(); } else closeDrawer();
@@ -6080,7 +6083,7 @@
         return `<td class="pr-c num${c[4] ? " " + c[4] : ""}${k === "rest" && Number(v) < 0 ? " neg" : ""}${tip && k !== "tax" ? " warn" : ""}"${tip ? ` title="${esc(tip)}"` : ""}>${m0(k === "base" ? Number(v) + Number(s.topup || 0) : v)}</td>`;
       };
       box.innerHTML = `<div class="card ts-wrap fade-in"><table class="ts pr${edit ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th><th title="${esc(t("Часы днём / ночью"))}">${t("Часы")}</th><th>${t("₴/ч")}</th>${C.map((c) => `<th${c[2] ? ` title="${esc(t(c[2]))}"` : ""} class="${c[3] ? "ed" : ""}${c[4] ? " " + c[4] : ""}">${esc(t(c[1]))}</th>`).join("")}</tr></thead>
-        <tbody>${list.map((s) => `<tr><th class="ts-n"><a data-card="${s.e}" title="${esc(s.position || "")}">${esc(s.full_name)}</a></th>
+        <tbody>${list.map((s) => `<tr><th class="ts-n"><a data-card="${s.e}" title="${esc([s.position, law() && s.fop ? t("ФОП по договору услуг: налоги платит сам") : ""].filter(Boolean).join(" · "))}">${esc(s.full_name)}</a>${law() && s.fop ? ` <span class="flag idle">${esc(t("ФОП"))}</span>` : ""}</th>
           <td class="pr-c num">${hrs(s.hours) || (Number(s.night) ? "0" : "")}${Number(s.night) ? `<i> / ${hrs(s.night)}</i>` : ""}</td><td class="pr-c num${(s.rate == null && (Number(s.hours) || Number(s.night))) || (law() && s.rate != null && Number(s.rate_gross) < minH) ? " warn" : ""}"${law() && s.rate != null ? ` title="${esc(Number(s.rate_gross) < minH ? t("Ниже минимальной {h} ₴/ч: сайт доплатит разницу", { h: money(minH) }) : t("На руки; с налогами {g} ₴/ч", { g: money(Number(s.rate_gross) || 0) }))}"` : ""}>${s.rate == null ? (Number(s.hours) || Number(s.night) ? "—" : "") : rateTxt(s.rate)}</td>${C.map((c) => cell(s, c)).join("")}</tr>`).join("")}</tbody>
         <tfoot><tr><th class="ts-n">${t("Итого")}</th><td class="pr-c num">${hrs(T.hours)}${Number(T.night) ? `<i> / ${hrs(T.night)}</i>` : ""}</td><td></td>${C.map((c) => `<td class="pr-c num${c[4] ? " " + c[4] : ""}">${m0(c[0] === "base" ? Number(T.base || 0) + Number(T.topup || 0) : T[c[0]])}</td>`).join("")}</tr></tfoot></table></div>`;
       box.onclick = (e) => { const a = e.target.closest("[data-card]"); if (a) openCard(Number(a.dataset.card)); };
