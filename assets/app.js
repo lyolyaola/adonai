@@ -5803,7 +5803,8 @@
   const Pay = (() => {
     const ERR = { not_allowed: t("Нет прав на это действие."), bad_name: t("Укажите ФИО сотрудника."), bad_hours: t("В сутках не больше 24 часов."),
       bad_rate: t("Ставка не может быть меньше нуля."), not_found: t("Запись не найдена. Обновите страницу."),
-      no_rules: t("Нет ставок налогов на этот месяц."), no_rate: t("Не у всех, кто работал, есть ставка."), locked: t("Ведомость уже не черновик.") };
+      no_rules: t("Нет ставок налогов на этот месяц."), no_rate: t("Не у всех, кто работал, есть ставка."), locked: t("Ведомость уже не черновик."),
+      bad_tax_id: t("РНОКПП — 10 цифр."), bad_iban: t("IBAN: UA и 27 цифр.") };
     const errText = (e) => { const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
     const can = () => isBoss() || state.sections.includes("salary");
     const num = (v) => { const x = String(v || "").replace(/\s/g, "").replace(",", "."); return x === "" ? null : Number(x); };
@@ -5840,7 +5841,7 @@
       if (!list.length) { box.innerHTML = `<div class="card empty"><p>${esc(staff.length ? t("Ничего не нашлось") : t("Сотрудников пока нет."))}</p></div>`; return; }
       box.innerHTML = `<div class="card dl fade-in">${list.map((s) => `<button type="button" class="dl-row${isFired(s) ? " off" : ""}" data-st="${esc(String(s.id))}">
           <span class="dl-name"><b>${esc(s.full_name)}</b><i>${esc([s.position, coName(s.company_id)].filter(Boolean).join(" · ") || t("Должность не указана"))}</i></span>
-          <span class="dl-tags">${isFired(s) ? `<span class="flag idle">${esc(t("уволен {d}", { d: fmtD(s.fired_on) }))}</span>` : ""}${s.is_fop || !s.company_id ? `<span class="flag idle">${esc(t("ФОП"))}</span>` : ""}${s.rate == null ? `<span class="flag wait">${esc(t("нет ставки"))}</span>` : ""}</span>
+          <span class="dl-tags">${isFired(s) ? `<span class="flag idle">${esc(t("уволен {d}", { d: fmtD(s.fired_on) }))}</span>` : ""}${s.is_fop || !s.company_id ? `<span class="flag idle">${esc(t("ФОП"))}</span>` : Number(s.card_net) ? `<span class="flag idle" title="${esc(t("Официально на карту {c} ₴, остальное как ФОП по акту", { c: money(Number(s.card_net)) }))}">${esc(t("Офиц. + ФОП"))}</span>` : ""}${s.rate == null ? `<span class="flag wait">${esc(t("нет ставки"))}</span>` : ""}</span>
           <span class="dl-bal num">${s.rate == null ? "" : rateTxt(s.rate) + `<span class="cur">${esc(t("₴/ч"))}</span>`}</span></button>`).join("")}</div>`;
       box.onclick = (e) => { const b = e.target.closest("[data-st]"); if (b) openCard(Number(b.dataset.st)); };
     }
@@ -5865,6 +5866,14 @@
             ${ok ? `<button type="button" class="btn btn-sm" id="stRateAdd">${I.plus}${t("Новая ставка")}</button>` : ""}<div class="field-note">${t("Новая ставка действует с выбранного месяца. Прошлые месяцы считаются по старой.")}${" " + t("Налоги сайт добавит сверху сам.")}</div></div>
           <label class="check-row"><input type="checkbox" name="fop"${!s || s.is_fop || !s.company_id ? " checked" : ""}${!s || !s.company_id ? " disabled" : ""}> ${t("ФОП по договору услуг: налоги платит сам")}</label>
           <div class="field-note" id="stFopNote"${s && s.company_id ? " hidden" : ""}>${t("В МК все работают как ФОП по договору услуг.")}</div>
+          <div class="field" id="stCardBox"${s && s.company_id && !s.is_fop ? "" : " hidden"}><label>${t("Официально на карту, ₴ в месяц")}</label><input class="input num" name="cardnet" inputmode="decimal" value="${s && Number(s.card_net) ? esc(String(Number(s.card_net)).replace(".", L.decimal)) : ""}">
+            <div class="field-note">${t("Налоги и ЕСВ с этой части сайт посчитает сам. Остальное — как ФОП в МК, по акту. Пусто — вся зарплата официально.")}</div></div>
+          <details class="st-act"${s && (s.tax_id || s.iban || s.contract_no) ? " open" : ""}><summary>${t("Для акта ФОП")}</summary>
+            <div class="field two"><div><label>${t("РНОКПП")}</label><input class="input num" name="taxid" inputmode="numeric" maxlength="10" value="${s ? esc(s.tax_id || "") : ""}"></div>
+              <div><label>IBAN</label><input class="input num" name="iban" maxlength="34" value="${s ? esc(s.iban || "") : ""}" placeholder="UA…"></div></div>
+            <div class="field two"><div><label>${t("Договор №")}</label><input class="input" name="cno" maxlength="40" value="${s ? esc(s.contract_no || "") : ""}"></div>
+              <div><label>${t("от")}</label><input class="input" type="date" name="con" value="${s ? esc(s.contract_on || "") : ""}"></div></div>
+            <div class="field-note">${t("Если пусто, сайт ищет РНОКПП и IBAN в контрагентах по ФИО.")}</div></details>
           <label class="check-row"><input type="checkbox" name="esvmin"${s && s.esv_no_min ? " checked" : ""}> ${t("ЕСВ без минимума: совместитель или человек с инвалидностью")}</label>
           <div class="field"><label>${t("Примечание")}</label><input class="input" name="note" maxlength="200" value="${s ? esc(s.note || "") : ""}"></div>
           ${ok ? `<button class="btn btn-primary" type="submit">${s ? t("Сохранить") : t("Добавить сотрудника")}</button>` : ""}
@@ -5873,7 +5882,9 @@
       if (cardPush) pushDrawer(html); else openDrawer(html);
       const f = $("#stForm"), el = (n) => f.elements.namedItem(n);
       const rates = $("#stRates");
-      el("company").addEventListener("change", () => { const mk = !el("company").value; el("fop").disabled = mk; if (mk) el("fop").checked = true; $("#stFopNote").hidden = !mk; });
+      const cardVis = () => { $("#stCardBox").hidden = !el("company").value || el("fop").checked; };
+      el("company").addEventListener("change", () => { const mk = !el("company").value; el("fop").disabled = mk; if (mk) el("fop").checked = true; $("#stFopNote").hidden = !mk; cardVis(); });
+      el("fop").addEventListener("change", cardVis);
       rates.onclick = (e) => { const x = e.target.closest("[data-rx]"); if (x) x.closest("[data-rate]").remove(); };
       const ra = $("#stRateAdd"); if (ra) ra.onclick = () => { rates.insertAdjacentHTML("beforeend", rateRow(null)); const r = rates.lastElementChild; $("[data-rv]", r).focus(); };
       f.onsubmit = async (e) => {
@@ -5888,10 +5899,16 @@
           if (rs.some((x) => x.from === m + "-01")) { toast(t("Две ставки с одного месяца")); return; }
           rs.push({ from: m + "-01", rate: Math.round(n * 100) / 100 });
         }
+        const cn = el("cardnet").value.trim() ? num(el("cardnet").value) : 0;
+        if (!Number.isFinite(cn) || cn < 0) { toast(ERR.bad_amount); el("cardnet").focus(); return; }
+        const tid = el("taxid").value.replace(/\s/g, ""), ib = el("iban").value.replace(/\s/g, "").toUpperCase();
+        if (tid && !/^\d{10}$/.test(tid)) { toast(ERR.bad_tax_id); el("taxid").focus(); return; }
+        if (ib && !/^UA\d{27}$/.test(ib)) { toast(ERR.bad_iban); el("iban").focus(); return; }
         const b = $("button[type=submit]", f); b.disabled = true;
         try {
           await Api.rpc("staff_save", { p: { id: s ? s.id : null, full_name: el("fio").value, position: el("pos").value, company_id: el("company").value || null,
-            hired_on: el("hired").value || null, fired_on: el("fired").value || null, note: el("note").value, esv_no_min: el("esvmin").checked, is_fop: !!el("company").value && el("fop").checked, rates: rs } });
+            hired_on: el("hired").value || null, fired_on: el("fired").value || null, note: el("note").value, esv_no_min: el("esvmin").checked, is_fop: !!el("company").value && el("fop").checked, rates: rs,
+            card_net: el("company").value && !el("fop").checked ? Math.round(cn * 100) / 100 : 0, tax_id: tid, iban: ib, contract_no: el("cno").value, contract_on: el("con").value || null } });
           toast(t("Сотрудник сохранён"));
           try { await loadStaff(); } catch (_) { /* keep the old list */ }
           if (cardPush) { cardPush = false; closeTop(); } else closeDrawer();
@@ -6012,6 +6029,90 @@
     let pay = null, pq = "";
     const m0 = (v) => { const n = Number(v) || 0; return n ? money(n) : ""; };
     const whenTxt = (iso) => iso ? new Date(iso).toLocaleString(L.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+    /* ---------- акты наданих послуг ФОП за месяц (ЗУ «Про бухоблік» ст. 9: назва, дата, сторони, зміст і обсяг, підписи) ---------- */
+    const UA_M = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
+    const UA_MN = ["січень", "лютий", "березень", "квітень", "травень", "червень", "липень", "серпень", "вересень", "жовтень", "листопад", "грудень"];
+    function uaWords(sum) {
+      const ones = [["", "один", "два", "три", "чотири", "п'ять", "шість", "сім", "вісім", "дев'ять"], ["", "одна", "дві", "три", "чотири", "п'ять", "шість", "сім", "вісім", "дев'ять"]];
+      const teens = ["десять", "одинадцять", "дванадцять", "тринадцять", "чотирнадцять", "п'ятнадцять", "шістнадцять", "сімнадцять", "вісімнадцять", "дев'ятнадцять"];
+      const tens = ["", "", "двадцять", "тридцять", "сорок", "п'ятдесят", "шістдесят", "сімдесят", "вісімдесят", "дев'яносто"];
+      const hund = ["", "сто", "двісті", "триста", "чотириста", "п'ятсот", "шістсот", "сімсот", "вісімсот", "дев'ятсот"];
+      const form = (n, f) => { const a = n % 100, b = n % 10; return a >= 11 && a <= 19 ? f[2] : b === 1 ? f[0] : b >= 2 && b <= 4 ? f[1] : f[2]; };
+      const tri = (n, fem) => { const w = [hund[Math.floor(n / 100)]], r = n % 100; if (r >= 10 && r < 20) w.push(teens[r - 10]); else { w.push(tens[Math.floor(r / 10)]); w.push(ones[fem ? 1 : 0][r % 10]); } return w.filter(Boolean).join(" "); };
+      const cents = Math.round(Number(sum) * 100), g = Math.floor(cents / 100), k = cents % 100;
+      const parts = [], mil = Math.floor(g / 1e6), th = Math.floor(g / 1000) % 1000, rest = g % 1000;
+      if (mil) parts.push(tri(mil, false), form(mil, ["мільйон", "мільйони", "мільйонів"]));
+      if (th) parts.push(tri(th, true), form(th, ["тисяча", "тисячі", "тисяч"]));
+      if (rest || !g) parts.push(rest ? tri(rest, true) : "нуль");
+      const txt = parts.join(" ") + " " + form(g, ["гривня", "гривні", "гривень"]) + " " + String(k).padStart(2, "0") + " " + form(k, ["копійка", "копійки", "копійок"]);
+      return txt.charAt(0).toUpperCase() + txt.slice(1);
+    }
+    const uaMoney = (v) => (Math.round(Number(v || 0) * 100) / 100).toLocaleString("uk-UA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const uaDate = (iso) => { if (!iso) return ""; const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number); return `${d} ${UA_M[m - 1]} ${y} р.`; };
+    const uaHrs = (v) => String(Math.round(Number(v || 0) * 100) / 100).replace(".", ",");
+    function actHtml(A, a) {
+      const mm = Number(String(A.month).slice(5, 7)), yy = String(A.month).slice(0, 4), no = `${String(mm).padStart(2, "0")}${yy.slice(2)}-${a.e}`;
+      const cu = A.customer, line = (w) => `<span class="line" style="min-width:${w || 150}px">&nbsp;</span>`;
+      const svc = (A.service || "Послуги згідно з договором") + (a.position ? ` (${a.position})` : "");
+      const nk = Number(A.night_k) || 1.2, rows = [];
+      if (a.split) rows.push([`${svc} за ${UA_MN[mm - 1]} ${yy} р.`, "послуга", "1", uaMoney(a.sum), uaMoney(a.sum)]);
+      else {
+        if (Number(a.hours)) rows.push([`${svc}, денні години`, "год", uaHrs(a.hours), uaMoney(a.rate), uaMoney(a.base)]);
+        if (Number(a.night)) rows.push([`${svc}, нічні години (×${String(nk).replace(".", ",")})`, "год", uaHrs(a.night), uaMoney(Number(a.rate) * nk), uaMoney(a.night_pay)]);
+        const ex = Number(a.bonus || 0) + Number(a.vacation || 0);
+        if (ex) rows.push(["Додаткова винагорода згідно з договором", "послуга", "1", uaMoney(ex), uaMoney(ex)]);
+        const diff = Math.round((Number(a.sum) - Number(a.base || 0) - Number(a.night_pay || 0) - ex) * 100) / 100;
+        if (Math.abs(diff) >= 0.01) rows.push(["Інше згідно з договором", "послуга", "1", uaMoney(diff), uaMoney(diff)]);
+      }
+      const ctr = a.contract_no ? `№ ${esc(a.contract_no)}${a.contract_on ? ` від ${esc(uaDate(a.contract_on))}` : ""}` : `№ ${line(60)} від ${line(110)}`;
+      return `<div class="page"><h1 style="text-align:center">АКТ № ${esc(no)}<br>наданих послуг</h1>
+        <p style="display:flex;justify-content:space-between"><span>м. ${line(110)}</span><span>${esc(uaDate(A.act_date))}</span></p>
+        <p><b>Виконавець:</b> фізична особа-підприємець ${esc(a.full_name)}, РНОКПП ${a.tax_id ? esc(a.tax_id) : line(110)}, IBAN ${a.iban ? esc(a.iban) : line(220)}, платник єдиного податку.</p>
+        <p><b>Замовник:</b> ${cu ? `${esc(cu.name)}, код ${esc(cu.tax_id || "")}${cu.iban ? `, IBAN ${esc(cu.iban)}` : ""}` : line(380)}.</p>
+        <p>Сторони склали цей акт про те, що Виконавець надав, а Замовник прийняв послуги за договором ${ctr} за період з 1 по ${Number(String(A.act_date).slice(8, 10))} ${UA_M[mm - 1]} ${yy} р.:</p>
+        <table><thead><tr><th>№</th><th>Найменування послуги</th><th>Од.</th><th>Кількість</th><th>Ціна, грн</th><th>Сума, грн</th></tr></thead>
+        <tbody>${rows.map((r, i) => `<tr><td class="r">${i + 1}</td><td>${esc(r[0])}</td><td>${r[1]}</td><td class="r">${r[2]}</td><td class="r">${r[3]}</td><td class="r">${r[4]}</td></tr>`).join("")}
+        <tr><td colspan="5" class="r b">Разом, без ПДВ:</td><td class="r b">${uaMoney(a.sum)}</td></tr></tbody></table>
+        <p>Загальна вартість наданих послуг: <b>${esc(uaWords(a.sum))}</b>, без ПДВ (Виконавець не є платником ПДВ).</p>
+        <p>Послуги надані в повному обсязі, якісно та вчасно. Сторони претензій одна до одної не мають.</p>
+        <table style="margin-top:18px"><tr><td style="width:50%;border:0"><b>Від Виконавця</b><br>ФОП ${esc(a.full_name)}<br><br>${line(140)} / підпис</td>
+          <td style="border:0"><b>Від Замовника</b><br>${cu ? esc(cu.name) : line(200)}<br><br>${line(140)} / підпис, М.П. (за наявності)</td></tr></table></div>`;
+    }
+    function printActs(A, list) {
+      const w = window.open("", "_blank");
+      if (!w) { toast(t("Разрешите всплывающие окна, чтобы напечатать.")); return; }
+      w.document.write(`<!doctype html><html lang="uk"><head><meta charset="utf-8"><title>Акти наданих послуг</title><style>
+        body{font:12px/1.45 Arial,sans-serif;color:#000;margin:18px}h1{font-size:15px;margin:0 0 10px}p{margin:6px 0}
+        table{border-collapse:collapse;width:100%;margin:6px 0}td,th{border:1px solid #000;padding:3px 5px;vertical-align:top}th{background:#eee}
+        .r{text-align:right;white-space:nowrap}.b{font-weight:700}.line{display:inline-block;border-bottom:1px solid #000}
+        .page{page-break-after:always;max-width:760px}.page:last-child{page-break-after:auto}
+      </style></head><body>${list.map((a) => actHtml(A, a)).join("")}<script>setTimeout(function(){window.print()},300)<\/script></body></html>`);
+      w.document.close();
+    }
+    async function openActs() {
+      openDrawer(`<h2 class="d-title">${t("Акты ФОП")}</h2><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`);
+      let A;
+      try { A = await Api.rpc("payroll_acts", { p_month: month + "-01" }); } catch (ex) { $("#drawerBody").innerHTML = `<div class="card empty"><p>${esc(errText(ex))}</p></div>`; return; }
+      const own = !!(pay && pay.is_owner) && can(), acts = A.acts || [];
+      const miss = acts.filter((a) => !a.tax_id || !a.iban).length;
+      const total = acts.reduce((x, a) => x + Number(a.sum || 0), 0);
+      const coOpts = `<option value="">${t("Не выбран")}</option>` + (A.companies || []).map((c) => `<option value="${esc(c.id)}"${A.customer_id === c.id ? " selected" : ""}>${esc(c.name)}</option>`).join("");
+      $("#drawerBody").innerHTML = `<h2 class="d-title">${t("Акты ФОП")} · ${esc(monthName(month))}</h2>
+        <div class="card desk"><fieldset class="st-fs"${own ? "" : " disabled"}>
+          <div class="field"><label>${t("Заказчик в акте")}</label><select class="select input" id="acCu">${coOpts}</select></div>
+          <div class="field"><label>${t("Какие услуги")}</label><input class="input" id="acSv" maxlength="160" value="${esc(A.service || "")}" placeholder="Послуги згідно з договором"></div>
+          <div class="field-note">${t("Акт по закону «Про бухоблік», ст. 9. Подписывают обе стороны. Сайт только готовит документ.")}</div></fieldset></div>
+        <div class="card"><p>${esc(t("Актов: {n} · сумма {s}", { n: acts.length, s: money(total) }))}${miss ? ` · <span class="flag wait">${esc(t("без РНОКПП или IBAN: {n}", { n: miss }))}</span>` : ""}</p>
+          ${!A.customer ? `<p class="field-note">${esc(t("Заказчик не выбран: в акте будет пустая строка."))}</p>` : ""}
+          <button type="button" class="btn btn-primary" id="acAll"${acts.length ? "" : " disabled"}>${t("Печать всех")}</button>
+          <ul class="ac-list">${acts.map((a, i) => `<li><a data-ac="${i}">${esc(a.full_name)}</a> <span class="num">${esc(money(Number(a.sum) || 0))}</span>${!a.tax_id || !a.iban ? ` <span class="flag wait">${esc(t("нет реквизитов"))}</span>` : ""}</li>`).join("")}</ul></div>`;
+      $("#acAll").onclick = () => printActs(A, acts);
+      $(".ac-list").onclick = (e) => { const x = e.target.closest("[data-ac]"); if (x) printActs(A, [acts[Number(x.dataset.ac)]]); };
+      if (own) {
+        const sv = async () => { try { await Api.rpc("payroll_acts_setup", { p: { customer_id: $("#acCu").value || null, service: $("#acSv").value } }); toast(t("Сохранено")); openActs(); } catch (ex) { toast(errText(ex)); } };
+        $("#acCu").onchange = sv; $("#acSv").onchange = sv;
+      }
+    }
     async function renderSheet(main) {
       main.innerHTML = `<div class="page-head fade-in"><div><h1 class="page-title">${t("Ведомость")}</h1><div class="page-sub" id="prSub"></div></div>
           <div class="cash-acts"><div class="ts-mon"><button type="button" class="btn jb" id="prPrev" aria-label="${esc(t("Прошлый месяц"))}">‹</button><b id="prMon"></b><button type="button" class="btn jb" id="prNext" aria-label="${esc(t("Следующий месяц"))}">›</button></div>
@@ -6048,8 +6149,11 @@
       const calc = law() ? `<span class="flag ok" title="${esc(R.source || "")}">${esc(t("По закону"))}</span><span class="muted pr-rules" title="${esc(R.source || "")}">${esc(t("ПДФО {a} · ВС {b} · ЕСВ {c} · мин. зарплата {m} ₴, {h} ₴/ч", { a: pc(R.pdfo), b: pc(R.vz), c: pc(R.esv), m: money(Number(R.mzp) || 0), h: money(Number(R.mzp_hour) || 0) }))}</span>`
         : `<span class="flag wait" title="${esc(t("Налог считается только с суммы на карту, военный сбор 1,5% вместо 5%. По закону налоги берут со всей начисленной суммы."))}">${esc(t("Как в файле"))}</span>`;
       const sw = own && can() && st === "draft" ? `<button type="button" class="btn btn-sm" data-calc="${law() ? "file" : "law"}">${esc(law() ? t("Считать как в файле") : t("Считать по закону"))}</button>` : "";
-      bar.innerHTML = `<span class="pr-no num">${esc(sh.number || t("Ведомость не создана"))}</span><span class="${label[0]}">${esc(label[1])}</span>${calc}<span class="muted pr-who">${esc(who.trim())}</span><span class="pr-acts">${sw}${acts}</span>`;
+      const fopN = law() ? (pay.lines || []).filter((x) => Number(x.fop_sum) > 0).length : 0;
+      const ab = fopN ? `<button type="button" class="btn btn-sm" data-acts title="${esc(t("Акт наданих послуг каждому ФОП за месяц, для печати и подписи"))}">${esc(t("Акты ФОП: {n}", { n: fopN }))}</button>` : "";
+      bar.innerHTML = `<span class="pr-no num">${esc(sh.number || t("Ведомость не создана"))}</span><span class="${label[0]}">${esc(label[1])}</span>${calc}<span class="muted pr-who">${esc(who.trim())}</span><span class="pr-acts">${ab}${sw}${acts}</span>`;
       bar.onclick = async (e) => {
+        if (e.target.closest("[data-acts]")) { openActs(); return; }
         const cb = e.target.closest("[data-calc]");
         if (cb) { cb.disabled = true; try { await Api.rpc("payroll_set_calc", { p: { month: month + "-01", calc: cb.dataset.calc } }); loadPay(); } catch (ex) { cb.disabled = false; toast(errText(ex)); } return; }
         const b = e.target.closest("[data-to]"); if (!b) return;
@@ -6083,7 +6187,7 @@
         return `<td class="pr-c num${c[4] ? " " + c[4] : ""}${k === "rest" && Number(v) < 0 ? " neg" : ""}${tip && k !== "tax" ? " warn" : ""}"${tip ? ` title="${esc(tip)}"` : ""}>${m0(k === "base" ? Number(v) + Number(s.topup || 0) : v)}</td>`;
       };
       box.innerHTML = `<div class="card ts-wrap fade-in"><table class="ts pr${edit ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th><th title="${esc(t("Часы днём / ночью"))}">${t("Часы")}</th><th>${t("₴/ч")}</th>${C.map((c) => `<th${c[2] ? ` title="${esc(t(c[2]))}"` : ""} class="${c[3] ? "ed" : ""}${c[4] ? " " + c[4] : ""}">${esc(t(c[1]))}</th>`).join("")}</tr></thead>
-        <tbody>${list.map((s) => `<tr><th class="ts-n"><a data-card="${s.e}" title="${esc([s.position, law() && s.fop ? t("ФОП по договору услуг: налоги платит сам") : ""].filter(Boolean).join(" · "))}">${esc(s.full_name)}</a>${law() && s.fop ? ` <span class="flag idle">${esc(t("ФОП"))}</span>` : ""}</th>
+        <tbody>${list.map((s) => `<tr><th class="ts-n"><a data-card="${s.e}" title="${esc([s.position, law() && s.fop ? t("ФОП по договору услуг: налоги платит сам") : ""].filter(Boolean).join(" · "))}">${esc(s.full_name)}</a>${law() && s.fop ? ` <span class="flag idle">${esc(t("ФОП"))}</span>` : ""}${law() && s.split ? ` <span class="flag idle" title="${esc(t("Официально {g} ₴, на карту {c} ₴. Как ФОП по акту {f} ₴", { g: money(Number(s.card_gross) || 0), c: money(Number(s.card) || 0), f: money(Number(s.fop_sum) || 0) }))}">${esc(t("Офиц. + ФОП"))}</span>` : ""}</th>
           <td class="pr-c num">${hrs(s.hours) || (Number(s.night) ? "0" : "")}${Number(s.night) ? `<i> / ${hrs(s.night)}</i>` : ""}</td><td class="pr-c num${(s.rate == null && (Number(s.hours) || Number(s.night))) || (law() && s.rate != null && Number(s.rate_gross) < minH) ? " warn" : ""}"${law() && s.rate != null ? ` title="${esc(Number(s.rate_gross) < minH ? t("Ниже минимальной {h} ₴/ч: сайт доплатит разницу", { h: money(minH) }) : t("На руки; с налогами {g} ₴/ч", { g: money(Number(s.rate_gross) || 0) }))}"` : ""}>${s.rate == null ? (Number(s.hours) || Number(s.night) ? "—" : "") : rateTxt(s.rate)}</td>${C.map((c) => cell(s, c)).join("")}</tr>`).join("")}</tbody>
         <tfoot><tr><th class="ts-n">${t("Итого")}</th><td class="pr-c num">${hrs(T.hours)}${Number(T.night) ? `<i> / ${hrs(T.night)}</i>` : ""}</td><td></td>${C.map((c) => `<td class="pr-c num${c[4] ? " " + c[4] : ""}">${m0(c[0] === "base" ? Number(T.base || 0) + Number(T.topup || 0) : T[c[0]])}</td>`).join("")}</tr></tfoot></table></div>`;
       box.onclick = (e) => { const a = e.target.closest("[data-card]"); if (a) openCard(Number(a.dataset.card)); };

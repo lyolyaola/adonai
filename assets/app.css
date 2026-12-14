@@ -1935,6 +1935,7 @@ table.ts { border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-
 .pr-bar .pr-no { font-weight: 700; }
 .pr-bar .pr-who { font-size: 12.5px; }
 .pr-bar .pr-rules { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.ac-list { list-style: none; margin: 10px 0 0; padding: 0; } .ac-list li { display: flex; gap: 8px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line, #eee); } .ac-list li a { cursor: pointer; flex: 1; } .st-act summary { cursor: pointer; margin: 6px 0; font-weight: 600; }
 .pr-bar .pr-acts { margin-left: auto; display: flex; gap: 6px; }
 .pr td.pr-c { padding: 0 6px; text-align: right; white-space: nowrap; min-width: 64px; }
 .pr td.pr-c i { font-style: normal; color: var(--accent-text); font-weight: 600; }
