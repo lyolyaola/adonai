@@ -111,6 +111,32 @@
   const storageUrl = (p) => CFG.supabaseUrl + "/storage/v1/" + p;
   const encPath = (p) => String(p).split("/").map(encodeURIComponent).join("/");
 
+  // The directory view exposes a count. Fetch only account numbers the caller may read.
+  async function directoryAccounts() {
+    const byId = new Map();
+    let start = 0;
+    for (;;) {
+      const {data,total} = await request("counterparty_accounts", {
+        query: [["select","counterparty_id,iban"],["order","counterparty_id.asc,iban.asc"]],
+        range: [start,start+999], count:true
+      });
+      if (!Array.isArray(data) || !Number.isInteger(total) || (!data.length && start<total)) throw Error("incomplete_accounts");
+      for (const {counterparty_id:id, iban} of data) {
+        if (!byId.has(id)) byId.set(id,[]);
+        if (iban) byId.get(id).push(iban);
+      }
+      start+=data.length;
+      if (start>=total) return byId;
+    }
+  }
+  async function select(view,query,opts) {
+    const result=await request(view,Object.assign({query},opts||{}));
+    if (view==="site_counterparties" && result.data?.some(c=>typeof c.accounts==="number")) {
+      const map=await directoryAccounts();
+      result.data=result.data.map(c=>({...c,accountCount:c.accounts,accounts:map.get(c.id)||[]}));
+    }
+    return result;
+  }
   window.Api = {
     ready,
     get recovery() { return recovery; },
@@ -160,7 +186,8 @@
       }
       return true;
     },
-    select: (view, query, opts) => request(view, Object.assign({ query }, opts || {})),
+    select,
+    addContract: body => request("partner_contracts",{method:"POST",body,prefer:"return=representation"}),
     patch: async (table, query, body) => (await request(table, { method: "PATCH", query, body, prefer: "return=representation" })).data,
     rpc: async (fn, args) => (await request("rpc/" + fn, { method: "POST", body: args || {} })).data,
     // A server function (Edge Function) called with the person's own login.
