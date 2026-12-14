@@ -247,6 +247,7 @@
       { id: "staff", name: t("Сотрудники"), icon: "users", ready: true, perm: ["salary"] }
     ]},
     { title: t("Аналитика"), items: [
+      { id: "ledger", name: L.lang === "uk" ? "Бухгалтерія" : L.lang === "en" ? "Accounting" : "Бухгалтерия", icon: "clipboard", ready: true, perm: ["reports"] },
       { id: "reports", name: t("Отчёты"), icon: "chart", ready: true, perm: ["reports"] }
     ]},
     { title: t("Администрирование"), items: [
@@ -1458,6 +1459,7 @@
     if (id === "desks") return Cash.renderDesks(main);
     if (id === "terminals") return Terms.render(main);
     if (id === "cashbook") return Cash.renderBook(main);
+    if (id === "ledger") return window.renderLedger(main,{Api,esc,money,isoToday,fmtD,lang:L.lang});
     if (id === "reports") return Reports.render(main);
     if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
