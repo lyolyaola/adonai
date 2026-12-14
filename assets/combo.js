@@ -6,6 +6,9 @@
 (() => {
   const tr = (s) => (window.t ? window.t(s) : s);
   const norm = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[іїи]/g, "и").replace(/[єе]/g, "е").replace(/ґ/g, "г").replace(/['’`ʼ]/g, "").replace(/\s+/g, " ").trim();
+  // Looser match, used only when the exact one finds nothing (Оля, Dec 14): «Кременчуг» finds «Кременчук».
+  // Russian and Ukrainian spellings differ in г/ґ/к/х, ы/и, э/е and the soft sign.
+  const loose = (s) => norm(s).replace(/[гґкх]/g, "к").replace(/ы/g, "и").replace(/э/g, "е").replace(/[ъь]/g, "");
   const escH = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const proto = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
   const protoIdx = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "selectedIndex");
@@ -60,8 +63,9 @@
     const isBlank = (o) => !o || o.value === "";
     const show = () => {
       const o = cur();
-      inp.value = isBlank(o) ? "" : o.textContent.trim();
-      inp.placeholder = isBlank(o) ? (o && o.textContent.trim()) || tr("Начните вводить…") : "";
+      const shown = isBlank(o) && o && o.hasAttribute("data-show");
+      inp.value = isBlank(o) && !shown ? "" : o.textContent.trim();
+      inp.placeholder = isBlank(o) && !shown ? (o && o.textContent.trim()) || tr("Начните вводить…") : "";
       inp.disabled = sel.disabled;
       ["bad", "need", "warn", "ok"].forEach((c) => inp.classList.toggle(c, sel.classList.contains(c)));
       wrap.classList.toggle("hidden", sel.classList.contains("hidden"));
@@ -73,7 +77,9 @@
       const q = typed ? norm(inp.value) : "";
       const words = q ? q.split(" ") : [];
       const all = opts().filter((o) => !o.disabled || o.value === "");
-      rows = (words.length ? all.filter((o) => o.value !== "" && words.every((w) => norm(o.textContent).includes(w))) : all).slice(0, MAX);
+      let hit = words.length ? all.filter((o) => o.value !== "" && words.every((w) => norm(o.textContent).includes(w))) : all;
+      if (words.length && !hit.length) { const lw = loose(q).split(" "); hit = all.filter((o) => o.value !== "" && lw.every((w) => loose(o.textContent).includes(w))); }
+      rows = hit.slice(0, MAX);
       const curV = sel.value;
       if (at >= rows.length) at = rows.length - 1;
       list.innerHTML = rows.length
@@ -104,7 +110,14 @@
       else if (e.key === "Escape") { if (!list.classList.contains("hidden")) { e.stopPropagation(); show(); close(); } }
       else if (e.key === "Tab") { if (typed && rows.length === 1) pick(rows[0]); }
     });
-    inp.addEventListener("blur", () => { setTimeout(() => { if (document.activeElement !== inp) { typed = false; show(); close(); } }, 150); });
+    inp.addEventListener("blur", () => { setTimeout(() => {
+      if (document.activeElement === inp) return;
+      if (typed && inp.value.trim() && rows.length) {
+        const q = norm(inp.value), same = rows.find((o) => norm(o.textContent) === q);
+        if (same || rows.length === 1) { pick(same || rows[0]); return; }
+      }
+      typed = false; show(); close();
+    }, 150); });
     // pointerdown keeps focus on the field while choosing a row (no keyboard flicker on phones)
     list.addEventListener("pointerdown", (e) => e.preventDefault());
     list.addEventListener("mousedown", (e) => e.preventDefault());
