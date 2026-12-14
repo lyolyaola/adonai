@@ -5802,19 +5802,20 @@
   // «Справочники → Сотрудники» (ставка за час по месяцам) и «Зарплата» → табель: часы днём и ночью по дням (Оля, Dec 13).
   const Pay = (() => {
     const ERR = { not_allowed: t("Нет прав на это действие."), bad_name: t("Укажите ФИО сотрудника."), bad_hours: t("В сутках не больше 24 часов."),
-      bad_rate: t("Ставка не может быть меньше нуля."), not_found: t("Запись не найдена. Обновите страницу.") };
+      bad_rate: t("Ставка не может быть меньше нуля."), not_found: t("Запись не найдена. Обновите страницу."),
+      no_rules: t("Нет ставок налогов на этот месяц."), no_rate: t("Не у всех, кто работал, есть ставка."), locked: t("Ведомость уже не черновик.") };
     const errText = (e) => { const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
     const can = () => isBoss() || state.sections.includes("salary");
     const num = (v) => { const x = String(v || "").replace(/\s/g, "").replace(",", "."); return x === "" ? null : Number(x); };
     const ym = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
-    let staff = [], companies = [], q = "", showFired = false;
+    let staff = [], companies = [], minHour = 0, q = "", showFired = false;
     let month = ym(new Date()), sheet = null, tq = "";
     const rateTxt = (r) => r == null ? "" : money(r);
     const hrs = (x) => { const n = Number(x) || 0; return n ? String(Math.round(n * 100) / 100).replace(".", L.decimal) : ""; };
     const coName = (id) => (companies.find((c) => c.id === id) || {}).name || "";
     const monthName = (m) => { const [y, mo] = m.split("-").map(Number); const s = new Date(y, mo - 1, 1).toLocaleDateString(L.locale, { month: "long", year: "numeric" }); return s.charAt(0).toUpperCase() + s.slice(1); };
     const shiftMonth = (m, k) => { const [y, mo] = m.split("-").map(Number); return ym(new Date(y, mo - 1 + k, 1)); };
-    async function loadStaff() { const r = await Api.rpc("staff_list"); staff = (r && r.staff) || []; companies = (r && r.companies) || []; }
+    async function loadStaff() { const r = await Api.rpc("staff_list"); staff = (r && r.staff) || []; companies = (r && r.companies) || []; minHour = Number(r && r.min_hour) || 0; }
 
     /* ---------- Сотрудники: список строкой, карточка по нажатию ---------- */
     async function renderStaff(main) {
@@ -5861,7 +5862,8 @@
           <div class="field two"><div><label>${t("Принят")}</label><input class="input" type="date" name="hired" value="${s ? esc(s.hired_on || "") : ""}"></div>
             <div><label>${t("Уволен")}</label><input class="input" type="date" name="fired" value="${s ? esc(s.fired_on || "") : ""}"></div></div>
           <div class="field"><label>${t("Ставка за час")}</label><div id="stRates">${((s && s.rates) || []).map(rateRow).join("") || rateRow(null)}</div>
-            ${ok ? `<button type="button" class="btn btn-sm" id="stRateAdd">${I.plus}${t("Новая ставка")}</button>` : ""}<div class="field-note">${t("Новая ставка действует с выбранного месяца. Прошлые месяцы считаются по старой.")}</div></div>
+            ${ok ? `<button type="button" class="btn btn-sm" id="stRateAdd">${I.plus}${t("Новая ставка")}</button>` : ""}<div class="field-note">${t("Новая ставка действует с выбранного месяца. Прошлые месяцы считаются по старой.")}${minHour ? " " + t("Не меньше {h} ₴/ч, иначе сайт доплатит до минимальной.", { h: money(minHour) }) : ""}</div></div>
+          <label class="check-row"><input type="checkbox" name="esvmin"${s && s.esv_no_min ? " checked" : ""}> ${t("ЕСВ без минимума: совместитель или человек с инвалидностью")}</label>
           <div class="field"><label>${t("Примечание")}</label><input class="input" name="note" maxlength="200" value="${s ? esc(s.note || "") : ""}"></div>
           ${ok ? `<button class="btn btn-primary" type="submit">${s ? t("Сохранить") : t("Добавить сотрудника")}</button>` : ""}
         </fieldset></form>`;
@@ -5886,7 +5888,7 @@
         const b = $("button[type=submit]", f); b.disabled = true;
         try {
           await Api.rpc("staff_save", { p: { id: s ? s.id : null, full_name: el("fio").value, position: el("pos").value, company_id: el("company").value || null,
-            hired_on: el("hired").value || null, fired_on: el("fired").value || null, note: el("note").value, rates: rs } });
+            hired_on: el("hired").value || null, fired_on: el("fired").value || null, note: el("note").value, esv_no_min: el("esvmin").checked, rates: rs } });
           toast(t("Сотрудник сохранён"));
           try { await loadStaff(); } catch (_) { /* keep the old list */ }
           if (cardPush) { cardPush = false; closeTop(); } else closeDrawer();
@@ -5993,7 +5995,17 @@
       ["bonus", "Премия", "", 1], ["tax", "Налог", "ПДФО + ВС + ЕСВ с суммы на карту"], ["accrued", "Начислено", "", 0, "sum"],
       ["vacation", "Отпускные", "", 1], ["card", "На карту", "", 1], ["adv", "Аванс нал.", "II аванс наличными", 1], ["fine", "Штраф", "", 1],
       ["withheld", "Удержано", "На карту + аванс + налог + штраф", 0, "sum"], ["paid_req", "По заявке", "Выплачено по заявке", 1], ["rest", "К выплате", "", 0, "big"]];
-    const FIELDS = PCOLS.filter((c) => c[3]).map((c) => c[0]);
+    // По закону (с декабря 2026): налоги со всей начисленной суммы, ЕСВ сверху за счёт фирмы, аванс за 1–15 число сам по табелю.
+    const LCOLS = [
+      ["base", "Осн.", "Дневные часы × ставка"], ["night_pay", "Ночные", "Ночные часы × ставка × 1,2 (КЗпП ст. 108)"],
+      ["bonus", "Премия", "", 1], ["vacation", "Отпускные", "", 1], ["accrued", "Начислено", "Вся сумма до налогов", 0, "sum"],
+      ["tax", "Налог", "ПДФО 18% + военный сбор 5% из начисленного"], ["adv", "Аванс", "За 1–15 число, на руки. Считается сам по табелю; можно вписать свою сумму", 1],
+      ["fine", "Штраф", "Закон разрешает удержать только ущерб, не больше 20% зарплаты (КЗпП ст. 127, 128)", 1],
+      ["withheld", "Удержано", "Налог + аванс + штраф", 0, "sum"], ["paid_req", "По заявке", "Выплачено по заявке", 1], ["rest", "К выплате", "", 0, "big"],
+      ["esv", "ЕСВ", "22% сверху, платит фирма до 20 числа следующего месяца; не меньше, чем с минимальной зарплаты"]];
+    const law = () => !!pay && pay.calc === "law";
+    const cols = () => law() ? LCOLS : PCOLS;
+    let FIELDS = PCOLS.filter((c) => c[3]).map((c) => c[0]);
     let pay = null, pq = "";
     const m0 = (v) => { const n = Number(v) || 0; return n ? money(n) : ""; };
     const whenTxt = (iso) => iso ? new Date(iso).toLocaleString(L.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
@@ -6029,8 +6041,14 @@
       const acts = !can() ? "" : st === "draft" ? btn("pending", t("На утверждение"), "btn-primary")
         : st === "pending" ? (own ? btn("approved", t("Утвердить"), "btn-primary") : "") + btn("draft", t("Вернуть в черновик"))
         : own ? btn("draft", t("Вернуть в черновик")) : "";
-      bar.innerHTML = `<span class="pr-no num">${esc(sh.number || t("Ведомость не создана"))}</span><span class="${label[0]}">${esc(label[1])}</span><span class="muted pr-who">${esc(who.trim())}</span><span class="pr-acts">${acts}</span>`;
+      const R = pay.rules || {}, pc = (v) => String(Number(v) || 0).replace(".", L.decimal) + "%";
+      const calc = law() ? `<span class="flag ok" title="${esc(R.source || "")}">${esc(t("По закону"))}</span><span class="muted pr-rules" title="${esc(R.source || "")}">${esc(t("ПДФО {a} · ВС {b} · ЕСВ {c} · мин. зарплата {m} ₴, {h} ₴/ч", { a: pc(R.pdfo), b: pc(R.vz), c: pc(R.esv), m: money(Number(R.mzp) || 0), h: money(Number(R.mzp_hour) || 0) }))}</span>`
+        : `<span class="flag wait" title="${esc(t("Налог считается только с суммы на карту, военный сбор 1,5% вместо 5%. По закону налоги берут со всей начисленной суммы."))}">${esc(t("Как в файле"))}</span>`;
+      const sw = own && can() && st === "draft" ? `<button type="button" class="btn btn-sm" data-calc="${law() ? "file" : "law"}">${esc(law() ? t("Считать как в файле") : t("Считать по закону"))}</button>` : "";
+      bar.innerHTML = `<span class="pr-no num">${esc(sh.number || t("Ведомость не создана"))}</span><span class="${label[0]}">${esc(label[1])}</span>${calc}<span class="muted pr-who">${esc(who.trim())}</span><span class="pr-acts">${sw}${acts}</span>`;
       bar.onclick = async (e) => {
+        const cb = e.target.closest("[data-calc]");
+        if (cb) { cb.disabled = true; try { await Api.rpc("payroll_set_calc", { p: { month: month + "-01", calc: cb.dataset.calc } }); loadPay(); } catch (ex) { cb.disabled = false; toast(errText(ex)); } return; }
         const b = e.target.closest("[data-to]"); if (!b) return;
         b.disabled = true;
         try {
@@ -6047,18 +6065,23 @@
       const all = pay.lines || [], w = refNorm(pq).split(" ").filter(Boolean);
       const list = all.filter((s) => !w.length || w.every((x) => refNorm([s.full_name, s.position].join(" ")).includes(x)));
       const T = pay.totals || {};
-      const sub = $("#prSub"); if (sub) sub.textContent = t("Сотрудников: {n}", { n: all.length }) + " · " + t("начислено {a}, к выплате {r}", { a: money(Number(T.accrued) || 0), r: money(Number(T.rest) || 0) });
+      const C = cols(); FIELDS = C.filter((c) => c[3]).map((c) => c[0]);
+      const minH = Number((pay.rules || {}).mzp_hour) || 0;
+      const sub = $("#prSub"); if (sub) sub.textContent = t("Сотрудников: {n}", { n: all.length }) + " · " + t("начислено {a}, к выплате {r}", { a: money(Number(T.accrued) || 0), r: money(Number(T.rest) || 0) })
+        + (law() ? " · " + t("фирме стоит {c} с ЕСВ", { c: money(Number(T.cost) || 0) }) : "");
       if (!list.length) { box.innerHTML = `<div class="card empty"><p>${esc(all.length ? t("Ничего не нашлось") : t("В этом месяце нет сотрудников. Добавьте их в «Справочники → Сотрудники»."))}</p></div>`; return; }
-      const taxTip = (s) => t("ПДФО {a} · ВС {b} · ЕСВ {c}", { a: money(Number(s.pdfo) || 0), b: money(Number(s.vs) || 0), c: money(Number(s.esv) || 0) });
+      const taxTip = (s) => law() ? t("ПДФО {a} · ВС {b}", { a: money(Number(s.pdfo) || 0), b: money(Number(s.vs) || 0) }) : t("ПДФО {a} · ВС {b} · ЕСВ {c}", { a: money(Number(s.pdfo) || 0), b: money(Number(s.vs) || 0), c: money(Number(s.esv) || 0) });
       const cell = (s, c) => {
         const k = c[0], v = s[k];
-        if (c[3] && edit) return `<td class="pr-c ed"><input class="pr-in num" data-e="${s.e}" data-f="${k}" inputmode="decimal" value="${esc(Number(v) ? String(Number(v)).replace(".", L.decimal) : "")}" aria-label="${esc(t(c[1]) + ": " + s.full_name)}"></td>`;
-        return `<td class="pr-c num${c[4] ? " " + c[4] : ""}${k === "rest" && Number(v) < 0 ? " neg" : ""}"${k === "tax" && Number(v) ? ` title="${esc(taxTip(s))}"` : ""}>${m0(v)}</td>`;
+        const auto = k === "adv" && law() && !s.adv_set;
+        if (c[3] && edit) return `<td class="pr-c ed"><input class="pr-in num" data-e="${s.e}" data-f="${k}" inputmode="decimal" value="${esc(!auto && Number(v) ? String(Number(v)).replace(".", L.decimal) : "")}"${auto && Number(v) ? ` placeholder="${esc(money(Number(v)))}" title="${esc(t("Посчитано по табелю за 1–15 число"))}"` : ""} aria-label="${esc(t(c[1]) + ": " + s.full_name)}"></td>`;
+        const tip = k === "tax" && Number(v) ? taxTip(s) : k === "esv" && s.esv_min ? t("С минимальной зарплаты: начислено меньше неё") : k === "base" && Number(s.topup) ? t("В том числе доплата до минимальной {x}", { x: money(Number(s.topup)) }) : "";
+        return `<td class="pr-c num${c[4] ? " " + c[4] : ""}${k === "rest" && Number(v) < 0 ? " neg" : ""}${tip && k !== "tax" ? " warn" : ""}"${tip ? ` title="${esc(tip)}"` : ""}>${m0(k === "base" ? Number(v) + Number(s.topup || 0) : v)}</td>`;
       };
-      box.innerHTML = `<div class="card ts-wrap fade-in"><table class="ts pr${edit ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th><th title="${esc(t("Часы днём / ночью"))}">${t("Часы")}</th><th>${t("₴/ч")}</th>${PCOLS.map((c) => `<th${c[2] ? ` title="${esc(t(c[2]))}"` : ""} class="${c[3] ? "ed" : ""}${c[4] ? " " + c[4] : ""}">${esc(t(c[1]))}</th>`).join("")}</tr></thead>
+      box.innerHTML = `<div class="card ts-wrap fade-in"><table class="ts pr${edit ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th><th title="${esc(t("Часы днём / ночью"))}">${t("Часы")}</th><th>${t("₴/ч")}</th>${C.map((c) => `<th${c[2] ? ` title="${esc(t(c[2]))}"` : ""} class="${c[3] ? "ed" : ""}${c[4] ? " " + c[4] : ""}">${esc(t(c[1]))}</th>`).join("")}</tr></thead>
         <tbody>${list.map((s) => `<tr><th class="ts-n"><a data-card="${s.e}" title="${esc(s.position || "")}">${esc(s.full_name)}</a></th>
-          <td class="pr-c num">${hrs(s.hours) || (Number(s.night) ? "0" : "")}${Number(s.night) ? `<i> / ${hrs(s.night)}</i>` : ""}</td><td class="pr-c num${s.rate == null && (Number(s.hours) || Number(s.night)) ? " warn" : ""}">${s.rate == null ? (Number(s.hours) || Number(s.night) ? "—" : "") : rateTxt(s.rate)}</td>${PCOLS.map((c) => cell(s, c)).join("")}</tr>`).join("")}</tbody>
-        <tfoot><tr><th class="ts-n">${t("Итого")}</th><td class="pr-c num">${hrs(T.hours)}${Number(T.night) ? `<i> / ${hrs(T.night)}</i>` : ""}</td><td></td>${PCOLS.map((c) => `<td class="pr-c num${c[4] ? " " + c[4] : ""}">${m0(T[c[0]])}</td>`).join("")}</tr></tfoot></table></div>`;
+          <td class="pr-c num">${hrs(s.hours) || (Number(s.night) ? "0" : "")}${Number(s.night) ? `<i> / ${hrs(s.night)}</i>` : ""}</td><td class="pr-c num${(s.rate == null && (Number(s.hours) || Number(s.night))) || (law() && s.rate != null && Number(s.rate) < minH) ? " warn" : ""}"${law() && s.rate != null && Number(s.rate) < minH ? ` title="${esc(t("Ниже минимальной {h} ₴/ч: сайт доплатит разницу", { h: money(minH) }))}"` : ""}>${s.rate == null ? (Number(s.hours) || Number(s.night) ? "—" : "") : rateTxt(s.rate)}</td>${C.map((c) => cell(s, c)).join("")}</tr>`).join("")}</tbody>
+        <tfoot><tr><th class="ts-n">${t("Итого")}</th><td class="pr-c num">${hrs(T.hours)}${Number(T.night) ? `<i> / ${hrs(T.night)}</i>` : ""}</td><td></td>${C.map((c) => `<td class="pr-c num${c[4] ? " " + c[4] : ""}">${m0(c[0] === "base" ? Number(T.base || 0) + Number(T.topup || 0) : T[c[0]])}</td>`).join("")}</tr></tfoot></table></div>`;
       box.onclick = (e) => { const a = e.target.closest("[data-card]"); if (a) openCard(Number(a.dataset.card)); };
       if (!edit) return;
       const ins = $$(".pr-in", box);
