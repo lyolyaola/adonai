@@ -775,6 +775,7 @@
   }
   /* ---------------- AI helper: answers about the site's data, changes nothing ---------------- */
   const aiErr = (code) => ({
+    privacy_hold: aiPause(),
     no_key: t("ИИ ещё не подключён."),
     no_balance: t("На счёте Anthropic закончились деньги. Пополните его в console.anthropic.com."),
     bad_key: t("Ключ ИИ не подходит."),
@@ -790,6 +791,7 @@
   async function aiCall(body) {
     try { return (await Api.fn("ai", body)) || { error: "failed" }; } catch (_) { return { error: "net" }; }
   }
+  const aiPause = () => L.lang === "uk" ? "Для захисту даних ШІ тимчасово вимкнено. Ви можете залишити зауваження." : L.lang === "en" ? "AI is paused to protect your data. You can still leave feedback." : "Для защиты данных ИИ временно отключён. Вы можете оставить замечание.";
   const Ai = (() => {
     const KEY = "adonai.ai.chat", SPK = "adonai.ai.voice";
     let msgs = [], busy = false, rec = null, big = false, fb = null;
@@ -804,23 +806,22 @@
       try { msgs = JSON.parse(localStorage.getItem(k) || sessionStorage.getItem(KEY) || "[]").filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string").slice(-40); } catch (_) { msgs = []; }
     }
     const store = () => { try { localStorage.setItem(owner || keyFor(), JSON.stringify(msgs.slice(-40))); } catch (_) {} };
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const canSay = "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance === "function";
+    const externalAiEnabled = false;
+    const SR = externalAiEnabled && (window.SpeechRecognition || window.webkitSpeechRecognition);
+    const canSay = false;
     let speak = false; // reading answers aloud was taken out (Dec 12): she found it confusing
     const fmt = (s) => esc(s).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
     const box = () => $("#aiBox");
     function draw() {
       const log = $("#aiLog"); if (!log) return;
-      const f = $("#aiForm"); if (f) f.classList.toggle("hidden", !!fb);
+      const f = $("#aiForm"); if (f) f.classList.add("hidden");
       const fbBtn = $('[data-ai="fb"]'); if (fbBtn) fbBtn.classList.toggle("on", !!fb);
       if (fb) { drawFb(log); return; }
       const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
       const think = (st) => `<span class="ai-think"><i></i><i></i><i></i>${st ? `<em>${esc(st)}</em>` : ""}</span>`;
       const typing = busy ? (live && live.text ? `<div class="ai-msg live">${fmt(live.text)}${live.st ? `<div>${think(live.st)}</div>` : ""}</div>`
         : `<div class="ai-msg typing">${think(live && live.st ? live.st : t("Думаю…"))}</div>`) : "";
-      log.innerHTML = msgs.length || busy ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${fmt(m.text)}</div>`).join("") + typing
-        : `<div class="ai-intro">${t("Спрашивайте про деньги, операции, заявки и кассы: отвечу цифрами. Попросите график, и я поставлю его на главную. Ничего не плачу и не отправляю.")}</div>
-           <div class="ai-hints">${[t("Сколько денег на счетах?"), t("Топ-10 получателей платежей за месяц"), t("Приход по каждому ФОП по неделям за 3 месяца"), t("Расходы по контрагентам за прошлый месяц, круговая"), t("Заявки на согласовании")].map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>`;
+      log.innerHTML = msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${fmt(m.text)}</div>`).join("") + `<div class="ai-intro" role="status">${esc(aiPause())}</div>`;
       if (stick || !busy) log.scrollTop = log.scrollHeight;
     }
     // The field grows with the text, up to about a third of the screen.
@@ -973,6 +974,7 @@
       if (a === "fbsend") sendFb();
     }
     async function send() {
+      if (!externalAiEnabled) return status(aiPause(), true);
       const i = $("#aiIn"); if (!i || busy) return;
       const q = i.value.trim(); if (!q) return;
       if (rec) { rec.onend = null; try { rec.abort(); } catch (_) {} rec = null; const mb = $('[data-ai="mic"]'); if (mb) mb.classList.remove("on"); }
@@ -1043,6 +1045,7 @@
       });
     }
     async function readInvoice(file) {
+      if (!externalAiEnabled) return {error:"privacy_hold"};
       let blob = file, media = file.type;
       if (/^image\//.test(media)) { try { blob = await shrink(file); media = "image/jpeg"; } catch (_) { return { error: "file_type" }; } }
       else if (media !== "application/pdf") return { error: "file_type" };
@@ -1051,7 +1054,7 @@
       return aiCall({ mode: "photo", lang: L.lang, file: { media_type: media, data } });
     }
     // Opens the assistant and sends a ready phrase, e.g. a chart hint from the home page.
-    function ask(text) { open(); if (busy) return; if (fb) { fb = null; draw(); } const i = $("#aiIn"); if (!i) return; i.value = text; send(); }
+    function ask() { open(); }
     return { open, close, readInvoice, ask };
   })();
   /* ---------------- profile photos: a small round picture per person ---------------- */
@@ -3623,7 +3626,7 @@
             <div class="urgent-cell"><button type="button" class="tgl ${r && r.urgent ? "on" : ""}" id="fUrgent" role="switch" aria-checked="${!!(r && r.urgent)}"><span class="tgl-track"><span class="tgl-dot"></span></span>${t("Срочно")}</button></div>
           </div>
           <div class="field"><label for="fNote">${t("Комментарий для согласования")}<span class="opt">${t("необязательно")}</span></label><textarea class="input textarea" id="fNote" maxlength="1000" rows="2">${r && r.note ? esc(r.note) : ""}</textarea></div>
-          ${r ? "" : `<div class="field"><label>${t("Счёт или фото чека")}<span class="opt">${t("необязательно")}</span></label><div class="file-btns"><button type="button" class="file-drop" id="fPhoto">${I.camera}<span>${t("Сфотографировать")}</span></button><label class="file-drop"><input type="file" id="fFile" accept="application/pdf,image/*" hidden>${I.clip}<span>${t("Выбрать файл")}</span></label><button type="button" class="file-drop ai-fill" id="fAi">${I.sparkle}<span>${t("Заполнить по счёту")}</span></button></div><div class="field-note" id="fFileName">${t("PDF или фото до 10 МБ")}</div></div>`}
+          ${r ? "" : `<div class="field"><label>${t("Счёт или фото чека")}<span class="opt">${t("необязательно")}</span></label><div class="file-btns"><button type="button" class="file-drop" id="fPhoto">${I.camera}<span>${t("Сфотографировать")}</span></button><label class="file-drop"><input type="file" id="fFile" accept="application/pdf,image/*" hidden>${I.clip}<span>${t("Выбрать файл")}</span></label></div><div class="field-note" id="fFileName">${t("PDF или фото до 10 МБ")}</div></div>`}
           <div class="form-btns">
             <button class="btn btn-primary" type="submit" id="fSubmit">${I.send}${r && r.status === "pending" ? t("Сохранить") : t("Отправить на согласование")}</button>
             ${!r || r.status !== "pending" ? `<button class="btn" type="button" id="fDraft">${t("Сохранить черновик")}</button>` : ""}
