@@ -1132,6 +1132,7 @@
           </header>
           <main class="main" id="main"></main>
         </div>
+        <button type="button" class="ai-float" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")}">${I.sparkle}</button>
       </div>
       <div class="scrim" id="scrim"></div>
       <aside class="drawer" id="drawer" aria-hidden="true"><div class="drawer-head"><div></div><button class="icon-btn" data-act="close">${I.x}</button></div><div class="drawer-body" id="drawerBody"></div></aside>`;
@@ -2421,9 +2422,9 @@
       const cls = (s) => s === "работает" ? "ok" : s === "не проверен" ? "wait" : "bad";
       $("#cos").innerHTML = list.map((c) => `
         <div class="card co">
-          <div class="co-top"><div class="acc-ico">${I.building}</div><div><div class="co-name">${esc(c.name)}</div><div class="co-code num">${t("Код")} ${esc(c.code)}</div></div></div>
+          <div class="co-top"><div class="acc-ico">${I.building}</div><div class="co-txt"><div class="co-name">${esc(c.name)}</div><div class="co-code num">${t("Код")} ${esc(c.code)}${c.last_success_at ? `<span class="co-ago"> · ${esc(ago(c.last_success_at))}</span>` : ""}</div></div></div>
           <span class="status ${cls(c.token_status)}">${esc(c.token_status === "работает" ? t("Банк подключён") : c.token_status === "не проверен" ? t("Проверяем токен") : c.token_status === "нет токена" ? t("Нет токена") : t("Нужен новый токен"))}</span>
-          <div class="co-facts"><div><b class="num">${esc(c.accounts)}</b>${pl("счёт|счёта|счетов", Number(c.accounts) || 0)}</div><div><b>${esc(ago(c.last_success_at))}</b>${t("последняя загрузка")}</div></div>
+          <div class="co-facts"><div class="co-n"><b class="num">${esc(c.accounts)}</b>${pl("счёт|счёта|счетов", Number(c.accounts) || 0)}</div><div class="co-last"><b>${esc(ago(c.last_success_at))}</b>${t("последняя загрузка")}</div></div>
           ${cls(c.token_status) === "bad" ? `<div class="hint">${I.key} ${t("Банк не принимает токен. Вставьте новый токен в Supabase: Integrations → Vault, секрет этой организации. Загрузка продолжится сама.")}</div>` : ""}
         </div>`).join("") || `<div class="card empty"><div class="big">${I.building}</div><h3>${t("Организаций пока нет")}</h3><p>${t("Организация появится, когда для неё добавят токен банка.")}</p></div>`;
     }
