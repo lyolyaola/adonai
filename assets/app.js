@@ -2130,6 +2130,7 @@
         }
         if (r && r.item_id) itm.set(o.id, r.item_id); else itm.delete(o.id);
         if (state.route === "bank") renderOps();
+        if (state.route === "home") $(".ar-panel")?.onreviewchange?.();
         if (!box.isConnected) return;
         ti = r || {};
         is.innerHTML = bItemOpts(ti.item_id);
@@ -2151,6 +2152,7 @@
               $$("button", ask).forEach((x) => { x.disabled = true; });
               try {
                 await Api.rpc("bank_item_rule", { p: { tx: o.id, past: b.dataset.ans === "yes" } });
+                if (state.route === "home") $(".ar-panel")?.onreviewchange?.();
                 toast(b.dataset.ans === "yes" ? t("Прошлые платежи переписаны, новые пойдут так же") : t("Прошлые остались как были, новые пойдут так"));
                 refresh(); extraDetail(o, box);
               } catch (ex) { toast(bErr(ex)); $$("button", ask).forEach((x) => { x.disabled = false; }); }

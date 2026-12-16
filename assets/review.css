@@ -21,3 +21,10 @@
 .ar-panel{container-type:inline-size}.ar-panel summary{display:flow-root list-item}.ar-panel .ar-grid>div{min-width:0}
 @container(max-width:740px){.ar-panel .ar-grid{grid-template-columns:1fr 1fr;gap:14px}.ar-panel header{flex-wrap:wrap}.ar-panel summary b{float:none;display:block}}
 @container(max-width:440px){.ar-panel .ar-grid>div:nth-child(-n+2){grid-column:1/-1}.ar-panel .ar-bars{max-width:none}}
+
+.ar-panel .ar-docs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.ar-panel .ar-docs button{max-width:100%;white-space:normal;text-align:left;line-height:1.55;overflow-wrap:anywhere}
+.ar-panel .ar-docs span{color:#cbcae2}
+.ar-panel .ar-docs .ar-missing{color:#ffd285}
+.ar-panel .ar-ok{background:#cbfc81;color:#191932;font-weight:700;white-space:normal}
+.ar-panel .ar-ok:hover,.ar-panel .ar-ok:focus-visible{background:#ddffac}
