@@ -264,9 +264,42 @@ test("parses 1C XLSX with capital-S xl/SharedStrings.xml, Windows backslashes, a
   assert.equal(ext.items[0].doc, "Пл-555 ТОВ Букреева");
 });
 
-test("CSP hygiene: no inline HTML style or event handler attributes in reconcile.js and index.html wires module v4", () => {
+test("computes 1C Act balances and discrepancy to the exact kopeck (matches real 1C Акт звірки)", () => {
+  // Exact example from user's 1C Акт звірки screenshot:
+  // Our side: opening -195,600.00 (Кт), 7 × 16,300.00 Кт -> turnover 114,100.00, closing -309,700.00
+  // Counterparty side: opening +195,600.00 (Дт), 6 × 16,300.00 Дт -> turnover 97,800.00, closing +293,400.00
+  // Discrepancy: -16,300.00
+  const ourRows = Array.from({ length: 7 }, (_, i) => ({ date: `2026-12-0${i + 1}`, debitKop: 0, creditKop: 1630000 }));
+  const extRows = Array.from({ length: 6 }, (_, i) => ({ date: `2026-12-0${i + 2}`, debitKop: 1630000, creditKop: 0 }));
+  const tot = E.computeActTotals({
+    openingOurKop: -19560000,
+    openingExtKop: 19560000,
+    ourRows,
+    extRows,
+    mode: "counterparty",
+    dirMode: "mirror"
+  });
+  assert.equal(tot.ourCreditKop, 11410000);
+  assert.equal(tot.closingOurKop, -30970000);
+  assert.equal(tot.extDebitKop, 9780000);
+  assert.equal(tot.closingExtKop, 29340000);
+  assert.equal(tot.diffKop, -1630000);
+
+  // Bank statement mode mapping (счёт 311: Приход = Дебет, Расход = Кредит)
+  const bankRows = E.bankOpsToActRows([
+    { id: 1, op_date: "2026-12-10", direction: "C", amount: 500.25, counterparty: "Покупець", purpose: "Оплата" },
+    { id: 2, op_date: "2026-12-11", direction: "D", amount: 200.00, counterparty: "Постачальник", purpose: "За товар" }
+  ], "bank");
+  assert.equal(bankRows[0].debitKop, 50025);
+  assert.equal(bankRows[0].creditKop, 0);
+  assert.equal(bankRows[1].debitKop, 0);
+  assert.equal(bankRows[1].creditKop, 20000);
+});
+
+test("CSP hygiene: no inline HTML style or event handler attributes in reconcile.js and index.html wires module v5", () => {
   assert.equal(/\bstyle\s*=\s*["']/i.test(reconcileCode), false);
   assert.equal(/\bonclick\s*=\s*["']/i.test(reconcileCode), false);
-  assert.match(indexHtml, /assets\/reconcile\.css\?v=4/);
-  assert.match(indexHtml, /assets\/reconcile\.js\?v=4/);
+  assert.match(indexHtml, /assets\/api\.js\?v=82/);
+  assert.match(indexHtml, /assets\/reconcile\.css\?v=5/);
+  assert.match(indexHtml, /assets\/reconcile\.js\?v=5/);
 });

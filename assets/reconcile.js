@@ -1,11 +1,10 @@
-// Адонай — Акты сверок контрагентов и банковских выписок (локальный разбор + ИИ-помощник для 1С, PDF и расхождений).
+// Адонай — Журнал и документ «Акт сверки взаиморасчётов» в формате 1С
+// (сохранение в базе Адоная, согласование, печать/PDF по стандарту, сканы подписанных актов, локальный разбор 1С/Excel и ИИ-помощник).
 (function (root) {
   "use strict";
 
-  const HIST_KEY = "adonai.reconcile.history.v1";
   const MIN_YEAR = 2015;
   const MAX_YEAR = 2032;
-  // Excel serial date bounds for 2015-01-01 (42005) .. 2032-12-31 (48578)
   const MIN_EXCEL_SERIAL = 42005;
   const MAX_EXCEL_SERIAL = 48578;
 
@@ -31,7 +30,7 @@
     return s.length >= 4 ? "···" + s.slice(-4) : s;
   }
 
-  // --- Pure parsing & reconciliation engine (also exported for Node tests) ---
+  // --- Pure parsing, 1C accounting & reconciliation engine (exported for Node tests) ---
   function validIsoDate(y, mo, da) {
     if (y < MIN_YEAR || y > MAX_YEAR || mo < 1 || mo > 12 || da < 1 || da > 31) return "";
     const d = new Date(Date.UTC(y, mo - 1, da));
@@ -52,16 +51,12 @@
     if (typeof raw === "number") return allowSerial ? excelSerialToIso(raw) : "";
     const s = String(raw).trim();
     if (!s) return "";
-    if (/^\d{5}(?:\.\d+)?$/.test(s)) {
-      return allowSerial ? excelSerialToIso(Number(s)) : "";
-    }
-    // ISO date YYYY-MM-DD (at start or embedded in text)
+    if (/^\d{5}(?:\.\d+)?$/.test(s)) return allowSerial ? excelSerialToIso(Number(s)) : "";
     let m = s.match(/(?:^|[^\d])(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:[^\d]|$)/);
     if (m) {
       const iso = validIsoDate(Number(m[1]), Number(m[2]), Number(m[3]));
       if (iso) return iso;
     }
-    // DD.MM.YYYY or DD.MM.YY (at start or embedded in 1C document description, e.g. "Оплата від 15.12.2026")
     m = s.match(/(?:^|[^\d])(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?:[^\d]|$)/);
     if (m) {
       let y = Number(m[3]);
@@ -247,15 +242,9 @@
 
   function decodeXmlBytes(bytes) {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    if (u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xfe) {
-      return new TextDecoder("utf-16le").decode(u8.subarray(2));
-    }
-    if (u8.length >= 2 && u8[0] === 0xfe && u8[1] === 0xff) {
-      return new TextDecoder("utf-16be").decode(u8.subarray(2));
-    }
-    if (u8.length >= 3 && u8[0] === 0xef && u8[1] === 0xbb && u8[2] === 0xbf) {
-      return new TextDecoder("utf-8").decode(u8.subarray(3));
-    }
+    if (u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xfe) return new TextDecoder("utf-16le").decode(u8.subarray(2));
+    if (u8.length >= 2 && u8[0] === 0xfe && u8[1] === 0xff) return new TextDecoder("utf-16be").decode(u8.subarray(2));
+    if (u8.length >= 3 && u8[0] === 0xef && u8[1] === 0xbb && u8[2] === 0xbf) return new TextDecoder("utf-8").decode(u8.subarray(3));
     return new TextDecoder("utf-8").decode(u8);
   }
 
@@ -413,7 +402,6 @@
         if (typeM && /\/styles$/i.test(typeM[1])) stylesPath = resolved;
       }
     }
-    // Fallback lookup in case sharedStrings has an unusual filename inside xl/
     if (!files.has(sharedPath)) {
       for (const k of files.keys()) {
         if (/sharedstrings.*\.xml$/i.test(k)) { sharedPath = k; break; }
@@ -474,7 +462,7 @@
       credit: /(?:кредит|\bкт\b|расход|витрат|списан|видаток)/i,
       amount: /^(?:сума|сумма|amount|сума\s+грн|сумма\s+грн|платіж|платёж|оплата|оборот)/i,
       doc: /(?:№\s*док|номер\s*док|документ|реєстратор|регистратор|\bдок\b|\b№\b|номер|doc)/i,
-      desc: /(?:признач|назнач|опис|коментар|комментар|зміст|содержан|деталі|детали|операці|операци)/i,
+      desc: /(?:признач|назнач|опис|коментар|комментар|зміст|содержан|деталі|детали|операці|операци|представлен)/i,
       cp: /(?:контрагент|платник|плательщик|отримувач|получатель|покупец|покупатель|постачальник|поставщик|клиент|клієнт|єдрпоу|едрпоу)/i
     };
 
@@ -610,25 +598,27 @@
         continue;
       }
       const date = mapping.date >= 0 ? parseDateValue(r[mapping.date], false) : "";
-      let dir = "", amountKop = null;
+      let dir = "", amountKop = null, debitKop = 0, creditKop = 0;
       if (mapping.debit >= 0 || mapping.credit >= 0) {
         const dKop = mapping.debit >= 0 ? parseAmountKopecks(r[mapping.debit]) : null;
         const cKop = mapping.credit >= 0 ? parseAmountKopecks(r[mapping.credit]) : null;
-        if (dKop && Math.abs(dKop) > 0) { dir = "D"; amountKop = Math.abs(dKop); }
-        else if (cKop && Math.abs(cKop) > 0) { dir = "C"; amountKop = Math.abs(cKop); }
+        if (dKop && Math.abs(dKop) > 0) { dir = "D"; amountKop = Math.abs(dKop); debitKop = amountKop; }
+        else if (cKop && Math.abs(cKop) > 0) { dir = "C"; amountKop = Math.abs(cKop); creditKop = amountKop; }
       }
       if (amountKop === null && mapping.amount >= 0) {
         const aKop = parseAmountKopecks(r[mapping.amount]);
         if (aKop !== null && aKop !== 0) {
           dir = aKop > 0 ? "IN" : "OUT";
           amountKop = Math.abs(aKop);
+          if (aKop > 0) debitKop = amountKop;
+          else creditKop = amountKop;
         }
       }
       if (!date || amountKop === null || amountKop === 0) { skippedInvalid++; continue; }
       const doc = mapping.doc >= 0 ? String(r[mapping.doc] || "").trim() : "";
       const desc = mapping.desc >= 0 ? String(r[mapping.desc] || "").trim() : "";
       const cp = mapping.cp >= 0 ? String(r[mapping.cp] || "").trim() : "";
-      items.push({ idx: i + 1, date, amountKop, dir, doc, desc, cp });
+      items.push({ idx: i + 1, date, amountKop, debitKop, creditKop, dir, doc, desc, cp });
     }
     return { items, skippedSummary, skippedInvalid };
   }
@@ -651,20 +641,62 @@
         String(r.desc || "")
       ]);
     }
-    const mapping = {
-      headerRow: 0,
-      headerLabels: header,
-      date: 0,
-      doc: 1,
-      cp: 2,
-      debit: 3,
-      credit: 4,
-      amount: 5,
-      desc: 6,
-      skipPatterns: [],
-      colCount: 7
+    return {
+      rows,
+      mapping: { headerRow: 0, headerLabels: header, date: 0, doc: 1, cp: 2, debit: 3, credit: 4, amount: 5, desc: 6, skipPatterns: [], colCount: 7 }
     };
-    return { rows, mapping };
+  }
+
+  // Convert bank operations into standardized 1C Act rows ({date, doc, desc, cp, debitKop, creditKop, account, company, currency})
+  function bankOpsToActRows(bankOps, mode) {
+    return (bankOps || []).map((op) => {
+      const amtKop = Math.round(Math.abs(Number(op.amount ?? (op.direction === "C" ? op.income : op.expense) ?? 0)) * 100);
+      const isIncome = (op.direction || (Number(op.income || 0) > 0 ? "C" : "D")) === "C";
+      // In "bank" mode (счёт 311): Приход (+) = Дебет, Расход (−) = Кредит.
+      // In "counterparty" mode (счета 631/361): Наша оплата (Расход −) = Дебет, Поступление от контрагента (Приход +) = Кредит.
+      const toDebit = mode === "counterparty" ? !isIncome : isIncome;
+      return {
+        bankId: op.id || null,
+        date: String(op.op_date || "").slice(0, 10),
+        doc: op.doc_number ? `Пл. дор. №${op.doc_number}` : (op.doc_no ? `№${op.doc_no}` : (isIncome ? "Надходження на рахунок" : "Списання з рахунку")),
+        docNumber: op.doc_number || String(op.doc_no || ""),
+        cp: op.counterparty || "",
+        desc: op.purpose || "",
+        debitKop: toDebit ? amtKop : 0,
+        creditKop: toDebit ? 0 : amtKop,
+        bankDir: isIncome ? "C" : "D",
+        company: op.company || "",
+        account: op.account || "",
+        currency: op.currency || "UAH"
+      };
+    }).filter((r) => r.date && (r.debitKop > 0 || r.creditKop > 0))
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  // Compute exact 1C Act balances & discrepancy (matches Ukrainian 1C Акт звірки formula to the kopeck!)
+  function computeActTotals({ openingOurKop = 0, openingExtKop = 0, ourRows = [], extRows = [], mode = "bank", dirMode = "any" }) {
+    const oOur = Math.round(Number(openingOurKop) || 0);
+    const oExt = Math.round(Number(openingExtKop) || 0);
+    const ourDebitKop = ourRows.reduce((s, r) => s + Math.max(0, Math.round(Number(r.debitKop) || 0)), 0);
+    const ourCreditKop = ourRows.reduce((s, r) => s + Math.max(0, Math.round(Number(r.creditKop) || 0)), 0);
+    const extDebitKop = extRows.reduce((s, r) => s + Math.max(0, Math.round(Number(r.debitKop) || 0)), 0);
+    const extCreditKop = extRows.reduce((s, r) => s + Math.max(0, Math.round(Number(r.creditKop) || 0)), 0);
+    const closingOurKop = oOur + ourDebitKop - ourCreditKop;
+    const closingExtKop = oExt + extDebitKop - extCreditKop;
+    const mirrored = dirMode === "mirror" || (mode === "counterparty" && dirMode !== "direct");
+    const diffKop = mirrored ? (closingOurKop + closingExtKop) : (closingOurKop - closingExtKop);
+    return {
+      openingOurKop: oOur,
+      openingExtKop: oExt,
+      ourDebitKop,
+      ourCreditKop,
+      extDebitKop,
+      extCreditKop,
+      closingOurKop,
+      closingExtKop,
+      diffKop,
+      mirrored
+    };
   }
 
   function dayDiff(isoA, isoB) {
@@ -694,10 +726,10 @@
 
   function pairHintScore(bank, ext) {
     let score = 0;
-    const bDoc = normText(bank.doc_number || bank.doc_no || "");
+    const bDoc = normText(bank.doc_number || bank.doc_no || bank.doc || "");
     const eDoc = normText(ext.doc || "");
     if (bDoc && eDoc && (bDoc === eDoc || bDoc.includes(eDoc) || eDoc.includes(bDoc))) score += 5;
-    const bCp = normText(bank.counterparty || "");
+    const bCp = normText(bank.counterparty || bank.cp || "");
     const eCp = normText(ext.cp || ext.desc || "");
     if (bCp && eCp) {
       const words = bCp.split(" ").filter((w) => w.length >= 4);
@@ -710,24 +742,46 @@
     const tolerance = Math.max(0, Number(opts?.toleranceDays ?? 3));
     const dirMode = opts?.dirMode || "any";
     const bankItems = (bankOps || []).map((op, i) => {
-      const amt = Math.round(Math.abs(Number(op.amount ?? (op.direction === "C" ? op.income : op.expense) ?? 0)) * 100);
+      const amt = op.amountKop != null
+        ? Math.round(Math.abs(Number(op.amountKop)))
+        : Math.round(Math.abs(Number(op.amount ?? (op.direction === "C" ? op.income : op.expense) ?? 0)) * 100);
       return {
         _i: i,
-        id: op.id,
-        date: String(op.op_date || "").slice(0, 10),
+        id: op.id ?? op.bankId ?? i,
+        date: String(op.op_date || op.date || "").slice(0, 10),
         amountKop: amt,
-        direction: op.direction || (Number(op.income || 0) > 0 ? "C" : "D"),
+        direction: op.direction || op.bankDir || (Number(op.income || op.debitKop || 0) > 0 ? "C" : "D"),
+        debitKop: op.debitKop ?? 0,
+        creditKop: op.creditKop ?? 0,
         company: op.company || "",
         account: op.account || "",
         account_name: op.account_name || "",
-        counterparty: op.counterparty || "",
+        counterparty: op.counterparty || op.cp || "",
         counterparty_code: op.counterparty_code || "",
-        purpose: op.purpose || "",
-        doc_number: op.doc_number || "",
+        purpose: op.purpose || op.desc || "",
+        doc_number: op.doc_number || op.docNumber || op.doc || "",
         doc_no: op.doc_no || "",
         currency: op.currency || "UAH"
       };
     }).filter((b) => b.date && b.amountKop > 0);
+
+    const extItems = (extRows || []).map((e, i) => {
+      const amt = e.amountKop != null
+        ? Math.round(Math.abs(Number(e.amountKop)))
+        : Math.max(Math.round(Math.abs(Number(e.debitKop) || 0)), Math.round(Math.abs(Number(e.creditKop) || 0)));
+      const dir = e.dir || ((e.debitKop || 0) > 0 ? "D" : (e.creditKop || 0) > 0 ? "C" : "");
+      return {
+        idx: e.idx || e.srcRow || (i + 1),
+        date: String(e.date || "").slice(0, 10),
+        amountKop: amt,
+        debitKop: e.debitKop ?? (dir === "D" || dir === "IN" ? amt : 0),
+        creditKop: e.creditKop ?? (dir === "C" || dir === "OUT" ? amt : 0),
+        dir,
+        doc: e.doc || "",
+        desc: e.desc || "",
+        cp: e.cp || ""
+      };
+    }).filter((e) => e.date && e.amountKop > 0);
 
     const usedBank = new Set();
     const usedExt = new Set();
@@ -735,9 +789,9 @@
 
     for (let maxD = 0; maxD <= tolerance; maxD++) {
       const candidates = [];
-      for (let ei = 0; ei < extRows.length; ei++) {
+      for (let ei = 0; ei < extItems.length; ei++) {
         if (usedExt.has(ei)) continue;
-        const ext = extRows[ei];
+        const ext = extItems[ei];
         for (let bi = 0; bi < bankItems.length; bi++) {
           if (usedBank.has(bi)) continue;
           const bank = bankItems[bi];
@@ -755,16 +809,16 @@
         usedBank.add(c.bi);
         matched.push({
           status: c.delta === 0 ? "matched" : "date_shift",
-          dayDelta: dayDiff(bankItems[c.bi].date, extRows[c.ei].date),
+          dayDelta: dayDiff(bankItems[c.bi].date, extItems[c.ei].date),
           bank: bankItems[c.bi],
-          ext: extRows[c.ei]
+          ext: extItems[c.ei]
         });
       }
     }
 
     const extOnly = [];
-    for (let ei = 0; ei < extRows.length; ei++) {
-      if (!usedExt.has(ei)) extOnly.push({ status: "ext_only", dayDelta: null, bank: null, ext: extRows[ei] });
+    for (let ei = 0; ei < extItems.length; ei++) {
+      if (!usedExt.has(ei)) extOnly.push({ status: "ext_only", dayDelta: null, bank: null, ext: extItems[ei] });
     }
     const bankOnly = [];
     for (let bi = 0; bi < bankItems.length; bi++) {
@@ -788,8 +842,8 @@
         bankTotalKop: sumKop(bankItems, (b) => b.amountKop),
         bankInKop: sumKop(bankItems, (b) => b.direction === "C" ? b.amountKop : 0),
         bankOutKop: sumKop(bankItems, (b) => b.direction === "D" ? b.amountKop : 0),
-        extCount: extRows.length,
-        extTotalKop: sumKop(extRows, (e) => e.amountKop),
+        extCount: extItems.length,
+        extTotalKop: sumKop(extItems, (e) => e.amountKop),
         matchedCount: matched.length,
         exactCount,
         shiftCount,
@@ -803,7 +857,6 @@
     };
   }
 
-  // Deterministic kopeck-exact hints for split payments, wide date shifts, and bank fees
   const FEE_RE = /(?:комісі|комисс|рко|обслугов|тариф|еквайр|эквайр|смс-?інф|смс-?инф|плата\s+за\s+переказ|плата\s+за\s+обслуг)/i;
 
   function findSmartHints(result) {
@@ -813,7 +866,6 @@
     const bankOnly = result.rows.filter((r) => r.status === "bank_only" && r.bank).map((r) => r.bank);
     const extOnly = result.rows.filter((r) => r.status === "ext_only" && r.ext).map((r) => r.ext);
 
-    // 1. Likely bank fees
     const feeOps = bankOnly.filter((b) => FEE_RE.test(b.purpose || "") || FEE_RE.test(b.counterparty || ""));
     const likelyFees = {
       count: feeOps.length,
@@ -823,7 +875,6 @@
       }))
     };
 
-    // 2. Wide date shifts (exact same kopecks, 4..45 days apart)
     const wideDateShifts = [];
     const usedB = new Set(), usedE = new Set();
     for (let ei = 0; ei < extOnly.length && wideDateShifts.length < 10; ei++) {
@@ -834,34 +885,24 @@
         const b = bankOnly[bi];
         if (b.amountKop !== e.amountKop) continue;
         const delta = Math.abs(dayDiff(b.date, e.date));
-        if (delta >= 4 && delta <= 45 && delta < bestDelta) {
-          bestDelta = delta;
-          bestBi = bi;
-        }
+        if (delta >= 4 && delta <= 45 && delta < bestDelta) { bestDelta = delta; bestBi = bi; }
       }
       if (bestBi >= 0) {
-        usedE.add(ei);
-        usedB.add(bestBi);
+        usedE.add(ei); usedB.add(bestBi);
         const b = bankOnly[bestBi];
         wideDateShifts.push({
-          amount: +(e.amountKop / 100).toFixed(2),
-          bankDate: b.date,
-          fileDate: e.date,
-          dayDelta: dayDiff(b.date, e.date),
-          bankCp: b.counterparty.slice(0, 60),
-          fileRow: e.idx
+          amount: +(e.amountKop / 100).toFixed(2), bankDate: b.date, fileDate: e.date,
+          dayDelta: dayDiff(b.date, e.date), bankCp: (b.counterparty || "").slice(0, 60), fileRow: e.idx
         });
       }
     }
 
-    // 3. Exact-kopeck 2-to-1 and 3-to-1 split payments (within ±14 days)
     const splitPayments = [];
     const bPool = bankOnly.slice(0, 80);
     const ePool = extOnly.slice(0, 80);
     const spUsedB = new Set(usedB);
     const spUsedE = new Set(usedE);
 
-    // 2 bank payments = 1 file row
     for (let ei = 0; ei < ePool.length && splitPayments.length < 8; ei++) {
       if (spUsedE.has(ei)) continue;
       const e = ePool[ei];
@@ -873,24 +914,18 @@
         for (let j = i + 1; j < bPool.length; j++) {
           if (spUsedB.has(j) || bPool[j].amountKop !== need) continue;
           if (Math.abs(dayDiff(bPool[j].date, e.date)) > 14) continue;
-          found = [i, j];
-          break;
+          found = [i, j]; break;
         }
       }
       if (found) {
-        spUsedE.add(ei);
-        found.forEach((k) => spUsedB.add(k));
+        spUsedE.add(ei); found.forEach((k) => spUsedB.add(k));
         splitPayments.push({
-          kind: "bank_split_to_file",
-          total: +(e.amountKop / 100).toFixed(2),
-          fileDate: e.date,
-          fileRow: e.idx,
-          parts: found.map((k) => ({ date: bPool[k].date, amount: +(bPool[k].amountKop / 100).toFixed(2), cp: bPool[k].counterparty.slice(0, 50) }))
+          kind: "bank_split_to_file", total: +(e.amountKop / 100).toFixed(2), fileDate: e.date, fileRow: e.idx,
+          parts: found.map((k) => ({ date: bPool[k].date, amount: +(bPool[k].amountKop / 100).toFixed(2), cp: (bPool[k].counterparty || "").slice(0, 50) }))
         });
       }
     }
 
-    // 2 file rows = 1 bank payment
     for (let bi = 0; bi < bPool.length && splitPayments.length < 10; bi++) {
       if (spUsedB.has(bi)) continue;
       const b = bPool[bi];
@@ -902,18 +937,13 @@
         for (let j = i + 1; j < ePool.length; j++) {
           if (spUsedE.has(j) || ePool[j].amountKop !== need) continue;
           if (Math.abs(dayDiff(ePool[j].date, b.date)) > 14) continue;
-          found = [i, j];
-          break;
+          found = [i, j]; break;
         }
       }
       if (found) {
-        spUsedB.add(bi);
-        found.forEach((k) => spUsedE.add(k));
+        spUsedB.add(bi); found.forEach((k) => spUsedE.add(k));
         splitPayments.push({
-          kind: "file_split_to_bank",
-          total: +(b.amountKop / 100).toFixed(2),
-          bankDate: b.date,
-          bankCp: b.counterparty.slice(0, 50),
+          kind: "file_split_to_bank", total: +(b.amountKop / 100).toFixed(2), bankDate: b.date, bankCp: (b.counterparty || "").slice(0, 50),
           parts: found.map((k) => ({ date: ePool[k].date, amount: +(ePool[k].amountKop / 100).toFixed(2), fileRow: ePool[k].idx }))
         });
       }
@@ -926,7 +956,7 @@
     bankOf, ibanTail, isDateFormatCode, excelSerialToIso, parseDateValue, parseAmountKopecks, decodeBytes,
     parseDelimitedText, parseSpreadsheetXmlText, parseHtmlTableText,
     parseXlsxBuffer, parseUploadedFile, detectColumns, extractExternalRows, buildAiRowsSheet,
-    reconcileRows, findSmartHints
+    bankOpsToActRows, computeActTotals, reconcileRows, findSmartHints
   };
 
   // --- UI Component ---
@@ -936,28 +966,21 @@
     const u8 = new Uint8Array(buf);
     let bin = "";
     const step = 0x8000;
-    for (let i = 0; i < u8.length; i += step) {
-      bin += String.fromCharCode.apply(null, u8.subarray(i, i + step));
-    }
+    for (let i = 0; i < u8.length; i += step) bin += String.fromCharCode.apply(null, u8.subarray(i, i + step));
     return btoa(bin);
   }
 
   async function prepareDocumentPayload(file) {
     const name = file.name || "document";
     const ext = name.toLowerCase().split(".").pop() || "";
-    const isPdf = file.type === "application/pdf" || ext === "pdf";
-    if (isPdf) {
+    if (file.type === "application/pdf" || ext === "pdf") {
       if (file.size > 6.5 * 1024 * 1024) throw new Error("pdf_too_large");
-      const buf = await file.arrayBuffer();
-      return { name, media_type: "application/pdf", data: arrayBufferToBase64(buf) };
+      return { name, media_type: "application/pdf", data: arrayBufferToBase64(await file.arrayBuffer()) };
     }
-    // Image file: compress/resize nicely if larger than 1.2 MB so mobile photos upload fast
     const mime = ["image/png", "image/jpeg", "image/webp"].includes(file.type)
-      ? file.type
-      : (ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg");
+      ? file.type : (ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg");
     if (file.size <= 1.2 * 1024 * 1024) {
-      const buf = await file.arrayBuffer();
-      return { name, media_type: mime, data: arrayBufferToBase64(buf) };
+      return { name, media_type: mime, data: arrayBufferToBase64(await file.arrayBuffer()) };
     }
     return await new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -966,18 +989,12 @@
         const img = new Image();
         img.onerror = () => reject(new Error("img_decode_failed"));
         img.onload = () => {
-          const maxSide = 1900;
-          const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-          const w = Math.max(1, Math.round(img.width * scale));
-          const h = Math.max(1, Math.round(img.height * scale));
+          const scale = Math.min(1, 1900 / Math.max(img.width, img.height));
           const canvas = document.createElement("canvas");
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext("2d");
-          ctx.drawImage(img, 0, 0, w, h);
-          const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
-          const b64 = dataUrl.split(",")[1] || "";
-          resolve({ name, media_type: "image/jpeg", data: b64 });
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve({ name, media_type: "image/jpeg", data: (canvas.toDataURL("image/jpeg", 0.85).split(",")[1] || "") });
         };
         img.src = String(reader.result || "");
       };
@@ -988,14 +1005,20 @@
   root.adonaiReconcile = async function (main, { Api, esc, money, isoToday, lang, companies, companiesReady, toast }) {
     const t = (r, u, e) => lang === "uk" ? u : lang === "en" ? e : r;
     const fmtDate = (iso) => iso ? iso.slice(0, 10).split("-").reverse().join(".") : "—";
+    const fmtShortDate = (iso) => {
+      if (!iso) return "";
+      const p = iso.slice(0, 10).split("-");
+      return p.length === 3 ? `${p[2]}.${p[1]}.${p[0].slice(2)}` : iso;
+    };
     const fmtKop = (k) => money((k || 0) / 100);
+    const fmtSignedKop = (k) => (k < 0 ? "−" : "") + fmtKop(Math.abs(k || 0));
+    const kopToInput = (k) => k ? (k / 100).toFixed(2).replace(".", ",") : "";
     const shiftDate = (iso, days) => {
       if (!iso) return "";
       const d = new Date(iso + "T12:00:00Z");
       d.setUTCDate(d.getUTCDate() + days);
       return d.toISOString().slice(0, 10);
     };
-
     const formatAccountLabel = (b) => {
       const bank = bankOf(b.account);
       const kind = b.account_name ? ` · ${b.account_name}` : "";
@@ -1004,866 +1027,1243 @@
       return `${bank}${kind} · ${tail}${cur}`;
     };
 
+    function blankAct() {
+      const today = isoToday();
+      return {
+        id: null,
+        doc_number: "",
+        doc_date: today,
+        mode: "bank",
+        company_code: st.companies.length === 1 ? st.companies[0].code : "",
+        company_name: st.companies.length === 1 ? st.companies[0].name : "",
+        account: "",
+        account_label: "",
+        counterparty_id: null,
+        counterparty_name: "",
+        contract_name: t("Основной договор", "Основний договір", "Main contract"),
+        currency: "UAH",
+        period_from: today.slice(0, 7) + "-01",
+        period_to: today,
+        opening_our_kop: 0,
+        opening_ext_kop: 0,
+        our_rows: [],
+        ext_rows: [],
+        agreed: false,
+        agreed_at: null,
+        agreed_by_name: "",
+        file_name: "",
+        signed_file_path: "",
+        signed_file_name: "",
+        comment: ""
+      };
+    }
+
     const st = {
+      view: "list", // "list" | "act"
       companies: companies || [],
       balances: [],
       counterparties: [],
-      companyCode: "",
-      account: "",
-      counterpartyId: "",
-      counterpartyQuery: "",
-      bankDir: "",
-      from: isoToday().slice(0, 7) + "-01",
-      to: isoToday(),
-      datesLocked: false,
+      acts: [],
+      listLoading: true,
+      listFilter: "all", // "all" | "draft" | "agreed"
+      listQuery: "",
+      act: null,
+      actTab: "our", // "our" | "ext" | "diff"
       toleranceDays: 3,
       dirMode: "any",
-      fileName: "",
-      fileKind: "",
-      sheets: [],
+      bankDir: "",
+      datesLocked: false,
+      // Temporary uploaded spreadsheet state (for manual column mapping & AI structure)
+      rawSheets: [],
       sheetIdx: 0,
       mapping: null,
-      extracted: null,
+      fileKind: "",
       aiFileNote: "",
-      aiStructBusy: false,
-      aiDocBusy: false,
-      result: null,
-      resultHints: null,
-      resultContext: null,
+      uploadMsg: "",
+      // Comparison & AI explain
+      cmpResult: null,
+      cmpHints: null,
+      diffFilter: "diff",
+      diffSearch: "",
       aiExplain: null,
-      aiExplainBusy: false,
       aiExplainErr: "",
-      filter: "diff",
-      search: "",
-      busy: false
+      // Busy flags
+      busyBank: false,
+      busySave: false,
+      busyAiStruct: false,
+      busyAiDoc: false,
+      busyAiExplain: false,
+      busySigned: false,
+      dirty: false
     };
 
-    function loadHistory() {
-      try {
-        const arr = JSON.parse(localStorage.getItem(HIST_KEY) || "[]");
-        return Array.isArray(arr) ? arr : [];
-      } catch (_) { return []; }
-    }
-    function saveHistory(entry) {
-      const list = [entry, ...loadHistory()].slice(0, 10);
-      try { localStorage.setItem(HIST_KEY, JSON.stringify(list)); } catch (_) {}
-    }
-
-    function selectedCompanyName() {
-      if (!st.companyCode) return "";
-      const co = st.companies.find((c) => c.code === st.companyCode);
-      return co ? co.name : st.companyCode;
-    }
-
-    function selectedAccountName() {
-      if (!st.companyCode) return "";
-      if (st.account) {
-        const acc = st.balances.find((b) => b.account === st.account);
-        return acc ? formatAccountLabel(acc) : `${bankOf(st.account)} · ${ibanTail(st.account)}`;
-      }
-      const list = st.balances.filter((b) => b.company_code === st.companyCode);
-      return list.length > 1
-        ? t(`Все счета (${list.length})`, `Усі рахунки (${list.length})`, `All accounts (${list.length})`)
-        : list.length === 1 ? formatAccountLabel(list[0]) : t("Все счета", "Усі рахунки", "All accounts");
-    }
-
     function aiErrorText(code) {
-      if (code === "not_allowed" || code === "auth") return t("Нет доступа к ИИ-помощнику. Попробуйте обновить страницу и войти снова.", "Немає доступу до ШІ-помічника. Оновіть сторінку та увійдіть знову.", "No access to AI assistant.");
-      if (code === "file_size" || code === "pdf_too_large") return t("Файл слишком большой для чтения ИИ (максимум ~6 МБ).", "Файл завеликий для читання ШІ (максимум ~6 МБ).", "File is too large for AI reading (max ~6 MB).");
-      if (code === "file_type") return t("Поддерживаются PDF и картинки JPG, PNG, WebP.", "Підтримуються PDF та зображення JPG, PNG, WebP.", "Supported: PDF, JPG, PNG, WebP.");
-      return t("ИИ-помощник сейчас временно занят. Попробуйте нажать ещё раз через несколько секунд.", "ШІ-помічник зараз тимчасово зайнятий. Спробуйте натиснути ще раз за кілька секунд.", "AI assistant is temporarily busy. Please try again in a few seconds.");
+      if (code === "not_allowed" || code === "auth") return t("Нет доступа к ИИ-помощнику. Обновите страницу и войдите снова.", "Немає доступу до ШІ-помічника. Оновіть сторінку та увійдіть знову.", "No access to AI assistant.");
+      if (code === "file_size" || code === "pdf_too_large") return t("Файл слишком большой для чтения ИИ (максимум ~6 МБ).", "Файл завеликий для читання ШІ (максимум ~6 МБ).", "File too large (max ~6 MB).");
+      if (code === "file_type") return t("Поддерживаются PDF и фото JPG, PNG, WebP.", "Підтримуються PDF та фото JPG, PNG, WebP.", "Supported: PDF, JPG, PNG, WebP.");
+      return t("ИИ-помощник сейчас временно занят. Попробуйте нажать ещё раз через несколько секунд.", "ШІ-помічник зараз тимчасово зайнятий. Спробуйте натиснути ще раз за кілька секунд.", "AI assistant is busy. Try again shortly.");
     }
 
-    main.innerHTML = `<section class="rc fade-in">
-      <div class="page-head">
-        <div>
-          <h1 class="page-title">${t("Акты сверок", "Акти звірок", "Reconciliation")}</h1>
-          <div class="page-sub">${t("Сверьте отчёт из 1С, акт контрагента (Excel, PDF или фото) с банковской выпиской конкретного ФОП или организации.", "Звірте звіт із 1С, акт контрагента (Excel, PDF чи фото) з банківською випискою конкретного ФОП чи організації.", "Match a 1C report or counterparty act (Excel, PDF, or photo) against a company's bank statement.")}</div>
-        </div>
-      </div>
-
-      <div class="rc-card" id="rcStep1">
-        <h2 class="rc-step-title"><span class="rc-step-num">1</span>${t("Выберите организацию / ФОП и банковский счёт", "Оберіть організацію / ФОП та банківський рахунок", "Choose company / FOP and bank account")}</h2>
-        <div class="rc-grid">
-          <label class="rc-field">${t("Организация / ФОП *", "Організація / ФОП *", "Company / FOP *")}
-            <select class="select" id="rcCompany"><option value="">${t("Загружаем список…", "Завантажуємо список…", "Loading…")}</option></select>
-          </label>
-          <label class="rc-field">${t("Банковский счёт", "Банківський рахунок", "Bank account")}
-            <select class="select" id="rcAccount" disabled><option value="">${t("Сначала выберите организацию / ФОП", "Спочатку оберіть організацію / ФОП", "Select company first")}</option></select>
-          </label>
-          <label class="rc-field">${t("Период банковской выписки", "Період банківської виписки", "Bank statement period")}
-            <div class="rc-dates">
-              <input class="input" type="date" id="rcFrom" value="${esc(st.from)}">
-              <input class="input" type="date" id="rcTo" value="${esc(st.to)}">
-            </div>
-          </label>
-          <label class="rc-field">${t("Контрагент (если нужен только один)", "Контрагент (якщо потрібен лише один)", "Counterparty (optional)")}
-            <input class="input" id="rcCpInput" list="rcCpList" placeholder="${t("Все контрагенты", "Усі контрагенти", "All counterparties")}">
-            <datalist id="rcCpList"></datalist>
-          </label>
-        </div>
-        <details class="rc-details">
-          <summary>${t("Дополнительные настройки сверки (допуск по дате, приход/расход)", "Додаткові налаштування звірки (допуск за датою, прихід/витрата)", "Advanced matching options")}</summary>
-          <div class="rc-grid rc-grid-mt">
-            <label class="rc-field">${t("Операции в выписке", "Операції у виписці", "Bank directions")}
-              <select class="select" id="rcBankDir">
-                <option value="">${t("Приход и расход", "Надходження і витрати", "Income & expense")}</option>
-                <option value="C">${t("Только приход (+)", "Тільки надходження (+)", "Income only (+)")}</option>
-                <option value="D">${t("Только расход (−)", "Тільки витрати (−)", "Expense only (−)")}</option>
-              </select>
-            </label>
-            <label class="rc-field">${t("Допуск по дате платежа", "Допуск за датою платежу", "Date tolerance")}
-              <select class="select" id="rcTol">
-                <option value="0">${t("День в день (0 дн.)", "День у день (0 дн.)", "Exact day (0d)")}</option>
-                <option value="1">${t("± 1 день", "± 1 день", "± 1 day")}</option>
-                <option value="3" selected>${t("± 3 дня (рекомендуется)", "± 3 дні (рекомендовано)", "± 3 days (recommended)")}</option>
-                <option value="7">${t("± 7 дней", "± 7 днів", "± 7 days")}</option>
-              </select>
-            </label>
-            <label class="rc-field">${t("Как сверять стороны (Дт / Кт)", "Як звіряти сторони (Дт / Кт)", "Direction matching")}
-              <select class="select" id="rcDirMode">
-                <option value="any" selected>${t("По сумме (универсально)", "За сумою (універсально)", "By amount (universal)")}</option>
-                <option value="mirror">${t("Акт контрагента (зеркально: Кт ↔ расход)", "Акт контрагента (дзеркально: Кт ↔ витрата)", "Counterparty act (mirrored)")}</option>
-                <option value="direct">${t("Прямой отчёт (приход ↔ приход)", "Прямий звіт (прихід ↔ прихід)", "Direct report (same side)")}</option>
-              </select>
-            </label>
-          </div>
-        </details>
-      </div>
-
-      <div class="rc-card" id="rcStep2">
-        <h2 class="rc-step-title"><span class="rc-step-num">2</span>${t("Загрузите отчёт из 1С, Excel, PDF или фото акта", "Завантажте звіт із 1С, Excel, PDF або фото акта", "Upload 1C report, Excel, PDF, or photo")}</h2>
-        <div class="rc-drop" id="rcDrop" tabindex="0" role="button">
-          <div class="rc-drop-title">${t("Нажмите, чтобы выбрать файл, или перетащите его сюда", "Натисніть, щоб обрати файл, або перетягніть його сюди", "Click to choose a file or drop it here")}</div>
-          <div class="rc-drop-sub">${t("Таблицы из 1С и Excel (.xlsx, .htm, .txt, .csv), а также PDF и фото/сканы актов (их прочитает ИИ).", "Таблиці з 1С і Excel (.xlsx, .htm, .txt, .csv), а також PDF і фото/скани актів (їх прочитає ШІ).", "1C & Excel tables (.xlsx, .htm, .txt, .csv), plus PDF & photos (read by AI).")}</div>
-          <div id="rcFileBadge"></div>
-        </div>
-        <input type="file" id="rcFile" accept=".xlsx,.csv,.txt,.tsv,.xls,.xml,.html,.htm,.pdf,.png,.jpg,.jpeg,.webp" hidden>
-        <details class="rc-details" id="rcPasteDetails">
-          <summary>${t("Или скопируйте таблицу из Excel / 1С и вставьте текстом", "Або скопіюйте таблицю з Excel / 1С і вставте текстом", "Or paste rows from clipboard")}</summary>
-          <textarea class="input rc-paste-area" id="rcPaste" placeholder="${t("Выделите строки в Excel или 1С, нажмите Ctrl+C и вставьте сюда (Ctrl+V)…", "Виділіть рядки в Excel або 1С, натисніть Ctrl+C і вставте сюди (Ctrl+V)…", "Copy rows and paste here…")}"></textarea>
-          <div class="rc-row-actions">
-            <button type="button" class="btn" id="rcParsePaste">${t("Разобрать вставленную таблицу", "Розібрати вставлену таблицю", "Parse pasted table")}</button>
-          </div>
-        </details>
-        <div id="rcUploadMsg"></div>
-        <div id="rcMappingBox"></div>
-        <div class="rc-row-actions">
-          <button type="button" class="btn btn-primary" id="rcRun" disabled>${t("Сверить с банковской выпиской", "Звірити з банківською випискою", "Reconcile with bank statement")}</button>
-          <button type="button" class="btn rc-ai-btn" id="rcAiStructure" hidden>${t("✨ Разобрать таблицу с ИИ", "✨ Розібрати таблицю з ШІ", "✨ Parse table with AI")}</button>
-          <button type="button" class="btn" id="rcClear" hidden>${t("Загрузить другой файл", "Завантажити інший файл", "Clear file")}</button>
-        </div>
-      </div>
-
-      <div id="rcResultBox"></div>
-
-      <div class="rc-card" id="rcHistCard">
-        <h2 class="rc-step-title">${t("Недавние сверки", "Нещодавні звірки", "Recent reconciliations")}</h2>
-        <div class="rc-history" id="rcHistory"></div>
-      </div>
-    </section>`;
-
-    const $ = (s) => main.querySelector(s);
-
-    function updateButtons() {
-      const runBtn = $("#rcRun");
-      const aiBtn = $("#rcAiStructure");
-      const clearBtn = $("#rcClear");
-      const hasSheets = st.sheets.length > 0;
-      const hasRows = Boolean(st.extracted && st.extracted.items.length > 0);
-      if (runBtn) runBtn.disabled = st.busy || st.aiStructBusy || st.aiDocBusy || !hasRows;
-      if (clearBtn) clearBtn.hidden = !hasSheets && !st.aiDocBusy;
-      if (aiBtn) {
-        const showAiStruct = hasSheets && st.fileKind !== "ai_document";
-        aiBtn.hidden = !showAiStruct;
-        aiBtn.disabled = st.aiStructBusy || st.busy;
-        aiBtn.textContent = st.aiStructBusy
-          ? t("✨ ИИ изучает шапку файла…", "✨ ШІ вивчає шапку файлу…", "✨ AI analyzing table…")
-          : t("✨ Разобрать таблицу с ИИ", "✨ Розібрати таблицю з ШІ", "✨ Parse table with AI");
-      }
-    }
-
-    function drawHistory() {
-      const box = $("#rcHistory");
-      if (!box) return;
-      const list = loadHistory();
-      if (!list.length) {
-        box.innerHTML = `<p class="rc-hint">${t("Здесь появятся итоги ваших сверок.", "Тут з’являться підсумки ваших звірок.", "Your completed reconciliations will appear here.")}</p>`;
-        return;
-      }
-      box.innerHTML = list.map((h) => `<div class="rc-hist-item">
-        <div><b>${esc(h.company || t("Организация не указана", "Організацію не вказано", "No company"))}</b>${h.account ? " · " + esc(h.account) : ""}${h.cp ? " · " + esc(h.cp) : ""}<div class="rc-hist-meta">${esc(h.file)} · ${esc(fmtDate(h.from))} — ${esc(fmtDate(h.to))} · ${esc(h.at)}</div></div>
-        <div><span class="rc-badge ${h.diffs ? "ext_only" : "matched"}">${h.diffs ? t("Расхождений: ", "Розбіжностей: ", "Mismatches: ") + h.diffs : t("Всё сошлось ✓", "Усе зійшлося ✓", "All matched ✓")}</span> <span class="rc-hist-meta">${t("Сошлось", "Зійшлося", "Matched")}: ${h.matched}</span></div>
-      </div>`).join("");
-    }
-
-    function drawAccounts() {
-      const sel = $("#rcAccount");
-      if (!sel) return;
-      if (!st.companyCode) {
-        sel.disabled = true;
-        sel.innerHTML = `<option value="">${t("Сначала выберите организацию / ФОП", "Спочатку оберіть організацію / ФОП", "Select company first")}</option>`;
-        st.account = "";
-        return;
-      }
-      const list = st.balances.filter((b) => b.company_code === st.companyCode);
-      sel.disabled = false;
-      if (list.length === 1) {
-        st.account = list[0].account;
-        sel.innerHTML = `<option value="${esc(list[0].account)}" selected>${esc(formatAccountLabel(list[0]))}</option>`;
-        return;
-      }
-      if (!list.some((b) => b.account === st.account)) st.account = "";
-      sel.innerHTML = `<option value="">${t(`Все счета этой организации (${list.length})`, `Усі рахунки цієї організації (${list.length})`, `All company accounts (${list.length})`)}</option>` +
-        list.map((b) => `<option value="${esc(b.account)}"${st.account === b.account ? " selected" : ""}>${esc(formatAccountLabel(b))}</option>`).join("");
-    }
-
-    function drawMapping() {
-      const box = $("#rcMappingBox");
-      if (!box) return;
-      if (!st.sheets.length) {
-        box.innerHTML = "";
-        updateButtons();
-        return;
-      }
-      const sheet = st.sheets[st.sheetIdx] || st.sheets[0];
-      const rows = sheet.rows || [];
-      if (!st.mapping) st.mapping = detectColumns(rows);
-      st.extracted = extractExternalRows(rows, st.mapping);
-      updateButtons();
-
-      const items = st.extracted.items;
-      let minDate = "", maxDate = "", totalKop = 0;
-      if (items.length) {
-        const dates = items.map((x) => x.date).sort();
-        minDate = dates[0];
-        maxDate = dates[dates.length - 1];
-        totalKop = items.reduce((s, x) => s + x.amountKop, 0);
-        if (!st.datesLocked) {
-          st.from = shiftDate(minDate, -3);
-          st.to = shiftDate(maxDate, 3);
-          $("#rcFrom").value = st.from;
-          $("#rcTo").value = st.to;
-        }
-      }
-
-      const headerLine = st.mapping.headerLabels?.length
-        ? st.mapping.headerLabels
-        : (st.mapping.headerRow >= 0 ? rows[st.mapping.headerRow] : []);
-      const firstDataRow = rows[st.mapping.headerRow >= 0 ? st.mapping.headerRow + 1 : 0] || [];
-      const colOpts = (selected) => {
-        let html = `<option value="-1">${t("— не использовать —", "— не використовувати —", "— none —")}</option>`;
-        for (let c = 0; c < st.mapping.colCount; c++) {
-          const sample = String(headerLine[c] || firstDataRow[c] || "").slice(0, 32);
-          html += `<option value="${c}"${selected === c ? " selected" : ""}>${t("Колонка", "Стовпець", "Col")} ${c + 1}${sample ? " · " + esc(sample) : ""}</option>`;
-        }
-        return html;
-      };
-
-      const rawPreviewRows = rows.slice(Math.max(0, st.mapping.headerRow), Math.max(0, st.mapping.headerRow) + 6);
-      const sheetSel = st.sheets.length > 1
-        ? `<label class="rc-field">${t("Лист Excel", "Аркуш Excel", "Excel sheet")}<select class="select" id="rcSheet">${st.sheets.map((s, i) => `<option value="${i}"${i === st.sheetIdx ? " selected" : ""}>${esc(s.name)} (${s.rows.length})</option>`).join("")}</select></label>`
-        : "";
-
-      const parsedPreview = items.length
-        ? `<div class="rc-preview-title">${t("Проверьте первые строки, как они прочитались из файла:", "Перевірте перші рядки, як вони прочиталися з файлу:", "Preview of parsed rows:")}</div>
-           <div class="rc-preview-wrap"><table class="rc-preview">
-             <thead><tr>
-               <th>${t("Строка", "Рядок", "Row")}</th>
-               <th>${t("Дата", "Дата", "Date")}</th>
-               <th>${t("Сумма", "Сума", "Amount")}</th>
-               <th>${t("Документ / описание", "Документ / опис", "Document / note")}</th>
-             </tr></thead>
-             <tbody>${items.slice(0, 5).map((it) => `<tr>
-               <td>${it.idx}</td>
-               <td><b>${esc(fmtDate(it.date))}</b></td>
-               <td><b>${esc(fmtKop(it.amountKop))} ₴</b>${it.dir ? " · " + esc(it.dir === "D" ? "Дт" : it.dir === "C" ? "Кт" : it.dir === "IN" ? "+" : "−") : ""}</td>
-               <td>${esc([it.doc, it.cp, it.desc].filter(Boolean).join(" · ") || "—")}</td>
-             </tr>`).join("")}</tbody>
-           </table></div>`
-        : "";
-
-      const aiNoteBlock = st.aiFileNote
-        ? `<div class="rc-ai-note"><b>✨ ${t("ИИ-помощник:", "ШІ-помічник:", "AI assistant:")}</b> ${esc(st.aiFileNote)}</div>`
-        : "";
-
-      box.innerHTML = `<div class="rc-mapping">
-        ${aiNoteBlock}
-        <div class="${items.length ? "rc-ok-note" : "rc-err"}">
-          ${items.length
-            ? `${t("Из файла прочитано операций:", "З файлу прочитано операцій:", "Parsed rows:")} <b>${items.length}</b> · ${t("даты:", "дати:", "dates:")} <b>${esc(fmtDate(minDate))} — ${esc(fmtDate(maxDate))}</b> · ${t("сумма:", "сума:", "total:")} <b>${esc(fmtKop(totalKop))} ₴</b>` +
-              (st.extracted.skippedSummary ? ` (${t("пропущено итогов/сальдо:", "пропущено підсумків/сальдо:", "skipped summary:")} ${st.extracted.skippedSummary})` : "")
-            : t("Автоматически не нашлись даты и суммы. Нажмите «✨ Разобрать таблицу с ИИ» ниже — ИИ сам найдёт нужные колонки.", "Автоматично не знайшлися дати й суми. Натисніть «✨ Розібрати таблицю з ШІ» нижче — ШІ сам знайде потрібні стовпці.", "Could not detect columns automatically. Click «Parse table with AI» below.")}
-        </div>
-        ${parsedPreview}
-        ${st.fileKind !== "ai_document" ? `<details class="rc-details">
-          <summary>${t("Поправить выбор колонок вручную", "Виправити вибір стовпців вручну", "Adjust columns manually")}</summary>
-          <div class="rc-grid rc-grid-mt">
-            ${sheetSel}
-            <label class="rc-field">${t("Колонка «Дата»", "Стовпець «Дата»", "Date column")}<select class="select" data-col="date">${colOpts(st.mapping.date)}</select></label>
-            <label class="rc-field">${t("Колонка «Сумма» (одна)", "Стовпець «Сума» (один)", "Single Amount")}<select class="select" data-col="amount">${colOpts(st.mapping.amount)}</select></label>
-            <label class="rc-field">${t("Колонка «Дебет / Приход»", "Стовпець «Дебет / Прихід»", "Debit / In")}<select class="select" data-col="debit">${colOpts(st.mapping.debit)}</select></label>
-            <label class="rc-field">${t("Колонка «Кредит / Расход»", "Стовпець «Кредит / Витрата»", "Credit / Out")}<select class="select" data-col="credit">${colOpts(st.mapping.credit)}</select></label>
-            <label class="rc-field">${t("№ документа", "№ документа", "Doc number")}<select class="select" data-col="doc">${colOpts(st.mapping.doc)}</select></label>
-            <label class="rc-field">${t("Назначение / описание", "Призначення / опис", "Description")}<select class="select" data-col="desc">${colOpts(st.mapping.desc)}</select></label>
-            <label class="rc-field">${t("Контрагент в файле", "Контрагент у файлі", "Counterparty")}<select class="select" data-col="cp">${colOpts(st.mapping.cp)}</select></label>
-          </div>
-          ${rawPreviewRows.length ? `<div class="rc-preview-wrap"><table class="rc-preview"><tbody>${rawPreviewRows.map((r, ri) =>
-            `<tr>${Array.from({ length: Math.min(st.mapping.colCount, 12) }, (_, c) => ri === 0 && st.mapping.headerRow >= 0 ? `<th>${esc(r[c] || "")}</th>` : `<td>${esc(r[c] || "")}</td>`).join("")}</tr>`
-          ).join("")}</tbody></table></div>` : ""}
-        </details>` : ""}
-      </div>`;
-
-      const shEl = $("#rcSheet");
-      if (shEl) shEl.onchange = () => { st.sheetIdx = Number(shEl.value); st.mapping = null; st.aiFileNote = ""; st.datesLocked = false; drawMapping(); };
-      box.querySelectorAll("[data-col]").forEach((sel) => {
-        sel.onchange = () => {
-          st.mapping[sel.dataset.col] = Number(sel.value);
-          st.datesLocked = false;
-          drawMapping();
-        };
+    function currentTotals() {
+      const a = st.act;
+      if (!a) return computeActTotals({});
+      return computeActTotals({
+        openingOurKop: a.opening_our_kop,
+        openingExtKop: a.opening_ext_kop,
+        ourRows: a.our_rows,
+        extRows: a.ext_rows,
+        mode: a.mode,
+        dirMode: st.dirMode
       });
     }
 
+    function recomputeComparison() {
+      const a = st.act;
+      if (!a) { st.cmpResult = null; st.cmpHints = null; return; }
+      const effectiveDirMode = st.dirMode;
+      const bankStyleOps = (a.our_rows || []).map((r, i) => ({
+        id: r.bankId || i,
+        date: r.date,
+        amountKop: Math.max(r.debitKop || 0, r.creditKop || 0),
+        direction: r.bankDir || ((r.debitKop || 0) > 0 ? "C" : "D"),
+        debitKop: r.debitKop || 0,
+        creditKop: r.creditKop || 0,
+        company: r.company || a.company_name || "",
+        account: r.account || a.account || "",
+        counterparty: r.cp || "",
+        purpose: r.desc || "",
+        doc_number: r.docNumber || r.doc || "",
+        currency: r.currency || a.currency || "UAH"
+      }));
+      st.cmpResult = reconcileRows(bankStyleOps, a.ext_rows || [], {
+        toleranceDays: st.toleranceDays,
+        dirMode: effectiveDirMode
+      });
+      st.cmpHints = findSmartHints(st.cmpResult);
+    }
+
+    async function loadJournal() {
+      st.listLoading = true;
+      render();
+      try {
+        const cols = "id,doc_number,doc_date,mode,company_code,company_name,account,account_label,counterparty_name,contract_name,currency,period_from,period_to,our_debit_kop,our_credit_kop,ext_debit_kop,ext_credit_kop,closing_our_kop,closing_ext_kop,diff_kop,matched_count,mismatch_count,agreed,agreed_at,agreed_by_name,file_name,signed_file_path,signed_file_name,created_by_name,updated_at";
+        const { data } = await Api.select("reconciliation_acts", [["select", cols], ["order", "doc_date.desc,created_at.desc"]], { range: [0, 299] });
+        st.acts = Array.isArray(data) ? data : [];
+      } catch (_) {
+        st.acts = [];
+      } finally {
+        st.listLoading = false;
+        render();
+      }
+    }
+
+    async function openActById(id) {
+      try {
+        const { data } = await Api.select("reconciliation_acts", [["select", "*"], ["id", "eq." + id]]);
+        const row = Array.isArray(data) && data[0] ? data[0] : null;
+        if (!row) { toast(t("Акт не найден", "Акт не знайдено", "Act not found")); return; }
+        st.act = {
+          ...row,
+          our_rows: Array.isArray(row.our_rows) ? row.our_rows : [],
+          ext_rows: Array.isArray(row.ext_rows) ? row.ext_rows : []
+        };
+        st.view = "act";
+        st.actTab = (st.act.our_rows.length && st.act.ext_rows.length) ? "diff" : "our";
+        st.dirMode = st.act.mode === "counterparty" ? "mirror" : "any";
+        st.rawSheets = [];
+        st.mapping = null;
+        st.aiFileNote = "";
+        st.uploadMsg = "";
+        st.aiExplain = null;
+        st.aiExplainErr = "";
+        st.datesLocked = true;
+        st.dirty = false;
+        recomputeComparison();
+        render();
+      } catch (_) {
+        toast(t("Не удалось открыть акт", "Не вдалося відкрити акт", "Could not open act"));
+      }
+    }
+
+    function openNewAct() {
+      st.act = blankAct();
+      // Auto-select single account if single company
+      if (st.act.company_code) {
+        const accs = st.balances.filter((b) => b.company_code === st.act.company_code);
+        if (accs.length === 1) {
+          st.act.account = accs[0].account;
+          st.act.account_label = formatAccountLabel(accs[0]);
+        }
+      }
+      st.view = "act";
+      st.actTab = "our";
+      st.dirMode = "any";
+      st.bankDir = "";
+      st.rawSheets = [];
+      st.mapping = null;
+      st.aiFileNote = "";
+      st.uploadMsg = "";
+      st.aiExplain = null;
+      st.aiExplainErr = "";
+      st.datesLocked = false;
+      st.dirty = false;
+      recomputeComparison();
+      render();
+    }
+
+    async function saveAct(silentToast) {
+      const a = st.act;
+      if (!a || st.busySave) return false;
+      if (!a.company_code) {
+        toast(t("Сначала выберите организацию или ФОП в шапке акта", "Спочатку оберіть організацію або ФОП у шапці акта", "Select a company or FOP first"));
+        return false;
+      }
+      st.busySave = true;
+      render();
+      try {
+        recomputeComparison();
+        const tot = currentTotals();
+        const s = st.cmpResult?.summary || { matchedCount: 0, diffCount: 0 };
+        const payload = {
+          doc_number: a.doc_number || "",
+          doc_date: a.doc_date || isoToday(),
+          mode: a.mode || "bank",
+          company_code: a.company_code,
+          company_name: a.company_name || "",
+          account: a.account || "",
+          account_label: a.account_label || "",
+          counterparty_id: a.counterparty_id || null,
+          counterparty_name: a.counterparty_name || "",
+          contract_name: a.contract_name || "",
+          currency: a.currency || "UAH",
+          period_from: a.period_from || isoToday(),
+          period_to: a.period_to || isoToday(),
+          opening_our_kop: tot.openingOurKop,
+          opening_ext_kop: tot.openingExtKop,
+          our_rows: a.our_rows || [],
+          ext_rows: a.ext_rows || [],
+          our_debit_kop: tot.ourDebitKop,
+          our_credit_kop: tot.ourCreditKop,
+          ext_debit_kop: tot.extDebitKop,
+          ext_credit_kop: tot.extCreditKop,
+          closing_our_kop: tot.closingOurKop,
+          closing_ext_kop: tot.closingExtKop,
+          diff_kop: tot.diffKop,
+          matched_count: s.matchedCount || 0,
+          mismatch_count: s.diffCount || 0,
+          agreed: Boolean(a.agreed),
+          file_name: a.file_name || "",
+          signed_file_path: a.signed_file_path || "",
+          signed_file_name: a.signed_file_name || "",
+          comment: a.comment || ""
+        };
+        let saved;
+        if (a.id) {
+          const rows = await Api.patch("reconciliation_acts", [["id", "eq." + a.id]], payload);
+          saved = Array.isArray(rows) ? rows[0] : rows;
+        } else {
+          const rows = await Api.insert("reconciliation_acts", payload);
+          saved = Array.isArray(rows) ? rows[0] : rows;
+        }
+        if (saved && saved.id) {
+          st.act = {
+            ...saved,
+            our_rows: Array.isArray(saved.our_rows) ? saved.our_rows : [],
+            ext_rows: Array.isArray(saved.ext_rows) ? saved.ext_rows : []
+          };
+          st.dirty = false;
+          if (!silentToast) {
+            toast(saved.agreed
+              ? t(`Акт ${saved.doc_number} сохранён и согласован ✓`, `Акт ${saved.doc_number} збережено та узгоджено ✓`, `Act ${saved.doc_number} agreed ✓`)
+              : t(`Акт ${saved.doc_number} сохранён в журнале`, `Акт ${saved.doc_number} збережено в журналі`, `Act ${saved.doc_number} saved`));
+          }
+          return true;
+        }
+        return false;
+      } catch (e) {
+        const msg = e && e.message === "read_only"
+          ? t("В режиме «только просмотр» сохранять акты нельзя.", "У режимі «лише перегляд» зберігати акти не можна.", "Read-only account cannot save.")
+          : t("Не удалось сохранить акт. Проверьте связь и попробуйте снова.", "Не вдалося зберегти акт. Перевірте зв’язок і спробуйте знову.", "Could not save act.");
+        toast(msg);
+        return false;
+      } finally {
+        st.busySave = false;
+        render();
+      }
+    }
+
+    async function deleteAct(id, docNum) {
+      if (!confirm(t(`Удалить черновик акта ${docNum || ""}?`, `Видалити чернетку акта ${docNum || ""}?`, `Delete draft act ${docNum || ""}?`))) return;
+      try {
+        await Api.del("reconciliation_acts", [["id", "eq." + id]]);
+        st.acts = st.acts.filter((x) => x.id !== id);
+        toast(t("Черновик удалён", "Чернетку видалено", "Draft deleted"));
+        render();
+      } catch (_) {
+        toast(t("Не удалось удалить акт (согласованные акты защищены от удаления).", "Не вдалося видалити акт (узгоджені акти захищені від видалення).", "Could not delete act."));
+      }
+    }
+
+    async function fillFromBank() {
+      const a = st.act;
+      if (!a || st.busyBank || a.agreed) return;
+      if (!a.company_code) {
+        toast(t("Сначала выберите организацию или ФОП в шапке акта", "Спочатку оберіть організацію або ФОП у шапці акта", "Select company or FOP first"));
+        return;
+      }
+      st.busyBank = true;
+      render();
+      try {
+        const cols = "id,op_date,direction,amount,income,expense,company,account,account_name,counterparty,counterparty_code,counterparty_id,purpose,doc_number,doc_no,currency,company_code";
+        const q = [["select", cols], ["order", "op_date.asc,id.asc"], ["company_code", "eq." + a.company_code]];
+        if (a.account) q.push(["account", "eq." + a.account]);
+        if (a.counterparty_id) q.push(["counterparty_id", "eq." + a.counterparty_id]);
+        if (st.bankDir) q.push(["direction", "eq." + st.bankDir]);
+        if (a.period_from) q.push(["op_date", "gte." + a.period_from]);
+        if (a.period_to) q.push(["op_date", "lte." + a.period_to]);
+        const all = [];
+        for (let start = 0; start < 5000; start += 1000) {
+          const { data } = await Api.select("site_operations", q, { range: [start, start + 999] });
+          if (!Array.isArray(data) || !data.length) break;
+          all.push(...data);
+          if (data.length < 1000) break;
+        }
+        let filtered = all;
+        if (!a.counterparty_id && a.counterparty_name.trim() && a.mode === "counterparty") {
+          const needle = a.counterparty_name.trim().toLowerCase();
+          filtered = all.filter((op) => [op.counterparty, op.counterparty_code, op.purpose].join(" ").toLowerCase().includes(needle));
+        }
+        a.our_rows = bankOpsToActRows(filtered, a.mode);
+        st.dirty = true;
+        st.aiExplain = null;
+        recomputeComparison();
+        toast(a.our_rows.length
+          ? t(`Заполнено из банка: ${a.our_rows.length} оп.`, `Заповнено з банку: ${a.our_rows.length} оп.`, `Loaded ${a.our_rows.length} bank ops`)
+          : t("За этот период в банковской выписке операций нет", "За цей період у банківській виписці операцій немає", "No bank operations in this period"));
+      } catch (_) {
+        toast(t("Не удалось загрузить банковскую выписку", "Не вдалося завантажити банківську виписку", "Failed to load bank statement"));
+      } finally {
+        st.busyBank = false;
+        render();
+      }
+    }
+
+    function applyExtractedToAct() {
+      if (!st.act || !st.rawSheets.length) return;
+      const sheet = st.rawSheets[st.sheetIdx] || st.rawSheets[0];
+      const rows = sheet.rows || [];
+      if (!st.mapping) st.mapping = detectColumns(rows);
+      const ex = extractExternalRows(rows, st.mapping);
+      st.act.ext_rows = ex.items.map((it) => ({
+        srcRow: it.idx,
+        date: it.date,
+        doc: it.doc || "",
+        cp: it.cp || "",
+        desc: it.desc || "",
+        debitKop: it.debitKop || 0,
+        creditKop: it.creditKop || 0,
+        dir: it.dir || ""
+      }));
+      st.dirty = true;
+      st.aiExplain = null;
+      if (!st.datesLocked && st.act.ext_rows.length) {
+        const dates = st.act.ext_rows.map((x) => x.date).sort();
+        st.act.period_from = shiftDate(dates[0], -3);
+        st.act.period_to = shiftDate(dates[dates.length - 1], 3);
+      }
+      recomputeComparison();
+    }
+
+    async function handleExternalFile(file) {
+      if (!file || !st.act || st.act.agreed) return;
+      st.uploadMsg = "";
+      st.aiFileNote = "";
+      st.aiExplain = null;
+      const ext = (file.name || "").toLowerCase().split(".").pop() || "";
+      const isDocAi = file.type === "application/pdf" || /^image\/(png|jpeg|webp)$/.test(file.type || "") || ["pdf", "png", "jpg", "jpeg", "webp"].includes(ext);
+
+      if (isDocAi) {
+        st.act.file_name = file.name;
+        st.fileKind = "ai_document";
+        st.rawSheets = [];
+        st.mapping = null;
+        st.busyAiDoc = true;
+        render();
+        try {
+          const payload = await prepareDocumentPayload(file);
+          const res = await Api.fn("reconcile-ai", { mode: "document", file: payload, lang });
+          if (!res || !res.ok || !Array.isArray(res.rows)) {
+            st.uploadMsg = aiErrorText(res?.error);
+            return;
+          }
+          if (!res.rows.length) {
+            st.uploadMsg = t("ИИ прочитал документ, но не нашёл в нём строк с датами и суммами.", "ШІ прочитав документ, але не знайшов у ньому рядків із датами та сумами.", "No operation rows found.");
+            return;
+          }
+          const built = buildAiRowsSheet(res.rows);
+          st.rawSheets = [{ name: file.name, rows: built.rows }];
+          st.sheetIdx = 0;
+          st.mapping = built.mapping;
+          if (res.dirMode && ["any", "mirror", "direct"].includes(res.dirMode)) st.dirMode = res.dirMode;
+          if (res.detectedParty && !st.act.counterparty_name) st.act.counterparty_name = res.detectedParty;
+          st.aiFileNote = res.summary || t("Документ прочитан с помощью ИИ.", "Документ прочитано за допомогою ШІ.", "Document read by AI.");
+          st.datesLocked = false;
+          applyExtractedToAct();
+          toast(t(`ИИ прочитал документ: ${st.act.ext_rows.length} строк`, `ШІ прочитав документ: ${st.act.ext_rows.length} рядків`, `AI read ${st.act.ext_rows.length} rows`));
+        } catch (e) {
+          st.uploadMsg = aiErrorText(e && e.message);
+        } finally {
+          st.busyAiDoc = false;
+          render();
+        }
+        return;
+      }
+
+      try {
+        const parsed = await parseUploadedFile(file.name, await file.arrayBuffer());
+        if (!parsed.sheets.length || !parsed.sheets.some((s) => s.rows.length)) {
+          st.uploadMsg = t("Файл пустой или не содержит табличных строк.", "Файл порожній або не містить табличних рядків.", "File is empty.");
+          render();
+          return;
+        }
+        st.act.file_name = file.name;
+        st.fileKind = parsed.kind;
+        st.rawSheets = parsed.sheets;
+        st.sheetIdx = 0;
+        st.mapping = null;
+        st.datesLocked = false;
+        applyExtractedToAct();
+        toast(st.act.ext_rows.length
+          ? t(`Загружено строк из файла: ${st.act.ext_rows.length}`, `Завантажено рядків із файлу: ${st.act.ext_rows.length}`, `Loaded ${st.act.ext_rows.length} rows`)
+          : t("Строки не распознались автоматически — нажмите «✨ Разобрать таблицу с ИИ»", "Рядки не розпізнались автоматично — натисніть «✨ Розібрати таблицю з ШІ»", "Click Parse table with AI"));
+        render();
+      } catch (e) {
+        st.uploadMsg = e && e.message === "legacy_xls_binary"
+          ? t("Это старый формат Excel (.xls). Сохраните отчёт в 1С как «Аркуш Excel2007 (*.xlsx)», «Документ HTML (*.htm)» или PDF — либо скопируйте строки и вставьте текстом.", "Це старий формат Excel (.xls). Збережіть звіт у 1С як «Аркуш Excel2007 (*.xlsx)», «Документ HTML (*.htm)» або PDF — або вставте текстом.", "Legacy .xls not supported. Save as .xlsx, .htm, or PDF.")
+          : t("Не удалось прочитать файл. Попробуйте .xlsx, .htm, PDF или вставку текстом.", "Не вдалося прочитати файл. Спробуйте .xlsx, .htm, PDF або вставку текстом.", "Could not read file.");
+        render();
+      }
+    }
+
     async function runAiStructure() {
-      if (st.aiStructBusy || !st.sheets.length) return;
-      const sheet = st.sheets[st.sheetIdx] || st.sheets[0];
+      if (st.busyAiStruct || !st.rawSheets.length || !st.act || st.act.agreed) return;
+      const sheet = st.rawSheets[st.sheetIdx] || st.rawSheets[0];
       const rows = sheet.rows || [];
       if (!rows.length) return;
-      st.aiStructBusy = true;
-      updateButtons();
-      $("#rcUploadMsg").innerHTML = `<div class="rc-ai-note">✨ ${t("ИИ изучает шапку и первые строки таблицы (все остальные строки остаются у вас на устройстве)…", "ШІ вивчає шапку та перші рядки таблиці (усі інші рядки залишаються у вас на пристрої)…", "AI is inspecting the header and sample rows…")}</div>`;
+      st.busyAiStruct = true;
+      st.uploadMsg = "";
+      render();
       try {
         const colCount = Math.min(20, Math.max(...rows.slice(0, 60).map((r) => r.length), 1));
-        const sampleRows = rows.slice(0, 35).map((r) =>
-          Array.from({ length: colCount }, (_, c) => String(r[c] || "").slice(0, 120))
-        );
+        const sampleRows = rows.slice(0, 35).map((r) => Array.from({ length: colCount }, (_, c) => String(r[c] || "").slice(0, 120)));
         const res = await Api.fn("reconcile-ai", {
-          mode: "structure",
-          fileName: st.fileName,
-          sheetName: sheet.name,
-          totalRows: rows.length,
-          colCount,
-          sampleRows,
-          lang
+          mode: "structure", fileName: st.act.file_name, sheetName: sheet.name, totalRows: rows.length, colCount, sampleRows, lang
         });
         if (!res || !res.ok || !res.mapping) {
-          $("#rcUploadMsg").innerHTML = `<div class="rc-err">${esc(aiErrorText(res?.error))}</div>`;
+          st.uploadMsg = aiErrorText(res?.error);
           return;
         }
         const m = res.mapping;
         const hdr = m.headerRow >= 0 && rows[m.headerRow] ? rows[m.headerRow].map((x) => String(x || "").trim()) : [];
         st.mapping = {
-          headerRow: m.headerRow,
-          headerLabels: hdr,
-          date: m.date,
-          amount: m.amount,
-          debit: m.debit,
-          credit: m.credit,
-          doc: m.doc,
-          desc: m.desc,
-          cp: m.cp,
-          skipPatterns: Array.isArray(res.skipPatterns) ? res.skipPatterns : [],
-          colCount
+          headerRow: m.headerRow, headerLabels: hdr, date: m.date, amount: m.amount, debit: m.debit, credit: m.credit,
+          doc: m.doc, desc: m.desc, cp: m.cp, skipPatterns: Array.isArray(res.skipPatterns) ? res.skipPatterns : [], colCount
         };
-        if (res.dirMode && ["any", "mirror", "direct"].includes(res.dirMode)) {
-          st.dirMode = res.dirMode;
-          const dm = $("#rcDirMode");
-          if (dm) dm.value = res.dirMode;
-        }
-        st.aiFileNote = res.summary || t("ИИ настроил колонки файла.", "ШІ налаштував стовпці файлу.", "AI configured the table columns.");
+        if (res.dirMode && ["any", "mirror", "direct"].includes(res.dirMode)) st.dirMode = res.dirMode;
+        if (res.detectedParty && !st.act.counterparty_name) st.act.counterparty_name = res.detectedParty;
+        st.aiFileNote = res.summary || t("ИИ настроил колонки файла.", "ШІ налаштував стовпці файлу.", "AI configured columns.");
         st.datesLocked = false;
-        $("#rcUploadMsg").innerHTML = "";
-        drawMapping();
-        toast(t("ИИ разобрал структуру файла!", "ШІ розібрав структуру файлу!", "AI parsed file structure!"));
+        applyExtractedToAct();
+        toast(t("ИИ разобрал структуру файла!", "ШІ розібрав структуру файлу!", "AI parsed table!"));
       } catch (_) {
-        $("#rcUploadMsg").innerHTML = `<div class="rc-err">${esc(aiErrorText("failed"))}</div>`;
+        st.uploadMsg = aiErrorText("failed");
       } finally {
-        st.aiStructBusy = false;
-        updateButtons();
+        st.busyAiStruct = false;
+        render();
       }
     }
 
-    function statusLabel(row) {
-      if (row.status === "matched") return t("Сошлось ✓", "Зійшлося ✓", "Matched ✓");
-      if (row.status === "date_shift") {
-        const d = row.dayDelta > 0 ? "+" + row.dayDelta : String(row.dayDelta);
-        return t("Сошлось (сдвиг ", "Зійшлося (зсув ", "Matched (shift ") + d + " " + t("дн.)", "дн.)", "d)");
+    async function runAiExplain() {
+      if (st.busyAiExplain || !st.cmpResult || !st.act) return;
+      st.busyAiExplain = true;
+      st.aiExplainErr = "";
+      render();
+      try {
+        const s = st.cmpResult.summary;
+        const bankOnly = st.cmpResult.rows.filter((r) => r.status === "bank_only" && r.bank).slice(0, 40).map((r) => ({
+          date: r.bank.date, amount: +(r.bank.amountKop / 100).toFixed(2), side: r.bank.direction === "C" ? "приход" : "расход",
+          cp: (r.bank.counterparty || "").slice(0, 60), doc: (r.bank.doc_number || "").slice(0, 30), purpose: (r.bank.purpose || "").slice(0, 100)
+        }));
+        const extOnly = st.cmpResult.rows.filter((r) => r.status === "ext_only" && r.ext).slice(0, 40).map((r) => ({
+          row: r.ext.idx, date: r.ext.date, amount: +(r.ext.amountKop / 100).toFixed(2), side: r.ext.dir || "",
+          cp: (r.ext.cp || "").slice(0, 60), doc: (r.ext.doc || "").slice(0, 30), desc: (r.ext.desc || "").slice(0, 100)
+        }));
+        const res = await Api.fn("reconcile-ai", {
+          mode: "explain", lang,
+          context: {
+            company: st.act.company_name, account: st.act.account_label, cp: st.act.counterparty_name,
+            from: st.act.period_from, to: st.act.period_to, file: st.act.file_name
+          },
+          summary: {
+            bankCount: s.bankCount, bankInUah: +(s.bankInKop / 100).toFixed(2), bankOutUah: +(s.bankOutKop / 100).toFixed(2),
+            fileCount: s.extCount, fileTotalUah: +(s.extTotalKop / 100).toFixed(2), matchedCount: s.matchedCount,
+            shiftCount: s.shiftCount, fileOnlyCount: s.extOnlyCount, fileOnlyUah: +(s.extOnlyKop / 100).toFixed(2),
+            bankOnlyCount: s.bankOnlyCount, bankOnlyUah: +(s.bankOnlyKop / 100).toFixed(2)
+          },
+          hints: st.cmpHints || {}, bankOnly, extOnly
+        });
+        if (!res || !res.ok) st.aiExplainErr = aiErrorText(res?.error);
+        else st.aiExplain = res;
+      } catch (_) {
+        st.aiExplainErr = aiErrorText("failed");
+      } finally {
+        st.busyAiExplain = false;
+        render();
       }
-      if (row.status === "ext_only") return t("Нет в банке", "Немає в банку", "Missing in bank");
-      return t("Нет в файле", "Немає у файлі", "Missing in file");
     }
 
-    function filteredResultRows() {
-      if (!st.result) return [];
-      const q = st.search.trim().toLowerCase();
-      return st.result.rows.filter((r) => {
-        if (st.filter === "diff" && r.status !== "ext_only" && r.status !== "bank_only") return false;
-        if (st.filter === "matched_all" && r.status !== "matched" && r.status !== "date_shift") return false;
-        if (st.filter === "ext_only" && r.status !== "ext_only") return false;
-        if (st.filter === "bank_only" && r.status !== "bank_only") return false;
-        if (!q) return true;
-        const hay = [
-          r.bank?.date, r.bank?.company, r.bank?.account, r.bank?.counterparty, r.bank?.purpose, r.bank?.doc_number, r.bank ? fmtKop(r.bank.amountKop) : "",
-          r.ext?.date, r.ext?.cp, r.ext?.desc, r.ext?.doc, r.ext ? fmtKop(r.ext.amountKop) : ""
-        ].join(" ").toLowerCase();
-        return hay.includes(q);
-      });
+    async function handleSignedUpload(file) {
+      if (!file || !st.act || st.busySigned) return;
+      if (file.size > 10 * 1024 * 1024) {
+        toast(t("Скан слишком большой (максимум 10 МБ)", "Скан завеликий (максимум 10 МБ)", "File too large (max 10 MB)"));
+        return;
+      }
+      if (!st.act.id) {
+        const ok = await saveAct(true);
+        if (!ok || !st.act.id) return;
+      }
+      st.busySigned = true;
+      render();
+      try {
+        const safeExt = (file.name.split(".").pop() || "pdf").replace(/[^a-z0-9]/gi, "").toLowerCase() || "pdf";
+        const path = `${st.act.id}/${Date.now()}_signed.${safeExt}`;
+        await Api.upload("reconcile-files", path, file);
+        if (st.act.signed_file_path) {
+          try { await Api.removeFile("reconcile-files", st.act.signed_file_path); } catch (_) {}
+        }
+        st.act.signed_file_path = path;
+        st.act.signed_file_name = file.name;
+        await saveAct(true);
+        toast(t("Скан подписанного акта прикреплён ✓", "Скан підписаного акта прикріплено ✓", "Signed scan attached ✓"));
+      } catch (_) {
+        toast(t("Не удалось загрузить скан подписанного акта", "Не вдалося завантажити скан підписаного акта", "Could not upload signed scan"));
+      } finally {
+        st.busySigned = false;
+        render();
+      }
     }
 
-    function exportResultCsv(onlyDiff) {
-      if (!st.result) return;
-      const rows = onlyDiff ? st.result.rows.filter((r) => r.status === "ext_only" || r.status === "bank_only") : st.result.rows;
+    async function openSignedScan() {
+      if (!st.act?.signed_file_path) return;
+      try {
+        const url = await Api.signedUrl("reconcile-files", st.act.signed_file_path, 300);
+        window.open(url, "_blank", "noopener,noreferrer");
+      } catch (_) {
+        toast(t("Не удалось открыть прикреплённый файл", "Не вдалося відкрити прикріплений файл", "Could not open file"));
+      }
+    }
+
+    function exportActCsv() {
+      if (!st.act) return;
+      recomputeComparison();
+      const rows = st.cmpResult?.rows || [];
       const escCsv = (v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
       const head = [
-        t("Статус", "Статус", "Status"),
-        t("Организация / ФОП", "Організація / ФОП", "Company / FOP"),
-        t("Счёт (банк)", "Рахунок (банк)", "Bank account"),
-        t("Дата (банк)", "Дата (банк)", "Bank date"),
-        t("Сумма (банк)", "Сума (банк)", "Bank amount"),
-        t("Сторона (банк)", "Сторона (банк)", "Bank side"),
-        t("Контрагент (банк)", "Контрагент (банк)", "Bank counterparty"),
-        t("Назначение (банк)", "Призначення (банк)", "Bank purpose"),
-        t("Дата (файл)", "Дата (файл)", "File date"),
-        t("Сумма (файл)", "Сума (файл)", "File amount"),
-        t("Документ / описание (файл)", "Документ / опис (файл)", "File doc / note")
+        t("Статус", "Статус", "Status"), t("Организация / ФОП", "Організація / ФОП", "Company"),
+        t("Счёт", "Рахунок", "Account"), t("Дата (Адонай)", "Дата (Адонай)", "Our date"),
+        t("Сумма (Адонай)", "Сума (Адонай)", "Our amount"), t("Документ / контрагент (Адонай)", "Документ / контрагент (Адонай)", "Our doc"),
+        t("Дата (внешний)", "Дата (зовнішній)", "Ext date"), t("Сумма (внешний)", "Сума (зовнішній)", "Ext amount"),
+        t("Документ / описание (внешний)", "Документ / опис (зовнішній)", "Ext doc")
       ];
+      const statusText = (r) => r.status === "matched" ? "Сошлось" : r.status === "date_shift" ? `Сдвиг (${r.dayDelta} дн.)` : r.status === "ext_only" ? "Нет в Адонае" : "Нет в файле";
       const lines = [head.map(escCsv).join(";")];
       for (const r of rows) {
-        const bSide = r.bank ? (r.bank.direction === "C" ? t("Приход", "Прихід", "In") : t("Расход", "Витрата", "Out")) : "";
-        const bAmt = r.bank ? ((r.bank.direction === "C" ? "" : "-") + (r.bank.amountKop / 100).toFixed(2).replace(".", ",")) : "";
-        const eAmt = r.ext ? (r.ext.amountKop / 100).toFixed(2).replace(".", ",") : "";
-        const bAcc = r.bank ? `${bankOf(r.bank.account)} ${ibanTail(r.bank.account)}` : "";
         lines.push([
-          statusLabel(r),
-          r.bank?.company || st.resultContext?.company || "",
-          bAcc,
-          r.bank ? fmtDate(r.bank.date) : "",
-          bAmt,
-          bSide,
-          r.bank?.counterparty || "",
-          r.bank?.purpose || "",
-          r.ext ? fmtDate(r.ext.date) : "",
-          eAmt,
-          [r.ext?.doc, r.ext?.cp, r.ext?.desc].filter(Boolean).join(" · ")
+          statusText(r), st.act.company_name || "", st.act.account_label || "",
+          r.bank ? fmtDate(r.bank.date) : "", r.bank ? (r.bank.amountKop / 100).toFixed(2).replace(".", ",") : "",
+          r.bank ? [r.bank.doc_number, r.bank.counterparty, r.bank.purpose].filter(Boolean).join(" · ") : "",
+          r.ext ? fmtDate(r.ext.date) : "", r.ext ? (r.ext.amountKop / 100).toFixed(2).replace(".", ",") : "",
+          r.ext ? [r.ext.doc, r.ext.cp, r.ext.desc].filter(Boolean).join(" · ") : ""
         ].map(escCsv).join(";"));
       }
       const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `sverka_${st.from || "all"}_${st.to || "all"}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      a.download = `akt_sverki_${st.act.doc_number || "new"}_${st.act.period_from || ""}.csv`;
+      document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
     }
 
-    async function runAiExplain() {
-      if (st.aiExplainBusy || !st.result) return;
-      st.aiExplainBusy = true;
-      st.aiExplainErr = "";
-      drawResults();
-      try {
-        const s = st.result.summary;
-        const bankOnly = st.result.rows
-          .filter((r) => r.status === "bank_only" && r.bank)
-          .slice(0, 40)
-          .map((r) => ({
-            date: r.bank.date,
-            amount: +(r.bank.amountKop / 100).toFixed(2),
-            side: r.bank.direction === "C" ? "приход" : "расход",
-            cp: (r.bank.counterparty || "").slice(0, 60),
-            doc: (r.bank.doc_number || "").slice(0, 30),
-            purpose: (r.bank.purpose || "").slice(0, 100)
-          }));
-        const extOnly = st.result.rows
-          .filter((r) => r.status === "ext_only" && r.ext)
-          .slice(0, 40)
-          .map((r) => ({
-            row: r.ext.idx,
-            date: r.ext.date,
-            amount: +(r.ext.amountKop / 100).toFixed(2),
-            side: r.ext.dir || "",
-            cp: (r.ext.cp || "").slice(0, 60),
-            doc: (r.ext.doc || "").slice(0, 30),
-            desc: (r.ext.desc || "").slice(0, 100)
-          }));
-        const res = await Api.fn("reconcile-ai", {
-          mode: "explain",
-          lang,
-          context: st.resultContext,
-          summary: {
-            bankCount: s.bankCount,
-            bankInUah: +(s.bankInKop / 100).toFixed(2),
-            bankOutUah: +(s.bankOutKop / 100).toFixed(2),
-            fileCount: s.extCount,
-            fileTotalUah: +(s.extTotalKop / 100).toFixed(2),
-            matchedCount: s.matchedCount,
-            shiftCount: s.shiftCount,
-            fileOnlyCount: s.extOnlyCount,
-            fileOnlyUah: +(s.extOnlyKop / 100).toFixed(2),
-            bankOnlyCount: s.bankOnlyCount,
-            bankOnlyUah: +(s.bankOnlyKop / 100).toFixed(2)
-          },
-          hints: st.resultHints || {},
-          bankOnly,
-          extOnly
-        });
-        if (!res || !res.ok) {
-          st.aiExplainErr = aiErrorText(res?.error);
-        } else {
-          st.aiExplain = res;
-        }
-      } catch (_) {
-        st.aiExplainErr = aiErrorText("failed");
-      } finally {
-        st.aiExplainBusy = false;
-        drawResults();
-      }
-    }
+    function renderPrintSheet() {
+      const a = st.act;
+      if (!a) return "";
+      const tot = currentTotals();
+      const ourName = a.company_name || "________________";
+      const extName = a.counterparty_name || a.file_name || (a.mode === "bank" ? "Банківська виписка / зовнішній звіт" : "________________");
+      const maxRows = Math.max(a.our_rows.length, a.ext_rows.length);
+      const opRowsHtml = Array.from({ length: maxRows }, (_, i) => {
+        const l = a.our_rows[i];
+        const r = a.ext_rows[i];
+        const lDoc = l ? [l.doc, l.cp, l.desc].filter(Boolean).join(" — ").slice(0, 95) : "";
+        const rDoc = r ? [r.doc, r.cp, r.desc].filter(Boolean).join(" — ").slice(0, 95) : "";
+        return `<tr>
+          <td class="rc-pr-c">${l ? esc(fmtShortDate(l.date)) : ""}</td>
+          <td>${esc(lDoc)}</td>
+          <td class="rc-pr-n">${l && l.debitKop ? esc(fmtKop(l.debitKop)) : ""}</td>
+          <td class="rc-pr-n">${l && l.creditKop ? esc(fmtKop(l.creditKop)) : ""}</td>
+          <td class="rc-pr-c">${r ? esc(fmtShortDate(r.date)) : ""}</td>
+          <td>${esc(rDoc)}</td>
+          <td class="rc-pr-n">${r && r.debitKop ? esc(fmtKop(r.debitKop)) : ""}</td>
+          <td class="rc-pr-n">${r && r.creditKop ? esc(fmtKop(r.creditKop)) : ""}</td>
+        </tr>`;
+      }).join("");
 
-    function renderAiExplainPanel() {
-      if (st.aiExplainBusy) {
-        return `<div class="rc-ai-card">✨ ${t("ИИ изучает расхождения (проверяет разбитые платежи, комиссии, сдвиги дат)…", "ШІ аналізує розбіжності (перевіряє розбиті платежі, комісії, зсуви дат)…", "AI is analyzing discrepancies…")}</div>`;
-      }
-      if (st.aiExplainErr) {
-        return `<div class="rc-err">${esc(st.aiExplainErr)}</div>`;
-      }
-      if (!st.aiExplain) return "";
-      const a = st.aiExplain;
-      const icons = { split: "🧩", fee: "🏦", date_shift: "📅", direction: "⇄", missing_in_bank: "📄", missing_in_file: "💳", other: "💡" };
-      return `<div class="rc-ai-card">
-        <div class="rc-ai-head">✨ ${t("Разбор расхождений от ИИ", "Розбір розбіжностей від ШІ", "AI Discrepancy Summary")}</div>
-        ${a.overview ? `<p class="rc-ai-overview">${esc(a.overview)}</p>` : ""}
-        ${a.groups?.length ? `<div class="rc-ai-groups">${a.groups.map((g) => `<div class="rc-ai-group">
-          <div class="rc-ai-group-title">${icons[g.kind] || "💡"} ${esc(g.title)}</div>
-          <div class="rc-ai-group-body">${esc(g.details)}</div>
-        </div>`).join("")}</div>` : ""}
-        ${a.nextSteps?.length ? `<div class="rc-ai-steps-wrap">
-          <div class="rc-ai-steps-title">${t("Что проверить дальше:", "Що перевірити далі:", "Next steps:")}</div>
-          <ul class="rc-ai-steps">${a.nextSteps.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+      const ourFavor = tot.closingOurKop > 0 ? ourName : tot.closingOurKop < 0 ? extName : "";
+      const extFavor = tot.mirrored
+        ? (tot.closingExtKop > 0 ? extName : tot.closingExtKop < 0 ? ourName : "")
+        : (tot.closingExtKop > 0 ? ourName : tot.closingExtKop < 0 ? extName : "");
+
+      return `<div class="rc-print-sheet" id="rcPrintSheet">
+        <div class="rc-pr-title">Акт звірки взаєморозрахунків${a.doc_number ? " № " + esc(a.doc_number) : ""}</div>
+        <div class="rc-pr-sub">взаємних розрахунків за період: ${esc(fmtDate(a.period_from))} — ${esc(fmtDate(a.period_to))}</div>
+        <div class="rc-pr-sub">між <b>${esc(ourName)}</b>${a.account_label ? " (" + esc(a.account_label) + ")" : ""} і <b>${esc(extName)}</b></div>
+        ${a.contract_name ? `<div class="rc-pr-sub">за договором: ${esc(a.contract_name)}</div>` : ""}
+        <p class="rc-pr-intro">Ми, що нижче підписалися, представник <b>${esc(ourName)}</b>, з одного боку, і представник <b>${esc(extName)}</b>, з іншого боку, склали даний акт звірки у тому, що стан взаємних розрахунків за даними обліку наступний:</p>
+        <table class="rc-pr-tbl">
+          <thead>
+            <tr>
+              <th colspan="4">За даними ${esc(ourName)}, ${esc(a.currency === "UAH" ? "грн" : a.currency)}</th>
+              <th colspan="4">За даними ${esc(extName)}, ${esc(a.currency === "UAH" ? "грн" : a.currency)}</th>
+            </tr>
+            <tr>
+              <th>Дата</th><th>Документ</th><th>Дебет</th><th>Кредит</th>
+              <th>Дата</th><th>Документ</th><th>Дебет</th><th>Кредит</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="rc-pr-bold">
+              <td colspan="2">Сальдо початкове</td>
+              <td class="rc-pr-n">${tot.openingOurKop > 0 ? esc(fmtKop(tot.openingOurKop)) : ""}</td>
+              <td class="rc-pr-n">${tot.openingOurKop < 0 ? esc(fmtKop(Math.abs(tot.openingOurKop))) : ""}</td>
+              <td colspan="2">Сальдо початкове</td>
+              <td class="rc-pr-n">${tot.openingExtKop > 0 ? esc(fmtKop(tot.openingExtKop)) : ""}</td>
+              <td class="rc-pr-n">${tot.openingExtKop < 0 ? esc(fmtKop(Math.abs(tot.openingExtKop))) : ""}</td>
+            </tr>
+            ${opRowsHtml}
+            <tr class="rc-pr-bold">
+              <td colspan="2">Обороти за період</td>
+              <td class="rc-pr-n">${tot.ourDebitKop ? esc(fmtKop(tot.ourDebitKop)) : ""}</td>
+              <td class="rc-pr-n">${tot.ourCreditKop ? esc(fmtKop(tot.ourCreditKop)) : ""}</td>
+              <td colspan="2">Обороти за період</td>
+              <td class="rc-pr-n">${tot.extDebitKop ? esc(fmtKop(tot.extDebitKop)) : ""}</td>
+              <td class="rc-pr-n">${tot.extCreditKop ? esc(fmtKop(tot.extCreditKop)) : ""}</td>
+            </tr>
+            <tr class="rc-pr-bold">
+              <td colspan="2">Сальдо кінцеве</td>
+              <td class="rc-pr-n">${tot.closingOurKop > 0 ? esc(fmtKop(tot.closingOurKop)) : ""}</td>
+              <td class="rc-pr-n">${tot.closingOurKop < 0 ? esc(fmtKop(Math.abs(tot.closingOurKop))) : ""}</td>
+              <td colspan="2">Сальдо кінцеве</td>
+              <td class="rc-pr-n">${tot.closingExtKop > 0 ? esc(fmtKop(tot.closingExtKop)) : ""}</td>
+              <td class="rc-pr-n">${tot.closingExtKop < 0 ? esc(fmtKop(Math.abs(tot.closingExtKop))) : ""}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="rc-pr-verdicts">
+          <div>
+            <div>За даними <b>${esc(ourName)}</b></div>
+            <div>на ${esc(fmtDate(a.period_to))} ${ourFavor ? `заборгованість на користь <b>${esc(ourFavor)}</b> <b>${esc(fmtKop(Math.abs(tot.closingOurKop)))} грн</b>` : "заборгованість відсутня (0,00 грн)"}</div>
+          </div>
+          ${a.agreed || a.ext_rows.length ? `<div>
+            <div>За даними <b>${esc(extName)}</b></div>
+            <div>на ${esc(fmtDate(a.period_to))} ${extFavor ? `заборгованість на користь <b>${esc(extFavor)}</b> <b>${esc(fmtKop(Math.abs(tot.closingExtKop)))} грн</b>` : "заборгованість відсутня (0,00 грн)"}</div>
+          </div>` : ""}
+        </div>
+        ${a.agreed || (a.our_rows.length && a.ext_rows.length) ? `<div class="rc-pr-diff">
+          ${tot.diffKop !== 0
+            ? `В результаті звірки виявлена розбіжність інформації про стан розрахунків у розмірі ${esc(fmtKop(Math.abs(tot.diffKop)))} грн`
+            : "Розбіжностей інформації про стан взаємних розрахунків не виявлено."}
         </div>` : ""}
+        <div class="rc-pr-signs">
+          <div>
+            <div>Від ${esc(ourName)}</div>
+            <div class="rc-pr-line"></div>
+            <div class="rc-pr-mp">М.П.</div>
+          </div>
+          <div>
+            <div>Від ${esc(extName)}</div>
+            <div class="rc-pr-line"></div>
+            <div class="rc-pr-mp">М.П.</div>
+          </div>
+        </div>
       </div>`;
     }
 
-    function drawResults() {
-      const box = $("#rcResultBox");
-      if (!box) return;
-      if (!st.result) { box.innerHTML = ""; return; }
-      const s = st.result.summary;
-      const ctx = st.resultContext || {};
-      const hints = st.resultHints || { wideDateShifts: [], splitPayments: [], likelyFees: { count: 0 } };
-      const rows = filteredResultRows();
-      const tabs = [
-        ["diff", t("Расхождения", "Розбіжності", "Mismatches"), s.diffCount],
-        ["ext_only", t("Нет в банке", "Немає в банку", "Not in bank"), s.extOnlyCount],
-        ["bank_only", t("Нет в файле", "Немає у файлі", "Not in file"), s.bankOnlyCount],
-        ["matched_all", t("Сошлись", "Зійшлися", "Matched"), s.matchedCount]
-      ];
-      const deltaKop = s.bankTotalKop - s.extTotalKop;
-      const quickHintParts = [];
-      if (hints.splitPayments.length) quickHintParts.push(t("разбитые платежи: ", "розбиті платежі: ", "split payments: ") + hints.splitPayments.length);
-      if (hints.wideDateShifts.length) quickHintParts.push(t("совпадения с другим днём: ", "збіги в інший день: ", "wide date shifts: ") + hints.wideDateShifts.length);
-      if (hints.likelyFees.count) quickHintParts.push(t("похоже на комиссии банка: ", "схоже на комісії банку: ", "likely bank fees: ") + hints.likelyFees.count);
+    function renderJournalView() {
+      const q = st.listQuery.trim().toLowerCase();
+      const filtered = st.acts.filter((x) => {
+        if (st.listFilter === "draft" && x.agreed) return false;
+        if (st.listFilter === "agreed" && !x.agreed) return false;
+        if (!q) return true;
+        return [x.doc_number, x.company_name, x.account_label, x.counterparty_name, x.file_name].join(" ").toLowerCase().includes(q);
+      });
+      const draftCnt = st.acts.filter((x) => !x.agreed).length;
+      const agreedCnt = st.acts.filter((x) => x.agreed).length;
 
-      box.innerHTML = `
-        <div class="rc-context-bar">
-          <div class="rc-context-item"><span>${t("Организация / ФОП:", "Організація / ФОП:", "Company / FOP:")}</span> <b>${esc(ctx.company || "—")}</b></div>
-          <div class="rc-context-item"><span>${t("Счёт:", "Рахунок:", "Account:")}</span> <b>${esc(ctx.account || "—")}</b></div>
-          <div class="rc-context-item"><span>${t("Период:", "Період:", "Period:")}</span> <b>${esc(fmtDate(ctx.from))} — ${esc(fmtDate(ctx.to))}</b></div>
-          ${ctx.cp ? `<div class="rc-context-item"><span>${t("Контрагент:", "Контрагент:", "Counterparty:")}</span> <b>${esc(ctx.cp)}</b></div>` : ""}
-          <div class="rc-context-item"><span>${t("Файл:", "Файл:", "File:")}</span> <b>${esc(ctx.file || "—")}</b></div>
+      main.innerHTML = `<section class="rc fade-in">
+        <div class="page-head rc-head-bar">
+          <div>
+            <h1 class="page-title">${t("Акты сверок", "Акти звірок", "Reconciliation acts")}</h1>
+            <div class="page-sub">${t("Журнал актов сверок взаиморасчётов и банковских выписок в формате 1С. Все согласованные акты хранятся в общей базе Адоная.", "Журнал актів звірок взаєморозрахунків і банківських виписок у форматі 1С. Усі узгоджені акти зберігаються у спільній базі Адоная.", "Journal of reconciliation acts saved in Adonai.")}</div>
+          </div>
+          <button type="button" class="btn btn-primary" id="rcNewAct">+ ${t("Новый акт сверки", "Новий акт звірки", "New reconciliation act")}</button>
         </div>
-        <div class="rc-metrics">
-          <div class="rc-metric">
-            <span class="rc-metric-lbl">${t("В банке (выписка)", "У банку (виписка)", "Bank statement")}</span>
-            <span class="rc-metric-val">${s.bankCount} ${t("оп.", "оп.", "ops")}</span>
-            <span class="rc-metric-sub">+${esc(fmtKop(s.bankInKop))} / −${esc(fmtKop(s.bankOutKop))} ₴</span>
-          </div>
-          <div class="rc-metric">
-            <span class="rc-metric-lbl">${t("В загруженном файле", "У завантаженому файлі", "Uploaded file")}</span>
-            <span class="rc-metric-val">${s.extCount} ${t("стр.", "ряд.", "rows")}</span>
-            <span class="rc-metric-sub">${t("Сумма", "Сума", "Sum")}: ${esc(fmtKop(s.extTotalKop))} ₴</span>
-          </div>
-          <div class="rc-metric good">
-            <span class="rc-metric-lbl">${t("Сошлось", "Зійшлося", "Matched")}</span>
-            <span class="rc-metric-val">${s.matchedCount}</span>
-            <span class="rc-metric-sub">${esc(fmtKop(s.matchedKop))} ₴${s.shiftCount ? ` · ${t("сдвиг даты", "зсув дати", "date shift")}: ${s.shiftCount}` : ""}</span>
-          </div>
-          <div class="rc-metric ${s.diffCount ? "bad" : "good"}">
-            <span class="rc-metric-lbl">${t("Расхождения", "Розбіжності", "Discrepancies")}</span>
-            <span class="rc-metric-val">${s.diffCount}</span>
-            <span class="rc-metric-sub">${t("Нет в банке", "Немає в банку", "File only")}: ${esc(fmtKop(s.extOnlyKop))} · ${t("Нет в файле", "Немає у файлі", "Bank only")}: ${esc(fmtKop(s.bankOnlyKop))}</span>
-          </div>
-        </div>
-        ${renderAiExplainPanel()}
+
         <div class="rc-card">
           <div class="rc-res-tools">
-            <div class="rc-tabs">${tabs.map(([k, lbl, cnt]) => `<button type="button" class="rc-tab" data-f="${k}" aria-pressed="${st.filter === k}">${esc(lbl)}<span class="rc-tab-cnt">${cnt}</span></button>`).join("")}</div>
-            <input type="search" class="input" id="rcSearch" value="${esc(st.search)}" placeholder="${t("Поиск по сумме, дате, контрагенту…", "Пошук за сумою, датою, контрагентом…", "Search amount, date, party…")}">
+            <div class="rc-tabs">
+              <button type="button" class="rc-tab" data-lf="all" aria-pressed="${st.listFilter === "all"}">${t("Все акты", "Усі акти", "All")}<span class="rc-tab-cnt">${st.acts.length}</span></button>
+              <button type="button" class="rc-tab" data-lf="draft" aria-pressed="${st.listFilter === "draft"}">${t("Черновики", "Чернетки", "Drafts")}<span class="rc-tab-cnt">${draftCnt}</span></button>
+              <button type="button" class="rc-tab" data-lf="agreed" aria-pressed="${st.listFilter === "agreed"}">${t("Согласованы ✓", "Узгоджені ✓", "Agreed ✓")}<span class="rc-tab-cnt">${agreedCnt}</span></button>
+            </div>
+            <input type="search" class="input" id="rcListSearch" value="${esc(st.listQuery)}" placeholder="${t("Поиск по номеру, ФОП, контрагенту…", "Пошук за номером, ФОП, контрагентом…", "Search acts…")}">
           </div>
-          <div class="rc-row-actions rc-row-actions-top">
-            ${s.diffCount ? `<button type="button" class="btn rc-ai-btn" id="rcAiExplain"${st.aiExplainBusy ? " disabled" : ""}>${st.aiExplainBusy ? t("✨ Разбираем…", "✨ Розбираємо…", "✨ Analyzing…") : t("✨ Разобрать расхождения с ИИ", "✨ Розібрати розбіжності з ШІ", "✨ Explain mismatches with AI")}</button>` : ""}
-            <button type="button" class="btn" id="rcExportDiff">${t("Скачать расхождения в Excel", "Завантажити розбіжності в Excel", "Download mismatches (CSV)")}</button>
-            <button type="button" class="rc-link-btn" id="rcExportAll">${t("или скачать всю сверку целиком", "або завантажити всю звірку повністю", "or download full report")}</button>
-            <span class="rc-hint">${t("Разница итогов (банк − файл):", "Різниця підсумків (банк − файл):", "Difference (bank − file):")} <b>${deltaKop >= 0 ? "+" : "−"}${esc(fmtKop(Math.abs(deltaKop)))} ₴</b></span>
-          </div>
-          ${quickHintParts.length && !st.aiExplain ? `<div class="rc-quick-hint">💡 ${t("Найдены зацепки — ", "Знайдено підказки — ", "Clues found — ")}${esc(quickHintParts.join(" · "))}.</div>` : ""}
-          ${rows.length ? `<div class="rc-table-wrap"><table class="rc-table">
-            <thead><tr>
-              <th>${t("Статус", "Статус", "Status")}</th>
-              <th>${t("Банк (Адонай)", "Банк (Адонай)", "Bank (Adonai)")}</th>
-              <th>${t("Внешний файл / акт", "Зовнішній файл / акт", "External file / act")}</th>
-            </tr></thead>
-            <tbody>${rows.slice(0, 400).map((r) => `<tr class="st-${r.status}">
-              <td><span class="rc-badge ${r.status}">${esc(statusLabel(r))}</span></td>
-              <td>${r.bank
-                ? `<div class="rc-cell-main ${r.bank.direction === "C" ? "rc-cell-in" : "rc-cell-out"}">${r.bank.direction === "C" ? "+" : "−"}${esc(fmtKop(r.bank.amountKop))} ${esc(r.bank.currency === "UAH" ? "₴" : r.bank.currency)}</div>
-                   <div class="rc-cell-sub">${esc(fmtDate(r.bank.date))}${r.bank.doc_number ? " · № " + esc(r.bank.doc_number) : ""}</div>
-                   <div class="rc-bank-tag">${esc(r.bank.company || ctx.company || "")}${r.bank.account ? " · " + esc(bankOf(r.bank.account)) + " " + esc(ibanTail(r.bank.account)) : ""}</div>
-                   <div class="rc-cell-sub"><b>${esc(r.bank.counterparty)}</b></div>
-                   <div class="rc-cell-sub">${esc(r.bank.purpose)}</div>`
-                : `<span class="rc-cell-sub">— ${t("не найдено в выписке", "не знайдено у виписці", "not in bank")}</span>`}</td>
-              <td>${r.ext
-                ? `<div class="rc-cell-main">${esc(fmtKop(r.ext.amountKop))} ₴${r.ext.dir ? " · " + esc(r.ext.dir === "D" ? "Дт" : r.ext.dir === "C" ? "Кт" : r.ext.dir === "IN" ? "+" : "−") : ""}</div>
-                   <div class="rc-cell-sub">${esc(fmtDate(r.ext.date))}${r.ext.doc ? " · № " + esc(r.ext.doc) : ""} · ${t("стр.", "ряд.", "row")} ${r.ext.idx}</div>
-                   ${r.ext.cp ? `<div class="rc-cell-sub"><b>${esc(r.ext.cp)}</b></div>` : ""}
-                   ${r.ext.desc ? `<div class="rc-cell-sub">${esc(r.ext.desc)}</div>` : ""}`
-                : `<span class="rc-cell-sub">— ${t("не найдено в файле", "не знайдено у файлі", "not in file")}</span>`}</td>
-            </tr>`).join("")}</tbody>
-          </table></div>${rows.length > 400 ? `<p class="rc-hint">${t("Показаны первые 400 строк. Полный список — в выгрузке для Excel.", "Показано перші 400 рядків. Повний список — у вивантаженні для Excel.", "Showing first 400 rows. Download CSV for full list.")}</p>` : ""}`
-          : `<p class="rc-ok-note">${st.filter === "diff" ? t("Расхождений не найдено — все строки сошлись!", "Розбіжностей не знайдено — усі рядки зійшлися!", "No discrepancies found!") : t("По этому фильтру строк нет.", "За цим фільтром рядків немає.", "No matching rows.")}</p>`}
-        </div>`;
+          ${st.listLoading
+            ? `<p class="rc-hint">${t("Загружаем журнал актов…", "Завантажуємо журнал актів…", "Loading acts…")}</p>`
+            : filtered.length
+              ? `<div class="rc-table-wrap"><table class="rc-table rc-journal-tbl">
+                  <thead><tr>
+                    <th>${t("№ и дата", "№ і дата", "Doc № & date")}</th>
+                    <th>${t("Организация / ФОП", "Організація / ФОП", "Company / FOP")}</th>
+                    <th>${t("Контрагент / файл", "Контрагент / файл", "Counterparty / file")}</th>
+                    <th>${t("Период", "Період", "Period")}</th>
+                    <th>${t("Расхождение", "Розбіжність", "Difference")}</th>
+                    <th>${t("Статус", "Статус", "Status")}</th>
+                    <th></th>
+                  </tr></thead>
+                  <tbody>${filtered.map((x) => `<tr class="${x.agreed ? "st-matched" : (x.diff_kop ? "st-ext_only" : "")}" data-open-id="${esc(x.id)}">
+                    <td><b>${esc(x.doc_number || "—")}</b><div class="rc-cell-sub">${esc(fmtDate(x.doc_date))}</div></td>
+                    <td><b>${esc(x.company_name || "—")}</b>${x.account_label ? `<div class="rc-cell-sub">${esc(x.account_label)}</div>` : ""}</td>
+                    <td>${esc(x.counterparty_name || x.file_name || t("Банковская выписка", "Банківська виписка", "Bank statement"))}${x.signed_file_name ? `<div class="rc-cell-sub">📎 ${esc(x.signed_file_name)}</div>` : ""}</td>
+                    <td class="rc-nowrap">${esc(fmtDate(x.period_from))} — ${esc(fmtDate(x.period_to))}</td>
+                    <td class="rc-nowrap ${x.diff_kop ? "rc-cell-out" : "rc-cell-in"}"><b>${x.diff_kop ? esc(fmtSignedKop(x.diff_kop)) + " ₴" : "0,00 ₴"}</b></td>
+                    <td><span class="rc-badge ${x.agreed ? "matched" : "date_shift"}">${x.agreed ? t("Согласован ✓", "Узгоджено ✓", "Agreed ✓") : t("Черновик", "Чернетка", "Draft")}</span></td>
+                    <td class="rc-actions-cell">
+                      <button type="button" class="btn rc-btn-sm" data-open="${esc(x.id)}">${t("Открыть", "Відкрити", "Open")}</button>
+                      ${!x.agreed ? `<button type="button" class="rc-icon-del" title="${t("Удалить черновик", "Видалити чернетку", "Delete")}" data-del="${esc(x.id)}" data-num="${esc(x.doc_number)}">×</button>` : ""}
+                    </td>
+                  </tr>`).join("")}</tbody>
+                </table></div>`
+              : `<div class="rc-empty">
+                  <div class="rc-empty-title">${st.acts.length ? t("По этому фильтру актов нет", "За цим фільтром актів немає", "No matching acts") : t("В журнале пока нет ни одного акта сверки", "У журналі ще немає жодного акта звірки", "No reconciliation acts yet")}</div>
+                  <div class="rc-empty-sub">${t("Создайте первый акт сверки — загрузите выписку из 1С или акт контрагента, сверьте с банком и при желании распечатайте по стандарту.", "Створіть перший акт звірки — завантажте виписку з 1С або акт контрагента, звірте з банком і за потреби роздрукуйте за стандартом.", "Create your first reconciliation act.")}</div>
+                  <button type="button" class="btn btn-primary" id="rcEmptyNew">+ ${t("Создать акт сверки", "Створити акт звірки", "Create act")}</button>
+                </div>`}
+        </div>
+      </section>`;
 
-      box.querySelectorAll(".rc-tab").forEach((b) => {
-        b.onclick = () => { st.filter = b.dataset.f; drawResults(); };
+      const $ = (s) => main.querySelector(s);
+      const nb = $("#rcNewAct"); if (nb) nb.onclick = openNewAct;
+      const eb = $("#rcEmptyNew"); if (eb) eb.onclick = openNewAct;
+      main.querySelectorAll("[data-lf]").forEach((b) => { b.onclick = () => { st.listFilter = b.dataset.lf; render(); }; });
+      const ls = $("#rcListSearch");
+      if (ls) ls.oninput = () => { st.listQuery = ls.value; render(); const el = $("#rcListSearch"); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } };
+      main.querySelectorAll("[data-open]").forEach((b) => { b.onclick = (e) => { e.stopPropagation(); openActById(b.dataset.open); }; });
+      main.querySelectorAll("[data-del]").forEach((b) => { b.onclick = (e) => { e.stopPropagation(); deleteAct(b.dataset.del, b.dataset.num); }; });
+    }
+
+    function renderOurTab(a, locked) {
+      return `<div class="rc-tab-pane">
+        <div class="rc-row-actions rc-row-actions-top">
+          <button type="button" class="btn btn-primary" id="rcFillBank"${locked || st.busyBank ? " disabled" : ""}>${st.busyBank ? t("Загружаем выписку…", "Завантажуємо виписку…", "Loading bank…") : t("Заполнить из банковской выписки", "Заповнити з банківської виписки", "Fill from bank statement")}</button>
+          <button type="button" class="btn" id="rcAddOurRow"${locked ? " disabled" : ""}>+ ${t("Добавить строку", "Додати рядок", "Add row")}</button>
+          ${a.our_rows.length && !locked ? `<button type="button" class="rc-link-btn" id="rcClearOur">${t("Очистить строки", "Очистити рядки", "Clear rows")}</button>` : ""}
+        </div>
+        ${a.our_rows.length
+          ? `<div class="rc-table-wrap"><table class="rc-table rc-edit-tbl">
+              <thead><tr>
+                <th>№</th>
+                <th>${t("Дата", "Дата", "Date")}</th>
+                <th>${t("Документ / контрагент / назначение", "Документ / контрагент / призначення", "Document / party / note")}</th>
+                <th>${a.mode === "bank" ? t("Дебет (Приход)", "Дебет (Прихід)", "Debit (In)") : t("Дебет (₴)", "Дебет (₴)", "Debit")}</th>
+                <th>${a.mode === "bank" ? t("Кредит (Расход)", "Кредит (Витрата)", "Credit (Out)") : t("Кредит (₴)", "Кредит (₴)", "Credit")}</th>
+                ${!locked ? "<th></th>" : ""}
+              </tr></thead>
+              <tbody>${a.our_rows.slice(0, 300).map((r, i) => `<tr>
+                <td class="rc-cell-sub">${i + 1}</td>
+                <td><input type="date" class="input rc-in-date" data-our-f="date" data-i="${i}" value="${esc(r.date || "")}"${locked ? " disabled" : ""}></td>
+                <td>
+                  <input type="text" class="input rc-in-doc" data-our-f="doc" data-i="${i}" value="${esc(r.doc || "")}" placeholder="${t("Документ", "Документ", "Doc")}"${locked ? " disabled" : ""}>
+                  ${r.cp || r.desc ? `<div class="rc-cell-sub">${r.cp ? `<b>${esc(r.cp)}</b>` : ""}${r.cp && r.desc ? " · " : ""}${esc(r.desc || "")}</div>` : ""}
+                  ${r.account ? `<div class="rc-bank-tag">${esc(bankOf(r.account))} ${esc(ibanTail(r.account))}</div>` : ""}
+                </td>
+                <td><input type="text" class="input rc-in-num" data-our-f="debit" data-i="${i}" value="${esc(kopToInput(r.debitKop))}" placeholder="0,00"${locked ? " disabled" : ""}></td>
+                <td><input type="text" class="input rc-in-num" data-our-f="credit" data-i="${i}" value="${esc(kopToInput(r.creditKop))}" placeholder="0,00"${locked ? " disabled" : ""}></td>
+                ${!locked ? `<td><button type="button" class="rc-icon-del" data-our-del="${i}" title="${t("Удалить строку", "Видалити рядок", "Remove")}">×</button></td>` : ""}
+              </tr>`).join("")}</tbody>
+            </table></div>${a.our_rows.length > 300 ? `<p class="rc-hint">${t(`Показаны первые 300 строк из ${a.our_rows.length}. Все строки участвуют в сверке и печати.`, `Показано перші 300 рядків із ${a.our_rows.length}. Усі рядки беруть участь у звірці та друці.`, `Showing first 300 of ${a.our_rows.length} rows.`)}</p>` : ""}`
+          : `<div class="rc-empty-mini">${t("Нажмите «Заполнить из банковской выписки», чтобы подтянуть операции из Адоная за выбранный период.", "Натисніть «Заповнити з банківської виписки», щоб підтягнути операції з Адоная за обраний період.", "Click Fill from bank statement to load operations.")}</div>`}
+      </div>`;
+    }
+
+    function renderExtTab(a, locked) {
+      const sheet = st.rawSheets[st.sheetIdx] || st.rawSheets[0];
+      const rawRows = sheet ? (sheet.rows || []) : [];
+      const headerLine = st.mapping?.headerLabels?.length ? st.mapping.headerLabels : (st.mapping && st.mapping.headerRow >= 0 ? rawRows[st.mapping.headerRow] || [] : []);
+      const firstDataRow = rawRows[st.mapping && st.mapping.headerRow >= 0 ? st.mapping.headerRow + 1 : 0] || [];
+      const colOpts = (selected) => {
+        let html = `<option value="-1">${t("— не использовать —", "— не використовувати —", "— none —")}</option>`;
+        for (let c = 0; c < (st.mapping?.colCount || 0); c++) {
+          const sample = String(headerLine[c] || firstDataRow[c] || "").slice(0, 30);
+          html += `<option value="${c}"${selected === c ? " selected" : ""}>${t("Колонка", "Стовпець", "Col")} ${c + 1}${sample ? " · " + esc(sample) : ""}</option>`;
+        }
+        return html;
+      };
+
+      return `<div class="rc-tab-pane">
+        ${!locked ? `<div class="rc-drop" id="rcDrop" tabindex="0" role="button">
+          <div class="rc-drop-title">${t("Нажмите, чтобы загрузить файл из 1С, Excel, PDF или фото акта", "Натисніть, щоб завантажити файл із 1С, Excel, PDF або фото акта", "Upload 1C, Excel, PDF, or photo")}</div>
+          <div class="rc-drop-sub">${t("Поддерживаются .xlsx, .htm, .txt, .csv, а также PDF и фото (их прочитает ИИ).", "Підтримуються .xlsx, .htm, .txt, .csv, а також PDF і фото (їх прочитає ШІ).", "Supports .xlsx, .htm, .txt, .csv, PDF, and photos.")}</div>
+          ${a.file_name ? `<div><span class="rc-file-badge">📄 ${esc(a.file_name)}</span></div>` : ""}
+        </div>
+        <input type="file" id="rcFile" accept=".xlsx,.csv,.txt,.tsv,.xls,.xml,.html,.htm,.pdf,.png,.jpg,.jpeg,.webp" hidden>
+        <div class="rc-row-actions">
+          ${st.rawSheets.length && st.fileKind !== "ai_document" ? `<button type="button" class="btn rc-ai-btn" id="rcAiStructure"${st.busyAiStruct ? " disabled" : ""}>${st.busyAiStruct ? t("✨ ИИ разбирает таблицу…", "✨ ШІ розбирає таблицю…", "✨ AI parsing…") : t("✨ Разобрать таблицу с ИИ", "✨ Розібрати таблицю з ШІ", "✨ Parse table with AI")}</button>` : ""}
+          <button type="button" class="btn" id="rcAddExtRow">+ ${t("Добавить строку вручную", "Додати рядок вручну", "Add row")}</button>
+          ${a.ext_rows.length ? `<button type="button" class="rc-link-btn" id="rcClearExt">${t("Очистить строки", "Очистити рядки", "Clear rows")}</button>` : ""}
+        </div>
+        <details class="rc-details">
+          <summary>${t("Или вставить строки из буфера обмена (Ctrl+V)", "Або вставити рядки з буфера обміну (Ctrl+V)", "Or paste rows from clipboard")}</summary>
+          <textarea class="input rc-paste-area" id="rcPaste" placeholder="${t("Скопируйте таблицу в 1С или Excel и вставьте сюда…", "Скопіюйте таблицю в 1С чи Excel і вставте сюди…", "Paste table rows…")}"></textarea>
+          <div class="rc-row-actions"><button type="button" class="btn" id="rcParsePaste">${t("Разобрать вставленную таблицу", "Розібрати вставлену таблицю", "Parse pasted table")}</button></div>
+        </details>` : ""}
+
+        ${st.busyAiDoc ? `<div class="rc-ai-note">✨ ${t("ИИ читает ваш PDF / фото акта (обычно 5–15 секунд)…", "ШІ читає ваш PDF / фото акта (зазвичай 5–15 секунд)…", "AI is reading your document…")}</div>` : ""}
+        ${st.aiFileNote ? `<div class="rc-ai-note"><b>✨ ${t("ИИ-помощник:", "ШІ-помічник:", "AI:")}</b> ${esc(st.aiFileNote)}</div>` : ""}
+        ${st.uploadMsg ? `<div class="rc-err">${esc(st.uploadMsg)}</div>` : ""}
+
+        ${!locked && st.rawSheets.length && st.mapping && st.fileKind !== "ai_document" ? `<details class="rc-details">
+          <summary>${t("Поправить выбор колонок файла вручную", "Виправити вибір стовпців файлу вручну", "Adjust file columns manually")}</summary>
+          <div class="rc-grid rc-grid-mt">
+            ${st.rawSheets.length > 1 ? `<label class="rc-field">${t("Лист Excel", "Аркуш Excel", "Sheet")}<select class="select" id="rcSheet">${st.rawSheets.map((s, i) => `<option value="${i}"${i === st.sheetIdx ? " selected" : ""}>${esc(s.name)} (${s.rows.length})</option>`).join("")}</select></label>` : ""}
+            <label class="rc-field">${t("Дата", "Дата", "Date")}<select class="select" data-col="date">${colOpts(st.mapping.date)}</select></label>
+            <label class="rc-field">${t("Сумма (одна)", "Сума (один)", "Amount")}<select class="select" data-col="amount">${colOpts(st.mapping.amount)}</select></label>
+            <label class="rc-field">${t("Дебет", "Дебет", "Debit")}<select class="select" data-col="debit">${colOpts(st.mapping.debit)}</select></label>
+            <label class="rc-field">${t("Кредит", "Кредит", "Credit")}<select class="select" data-col="credit">${colOpts(st.mapping.credit)}</select></label>
+            <label class="rc-field">${t("Документ", "Документ", "Doc")}<select class="select" data-col="doc">${colOpts(st.mapping.doc)}</select></label>
+            <label class="rc-field">${t("Описание", "Опис", "Note")}<select class="select" data-col="desc">${colOpts(st.mapping.desc)}</select></label>
+            <label class="rc-field">${t("Контрагент", "Контрагент", "Party")}<select class="select" data-col="cp">${colOpts(st.mapping.cp)}</select></label>
+          </div>
+        </details>` : ""}
+
+        ${a.ext_rows.length
+          ? `<div class="rc-table-wrap rc-grid-mt"><table class="rc-table rc-edit-tbl">
+              <thead><tr>
+                <th>№</th>
+                <th>${t("Дата", "Дата", "Date")}</th>
+                <th>${t("Документ / описание", "Документ / опис", "Document / note")}</th>
+                <th>${t("Дебет (₴)", "Дебет (₴)", "Debit")}</th>
+                <th>${t("Кредит (₴)", "Кредит (₴)", "Credit")}</th>
+                ${!locked ? "<th></th>" : ""}
+              </tr></thead>
+              <tbody>${a.ext_rows.slice(0, 300).map((r, i) => `<tr>
+                <td class="rc-cell-sub">${i + 1}</td>
+                <td><input type="date" class="input rc-in-date" data-ext-f="date" data-i="${i}" value="${esc(r.date || "")}"${locked ? " disabled" : ""}></td>
+                <td>
+                  <input type="text" class="input rc-in-doc" data-ext-f="doc" data-i="${i}" value="${esc(r.doc || r.desc || "")}" placeholder="${t("Документ / описание", "Документ / опис", "Doc / note")}"${locked ? " disabled" : ""}>
+                  ${r.cp || (r.doc && r.desc) ? `<div class="rc-cell-sub">${r.cp ? `<b>${esc(r.cp)}</b>` : ""}${r.cp && r.doc && r.desc ? " · " : ""}${r.doc && r.desc ? esc(r.desc) : ""}</div>` : ""}
+                </td>
+                <td><input type="text" class="input rc-in-num" data-ext-f="debit" data-i="${i}" value="${esc(kopToInput(r.debitKop))}" placeholder="0,00"${locked ? " disabled" : ""}></td>
+                <td><input type="text" class="input rc-in-num" data-ext-f="credit" data-i="${i}" value="${esc(kopToInput(r.creditKop))}" placeholder="0,00"${locked ? " disabled" : ""}></td>
+                ${!locked ? `<td><button type="button" class="rc-icon-del" data-ext-del="${i}" title="${t("Удалить строку", "Видалити рядок", "Remove")}">×</button></td>` : ""}
+              </tr>`).join("")}</tbody>
+            </table></div>${a.ext_rows.length > 300 ? `<p class="rc-hint">${t(`Показаны первые 300 строк из ${a.ext_rows.length}.`, `Показано перші 300 рядків із ${a.ext_rows.length}.`, `Showing first 300 of ${a.ext_rows.length} rows.`)}</p>` : ""}`
+          : `<div class="rc-empty-mini">${t("Загрузите отчёт из 1С, Excel, PDF/фото акта или добавьте строки вручную.", "Завантажте звіт із 1С, Excel, PDF/фото акта або додайте рядки вручну.", "Upload a file or add rows manually.")}</div>`}
+      </div>`;
+    }
+
+    function renderDiffTab(a) {
+      recomputeComparison();
+      const res = st.cmpResult || { rows: [], summary: { bankCount: 0, extCount: 0, matchedCount: 0, diffCount: 0, extOnlyCount: 0, bankOnlyCount: 0, shiftCount: 0, extOnlyKop: 0, bankOnlyKop: 0, matchedKop: 0 } };
+      const s = res.summary;
+      const tot = currentTotals();
+      const hints = st.cmpHints || { wideDateShifts: [], splitPayments: [], likelyFees: { count: 0 } };
+      const q = st.diffSearch.trim().toLowerCase();
+      const rows = res.rows.filter((r) => {
+        if (st.diffFilter === "diff" && r.status !== "ext_only" && r.status !== "bank_only") return false;
+        if (st.diffFilter === "matched_all" && r.status !== "matched" && r.status !== "date_shift") return false;
+        if (st.diffFilter === "ext_only" && r.status !== "ext_only") return false;
+        if (st.diffFilter === "bank_only" && r.status !== "bank_only") return false;
+        if (!q) return true;
+        return [r.bank?.date, r.bank?.counterparty, r.bank?.purpose, r.bank?.doc_number, r.ext?.date, r.ext?.doc, r.ext?.cp, r.ext?.desc, r.bank ? fmtKop(r.bank.amountKop) : "", r.ext ? fmtKop(r.ext.amountKop) : ""].join(" ").toLowerCase().includes(q);
       });
-      const se = $("#rcSearch");
-      if (se) se.oninput = () => { st.search = se.value; drawResults(); const el = $("#rcSearch"); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } };
-      const ed = $("#rcExportDiff"); if (ed) ed.onclick = () => exportResultCsv(true);
-      const ea = $("#rcExportAll"); if (ea) ea.onclick = () => exportResultCsv(false);
-      const aiEx = $("#rcAiExplain"); if (aiEx) aiEx.onclick = runAiExplain;
+      const statusLbl = (r) => r.status === "matched" ? t("Сошлось ✓", "Зійшлося ✓", "Matched ✓")
+        : r.status === "date_shift" ? t(`Сошлось (${r.dayDelta > 0 ? "+" : ""}${r.dayDelta} дн.)`, `Зійшлося (${r.dayDelta > 0 ? "+" : ""}${r.dayDelta} дн.)`, `Matched (${r.dayDelta}d)`)
+        : r.status === "ext_only" ? t("Нет в Адонае", "Немає в Адонаї", "Not in Adonai")
+        : t("Нет в файле", "Немає у файлі", "Not in file");
+
+      const quickHints = [];
+      if (hints.splitPayments.length) quickHints.push(t("разбитые платежи: ", "розбиті платежі: ", "splits: ") + hints.splitPayments.length);
+      if (hints.wideDateShifts.length) quickHints.push(t("совпадения с другим днём: ", "збіги в інший день: ", "wide shifts: ") + hints.wideDateShifts.length);
+      if (hints.likelyFees.count) quickHints.push(t("комиссии банка: ", "комісії банку: ", "bank fees: ") + hints.likelyFees.count);
+
+      const icons = { split: "🧩", fee: "🏦", date_shift: "📅", direction: "⇄", missing_in_bank: "📄", missing_in_file: "💳", other: "💡" };
+      const aiPanel = st.busyAiExplain
+        ? `<div class="rc-ai-card">✨ ${t("ИИ изучает расхождения (проверяет разбитые платежи, комиссии, сдвиги дат)…", "ШІ аналізує розбіжності…", "AI analyzing mismatches…")}</div>`
+        : st.aiExplainErr
+          ? `<div class="rc-err">${esc(st.aiExplainErr)}</div>`
+          : st.aiExplain
+            ? `<div class="rc-ai-card">
+                <div class="rc-ai-head">✨ ${t("Разбор расхождений от ИИ", "Розбір розбіжностей від ШІ", "AI Summary")}</div>
+                ${st.aiExplain.overview ? `<p class="rc-ai-overview">${esc(st.aiExplain.overview)}</p>` : ""}
+                ${st.aiExplain.groups?.length ? `<div class="rc-ai-groups">${st.aiExplain.groups.map((g) => `<div class="rc-ai-group"><div class="rc-ai-group-title">${icons[g.kind] || "💡"} ${esc(g.title)}</div><div class="rc-ai-group-body">${esc(g.details)}</div></div>`).join("")}</div>` : ""}
+                ${st.aiExplain.nextSteps?.length ? `<div class="rc-ai-steps-wrap"><div class="rc-ai-steps-title">${t("Что проверить дальше:", "Що перевірити далі:", "Next steps:")}</div><ul class="rc-ai-steps">${st.aiExplain.nextSteps.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
+              </div>`
+            : "";
+
+      return `<div class="rc-tab-pane">
+        <div class="rc-metrics">
+          <div class="rc-metric">
+            <span class="rc-metric-lbl">${t("По данным Адоная", "За даними Адоная", "Adonai")}</span>
+            <span class="rc-metric-val">${s.bankCount} ${t("стр.", "ряд.", "rows")}</span>
+            <span class="rc-metric-sub">${t("Сальдо кон.:", "Сальдо кін.:", "Closing:")} ${esc(fmtSignedKop(tot.closingOurKop))} ₴</span>
+          </div>
+          <div class="rc-metric">
+            <span class="rc-metric-lbl">${t("По внешним данным", "За зовнішніми даними", "External")}</span>
+            <span class="rc-metric-val">${s.extCount} ${t("стр.", "ряд.", "rows")}</span>
+            <span class="rc-metric-sub">${t("Сальдо кон.:", "Сальдо кін.:", "Closing:")} ${esc(fmtSignedKop(tot.closingExtKop))} ₴</span>
+          </div>
+          <div class="rc-metric good">
+            <span class="rc-metric-lbl">${t("Сошлось строк", "Зійшлося рядків", "Matched")}</span>
+            <span class="rc-metric-val">${s.matchedCount}</span>
+            <span class="rc-metric-sub">${esc(fmtKop(s.matchedKop))} ₴${s.shiftCount ? ` · ${t("сдвиг", "зсув", "shift")}: ${s.shiftCount}` : ""}</span>
+          </div>
+          <div class="rc-metric ${tot.diffKop || s.diffCount ? "bad" : "good"}">
+            <span class="rc-metric-lbl">${t("Расхождение по акту", "Розбіжність за актом", "Act difference")}</span>
+            <span class="rc-metric-val">${esc(fmtSignedKop(tot.diffKop))} ₴</span>
+            <span class="rc-metric-sub">${t("Не сошлось строк:", "Не зійшлося рядків:", "Unmatched rows:")} ${s.diffCount}</span>
+          </div>
+        </div>
+        ${aiPanel}
+        <div class="rc-res-tools">
+          <div class="rc-tabs">
+            <button type="button" class="rc-tab" data-df="diff" aria-pressed="${st.diffFilter === "diff"}">${t("Расхождения", "Розбіжності", "Mismatches")}<span class="rc-tab-cnt">${s.diffCount}</span></button>
+            <button type="button" class="rc-tab" data-df="ext_only" aria-pressed="${st.diffFilter === "ext_only"}">${t("Нет в Адонае", "Немає в Адонаї", "Not in Adonai")}<span class="rc-tab-cnt">${s.extOnlyCount}</span></button>
+            <button type="button" class="rc-tab" data-df="bank_only" aria-pressed="${st.diffFilter === "bank_only"}">${t("Нет в файле", "Немає у файлі", "Not in file")}<span class="rc-tab-cnt">${s.bankOnlyCount}</span></button>
+            <button type="button" class="rc-tab" data-df="matched_all" aria-pressed="${st.diffFilter === "matched_all"}">${t("Сошлись", "Зійшлися", "Matched")}<span class="rc-tab-cnt">${s.matchedCount}</span></button>
+          </div>
+          <input type="search" class="input" id="rcDiffSearch" value="${esc(st.diffSearch)}" placeholder="${t("Поиск по сумме, дате, контрагенту…", "Пошук за сумою, датою, контрагентом…", "Search…")}">
+        </div>
+        <div class="rc-row-actions rc-row-actions-top">
+          ${s.diffCount ? `<button type="button" class="btn rc-ai-btn" id="rcAiExplain"${st.busyAiExplain ? " disabled" : ""}>${st.busyAiExplain ? t("✨ Разбираем…", "✨ Розбираємо…", "✨ Analyzing…") : t("✨ Разобрать расхождения с ИИ", "✨ Розібрати розбіжності з ШІ", "✨ Explain with AI")}</button>` : ""}
+          <button type="button" class="btn" id="rcExportCsv">${t("Скачать сверку в Excel", "Завантажити звірку в Excel", "Download CSV")}</button>
+        </div>
+        ${quickHints.length && !st.aiExplain ? `<div class="rc-quick-hint">💡 ${t("Найдены зацепки — ", "Знайдено підказки — ", "Clues — ")}${esc(quickHints.join(" · "))}.</div>` : ""}
+        ${rows.length
+          ? `<div class="rc-table-wrap"><table class="rc-table">
+              <thead><tr>
+                <th>${t("Статус", "Статус", "Status")}</th>
+                <th>${t("По данным Адоная", "За даними Адоная", "Adonai")}</th>
+                <th>${t("По внешним данным", "За зовнішніми даними", "External")}</th>
+              </tr></thead>
+              <tbody>${rows.slice(0, 300).map((r) => `<tr class="st-${r.status}">
+                <td><span class="rc-badge ${r.status}">${esc(statusLbl(r))}</span></td>
+                <td>${r.bank
+                  ? `<div class="rc-cell-main ${r.bank.direction === "C" ? "rc-cell-in" : "rc-cell-out"}">${r.bank.direction === "C" ? "+" : "−"}${esc(fmtKop(r.bank.amountKop))} ₴</div>
+                     <div class="rc-cell-sub">${esc(fmtDate(r.bank.date))}${r.bank.doc_number ? " · " + esc(r.bank.doc_number) : ""}</div>
+                     ${r.bank.account ? `<div class="rc-bank-tag">${esc(r.bank.company || a.company_name || "")} · ${esc(bankOf(r.bank.account))} ${esc(ibanTail(r.bank.account))}</div>` : ""}
+                     ${r.bank.counterparty ? `<div class="rc-cell-sub"><b>${esc(r.bank.counterparty)}</b></div>` : ""}
+                     ${r.bank.purpose ? `<div class="rc-cell-sub">${esc(r.bank.purpose)}</div>` : ""}`
+                  : `<span class="rc-cell-sub">— ${t("нет в Адонае", "немає в Адонаї", "missing")}</span>`}</td>
+                <td>${r.ext
+                  ? `<div class="rc-cell-main">${esc(fmtKop(r.ext.amountKop))} ₴${r.ext.dir ? " · " + esc(r.ext.dir === "D" ? "Дт" : r.ext.dir === "C" ? "Кт" : r.ext.dir === "IN" ? "+" : "−") : ""}</div>
+                     <div class="rc-cell-sub">${esc(fmtDate(r.ext.date))}${r.ext.doc ? " · " + esc(r.ext.doc) : ""}</div>
+                     ${r.ext.cp ? `<div class="rc-cell-sub"><b>${esc(r.ext.cp)}</b></div>` : ""}
+                     ${r.ext.desc ? `<div class="rc-cell-sub">${esc(r.ext.desc)}</div>` : ""}`
+                  : `<span class="rc-cell-sub">— ${t("нет во внешних данных", "немає у зовнішніх даних", "missing")}</span>`}</td>
+              </tr>`).join("")}</tbody>
+            </table></div>`
+          : `<p class="rc-ok-note">${a.our_rows.length || a.ext_rows.length ? (st.diffFilter === "diff" ? t("Расхождений не найдено — всё сошлось ✓", "Розбіжностей не знайдено — усе зійшлося ✓", "No mismatches ✓") : t("По этому фильтру строк нет.", "За цим фільтром рядків немає.", "No rows.")) : t("Заполните сначала вкладки «По данным Адоная» и «По внешним данным».", "Заповніть спочатку вкладки «За даними Адоная» та «За зовнішніми даними».", "Fill both sides first.")}</p>`}
+      </div>`;
     }
 
-    async function handleFile(file) {
-      if (!file) return;
-      $("#rcUploadMsg").innerHTML = "";
-      st.aiFileNote = "";
-      st.aiExplain = null;
-      st.aiExplainErr = "";
-      const ext = (file.name || "").toLowerCase().split(".").pop() || "";
-      const isDocAi = file.type === "application/pdf" || /^image\/(png|jpeg|webp)$/.test(file.type || "") || ["pdf", "png", "jpg", "jpeg", "webp"].includes(ext);
+    function renderActView() {
+      const a = st.act;
+      const locked = Boolean(a.agreed);
+      const tot = currentTotals();
+      const coAccs = a.company_code ? st.balances.filter((b) => b.company_code === a.company_code) : [];
 
-      if (isDocAi) {
-        st.fileName = file.name;
-        st.fileKind = "ai_document";
-        st.sheets = [];
-        st.mapping = null;
-        st.extracted = null;
-        st.result = null;
-        st.aiDocBusy = true;
-        $("#rcFileBadge").innerHTML = `<span class="rc-file-badge">📄 ${esc(file.name)}</span>`;
-        drawMapping();
-        drawResults();
-        $("#rcUploadMsg").innerHTML = `<div class="rc-ai-note">✨ ${t("ИИ читает ваш PDF / фото акта сверки (обычно 5–15 секунд)…", "ШІ читає ваш PDF / фото акта звірки (зазвичай 5–15 секунд)…", "AI is reading your PDF / photo…")}</div>`;
-        try {
-          const payload = await prepareDocumentPayload(file);
-          const res = await Api.fn("reconcile-ai", { mode: "document", file: payload, lang });
-          if (!res || !res.ok || !Array.isArray(res.rows)) {
-            $("#rcUploadMsg").innerHTML = `<div class="rc-err">${esc(aiErrorText(res?.error))}</div>`;
-            return;
-          }
-          if (!res.rows.length) {
-            $("#rcUploadMsg").innerHTML = `<div class="rc-err">${t("ИИ прочитал файл, но не нашёл в нём строк с датами и суммами. Попробуйте более чёткое фото или выгрузку в Excel.", "ШІ прочитав файл, але не знайшов у ньому рядків із датами та сумами. Спробуйте чіткіше фото або Excel.", "No operation rows found in document.")}</div>`;
-            return;
-          }
-          const built = buildAiRowsSheet(res.rows);
-          st.sheets = [{ name: file.name, rows: built.rows }];
-          st.sheetIdx = 0;
-          st.mapping = built.mapping;
-          st.datesLocked = false;
-          if (res.dirMode && ["any", "mirror", "direct"].includes(res.dirMode)) {
-            st.dirMode = res.dirMode;
-            const dm = $("#rcDirMode");
-            if (dm) dm.value = res.dirMode;
-          }
-          st.aiFileNote = res.summary || t("Документ прочитан с помощью ИИ.", "Документ прочитано за допомогою ШІ.", "Document read by AI.");
-          $("#rcUploadMsg").innerHTML = "";
-          drawMapping();
-          toast(t("ИИ прочитал документ: строк — ", "ШІ прочитав документ: рядків — ", "AI read rows: ") + res.rows.length);
-        } catch (e) {
-          $("#rcUploadMsg").innerHTML = `<div class="rc-err">${esc(aiErrorText(e && e.message))}</div>`;
-        } finally {
-          st.aiDocBusy = false;
-          updateButtons();
-        }
-        return;
-      }
+      main.innerHTML = `<section class="rc fade-in">
+        <div class="rc-doc-topbar">
+          <div class="rc-doc-topbar-left">
+            <button type="button" class="btn" id="rcBackList">← ${t("Журнал актов", "Журнал актів", "Journal")}</button>
+            <div>
+              <h1 class="rc-doc-title">${a.doc_number ? t("Акт сверки № ", "Акт звірки № ", "Act № ") + esc(a.doc_number) : t("Новый акт сверки", "Новий акт звірки", "New reconciliation act")}</h1>
+              <div class="rc-cell-sub">${a.agreed ? t("Согласован ✓", "Узгоджено ✓", "Agreed ✓") + (a.agreed_by_name ? " · " + esc(a.agreed_by_name) : "") : (st.dirty ? t("Есть несохранённые изменения", "Є незбережені зміни", "Unsaved changes") : t("Черновик", "Чернетка", "Draft"))}</div>
+            </div>
+          </div>
+          <div class="rc-doc-topbar-right">
+            <button type="button" class="btn" id="rcPrintBtn">🖨 ${t("Печать / PDF", "Друк / PDF", "Print / PDF")}</button>
+            <button type="button" class="btn btn-primary" id="rcSaveBtn"${st.busySave ? " disabled" : ""}>${st.busySave ? t("Сохраняем…", "Зберігаємо…", "Saving…") : t("Сохранить акт", "Зберегти акт", "Save act")}</button>
+          </div>
+        </div>
 
-      try {
-        const buf = await file.arrayBuffer();
-        const parsed = await parseUploadedFile(file.name, buf);
-        if (!parsed.sheets.length || !parsed.sheets.some((s) => s.rows.length)) {
-          $("#rcUploadMsg").innerHTML = `<div class="rc-err">${t("Файл пустой или не содержит табличных строк.", "Файл порожній або не містить табличних рядків.", "File is empty or has no rows.")}</div>`;
-          return;
-        }
-        st.fileName = file.name;
-        st.fileKind = parsed.kind;
-        st.sheets = parsed.sheets;
-        st.sheetIdx = 0;
-        st.mapping = null;
-        st.result = null;
-        st.datesLocked = false;
-        $("#rcFileBadge").innerHTML = `<span class="rc-file-badge">📄 ${esc(file.name)}</span>`;
-        drawMapping();
-        drawResults();
-      } catch (e) {
-        const msg = e && e.message === "legacy_xls_binary"
-          ? t("Это старый формат Excel (.xls). Сохраните отчёт в 1С как «Аркуш Excel2007 (*.xlsx)», «Документ HTML (*.htm)» или PDF — либо скопируйте строки и вставьте текстом ниже.", "Це старий формат Excel (.xls). Збережіть звіт у 1С як «Аркуш Excel2007 (*.xlsx)», «Документ HTML (*.htm)» або PDF — або скопіюйте рядки і вставте текстом нижче.", "Legacy binary .xls is not supported. Save as .xlsx, .htm, or PDF, or paste rows below.")
-          : t("Не удалось прочитать файл. Сохраните его из 1С как .xlsx, .htm или PDF — либо вставьте строки текстом ниже.", "Не вдалося прочитати файл. Збережіть його з 1С як .xlsx, .htm або PDF — або вставте рядки текстом нижче.", "Could not read file. Try .xlsx, .htm, or PDF.");
-        $("#rcUploadMsg").innerHTML = `<div class="rc-err">${esc(msg)}</div>`;
-      }
-    }
+        <div class="rc-card">
+          <div class="rc-grid">
+            <label class="rc-field">${t("Режим сверки", "Режим звірки", "Mode")}
+              <select class="select" id="rcMode"${locked ? " disabled" : ""}>
+                <option value="bank"${a.mode === "bank" ? " selected" : ""}>${t("Банковская выписка ↔ внешний файл", "Банківська виписка ↔ зовнішній файл", "Bank statement vs file")}</option>
+                <option value="counterparty"${a.mode === "counterparty" ? " selected" : ""}>${t("Акт сверки с контрагентом", "Акт звірки з контрагентом", "Counterparty act")}</option>
+              </select>
+            </label>
+            <label class="rc-field">${t("Организация / ФОП *", "Організація / ФОП *", "Company / FOP *")}
+              <select class="select" id="rcCompany"${locked ? " disabled" : ""}>
+                <option value="">${t("— Выберите организацию или ФОП —", "— Оберіть організацію або ФОП —", "— Select company —")}</option>
+                ${st.companies.map((c) => `<option value="${esc(c.code)}"${a.company_code === c.code ? " selected" : ""}>${esc(c.name)}</option>`).join("")}
+              </select>
+            </label>
+            <label class="rc-field">${t("Банковский счёт", "Банківський рахунок", "Bank account")}
+              <select class="select" id="rcAccount"${locked || !a.company_code ? " disabled" : ""}>
+                ${!a.company_code
+                  ? `<option value="">${t("Сначала выберите ФОП", "Спочатку оберіть ФОП", "Select company first")}</option>`
+                  : (coAccs.length > 1 ? `<option value="">${t(`Все счета (${coAccs.length})`, `Усі рахунки (${coAccs.length})`, `All accounts (${coAccs.length})`)}</option>` : "") +
+                    coAccs.map((b) => `<option value="${esc(b.account)}"${a.account === b.account ? " selected" : ""}>${esc(formatAccountLabel(b))}</option>`).join("")}
+              </select>
+            </label>
+            <label class="rc-field">${t("Период сверки", "Період звірки", "Period")}
+              <div class="rc-dates">
+                <input type="date" class="input" id="rcFrom" value="${esc(a.period_from || "")}"${locked ? " disabled" : ""}>
+                <input type="date" class="input" id="rcTo" value="${esc(a.period_to || "")}"${locked ? " disabled" : ""}>
+              </div>
+            </label>
+            <label class="rc-field">${a.mode === "counterparty" ? t("Контрагент", "Контрагент", "Counterparty") : t("Контрагент (необязательно)", "Контрагент (необов’язково)", "Counterparty (optional)")}
+              <input class="input" id="rcCpInput" list="rcCpList" value="${esc(a.counterparty_name || "")}" placeholder="${t("Все контрагенты или введите название", "Усі контрагенти або введіть назву", "Counterparty name")}"${locked ? " disabled" : ""}>
+              <datalist id="rcCpList">${st.counterparties.map((c) => `<option value="${esc(c.label)}"></option>`).join("")}</datalist>
+            </label>
+            <label class="rc-field">${t("Договор", "Договір", "Contract")}
+              <input class="input" id="rcContract" value="${esc(a.contract_name || "")}" placeholder="${t("Основной договор", "Основний договір", "Main contract")}"${locked ? " disabled" : ""}>
+            </label>
+            <label class="rc-field">${t("Нач. сальдо — наши данные (₴)", "Поч. сальдо — наші дані (₴)", "Opening balance (ours)")}
+              <input class="input" id="rcOpenOur" value="${esc(kopToInput(a.opening_our_kop))}" placeholder="0,00 (с минусом если Кт)"${locked ? " disabled" : ""}>
+            </label>
+            <label class="rc-field">${t("Нач. сальдо — внешние данные (₴)", "Поч. сальдо — зовнішні дані (₴)", "Opening balance (external)")}
+              <input class="input" id="rcOpenExt" value="${esc(kopToInput(a.opening_ext_kop))}" placeholder="0,00"${locked ? " disabled" : ""}>
+            </label>
+          </div>
 
-    async function fetchBankOperations() {
-      const cols = "id,op_date,direction,amount,income,expense,company,account,account_name,counterparty,counterparty_code,counterparty_id,purpose,doc_number,doc_no,currency,company_code";
-      const q = [["select", cols], ["order", "op_date.desc,id.desc"]];
-      if (st.companyCode) q.push(["company_code", "eq." + st.companyCode]);
-      if (st.account) q.push(["account", "eq." + st.account]);
-      if (st.counterpartyId) q.push(["counterparty_id", "eq." + st.counterpartyId]);
-      if (st.bankDir) q.push(["direction", "eq." + st.bankDir]);
-      if (st.from) q.push(["op_date", "gte." + st.from]);
-      if (st.to) q.push(["op_date", "lte." + st.to]);
+          <div class="rc-agree-bar ${a.agreed ? "is-agreed" : ""}">
+            <label class="rc-agree-check">
+              <input type="checkbox" id="rcAgreed"${a.agreed ? " checked" : ""}>
+              <span><b>${t("Сверка согласована", "Звірку узгоджено", "Reconciliation agreed")}</b> — ${t("зафиксировать акт как подписанный и показать итоговое расхождение", "зафіксувати акт як підписаний і показати підсумкову розбіжність", "lock as signed and show final difference")}</span>
+            </label>
+            ${a.agreed ? `<span class="rc-badge matched">${t("Зафиксировано ✓", "Зафіксовано ✓", "Locked ✓")}</span>` : ""}
+          </div>
 
-      const all = [];
-      for (let start = 0; start < 5000; start += 1000) {
-        const { data } = await Api.select("site_operations", q, { range: [start, start + 999] });
-        if (!Array.isArray(data) || !data.length) break;
-        all.push(...data);
-        if (data.length < 1000) break;
-      }
-      if (!st.counterpartyId && st.counterpartyQuery.trim()) {
-        const needle = st.counterpartyQuery.trim().toLowerCase();
-        return all.filter((op) => [op.counterparty, op.counterparty_code, op.purpose].join(" ").toLowerCase().includes(needle));
-      }
-      return all;
-    }
+          <details class="rc-details">
+            <summary>${t("Дополнительные реквизиты и параметры (номер, дата акта, допуск по дням, Дт/Кт)", "Додаткові реквізити та параметри (номер, дата акта, допуск по днях, Дт/Кт)", "Extra fields & matching options")}</summary>
+            <div class="rc-grid rc-grid-mt">
+              <label class="rc-field">${t("Номер акта (авто)", "Номер акта (авто)", "Act №")}
+                <input class="input" id="rcDocNum" value="${esc(a.doc_number || "")}" placeholder="${t("Присвоится при сохранении", "Присвоїться при збереженні", "Auto")}"${locked ? " disabled" : ""}>
+              </label>
+              <label class="rc-field">${t("Дата акта", "Дата акта", "Act date")}
+                <input type="date" class="input" id="rcDocDate" value="${esc(a.doc_date || "")}"${locked ? " disabled" : ""}>
+              </label>
+              <label class="rc-field">${t("Допуск по дате платежа", "Допуск за датою платежу", "Date tolerance")}
+                <select class="select" id="rcTol">
+                  <option value="0"${st.toleranceDays === 0 ? " selected" : ""}>${t("День в день (0 дн.)", "День у день (0 дн.)", "0 days")}</option>
+                  <option value="1"${st.toleranceDays === 1 ? " selected" : ""}>± 1 ${t("день", "день", "day")}</option>
+                  <option value="3"${st.toleranceDays === 3 ? " selected" : ""}>± 3 ${t("дня", "дні", "days")}</option>
+                  <option value="7"${st.toleranceDays === 7 ? " selected" : ""}>± 7 ${t("дней", "днів", "days")}</option>
+                </select>
+              </label>
+              <label class="rc-field">${t("Как сверять Дт / Кт", "Як звіряти Дт / Кт", "Direction mode")}
+                <select class="select" id="rcDirMode">
+                  <option value="any"${st.dirMode === "any" ? " selected" : ""}>${t("По сумме (универсально)", "За сумою (універсально)", "By amount")}</option>
+                  <option value="mirror"${st.dirMode === "mirror" ? " selected" : ""}>${t("Зеркально (акт контрагента)", "Дзеркально (акт контрагента)", "Mirrored")}</option>
+                  <option value="direct"${st.dirMode === "direct" ? " selected" : ""}>${t("Прямо (выписка ↔ отчёт)", "Прямо (виписка ↔ звіт)", "Direct")}</option>
+                </select>
+              </label>
+              <label class="rc-field">${t("Комментарий", "Коментар", "Comment")}
+                <input class="input" id="rcComment" value="${esc(a.comment || "")}" placeholder="${t("Заметка бухгалтера…", "Нотатка бухгалтера…", "Note…")}"${locked ? " disabled" : ""}>
+              </label>
+            </div>
+          </details>
+        </div>
 
-    async function runReconcile() {
-      if (st.busy || !st.extracted || !st.extracted.items.length) return;
-      if (!st.companyCode) {
-        $("#rcUploadMsg").innerHTML = `<div class="rc-err">${t("Сначала выберите конкретную организацию или ФОП в шаге 1 (наверху), чтобы не смешивать чужие счета.", "Спочатку оберіть конкретну організацію або ФОП у кроці 1 (зверху), щоб не змішувати чужі рахунки.", "Please select a company or FOP in step 1 first.")}</div>`;
-        const coSel = $("#rcCompany");
-        if (coSel) { coSel.focus(); coSel.scrollIntoView({ behavior: "smooth", block: "center" }); }
-        return;
+        <div class="rc-card">
+          <div class="rc-tabs rc-main-tabs">
+            <button type="button" class="rc-tab" data-at="our" aria-pressed="${st.actTab === "our"}">${t("По данным Адоная", "За даними Адоная", "Adonai data")}<span class="rc-tab-cnt">${a.our_rows.length}</span></button>
+            <button type="button" class="rc-tab" data-at="ext" aria-pressed="${st.actTab === "ext"}">${t("По внешним данным", "За зовнішніми даними", "External data")}<span class="rc-tab-cnt">${a.ext_rows.length}</span></button>
+            <button type="button" class="rc-tab" data-at="diff" aria-pressed="${st.actTab === "diff"}">${t("Сверка и расхождения", "Звірка та розбіжності", "Compare & mismatches")}<span class="rc-tab-cnt">${st.cmpResult?.summary?.diffCount || 0}</span></button>
+          </div>
+          ${st.actTab === "our" ? renderOurTab(a, locked) : st.actTab === "ext" ? renderExtTab(a, locked) : renderDiffTab(a)}
+        </div>
+
+        <div class="rc-card rc-footer-strip">
+          <div class="rc-footer-nums">
+            <div><span>${t("Остаток на начало (наш):", "Залишок на початок (наш):", "Opening (ours):")}</span> <b>${esc(fmtSignedKop(tot.openingOurKop))} ₴</b></div>
+            <div><span>${t("Остаток на конец (наш):", "Залишок на кінець (наш):", "Closing (ours):")}</span> <b>${esc(fmtSignedKop(tot.closingOurKop))} ₴</b></div>
+            <div><span>${t("Остаток на конец (внешн.):", "Залишок на кінець (зовн.):", "Closing (ext):")}</span> <b>${esc(fmtSignedKop(tot.closingExtKop))} ₴</b></div>
+            <div class="${tot.diffKop ? "rc-cell-out" : "rc-cell-in"}"><span>${t("Расхождение:", "Розбіжність:", "Difference:")}</span> <b>${esc(fmtSignedKop(tot.diffKop))} ₴</b></div>
+          </div>
+          <div class="rc-signed-bar">
+            <span>📎 ${t("Скан подписанного акта (PDF / фото):", "Скан підписаного акта (PDF / фото):", "Signed act scan:")}</span>
+            ${a.signed_file_path
+              ? `<button type="button" class="rc-link-btn" id="rcOpenSigned">${esc(a.signed_file_name || t("Открыть скан", "Відкрити скан", "Open scan"))}</button>`
+              : `<span class="rc-cell-sub">${t("не прикреплён", "не прикріплено", "none")}</span>`}
+            <button type="button" class="btn rc-btn-sm" id="rcUploadSignedBtn"${st.busySigned ? " disabled" : ""}>${st.busySigned ? t("Загружаем…", "Завантажуємо…", "Uploading…") : (a.signed_file_path ? t("Заменить скан", "Замінити скан", "Replace") : t("Прикрепить скан", "Прикріпити скан", "Attach scan"))}</button>
+            <input type="file" id="rcSignedFile" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden>
+          </div>
+        </div>
+      </section>
+      ${renderPrintSheet()}`;
+
+      const $ = (s) => main.querySelector(s);
+      $("#rcBackList").onclick = () => { st.view = "list"; loadJournal(); };
+      $("#rcSaveBtn").onclick = () => saveAct(false);
+      $("#rcPrintBtn").onclick = () => window.print();
+
+      // Header bindings
+      const modeEl = $("#rcMode");
+      if (modeEl) modeEl.onchange = (e) => {
+        a.mode = e.target.value;
+        st.dirMode = a.mode === "counterparty" ? "mirror" : "any";
+        st.dirty = true; recomputeComparison(); render();
+      };
+      const coEl = $("#rcCompany");
+      if (coEl) coEl.onchange = (e) => {
+        a.company_code = e.target.value;
+        const co = st.companies.find((c) => c.code === a.company_code);
+        a.company_name = co ? co.name : "";
+        const accs = st.balances.filter((b) => b.company_code === a.company_code);
+        if (accs.length === 1) { a.account = accs[0].account; a.account_label = formatAccountLabel(accs[0]); }
+        else { a.account = ""; a.account_label = accs.length > 1 ? t(`Все счета (${accs.length})`, `Усі рахунки (${accs.length})`, `All accounts`) : ""; }
+        st.dirty = true; render();
+      };
+      const accEl = $("#rcAccount");
+      if (accEl) accEl.onchange = (e) => {
+        a.account = e.target.value;
+        const b = st.balances.find((x) => x.account === a.account);
+        a.account_label = b ? formatAccountLabel(b) : "";
+        st.dirty = true;
+      };
+      const frEl = $("#rcFrom"); if (frEl) frEl.onchange = (e) => { a.period_from = e.target.value; st.datesLocked = true; st.dirty = true; };
+      const toEl = $("#rcTo"); if (toEl) toEl.onchange = (e) => { a.period_to = e.target.value; st.datesLocked = true; st.dirty = true; };
+      const cpEl = $("#rcCpInput");
+      if (cpEl) cpEl.oninput = (e) => {
+        a.counterparty_name = e.target.value;
+        const match = st.counterparties.find((c) => c.label === e.target.value || c.name === e.target.value);
+        a.counterparty_id = match ? match.id : null;
+        if (match) a.counterparty_name = match.name;
+        st.dirty = true;
+      };
+      const ctrEl = $("#rcContract"); if (ctrEl) ctrEl.oninput = (e) => { a.contract_name = e.target.value; st.dirty = true; };
+      const ooEl = $("#rcOpenOur"); if (ooEl) ooEl.onchange = (e) => { a.opening_our_kop = parseAmountKopecks(e.target.value) || 0; st.dirty = true; render(); };
+      const oeEl = $("#rcOpenExt"); if (oeEl) oeEl.onchange = (e) => { a.opening_ext_kop = parseAmountKopecks(e.target.value) || 0; st.dirty = true; render(); };
+      const agEl = $("#rcAgreed"); if (agEl) agEl.onchange = (e) => { a.agreed = e.target.checked; st.dirty = true; render(); };
+      const dnEl = $("#rcDocNum"); if (dnEl) dnEl.oninput = (e) => { a.doc_number = e.target.value; st.dirty = true; };
+      const ddEl = $("#rcDocDate"); if (ddEl) ddEl.onchange = (e) => { a.doc_date = e.target.value; st.dirty = true; };
+      const tolEl = $("#rcTol"); if (tolEl) tolEl.onchange = (e) => { st.toleranceDays = Number(e.target.value); recomputeComparison(); render(); };
+      const dmEl = $("#rcDirMode"); if (dmEl) dmEl.onchange = (e) => { st.dirMode = e.target.value; recomputeComparison(); render(); };
+      const cmEl = $("#rcComment"); if (cmEl) cmEl.oninput = (e) => { a.comment = e.target.value; st.dirty = true; };
+
+      // Main 3 tabs
+      main.querySelectorAll("[data-at]").forEach((b) => {
+        b.onclick = () => { st.actTab = b.dataset.at; if (st.actTab === "diff") recomputeComparison(); render(); };
+      });
+
+      // Signed scan attachment
+      const upBtn = $("#rcUploadSignedBtn"), sFile = $("#rcSignedFile"), opBtn = $("#rcOpenSigned");
+      if (upBtn && sFile) {
+        upBtn.onclick = () => sFile.click();
+        sFile.onchange = () => { if (sFile.files?.[0]) handleSignedUpload(sFile.files[0]); sFile.value = ""; };
       }
-      st.busy = true;
-      st.aiExplain = null;
-      st.aiExplainErr = "";
-      const btn = $("#rcRun");
-      btn.disabled = true;
-      btn.textContent = t("Сверяем с банком…", "Звіряємо з банком…", "Reconciling…");
-      $("#rcUploadMsg").innerHTML = "";
-      try {
-        const bankOps = await fetchBankOperations();
-        st.result = reconcileRows(bankOps, st.extracted.items, {
-          toleranceDays: st.toleranceDays,
-          dirMode: st.dirMode
-        });
-        st.resultHints = findSmartHints(st.result);
-        st.resultContext = {
-          company: selectedCompanyName(),
-          account: selectedAccountName(),
-          from: st.from,
-          to: st.to,
-          cp: st.counterpartyQuery.trim(),
-          file: st.fileName || t("Вставленная таблица", "Вставлена таблиця", "Pasted table")
+      if (opBtn) opBtn.onclick = openSignedScan;
+
+      // Tab 1 bindings
+      const fb = $("#rcFillBank"); if (fb) fb.onclick = fillFromBank;
+      const aor = $("#rcAddOurRow");
+      if (aor) aor.onclick = () => { a.our_rows.push({ date: a.period_to || isoToday(), doc: "", cp: a.counterparty_name || "", desc: "", debitKop: 0, creditKop: 0 }); st.dirty = true; render(); };
+      const coBtn = $("#rcClearOur");
+      if (coBtn) coBtn.onclick = () => { a.our_rows = []; st.dirty = true; recomputeComparison(); render(); };
+      main.querySelectorAll("[data-our-f]").forEach((inp) => {
+        inp.onchange = () => {
+          const i = Number(inp.dataset.i), f = inp.dataset.ourF, r = a.our_rows[i];
+          if (!r) return;
+          if (f === "debit") { r.debitKop = Math.abs(parseAmountKopecks(inp.value) || 0); if (r.debitKop > 0) r.creditKop = 0; }
+          else if (f === "credit") { r.creditKop = Math.abs(parseAmountKopecks(inp.value) || 0); if (r.creditKop > 0) r.debitKop = 0; }
+          else r[f] = inp.value;
+          st.dirty = true; recomputeComparison(); render();
         };
-        st.filter = st.result.summary.diffCount > 0 ? "diff" : "matched_all";
-        st.search = "";
-        saveHistory({
-          at: new Date().toLocaleString(lang === "uk" ? "uk-UA" : "ru-RU", { dateStyle: "short", timeStyle: "short" }),
-          company: st.resultContext.company,
-          account: st.resultContext.account,
-          cp: st.resultContext.cp,
-          file: st.resultContext.file,
-          from: st.from,
-          to: st.to,
-          matched: st.result.summary.matchedCount,
-          diffs: st.result.summary.diffCount
-        });
-        drawHistory();
-        drawResults();
-        toast(st.result.summary.diffCount
-          ? t("Сверка готова: расхождений — ", "Звірка готова: розбіжностей — ", "Done, mismatches: ") + st.result.summary.diffCount
-          : t("Сверка готова: всё сошлось!", "Звірка готова: усе зійшлося!", "Done: everything matched!"));
-      } catch (_) {
-        $("#rcUploadMsg").innerHTML = `<div class="rc-err">${t("Не удалось загрузить банковские операции. Проверьте связь и попробуйте ещё раз.", "Не вдалося завантажити банківські операції. Перевірте зв’язок і спробуйте ще раз.", "Could not load bank operations.")}</div>`;
-      } finally {
-        st.busy = false;
-        updateButtons();
-        btn.textContent = t("Сверить с банковской выпиской", "Звірити з банківською випискою", "Reconcile with bank statement");
+      });
+      main.querySelectorAll("[data-our-del]").forEach((b) => {
+        b.onclick = () => { a.our_rows.splice(Number(b.dataset.ourDel), 1); st.dirty = true; recomputeComparison(); render(); };
+      });
+
+      // Tab 2 bindings
+      const drop = $("#rcDrop"), fIn = $("#rcFile");
+      if (drop && fIn) {
+        drop.onclick = () => fIn.click();
+        drop.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fIn.click(); } };
+        drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("drag"); };
+        drop.ondragleave = () => drop.classList.remove("drag");
+        drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("drag"); if (e.dataTransfer?.files?.[0]) handleExternalFile(e.dataTransfer.files[0]); };
+        fIn.onchange = () => { if (fIn.files?.[0]) handleExternalFile(fIn.files[0]); fIn.value = ""; };
       }
+      const aiSt = $("#rcAiStructure"); if (aiSt) aiSt.onclick = runAiStructure;
+      const aer = $("#rcAddExtRow");
+      if (aer) aer.onclick = () => { a.ext_rows.push({ date: a.period_to || isoToday(), doc: "", cp: a.counterparty_name || "", desc: "", debitKop: 0, creditKop: 0 }); st.dirty = true; render(); };
+      const ceBtn = $("#rcClearExt");
+      if (ceBtn) ceBtn.onclick = () => { a.ext_rows = []; a.file_name = ""; st.rawSheets = []; st.mapping = null; st.aiFileNote = ""; st.dirty = true; recomputeComparison(); render(); };
+      const ppBtn = $("#rcParsePaste");
+      if (ppBtn) ppBtn.onclick = () => {
+        const txt = ($("#rcPaste")?.value || "").trim();
+        if (!txt) return;
+        const rows = parseDelimitedText(txt);
+        if (!rows.length) { st.uploadMsg = t("Не удалось разобрать вставленный текст.", "Не вдалося розібрати текст.", "Could not parse text."); render(); return; }
+        a.file_name = t("Вставленная таблица", "Вставлена таблиця", "Pasted table");
+        st.fileKind = "paste";
+        st.rawSheets = [{ name: a.file_name, rows }];
+        st.sheetIdx = 0; st.mapping = null; st.datesLocked = false;
+        applyExtractedToAct();
+        render();
+      };
+      const shEl = $("#rcSheet");
+      if (shEl) shEl.onchange = () => { st.sheetIdx = Number(shEl.value); st.mapping = null; st.aiFileNote = ""; applyExtractedToAct(); render(); };
+      main.querySelectorAll("[data-col]").forEach((sel) => {
+        sel.onchange = () => { st.mapping[sel.dataset.col] = Number(sel.value); applyExtractedToAct(); render(); };
+      });
+      main.querySelectorAll("[data-ext-f]").forEach((inp) => {
+        inp.onchange = () => {
+          const i = Number(inp.dataset.i), f = inp.dataset.extF, r = a.ext_rows[i];
+          if (!r) return;
+          if (f === "debit") { r.debitKop = Math.abs(parseAmountKopecks(inp.value) || 0); if (r.debitKop > 0) r.creditKop = 0; }
+          else if (f === "credit") { r.creditKop = Math.abs(parseAmountKopecks(inp.value) || 0); if (r.creditKop > 0) r.debitKop = 0; }
+          else r[f] = inp.value;
+          st.dirty = true; recomputeComparison(); render();
+        };
+      });
+      main.querySelectorAll("[data-ext-del]").forEach((b) => {
+        b.onclick = () => { a.ext_rows.splice(Number(b.dataset.extDel), 1); st.dirty = true; recomputeComparison(); render(); };
+      });
+
+      // Tab 3 bindings
+      main.querySelectorAll("[data-df]").forEach((b) => { b.onclick = () => { st.diffFilter = b.dataset.df; render(); }; });
+      const ds = $("#rcDiffSearch");
+      if (ds) ds.oninput = () => { st.diffSearch = ds.value; render(); const el = $("#rcDiffSearch"); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } };
+      const aeBtn = $("#rcAiExplain"); if (aeBtn) aeBtn.onclick = runAiExplain;
+      const exBtn = $("#rcExportCsv"); if (exBtn) exBtn.onclick = exportActCsv;
     }
 
-    // Wire events
-    const drop = $("#rcDrop"), fileInput = $("#rcFile");
-    drop.onclick = () => fileInput.click();
-    drop.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } };
-    drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("drag"); };
-    drop.ondragleave = () => drop.classList.remove("drag");
-    drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("drag"); if (e.dataTransfer?.files?.[0]) handleFile(e.dataTransfer.files[0]); };
-    fileInput.onchange = () => { if (fileInput.files?.[0]) handleFile(fileInput.files[0]); fileInput.value = ""; };
+    function render() {
+      if (!main.isConnected) return;
+      if (st.view === "act" && st.act) renderActView();
+      else renderJournalView();
+    }
 
-    $("#rcParsePaste").onclick = () => {
-      const txt = ($("#rcPaste").value || "").trim();
-      if (!txt) return;
-      const rows = parseDelimitedText(txt);
-      if (!rows.length) {
-        $("#rcUploadMsg").innerHTML = `<div class="rc-err">${t("Не удалось разобрать вставленный текст.", "Не вдалося розібрати вставлений текст.", "Could not parse pasted text.")}</div>`;
-        return;
-      }
-      st.fileName = t("Вставленная таблица", "Вставлена таблиця", "Pasted table");
-      st.fileKind = "paste";
-      st.sheets = [{ name: st.fileName, rows }];
-      st.sheetIdx = 0;
-      st.mapping = null;
-      st.aiFileNote = "";
-      st.result = null;
-      st.aiExplain = null;
-      st.datesLocked = false;
-      $("#rcFileBadge").innerHTML = `<span class="rc-file-badge">📋 ${esc(st.fileName)} (${rows.length})</span>`;
-      $("#rcUploadMsg").innerHTML = "";
-      drawMapping();
-      drawResults();
-    };
+    render();
 
-    $("#rcCompany").onchange = (e) => { st.companyCode = e.target.value; st.account = ""; $("#rcUploadMsg").innerHTML = ""; drawAccounts(); };
-    $("#rcAccount").onchange = (e) => { st.account = e.target.value; };
-    $("#rcCpInput").oninput = (e) => {
-      st.counterpartyQuery = e.target.value;
-      const match = st.counterparties.find((c) => c.label === e.target.value || c.name === e.target.value);
-      st.counterpartyId = match ? String(match.id) : "";
-    };
-    $("#rcFrom").onchange = (e) => { st.from = e.target.value; st.datesLocked = true; };
-    $("#rcTo").onchange = (e) => { st.to = e.target.value; st.datesLocked = true; };
-    $("#rcBankDir").onchange = (e) => { st.bankDir = e.target.value; };
-    $("#rcTol").onchange = (e) => { st.toleranceDays = Number(e.target.value); };
-    $("#rcDirMode").onchange = (e) => { st.dirMode = e.target.value; };
-    $("#rcRun").onclick = runReconcile;
-    $("#rcAiStructure").onclick = runAiStructure;
-    $("#rcClear").onclick = () => {
-      st.fileName = ""; st.fileKind = ""; st.sheets = []; st.mapping = null; st.extracted = null;
-      st.aiFileNote = ""; st.result = null; st.resultHints = null; st.resultContext = null;
-      st.aiExplain = null; st.aiExplainErr = ""; st.datesLocked = false;
-      $("#rcFileBadge").innerHTML = ""; $("#rcUploadMsg").innerHTML = ""; $("#rcPaste").value = "";
-      drawMapping(); drawResults();
-    };
-
-    drawHistory();
-
-    // Load companies, accounts, and counterparties from Adonai
+    // Load reference lists + journal in parallel
     try {
       if (companiesReady) await companiesReady;
       const [coRes, balRes, cpRes] = await Promise.all([
@@ -1878,23 +2278,7 @@
         id: c.id, name: c.name || "", code: c.code || "",
         label: c.code ? `${c.name} (${c.code})` : (c.name || "")
       }));
-
-      const coSel = $("#rcCompany");
-      if (coSel) {
-        if (st.companies.length === 1) {
-          st.companyCode = st.companies[0].code;
-          coSel.innerHTML = `<option value="${esc(st.companies[0].code)}" selected>${esc(st.companies[0].name)}</option>`;
-        } else {
-          coSel.innerHTML = `<option value="">${t("— Выберите организацию или ФОП —", "— Оберіть організацію або ФОП —", "— Select company or FOP —")}</option>` +
-            st.companies.map((c) => `<option value="${esc(c.code)}">${esc(c.name)}</option>`).join("");
-        }
-      }
-      drawAccounts();
-      const dl = $("#rcCpList");
-      if (dl) dl.innerHTML = st.counterparties.map((c) => `<option value="${esc(c.label)}"></option>`).join("");
-    } catch (_) {
-      const coSel = $("#rcCompany");
-      if (coSel) coSel.innerHTML = `<option value="">${t("— Не удалось загрузить список —", "— Не вдалося завантажити список —", "— Failed to load list —")}</option>`;
-    }
+    } catch (_) {}
+    await loadJournal();
   };
 })(typeof window !== "undefined" ? window : globalThis);

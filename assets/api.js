@@ -187,8 +187,10 @@
       return true;
     },
     select,
+    insert: async (table, body) => (await request(table, { method: "POST", body, prefer: "return=representation" })).data,
     addContract: body => request("partner_contracts",{method:"POST",body,prefer:"return=representation"}),
     patch: async (table, query, body) => (await request(table, { method: "PATCH", query, body, prefer: "return=representation" })).data,
+    del: async (table, query) => (await request(table, { method: "DELETE", query })).data,
     rpc: async (fn, args) => (await request("rpc/" + fn, { method: "POST", body: args || {} })).data,
     // A server function (Edge Function) called with the person's own login.
     async fn(name, body, retried) {
