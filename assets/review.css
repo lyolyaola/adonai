@@ -1,0 +1,23 @@
+.ar-panel{background:radial-gradient(ellipse at 95% 0%,#3b3969,transparent 62%),#191932;color:white;padding:clamp(16px,3vw,30px);border-radius:22px;margin:0 0 20px;overflow-wrap:anywhere;font-size:14px;box-shadow:0 10px 26px #24204718}
+.ar-panel header,.ar-panel .ar-bars{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ar-panel h2{font-size:clamp(18px,2vw,25px);margin:5px 0;color:white}
+.ar-panel small,.ar-panel p{color:#cbcae2;font-size:12px;line-height:1.55}
+.ar-panel header small,.ar-panel summary b,.ar-grid div:last-child strong{color:#cbfc81}
+.ar-panel button{background:#ffffff10;color:white;padding:10px 13px;border-radius:12px;border:1px solid #ffffff30;font:inherit;font-size:13px;cursor:pointer;margin:3px 4px 3px 0;white-space:nowrap}
+.ar-panel button:hover,.ar-panel button:focus-visible{background:#ffffff29}
+.ar-data{margin-top:18px}
+.ar-grid{display:grid;grid-template-columns:auto minmax(120px,1fr) auto auto;align-items:end;gap:clamp(12px,3vw,40px)}
+.ar-grid strong{display:block;font-size:clamp(19px,2vw,27px);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.ar-panel .ar-bars{gap:4px;max-width:240px}
+.ar-bars span{flex:1;min-width:0;text-align:center;font-size:10px;color:#cbcbe1}
+.ar-bars svg{display:block;margin-bottom:4px}
+.ar-panel p{margin:14px 0 0}
+.ar-panel details{border-top:1px solid #ffffff25;padding:12px 0 0;margin-top:12px}
+.ar-panel summary{cursor:pointer;font-weight:600}
+.ar-panel summary b{float:right}
+.ar-panel details p{margin:8px 0}
+@media(max-width:1050px){.ar-grid{grid-template-columns:1fr 1fr;gap:14px}.ar-panel summary b{float:none;display:block;margin:5px 0}.ar-panel header{flex-wrap:wrap}}
+@media(max-width:560px){.ar-grid>div:nth-child(-n+2){grid-column:1/-1}.ar-panel .ar-bars{max-width:none}.ar-panel header small{font-size:10px}.ar-panel button{padding:10px;font-size:12px}}
+.ar-panel{container-type:inline-size}.ar-panel summary{display:flow-root list-item}.ar-panel .ar-grid>div{min-width:0}
+@container(max-width:740px){.ar-panel .ar-grid{grid-template-columns:1fr 1fr;gap:14px}.ar-panel header{flex-wrap:wrap}.ar-panel summary b{float:none;display:block}}
+@container(max-width:440px){.ar-panel .ar-grid>div:nth-child(-n+2){grid-column:1/-1}.ar-panel .ar-bars{max-width:none}}

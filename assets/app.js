@@ -2413,7 +2413,7 @@
       btn.disabled = false; btn.innerHTML = old;
     }
 
-    return { render };
+    return { render, detail };
   })();
 
   /* ================= COMPANIES ================= */
@@ -3180,6 +3180,11 @@
           : `<div class="card ch-none fade-in">${t("Графиков нет. Попросите помощника построить нужный.")}</div>`}
         <div class="ch-hints fade-in"><div class="ch-hints-t">${I.sparkle}<span>${t("Попросите помощника, например:")}</span>${state.chartsDefault ? "" : `<button type="button" class="link-btn" id="chReset">${t("Вернуть стандартные")}</button>`}</div>
           <div class="ch-chips">${hints.map((h) => `<button type="button" class="chip" data-hint>${esc(h)}</button>`).join("")}</div></div></div>`;
+      if ((state.role === "owner" || state.director) && canSee(state.role,"bank") && window.adonaiReview) {
+        const panel = document.createElement("div");
+        $("#hmWrap").firstElementChild.after(panel);
+        window.adonaiReview(panel,{Api,esc,money,isoToday,addDays,docNo,lang:L.lang,detail:Bank.detail});
+      }
       $("#hmWrap").onclick = (e) => {
         const rm = e.target.closest("[data-rm]");
         if (rm) { const id = rm.dataset.rm, c = list.find((x) => x.id === id); save(list.filter((x) => x.id !== id), t("Убрано: {n}", { n: c ? name(c) : "" })); return; }
