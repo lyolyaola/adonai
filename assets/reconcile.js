@@ -3,40 +3,71 @@
   "use strict";
 
   const HIST_KEY = "adonai.reconcile.history.v1";
+  const MIN_YEAR = 2015;
+  const MAX_YEAR = 2032;
+  // Excel serial date bounds for 2015-01-01 (42005) .. 2032-12-31 (48578)
+  const MIN_EXCEL_SERIAL = 42005;
+  const MAX_EXCEL_SERIAL = 48578;
 
-  // --- Pure parsing & reconciliation engine (also exported for Node tests) ---
-  function excelSerialToIso(num) {
-    if (!Number.isFinite(num) || num < 25000 || num > 73000) return "";
-    const ms = Math.round((num - 25569) * 86400 * 1000);
-    const d = new Date(ms);
-    if (!Number.isFinite(d.getTime())) return "";
-    return d.toISOString().slice(0, 10);
+  const BANKS = {
+    "305299": "ПриватБанк",
+    "307770": "А-Банк",
+    "334851": "ПУМБ",
+    "320478": "Укргазбанк",
+    "322001": "monobank",
+    "300465": "Ощадбанк",
+    "380805": "Райффайзен Банк",
+    "300528": "ОТП Банк",
+    "351005": "УкрСиббанк"
+  };
+
+  function bankOf(iban) {
+    const s = String(iban || "");
+    return BANKS[s.slice(4, 10)] || "Банк";
   }
 
-  function parseDateValue(raw) {
+  function ibanTail(iban) {
+    const s = String(iban || "").trim();
+    return s.length >= 4 ? "···" + s.slice(-4) : s;
+  }
+
+  // --- Pure parsing & reconciliation engine (also exported for Node tests) ---
+  function validIsoDate(y, mo, da) {
+    if (y < MIN_YEAR || y > MAX_YEAR || mo < 1 || mo > 12 || da < 1 || da > 31) return "";
+    const d = new Date(Date.UTC(y, mo - 1, da));
+    if (d.getUTCFullYear() !== y || d.getUTCMonth() !== mo - 1 || d.getUTCDate() !== da) return "";
+    return `${String(y).padStart(4, "0")}-${String(mo).padStart(2, "0")}-${String(da).padStart(2, "0")}`;
+  }
+
+  function excelSerialToIso(num) {
+    if (!Number.isFinite(num) || num < MIN_EXCEL_SERIAL || num > MAX_EXCEL_SERIAL) return "";
+    const ms = Math.round((Math.floor(num) - 25569) * 86400 * 1000);
+    const d = new Date(ms);
+    if (!Number.isFinite(d.getTime())) return "";
+    return validIsoDate(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  }
+
+  function parseDateValue(raw, allowSerial) {
     if (raw == null) return "";
-    if (typeof raw === "number") return excelSerialToIso(raw);
+    if (typeof raw === "number") return allowSerial ? excelSerialToIso(raw) : "";
     const s = String(raw).trim();
     if (!s) return "";
     if (/^\d{5}(?:\.\d+)?$/.test(s)) {
-      const n = Number(s);
-      if (n >= 25000 && n <= 73000) return excelSerialToIso(n);
+      return allowSerial ? excelSerialToIso(Number(s)) : "";
     }
-    let m = s.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:[T\s].*)?$/);
+    // ISO date YYYY-MM-DD (at start or embedded in text)
+    let m = s.match(/(?:^|[^\d])(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:[^\d]|$)/);
     if (m) {
-      const y = Number(m[1]), mo = Number(m[2]), da = Number(m[3]);
-      if (y >= 1995 && y <= 2100 && mo >= 1 && mo <= 12 && da >= 1 && da <= 31) {
-        return `${String(y).padStart(4, "0")}-${String(mo).padStart(2, "0")}-${String(da).padStart(2, "0")}`;
-      }
+      const iso = validIsoDate(Number(m[1]), Number(m[2]), Number(m[3]));
+      if (iso) return iso;
     }
-    m = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})(?:\s.*)?$/);
+    // DD.MM.YYYY or DD.MM.YY (at start or embedded in 1C document description, e.g. "Оплата від 15.12.2026")
+    m = s.match(/(?:^|[^\d])(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?:[^\d]|$)/);
     if (m) {
       let y = Number(m[3]);
-      if (y < 100) y += y >= 70 ? 1900 : 2000;
-      const mo = Number(m[2]), da = Number(m[1]);
-      if (y >= 1995 && y <= 2100 && mo >= 1 && mo <= 12 && da >= 1 && da <= 31) {
-        return `${String(y).padStart(4, "0")}-${String(mo).padStart(2, "0")}-${String(da).padStart(2, "0")}`;
-      }
+      if (m[3].length === 2) y += 2000;
+      const iso = validIsoDate(y, Number(m[2]), Number(m[1]));
+      if (iso) return iso;
     }
     return "";
   }
@@ -258,6 +289,19 @@
     return out;
   }
 
+  function isDateFormatCode(formatCode) {
+    // Strip quoted literals ("грн"), bracketed color/locale codes ([Red], [$-419]), escaped chars (\ ), and fractional seconds (s.000)
+    const clean = decodeXmlEntities(formatCode || "")
+      .replace(/"[^"]*"/g, "")
+      .replace(/\[[^\]]*\]/g, "")
+      .replace(/\\./g, "")
+      .replace(/s\.0+/gi, "s");
+    // Numeric/currency formats contain # or 0 placeholders — never treat them as date styles
+    if (/[#0]/.test(clean)) return false;
+    // Must contain real date format tokens (dd, mm, yy, or two date letters separated by delimiters)
+    return /(?:yy|dd|mm)/i.test(clean) || /[dmy][^a-z]*[dmy]/i.test(clean);
+  }
+
   function parseDateStyles(stylesXml) {
     const dateStyleIdx = new Set();
     if (!stylesXml) return dateStyleIdx;
@@ -267,7 +311,7 @@
     while ((m = nfRe.exec(stylesXml)) !== null) {
       const idM = m[1].match(/numFmtId="(\d+)"/i);
       const codeM = m[1].match(/formatCode="([^"]+)"/i);
-      if (idM && codeM && /[ymd]/i.test(codeM[1].replace(/"[^"]*"/g, ""))) customDateIds.add(Number(idM[1]));
+      if (idM && codeM && isDateFormatCode(codeM[1])) customDateIds.add(Number(idM[1]));
     }
     const xfsM = stylesXml.match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/i);
     if (xfsM) {
@@ -382,26 +426,26 @@
   const SUMMARY_RE = /(?:^|\s)(?:сальдо|залишок|остаток|итого|всього|разом|обороты|обороти|баланс|total|subtotal)(?:\s|:|$)/i;
 
   function detectColumns(rows) {
-    if (!rows || !rows.length) return { headerRow: -1, date: -1, amount: -1, debit: -1, credit: -1, doc: -1, desc: -1, cp: -1, colCount: 0 };
-    const colCount = Math.max(...rows.slice(0, 60).map((r) => r.length), 0);
+    if (!rows || !rows.length) {
+      return { headerRow: -1, headerLabels: [], date: -1, amount: -1, debit: -1, credit: -1, doc: -1, desc: -1, cp: -1, colCount: 0 };
+    }
+    const colCount = Math.max(...rows.slice(0, 80).map((r) => r.length), 0);
     const matchers = {
       date: /^(?:дата|date|дата\s+док|дата\s+опер|дата\s+плат|період|период)/i,
       debit: /(?:дебет|\bдт\b|приход|прихід|надходж|зарахуван|поступлен)/i,
       credit: /(?:кредит|\bкт\b|расход|витрат|списан|видаток)/i,
       amount: /^(?:сума|сумма|amount|сума\s+грн|сумма\s+грн|платіж|платёж|оплата|оборот)/i,
-      doc: /(?:№\s*док|номер\s*док|документ|\bдок\b|\b№\b|номер|doc)/i,
-      desc: /(?:признач|назнач|опис|коментар|комментар|зміст|содержан|деталі|детали)/i,
+      doc: /(?:№\s*док|номер\s*док|документ|реєстратор|регистратор|\bдок\b|\b№\b|номер|doc)/i,
+      desc: /(?:признач|назнач|опис|коментар|комментар|зміст|содержан|деталі|детали|операці|операци)/i,
       cp: /(?:контрагент|платник|плательщик|отримувач|получатель|покупец|покупатель|постачальник|поставщик|клиент|клієнт|єдрпоу|едрпоу)/i
     };
-    let bestRow = -1, bestHits = 0, bestMap = null;
-    const scanLimit = Math.min(rows.length, 25);
-    for (let r = 0; r < scanLimit; r++) {
+
+    const scoreHeaderLine = (line) => {
       const map = { date: -1, amount: -1, debit: -1, credit: -1, doc: -1, desc: -1, cp: -1 };
       let hits = 0;
-      const line = rows[r] || [];
       for (let c = 0; c < line.length; c++) {
         const cell = String(line[c] || "").replace(/\s+/g, " ").trim();
-        if (!cell || cell.length > 60) continue;
+        if (!cell || cell.length > 70) continue;
         if (map.date === -1 && matchers.date.test(cell)) { map.date = c; hits += 2; continue; }
         if (map.debit === -1 && matchers.debit.test(cell)) { map.debit = c; hits += 2; continue; }
         if (map.credit === -1 && matchers.credit.test(cell)) { map.credit = c; hits += 2; continue; }
@@ -410,37 +454,100 @@
         if (map.desc === -1 && matchers.desc.test(cell)) { map.desc = c; hits++; continue; }
         if (map.doc === -1 && matchers.doc.test(cell)) { map.doc = c; hits++; continue; }
       }
-      if (hits > bestHits && (map.date !== -1 || map.amount !== -1 || map.debit !== -1 || map.credit !== -1)) {
-        bestHits = hits; bestRow = r; bestMap = map;
+      return { map, hits };
+    };
+
+    const looksLikeDataRow = (line) => {
+      if (!line) return false;
+      for (const cell of line) {
+        if (parseDateValue(cell, false)) return true;
+        const k = parseAmountKopecks(cell);
+        if (k !== null && k !== 0) return true;
+      }
+      return false;
+    };
+
+    let bestRow = -1, bestHits = 0, bestMap = null, bestLabels = [];
+    const scanLimit = Math.min(rows.length, 40);
+    for (let r = 0; r < scanLimit; r++) {
+      const line = rows[r] || [];
+      const single = scoreHeaderLine(line);
+      if (single.hits > bestHits && (single.map.date !== -1 || single.map.amount !== -1 || single.map.debit !== -1 || single.map.credit !== -1)) {
+        bestHits = single.hits;
+        bestRow = r;
+        bestMap = single.map;
+        bestLabels = line.map((x) => String(x || "").trim());
+      }
+      // Support standard 1C 2-row merged headers (e.g., row r has "Дата" & "Документ", row r+1 has "Дебет" & "Кредит")
+      if (r + 1 < scanLimit && single.hits >= 2 && !looksLikeDataRow(rows[r + 1])) {
+        const nextLine = rows[r + 1] || [];
+        const merged = [];
+        const len = Math.max(line.length, nextLine.length);
+        for (let c = 0; c < len; c++) {
+          const a = String(line[c] || "").trim();
+          const b = String(nextLine[c] || "").trim();
+          merged[c] = b || a;
+        }
+        const comb = scoreHeaderLine(merged);
+        if (comb.hits > bestHits && (comb.map.date !== -1 || comb.map.amount !== -1 || comb.map.debit !== -1 || comb.map.credit !== -1)) {
+          bestHits = comb.hits;
+          bestRow = r + 1;
+          bestMap = comb.map;
+          bestLabels = merged.map((v, c) => {
+            const a = String(line[c] || "").trim();
+            const b = String(nextLine[c] || "").trim();
+            return a && b && a !== b ? `${a} / ${b}` : (b || a);
+          });
+        }
       }
     }
-    const res = bestMap ? { headerRow: bestRow, ...bestMap, colCount } : { headerRow: -1, date: -1, amount: -1, debit: -1, credit: -1, doc: -1, desc: -1, cp: -1, colCount };
-    // Heuristic fallback if date or amount wasn't found via header labels
+
+    const res = bestMap
+      ? { headerRow: bestRow, headerLabels: bestLabels, ...bestMap, colCount }
+      : { headerRow: -1, headerLabels: [], date: -1, amount: -1, debit: -1, credit: -1, doc: -1, desc: -1, cp: -1, colCount };
+
+    // Heuristic fallback on up to 120 non-summary data rows (never converts bare numbers into dates!)
     const startData = res.headerRow >= 0 ? res.headerRow + 1 : 0;
-    const sample = rows.slice(startData, startData + 35);
+    const sample = [];
+    for (let i = startData; i < rows.length && sample.length < 120; i++) {
+      const r = rows[i] || [];
+      const joined = r.join(" ").trim();
+      if (!joined || SUMMARY_RE.test(joined)) continue;
+      sample.push(r);
+    }
+
     if (res.date === -1) {
       let bestC = -1, bestN = 0;
       for (let c = 0; c < colCount; c++) {
         let n = 0;
-        for (const r of sample) if (parseDateValue(r[c])) n++;
+        for (const r of sample) if (parseDateValue(r[c], false)) n++;
         if (n > bestN) { bestN = n; bestC = c; }
       }
       if (bestN >= 1) res.date = bestC;
     }
+
     if (res.amount === -1 && res.debit === -1 && res.credit === -1) {
       const numCols = [];
       for (let c = 0; c < colCount; c++) {
         if (c === res.date) continue;
-        let n = 0;
+        let n = 0, decBonus = 0;
         for (const r of sample) {
-          const val = parseAmountKopecks(r[c]);
-          if (val !== null && val !== 0 && !/^\d{8,10}$/.test(String(r[c] || "").trim())) n++;
+          const raw = String(r[c] || "").trim();
+          if (!raw || parseDateValue(raw, false)) continue;
+          // Skip 8-10 digit EDRPOU / pure long doc codes without decimal separator
+          if (/^\d{8,12}$/.test(raw)) continue;
+          const val = parseAmountKopecks(raw);
+          if (val !== null && val !== 0) {
+            n++;
+            if (/[.,]\d{1,2}$/.test(raw.replace(/[^\d.,]/g, ""))) decBonus++;
+          }
         }
-        if (n >= 1) numCols.push([c, n]);
+        if (n >= 1) numCols.push([c, n + decBonus]);
       }
       numCols.sort((a, b) => b[1] - a[1]);
       if (numCols.length) res.amount = numCols[0][0];
     }
+
     if (res.desc === -1) {
       for (let c = 0; c < colCount; c++) {
         if ([res.date, res.amount, res.debit, res.credit, res.doc, res.cp].includes(c)) continue;
@@ -460,7 +567,7 @@
       const joined = r.join(" ").trim();
       if (!joined) continue;
       if (SUMMARY_RE.test(joined)) { skippedSummary++; continue; }
-      const date = mapping.date >= 0 ? parseDateValue(r[mapping.date]) : "";
+      const date = mapping.date >= 0 ? parseDateValue(r[mapping.date], false) : "";
       let dir = "", amountKop = null;
       if (mapping.debit >= 0 || mapping.credit >= 0) {
         const dKop = mapping.debit >= 0 ? parseAmountKopecks(r[mapping.debit]) : null;
@@ -494,13 +601,11 @@
     if (mode === "any" || !extDir) return true;
     // bankDir: "C" = приход (money in), "D" = расход (money out)
     if (mode === "mirror") {
-      // Акт от контрагента: Кт (кредит у поставщика = наша оплата) <-> наш расход D; Дт <-> наш приход C
       if (extDir === "C" || extDir === "OUT") return bankDir === "D";
       if (extDir === "D" || extDir === "IN") return bankDir === "C";
       return true;
     }
     if (mode === "direct") {
-      // Прямое совпадение: приход/Дт <-> наш приход C; расход/Кт <-> наш расход D
       if (extDir === "IN" || extDir === "D") return bankDir === "C";
       if (extDir === "OUT" || extDir === "C") return bankDir === "D";
       return true;
@@ -537,12 +642,14 @@
         date: String(op.op_date || "").slice(0, 10),
         amountKop: amt,
         direction: op.direction || (Number(op.income || 0) > 0 ? "C" : "D"),
+        company: op.company || "",
+        account: op.account || "",
+        account_name: op.account_name || "",
         counterparty: op.counterparty || "",
         counterparty_code: op.counterparty_code || "",
         purpose: op.purpose || "",
         doc_number: op.doc_number || "",
         doc_no: op.doc_no || "",
-        account: op.account || "",
         currency: op.currency || "UAH"
       };
     }).filter((b) => b.date && b.amountKop > 0);
@@ -551,8 +658,6 @@
     const usedExt = new Set();
     const matched = [];
 
-    // Pass 1: exact date (delta = 0), exact amount
-    // Pass 2..N: delta = 1..tolerance, exact amount
     for (let maxD = 0; maxD <= tolerance; maxD++) {
       const candidates = [];
       for (let ei = 0; ei < extRows.length; ei++) {
@@ -624,7 +729,7 @@
   }
 
   root.adonaiReconcileEngine = {
-    excelSerialToIso, parseDateValue, parseAmountKopecks, decodeBytes,
+    bankOf, ibanTail, isDateFormatCode, excelSerialToIso, parseDateValue, parseAmountKopecks, decodeBytes,
     parseDelimitedText, parseSpreadsheetXmlText, parseHtmlTableText,
     parseXlsxBuffer, parseUploadedFile, detectColumns, extractExternalRows, reconcileRows
   };
@@ -641,6 +746,14 @@
       const d = new Date(iso + "T12:00:00Z");
       d.setUTCDate(d.getUTCDate() + days);
       return d.toISOString().slice(0, 10);
+    };
+
+    const formatAccountLabel = (b) => {
+      const bank = bankOf(b.account);
+      const kind = b.account_name ? ` · ${b.account_name}` : "";
+      const tail = ibanTail(b.account);
+      const cur = b.currency && b.currency !== "UAH" ? ` (${b.currency})` : "";
+      return `${bank}${kind} · ${tail}${cur}`;
     };
 
     const st = {
@@ -663,10 +776,10 @@
       mapping: null,
       extracted: null,
       result: null,
+      resultContext: null,
       filter: "diff",
       search: "",
-      busy: false,
-      error: ""
+      busy: false
     };
 
     function loadHistory() {
@@ -676,30 +789,44 @@
       } catch (_) { return []; }
     }
     function saveHistory(entry) {
-      const list = [entry, ...loadHistory()].slice(0, 15);
+      const list = [entry, ...loadHistory()].slice(0, 10);
       try { localStorage.setItem(HIST_KEY, JSON.stringify(list)); } catch (_) {}
+    }
+
+    function selectedCompanyName() {
+      if (!st.companyCode) return "";
+      const co = st.companies.find((c) => c.code === st.companyCode);
+      return co ? co.name : st.companyCode;
+    }
+
+    function selectedAccountName() {
+      if (!st.companyCode) return "";
+      if (st.account) {
+        const acc = st.balances.find((b) => b.account === st.account);
+        return acc ? formatAccountLabel(acc) : `${bankOf(st.account)} · ${ibanTail(st.account)}`;
+      }
+      const list = st.balances.filter((b) => b.company_code === st.companyCode);
+      return list.length > 1
+        ? t(`Все счета (${list.length})`, `Усі рахунки (${list.length})`, `All accounts (${list.length})`)
+        : list.length === 1 ? formatAccountLabel(list[0]) : t("Все счета", "Усі рахунки", "All accounts");
     }
 
     main.innerHTML = `<section class="rc fade-in">
       <div class="page-head">
         <div>
           <h1 class="page-title">${t("Акты сверок", "Акти звірок", "Reconciliation")}</h1>
-          <div class="page-sub">${t("Сверка внешних актов контрагентов и отчётов с банковской выпиской ФОП или компании. Файл обрабатывается прямо в браузере.", "Звірка зовнішніх актів контрагентів та звітів із банківською випискою ФОП чи компанії. Файл обробляється просто в браузері.", "Match external counterparty statements and reports against bank statements locally in your browser.")}</div>
+          <div class="page-sub">${t("Сверьте внешний отчёт из 1С или акт контрагента с банковской выпиской конкретного ФОП или организации.", "Звірте зовнішній звіт із 1С або акт контрагента з банківською випискою конкретного ФОП чи організації.", "Match an external report or counterparty act against a specific company's bank statement.")}</div>
         </div>
       </div>
 
       <div class="rc-card" id="rcStep1">
-        <h2 class="rc-step-title"><span class="rc-step-num">1</span>${t("Выберите ФОП / организацию и период в Адонае", "Оберіть ФОП / організацію та період в Адонаї", "Choose company / FOP and period")}</h2>
+        <h2 class="rc-step-title"><span class="rc-step-num">1</span>${t("Выберите организацию / ФОП и банковский счёт", "Оберіть організацію / ФОП та банківський рахунок", "Choose company / FOP and bank account")}</h2>
         <div class="rc-grid">
-          <label class="rc-field">${t("Организация / ФОП", "Організація / ФОП", "Company / FOP")}
+          <label class="rc-field">${t("Организация / ФОП *", "Організація / ФОП *", "Company / FOP *")}
             <select class="select" id="rcCompany"><option value="">${t("Загружаем список…", "Завантажуємо список…", "Loading…")}</option></select>
           </label>
-          <label class="rc-field">${t("Банковский счёт (необязательно)", "Банківський рахунок (необов’язково)", "Bank account (optional)")}
-            <select class="select" id="rcAccount"><option value="">${t("Все счета организации", "Усі рахунки організації", "All company accounts")}</option></select>
-          </label>
-          <label class="rc-field">${t("Контрагент (необязательно)", "Контрагент (необов’язково)", "Counterparty (optional)")}
-            <input class="input" id="rcCpInput" list="rcCpList" placeholder="${t("Все контрагенты (или введите название / ЕДРПОУ)", "Усі контрагенти (або введіть назву / ЄДРПОУ)", "All counterparties (or search name / code)")}">
-            <datalist id="rcCpList"></datalist>
+          <label class="rc-field">${t("Банковский счёт", "Банківський рахунок", "Bank account")}
+            <select class="select" id="rcAccount" disabled><option value="">${t("Сначала выберите организацию / ФОП", "Спочатку оберіть організацію / ФОП", "Select company first")}</option></select>
           </label>
           <label class="rc-field">${t("Период банковской выписки", "Період банківської виписки", "Bank statement period")}
             <div class="rc-dates">
@@ -707,42 +834,51 @@
               <input class="input" type="date" id="rcTo" value="${esc(st.to)}">
             </div>
           </label>
-          <label class="rc-field">${t("Операции в выписке", "Операції у виписці", "Bank directions")}
-            <select class="select" id="rcBankDir">
-              <option value="">${t("Приход и расход", "Надходження і витрати", "Income & expense")}</option>
-              <option value="C">${t("Только приход (+)", "Тільки надходження (+)", "Income only (+)")}</option>
-              <option value="D">${t("Только расход (−)", "Тільки витрати (−)", "Expense only (−)")}</option>
-            </select>
-          </label>
-          <label class="rc-field">${t("Допуск по дате платежа", "Допуск за датою платежу", "Date tolerance")}
-            <select class="select" id="rcTol">
-              <option value="0">${t("День в день (0 дн.)", "День у день (0 дн.)", "Exact day (0d)")}</option>
-              <option value="1">${t("± 1 день", "± 1 день", "± 1 day")}</option>
-              <option value="3" selected>${t("± 3 дня (рекомендуется)", "± 3 дні (рекомендовано)", "± 3 days (recommended)")}</option>
-              <option value="7">${t("± 7 дней", "± 7 днів", "± 7 days")}</option>
-            </select>
-          </label>
-          <label class="rc-field">${t("Как сверять стороны (Дт / Кт)", "Як звіряти сторони (Дт / Кт)", "Direction matching")}
-            <select class="select" id="rcDirMode">
-              <option value="any" selected>${t("По сумме (универсально)", "За сумою (універсально)", "By amount (universal)")}</option>
-              <option value="mirror">${t("Акт контрагента (зеркально: Кт ↔ расход)", "Акт контрагента (дзеркально: Кт ↔ витрата)", "Counterparty act (mirrored)")}</option>
-              <option value="direct">${t("Прямой отчёт (приход ↔ приход)", "Прямий звіт (прихід ↔ прихід)", "Direct report (same side)")}</option>
-            </select>
+          <label class="rc-field">${t("Контрагент (если нужен только один)", "Контрагент (якщо потрібен лише один)", "Counterparty (optional)")}
+            <input class="input" id="rcCpInput" list="rcCpList" placeholder="${t("Все контрагенты", "Усі контрагенти", "All counterparties")}">
+            <datalist id="rcCpList"></datalist>
           </label>
         </div>
+        <details class="rc-details">
+          <summary>${t("Дополнительные настройки сверки (допуск по дате, приход/расход)", "Додаткові налаштування звірки (допуск за датою, прихід/витрата)", "Advanced matching options")}</summary>
+          <div class="rc-grid rc-grid-mt">
+            <label class="rc-field">${t("Операции в выписке", "Операції у виписці", "Bank directions")}
+              <select class="select" id="rcBankDir">
+                <option value="">${t("Приход и расход", "Надходження і витрати", "Income & expense")}</option>
+                <option value="C">${t("Только приход (+)", "Тільки надходження (+)", "Income only (+)")}</option>
+                <option value="D">${t("Только расход (−)", "Тільки витрати (−)", "Expense only (−)")}</option>
+              </select>
+            </label>
+            <label class="rc-field">${t("Допуск по дате платежа", "Допуск за датою платежу", "Date tolerance")}
+              <select class="select" id="rcTol">
+                <option value="0">${t("День в день (0 дн.)", "День у день (0 дн.)", "Exact day (0d)")}</option>
+                <option value="1">${t("± 1 день", "± 1 день", "± 1 day")}</option>
+                <option value="3" selected>${t("± 3 дня (рекомендуется)", "± 3 дні (рекомендовано)", "± 3 days (recommended)")}</option>
+                <option value="7">${t("± 7 дней", "± 7 днів", "± 7 days")}</option>
+              </select>
+            </label>
+            <label class="rc-field">${t("Как сверять стороны (Дт / Кт)", "Як звіряти сторони (Дт / Кт)", "Direction matching")}
+              <select class="select" id="rcDirMode">
+                <option value="any" selected>${t("По сумме (универсально)", "За сумою (універсально)", "By amount (universal)")}</option>
+                <option value="mirror">${t("Акт контрагента (зеркально: Кт ↔ расход)", "Акт контрагента (дзеркально: Кт ↔ витрата)", "Counterparty act (mirrored)")}</option>
+                <option value="direct">${t("Прямой отчёт (приход ↔ приход)", "Прямий звіт (прихід ↔ прихід)", "Direct report (same side)")}</option>
+              </select>
+            </label>
+          </div>
+        </details>
       </div>
 
       <div class="rc-card" id="rcStep2">
-        <h2 class="rc-step-title"><span class="rc-step-num">2</span>${t("Загрузите акт сверки или внешний отчёт", "Завантажте акт звірки або зовнішній звіт", "Upload reconciliation file or external report")}</h2>
+        <h2 class="rc-step-title"><span class="rc-step-num">2</span>${t("Загрузите отчёт из 1С или акт сверки", "Завантажте звіт із 1С або акт звірки", "Upload 1C report or reconciliation file")}</h2>
         <div class="rc-drop" id="rcDrop" tabindex="0" role="button">
           <div class="rc-drop-title">${t("Нажмите, чтобы выбрать файл, или перетащите его сюда", "Натисніть, щоб обрати файл, або перетягніть його сюди", "Click to choose a file or drop it here")}</div>
-          <div class="rc-drop-sub">${t("Поддерживаются Excel (.xlsx), CSV, TXT и выгрузки 1С/банков (XML/HTML .xls). Кодировки UTF-8 и Windows-1251 определяются сами.", "Підтримуються Excel (.xlsx), CSV, TXT та вивантаження 1С/банків (XML/HTML .xls). Кодування UTF-8 і Windows-1251 визначаються автоматично.", "Supports Excel (.xlsx), CSV, TXT, and XML/HTML spreadsheets.")}</div>
+          <div class="rc-drop-sub">${t("Подходят файлы Excel (.xlsx), HTML (.htm), текст (.txt) и таблицы (.csv) прямо из 1С.", "Підходять файли Excel (.xlsx), HTML (.htm), текст (.txt) та таблиці (.csv) просто з 1С.", "Supports Excel (.xlsx), HTML (.htm), TXT, and CSV files.")}</div>
           <div id="rcFileBadge"></div>
         </div>
         <input type="file" id="rcFile" accept=".xlsx,.csv,.txt,.tsv,.xls,.xml,.html,.htm" hidden>
-        <details class="rc-paste-wrap" id="rcPasteDetails">
-          <summary>${t("Или вставьте таблицу из буфера обмена (если файл в PDF или старом Excel .xls)", "Або вставте таблицю з буфера обміну (якщо файл у PDF чи старому Excel .xls)", "Or paste a table from clipboard (for PDF or legacy .xls)")}</summary>
-          <textarea class="input rc-paste-area" id="rcPaste" placeholder="${t("Выделите строки в Excel, Google Таблицах или PDF, нажмите Ctrl+C и вставьте сюда (Ctrl+V)…", "Виділіть рядки в Excel, Google Таблицях або PDF, натисніть Ctrl+C і вставте сюди (Ctrl+V)…", "Copy rows from Excel, Google Sheets, or PDF and paste here…")}"></textarea>
+        <details class="rc-details" id="rcPasteDetails">
+          <summary>${t("Или скопируйте таблицу из Excel / 1С и вставьте текстом", "Або скопіюйте таблицю з Excel / 1С і вставте текстом", "Or paste rows from clipboard")}</summary>
+          <textarea class="input rc-paste-area" id="rcPaste" placeholder="${t("Выделите строки в Excel или 1С, нажмите Ctrl+C и вставьте сюда (Ctrl+V)…", "Виділіть рядки в Excel або 1С, натисніть Ctrl+C і вставте сюди (Ctrl+V)…", "Copy rows and paste here…")}"></textarea>
           <div class="rc-row-actions">
             <button type="button" class="btn" id="rcParsePaste">${t("Разобрать вставленную таблицу", "Розібрати вставлену таблицю", "Parse pasted table")}</button>
           </div>
@@ -751,30 +887,37 @@
         <div id="rcMappingBox"></div>
         <div class="rc-row-actions">
           <button type="button" class="btn btn-primary" id="rcRun" disabled>${t("Сверить с банковской выпиской", "Звірити з банківською випискою", "Reconcile with bank statement")}</button>
-          <button type="button" class="btn" id="rcClear" hidden>${t("Очистить файл", "Очистити файл", "Clear file")}</button>
+          <button type="button" class="btn" id="rcClear" hidden>${t("Загрузить другой файл", "Завантажити інший файл", "Clear file")}</button>
         </div>
       </div>
 
       <div id="rcResultBox"></div>
 
       <div class="rc-card" id="rcHistCard">
-        <h2 class="rc-step-title">${t("Недавние сверки (на этом устройстве)", "Нещодавні звірки (на цьому пристрої)", "Recent reconciliations (local)")}</h2>
+        <h2 class="rc-step-title">${t("Недавние сверки", "Нещодавні звірки", "Recent reconciliations")}</h2>
         <div class="rc-history" id="rcHistory"></div>
       </div>
     </section>`;
 
     const $ = (s) => main.querySelector(s);
 
+    function updateRunButton() {
+      const btn = $("#rcRun");
+      if (!btn) return;
+      const hasRows = Boolean(st.extracted && st.extracted.items.length > 0);
+      btn.disabled = st.busy || !hasRows;
+    }
+
     function drawHistory() {
       const box = $("#rcHistory");
       if (!box) return;
       const list = loadHistory();
       if (!list.length) {
-        box.innerHTML = `<p class="rc-hint">${t("Здесь появятся итоги ваших проведённых сверок.", "Тут з’являться підсумки проведених звірок.", "Your completed reconciliation summaries will appear here.")}</p>`;
+        box.innerHTML = `<p class="rc-hint">${t("Здесь появятся итоги ваших сверок.", "Тут з’являться підсумки ваших звірок.", "Your completed reconciliations will appear here.")}</p>`;
         return;
       }
       box.innerHTML = list.map((h) => `<div class="rc-hist-item">
-        <div><b>${esc(h.company || t("Все организации", "Усі організації", "All companies"))}</b>${h.cp ? " · " + esc(h.cp) : ""}<div class="rc-hist-meta">${esc(h.file)} · ${esc(fmtDate(h.from))} — ${esc(fmtDate(h.to))} · ${esc(h.at)}</div></div>
+        <div><b>${esc(h.company || t("Организация не указана", "Організацію не вказано", "No company"))}</b>${h.account ? " · " + esc(h.account) : ""}${h.cp ? " · " + esc(h.cp) : ""}<div class="rc-hist-meta">${esc(h.file)} · ${esc(fmtDate(h.from))} — ${esc(fmtDate(h.to))} · ${esc(h.at)}</div></div>
         <div><span class="rc-badge ${h.diffs ? "ext_only" : "matched"}">${h.diffs ? t("Расхождений: ", "Розбіжностей: ", "Mismatches: ") + h.diffs : t("Всё сошлось ✓", "Усе зійшлося ✓", "All matched ✓")}</span> <span class="rc-hist-meta">${t("Сошлось", "Зійшлося", "Matched")}: ${h.matched}</span></div>
       </div>`).join("");
     }
@@ -782,66 +925,115 @@
     function drawAccounts() {
       const sel = $("#rcAccount");
       if (!sel) return;
-      const list = st.balances.filter((b) => !st.companyCode || b.company_code === st.companyCode);
-      sel.innerHTML = `<option value="">${t("Все счета организации", "Усі рахунки організації", "All company accounts")}</option>` +
-        list.map((b) => `<option value="${esc(b.account)}"${st.account === b.account ? " selected" : ""}>${esc((b.account_name || t("Счёт", "Рахунок", "Account")) + " · " + String(b.account || "").slice(-6) + " (" + (b.currency || "UAH") + ")")}</option>`).join("");
+      if (!st.companyCode) {
+        sel.disabled = true;
+        sel.innerHTML = `<option value="">${t("Сначала выберите организацию / ФОП", "Спочатку оберіть організацію / ФОП", "Select company first")}</option>`;
+        st.account = "";
+        return;
+      }
+      const list = st.balances.filter((b) => b.company_code === st.companyCode);
+      sel.disabled = false;
+      if (list.length === 1) {
+        st.account = list[0].account;
+        sel.innerHTML = `<option value="${esc(list[0].account)}" selected>${esc(formatAccountLabel(list[0]))}</option>`;
+        return;
+      }
+      if (!list.some((b) => b.account === st.account)) st.account = "";
+      sel.innerHTML = `<option value="">${t(`Все счета этой организации (${list.length})`, `Усі рахунки цієї організації (${list.length})`, `All company accounts (${list.length})`)}</option>` +
+        list.map((b) => `<option value="${esc(b.account)}"${st.account === b.account ? " selected" : ""}>${esc(formatAccountLabel(b))}</option>`).join("");
     }
 
     function drawMapping() {
       const box = $("#rcMappingBox");
       if (!box) return;
-      if (!st.sheets.length) { box.innerHTML = ""; $("#rcRun").disabled = true; $("#rcClear").hidden = true; return; }
+      if (!st.sheets.length) {
+        box.innerHTML = "";
+        $("#rcClear").hidden = true;
+        updateRunButton();
+        return;
+      }
       $("#rcClear").hidden = false;
       const sheet = st.sheets[st.sheetIdx] || st.sheets[0];
       const rows = sheet.rows || [];
       if (!st.mapping) st.mapping = detectColumns(rows);
       st.extracted = extractExternalRows(rows, st.mapping);
-      $("#rcRun").disabled = st.extracted.items.length === 0 || st.busy;
+      updateRunButton();
 
-      // Auto-adjust period to cover external file dates if user hasn't edited dates manually
-      if (!st.datesLocked && st.extracted.items.length) {
-        const dates = st.extracted.items.map((x) => x.date).sort();
-        st.from = shiftDate(dates[0], -3);
-        st.to = shiftDate(dates[dates.length - 1], 3);
-        $("#rcFrom").value = st.from;
-        $("#rcTo").value = st.to;
+      const items = st.extracted.items;
+      let minDate = "", maxDate = "", totalKop = 0;
+      if (items.length) {
+        const dates = items.map((x) => x.date).sort();
+        minDate = dates[0];
+        maxDate = dates[dates.length - 1];
+        totalKop = items.reduce((s, x) => s + x.amountKop, 0);
+        if (!st.datesLocked) {
+          st.from = shiftDate(minDate, -3);
+          st.to = shiftDate(maxDate, 3);
+          $("#rcFrom").value = st.from;
+          $("#rcTo").value = st.to;
+        }
       }
 
-      const headerLine = st.mapping.headerRow >= 0 ? rows[st.mapping.headerRow] : [];
+      const headerLine = st.mapping.headerLabels?.length
+        ? st.mapping.headerLabels
+        : (st.mapping.headerRow >= 0 ? rows[st.mapping.headerRow] : []);
+      const firstDataRow = rows[st.mapping.headerRow >= 0 ? st.mapping.headerRow + 1 : 0] || [];
       const colOpts = (selected) => {
         let html = `<option value="-1">${t("— не использовать —", "— не використовувати —", "— none —")}</option>`;
         for (let c = 0; c < st.mapping.colCount; c++) {
-          const sample = (headerLine[c] || rows[(st.mapping.headerRow >= 0 ? st.mapping.headerRow + 1 : 0)]?.[c] || "").slice(0, 32);
+          const sample = String(headerLine[c] || firstDataRow[c] || "").slice(0, 32);
           html += `<option value="${c}"${selected === c ? " selected" : ""}>${t("Колонка", "Стовпець", "Col")} ${c + 1}${sample ? " · " + esc(sample) : ""}</option>`;
         }
         return html;
       };
 
-      const previewRows = rows.slice(Math.max(0, st.mapping.headerRow), Math.max(0, st.mapping.headerRow) + 6);
+      const rawPreviewRows = rows.slice(Math.max(0, st.mapping.headerRow), Math.max(0, st.mapping.headerRow) + 6);
       const sheetSel = st.sheets.length > 1
         ? `<label class="rc-field">${t("Лист Excel", "Аркуш Excel", "Excel sheet")}<select class="select" id="rcSheet">${st.sheets.map((s, i) => `<option value="${i}"${i === st.sheetIdx ? " selected" : ""}>${esc(s.name)} (${s.rows.length})</option>`).join("")}</select></label>`
         : "";
 
+      const parsedPreview = items.length
+        ? `<div class="rc-preview-title">${t("Проверьте первые строки, как они прочитались из файла:", "Перевірте перші рядки, як вони прочиталися з файлу:", "Preview of parsed rows:")}</div>
+           <div class="rc-preview-wrap"><table class="rc-preview">
+             <thead><tr>
+               <th>${t("Строка", "Рядок", "Row")}</th>
+               <th>${t("Дата", "Дата", "Date")}</th>
+               <th>${t("Сумма", "Сума", "Amount")}</th>
+               <th>${t("Документ / описание", "Документ / опис", "Document / note")}</th>
+             </tr></thead>
+             <tbody>${items.slice(0, 5).map((it) => `<tr>
+               <td>${it.idx}</td>
+               <td><b>${esc(fmtDate(it.date))}</b></td>
+               <td><b>${esc(fmtKop(it.amountKop))} ₴</b>${it.dir ? " · " + esc(it.dir === "D" ? "Дт" : it.dir === "C" ? "Кт" : it.dir === "IN" ? "+" : "−") : ""}</td>
+               <td>${esc([it.doc, it.cp, it.desc].filter(Boolean).join(" · ") || "—")}</td>
+             </tr>`).join("")}</tbody>
+           </table></div>`
+        : "";
+
       box.innerHTML = `<div class="rc-mapping">
-        <div class="${st.extracted.items.length ? "rc-ok-note" : "rc-err"}">
-          ${st.extracted.items.length
-            ? t("Распознано строк с датой и суммой: ", "Розпізнано рядків із датою та сумою: ", "Parsed rows with date & amount: ") + `<b>${st.extracted.items.length}</b>` +
-              (st.extracted.skippedSummary ? ` · ${t("пропущено итоговых/сальдо", "пропущено підсумкових/сальдо", "skipped summary rows")}: ${st.extracted.skippedSummary}` : "")
-            : t("Не удалось найти строки с датой и суммой. Проверьте выбор колонок ниже.", "Не вдалося знайти рядки з датою та сумою. Перевірте вибір стовпців нижче.", "No rows with date & amount found. Adjust column mapping below.")}
+        <div class="${items.length ? "rc-ok-note" : "rc-err"}">
+          ${items.length
+            ? `${t("Из файла прочитано операций:", "З файлу прочитано операцій:", "Parsed rows:")} <b>${items.length}</b> · ${t("даты:", "дати:", "dates:")} <b>${esc(fmtDate(minDate))} — ${esc(fmtDate(maxDate))}</b> · ${t("сумма:", "сума:", "total:")} <b>${esc(fmtKop(totalKop))} ₴</b>` +
+              (st.extracted.skippedSummary ? ` (${t("пропущено итогов/сальдо:", "пропущено підсумків/сальдо:", "skipped summary:")} ${st.extracted.skippedSummary})` : "")
+            : t("Не удалось автоматически найти строки с датой и суммой. Откройте настройку колонок ниже и укажите, где дата и сумма.", "Не вдалося автоматично знайти рядки з датою та сумою. Відкрийте налаштування стовпців нижче та вкажіть, де дата і сума.", "Could not detect date and amount columns. Choose them below.")}
         </div>
-        <div class="rc-grid rc-grid-mt">
-          ${sheetSel}
-          <label class="rc-field">${t("Колонка «Дата»", "Стовпець «Дата»", "Date column")}<select class="select" data-col="date">${colOpts(st.mapping.date)}</select></label>
-          <label class="rc-field">${t("Колонка «Сумма» (одна)", "Стовпець «Сума» (один)", "Single Amount column")}<select class="select" data-col="amount">${colOpts(st.mapping.amount)}</select></label>
-          <label class="rc-field">${t("Колонка «Дебет / Приход»", "Стовпець «Дебет / Прихід»", "Debit / In column")}<select class="select" data-col="debit">${colOpts(st.mapping.debit)}</select></label>
-          <label class="rc-field">${t("Колонка «Кредит / Расход»", "Стовпець «Кредит / Витрата»", "Credit / Out column")}<select class="select" data-col="credit">${colOpts(st.mapping.credit)}</select></label>
-          <label class="rc-field">${t("№ документа", "№ документа", "Doc number")}<select class="select" data-col="doc">${colOpts(st.mapping.doc)}</select></label>
-          <label class="rc-field">${t("Назначение / комментарий", "Призначення / коментар", "Description")}<select class="select" data-col="desc">${colOpts(st.mapping.desc)}</select></label>
-          <label class="rc-field">${t("Контрагент в файле", "Контрагент у файлі", "Counterparty in file")}<select class="select" data-col="cp">${colOpts(st.mapping.cp)}</select></label>
-        </div>
-        ${previewRows.length ? `<div class="rc-preview-wrap"><table class="rc-preview"><tbody>${previewRows.map((r, ri) =>
-          `<tr>${Array.from({ length: Math.min(st.mapping.colCount, 12) }, (_, c) => ri === 0 && st.mapping.headerRow >= 0 ? `<th>${esc(r[c] || "")}</th>` : `<td>${esc(r[c] || "")}</td>`).join("")}</tr>`
-        ).join("")}</tbody></table></div>` : ""}
+        ${parsedPreview}
+        <details class="rc-details"${items.length === 0 ? " open" : ""}>
+          <summary>${t("Поправить выбор колонок вручную (если даты или суммы определились неверно)", "Виправити вибір стовпців вручну (якщо дати чи суми визначились невірно)", "Adjust columns manually")}</summary>
+          <div class="rc-grid rc-grid-mt">
+            ${sheetSel}
+            <label class="rc-field">${t("Колонка «Дата»", "Стовпець «Дата»", "Date column")}<select class="select" data-col="date">${colOpts(st.mapping.date)}</select></label>
+            <label class="rc-field">${t("Колонка «Сумма» (одна)", "Стовпець «Сума» (один)", "Single Amount")}<select class="select" data-col="amount">${colOpts(st.mapping.amount)}</select></label>
+            <label class="rc-field">${t("Колонка «Дебет / Приход»", "Стовпець «Дебет / Прихід»", "Debit / In")}<select class="select" data-col="debit">${colOpts(st.mapping.debit)}</select></label>
+            <label class="rc-field">${t("Колонка «Кредит / Расход»", "Стовпець «Кредит / Витрата»", "Credit / Out")}<select class="select" data-col="credit">${colOpts(st.mapping.credit)}</select></label>
+            <label class="rc-field">${t("№ документа", "№ документа", "Doc number")}<select class="select" data-col="doc">${colOpts(st.mapping.doc)}</select></label>
+            <label class="rc-field">${t("Назначение / описание", "Призначення / опис", "Description")}<select class="select" data-col="desc">${colOpts(st.mapping.desc)}</select></label>
+            <label class="rc-field">${t("Контрагент в файле", "Контрагент у файлі", "Counterparty")}<select class="select" data-col="cp">${colOpts(st.mapping.cp)}</select></label>
+          </div>
+          ${rawPreviewRows.length ? `<div class="rc-preview-wrap"><table class="rc-preview"><tbody>${rawPreviewRows.map((r, ri) =>
+            `<tr>${Array.from({ length: Math.min(st.mapping.colCount, 12) }, (_, c) => ri === 0 && st.mapping.headerRow >= 0 ? `<th>${esc(r[c] || "")}</th>` : `<td>${esc(r[c] || "")}</td>`).join("")}</tr>`
+          ).join("")}</tbody></table></div>` : ""}
+        </details>
       </div>`;
 
       const shEl = $("#rcSheet");
@@ -859,7 +1051,7 @@
       if (row.status === "matched") return t("Сошлось ✓", "Зійшлося ✓", "Matched ✓");
       if (row.status === "date_shift") {
         const d = row.dayDelta > 0 ? "+" + row.dayDelta : String(row.dayDelta);
-        return t("Сдвиг даты (", "Зсув дати (", "Date shift (") + d + " " + t("дн.)", "дн.)", "d)");
+        return t("Сошлось (сдвиг ", "Зійшлося (зсув ", "Matched (shift ") + d + " " + t("дн.)", "дн.)", "d)");
       }
       if (row.status === "ext_only") return t("Нет в банке", "Немає в банку", "Missing in bank");
       return t("Нет в файле", "Немає у файлі", "Missing in file");
@@ -870,10 +1062,12 @@
       const q = st.search.trim().toLowerCase();
       return st.result.rows.filter((r) => {
         if (st.filter === "diff" && r.status !== "ext_only" && r.status !== "bank_only") return false;
-        if (st.filter !== "all" && st.filter !== "diff" && r.status !== st.filter) return false;
+        if (st.filter === "matched_all" && r.status !== "matched" && r.status !== "date_shift") return false;
+        if (st.filter === "ext_only" && r.status !== "ext_only") return false;
+        if (st.filter === "bank_only" && r.status !== "bank_only") return false;
         if (!q) return true;
         const hay = [
-          r.bank?.date, r.bank?.counterparty, r.bank?.purpose, r.bank?.doc_number, r.bank ? fmtKop(r.bank.amountKop) : "",
+          r.bank?.date, r.bank?.company, r.bank?.account, r.bank?.counterparty, r.bank?.purpose, r.bank?.doc_number, r.bank ? fmtKop(r.bank.amountKop) : "",
           r.ext?.date, r.ext?.cp, r.ext?.desc, r.ext?.doc, r.ext ? fmtKop(r.ext.amountKop) : ""
         ].join(" ").toLowerCase();
         return hay.includes(q);
@@ -882,10 +1076,12 @@
 
     function exportResultCsv(onlyDiff) {
       if (!st.result) return;
-      const rows = onlyDiff ? st.result.rows.filter((r) => r.status !== "matched") : st.result.rows;
+      const rows = onlyDiff ? st.result.rows.filter((r) => r.status === "ext_only" || r.status === "bank_only") : st.result.rows;
       const escCsv = (v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
       const head = [
         t("Статус", "Статус", "Status"),
+        t("Организация / ФОП", "Організація / ФОП", "Company / FOP"),
+        t("Счёт (банк)", "Рахунок (банк)", "Bank account"),
         t("Дата (банк)", "Дата (банк)", "Bank date"),
         t("Сумма (банк)", "Сума (банк)", "Bank amount"),
         t("Сторона (банк)", "Сторона (банк)", "Bank side"),
@@ -900,8 +1096,11 @@
         const bSide = r.bank ? (r.bank.direction === "C" ? t("Приход", "Прихід", "In") : t("Расход", "Витрата", "Out")) : "";
         const bAmt = r.bank ? ((r.bank.direction === "C" ? "" : "-") + (r.bank.amountKop / 100).toFixed(2).replace(".", ",")) : "";
         const eAmt = r.ext ? (r.ext.amountKop / 100).toFixed(2).replace(".", ",") : "";
+        const bAcc = r.bank ? `${bankOf(r.bank.account)} ${ibanTail(r.bank.account)}` : "";
         lines.push([
           statusLabel(r),
+          r.bank?.company || st.resultContext?.company || "",
+          bAcc,
           r.bank ? fmtDate(r.bank.date) : "",
           bAmt,
           bSide,
@@ -928,20 +1127,26 @@
       if (!box) return;
       if (!st.result) { box.innerHTML = ""; return; }
       const s = st.result.summary;
+      const ctx = st.resultContext || {};
       const rows = filteredResultRows();
       const tabs = [
-        ["diff", t("Только расхождения", "Тільки розбіжності", "Mismatches"), s.diffCount],
-        ["ext_only", t("Нет в банке", "Немає в банку", "Missing in bank"), s.extOnlyCount],
-        ["bank_only", t("Нет в файле", "Немає у файлі", "Missing in file"), s.bankOnlyCount],
-        ["date_shift", t("Сдвиг даты", "Зсув дати", "Date shift"), s.shiftCount],
-        ["matched", t("Сошлись точно", "Зійшлися точно", "Exact match"), s.exactCount],
-        ["all", t("Все строки", "Усі рядки", "All rows"), st.result.rows.length]
+        ["diff", t("Расхождения", "Розбіжності", "Mismatches"), s.diffCount],
+        ["ext_only", t("Нет в банке", "Немає в банку", "Not in bank"), s.extOnlyCount],
+        ["bank_only", t("Нет в файле", "Немає у файлі", "Not in file"), s.bankOnlyCount],
+        ["matched_all", t("Сошлись", "Зійшлися", "Matched"), s.matchedCount]
       ];
       const deltaKop = s.bankTotalKop - s.extTotalKop;
       box.innerHTML = `
+        <div class="rc-context-bar">
+          <div class="rc-context-item"><span>${t("Организация / ФОП:", "Організація / ФОП:", "Company / FOP:")}</span> <b>${esc(ctx.company || "—")}</b></div>
+          <div class="rc-context-item"><span>${t("Счёт:", "Рахунок:", "Account:")}</span> <b>${esc(ctx.account || "—")}</b></div>
+          <div class="rc-context-item"><span>${t("Период:", "Період:", "Period:")}</span> <b>${esc(fmtDate(ctx.from))} — ${esc(fmtDate(ctx.to))}</b></div>
+          ${ctx.cp ? `<div class="rc-context-item"><span>${t("Контрагент:", "Контрагент:", "Counterparty:")}</span> <b>${esc(ctx.cp)}</b></div>` : ""}
+          <div class="rc-context-item"><span>${t("Файл:", "Файл:", "File:")}</span> <b>${esc(ctx.file || "—")}</b></div>
+        </div>
         <div class="rc-metrics">
           <div class="rc-metric">
-            <span class="rc-metric-lbl">${t("В банковской выписке", "У банківській виписці", "Bank statement")}</span>
+            <span class="rc-metric-lbl">${t("В банке (выписка)", "У банку (виписка)", "Bank statement")}</span>
             <span class="rc-metric-val">${s.bankCount} ${t("оп.", "оп.", "ops")}</span>
             <span class="rc-metric-sub">+${esc(fmtKop(s.bankInKop))} / −${esc(fmtKop(s.bankOutKop))} ₴</span>
           </div>
@@ -953,7 +1158,7 @@
           <div class="rc-metric good">
             <span class="rc-metric-lbl">${t("Сошлось", "Зійшлося", "Matched")}</span>
             <span class="rc-metric-val">${s.matchedCount}</span>
-            <span class="rc-metric-sub">${esc(fmtKop(s.matchedKop))} ₴${s.shiftCount ? ` · ${t("сдвиг", "зсув", "shift")}: ${s.shiftCount}` : ""}</span>
+            <span class="rc-metric-sub">${esc(fmtKop(s.matchedKop))} ₴${s.shiftCount ? ` · ${t("сдвиг даты", "зсув дати", "date shift")}: ${s.shiftCount}` : ""}</span>
           </div>
           <div class="rc-metric ${s.diffCount ? "bad" : "good"}">
             <span class="rc-metric-lbl">${t("Расхождения", "Розбіжності", "Discrepancies")}</span>
@@ -967,9 +1172,9 @@
             <input type="search" class="input" id="rcSearch" value="${esc(st.search)}" placeholder="${t("Поиск по сумме, дате, контрагенту…", "Пошук за сумою, датою, контрагентом…", "Search amount, date, party…")}">
           </div>
           <div class="rc-row-actions rc-row-actions-top">
-            <button type="button" class="btn" id="rcExportDiff">${t("Скачать расхождения (CSV для Excel)", "Завантажити розбіжності (CSV для Excel)", "Download mismatches (CSV)")}</button>
-            <button type="button" class="btn" id="rcExportAll">${t("Скачать всю сверку (CSV)", "Завантажити всю звірку (CSV)", "Download full report (CSV)")}</button>
-            <span class="rc-hint">${t("Разница итоговых сумм (банк − файл):", "Різниця підсумкових сум (банк − файл):", "Total difference (bank − file):")} <b>${deltaKop >= 0 ? "+" : "−"}${esc(fmtKop(Math.abs(deltaKop)))} ₴</b></span>
+            <button type="button" class="btn" id="rcExportDiff">${t("Скачать расхождения в Excel", "Завантажити розбіжності в Excel", "Download mismatches (CSV)")}</button>
+            <button type="button" class="rc-link-btn" id="rcExportAll">${t("или скачать всю сверку целиком", "або завантажити всю звірку повністю", "or download full report")}</button>
+            <span class="rc-hint">${t("Разница итогов (банк − файл):", "Різниця підсумків (банк − файл):", "Difference (bank − file):")} <b>${deltaKop >= 0 ? "+" : "−"}${esc(fmtKop(Math.abs(deltaKop)))} ₴</b></span>
           </div>
           ${rows.length ? `<div class="rc-table-wrap"><table class="rc-table">
             <thead><tr>
@@ -982,17 +1187,18 @@
               <td>${r.bank
                 ? `<div class="rc-cell-main ${r.bank.direction === "C" ? "rc-cell-in" : "rc-cell-out"}">${r.bank.direction === "C" ? "+" : "−"}${esc(fmtKop(r.bank.amountKop))} ${esc(r.bank.currency === "UAH" ? "₴" : r.bank.currency)}</div>
                    <div class="rc-cell-sub">${esc(fmtDate(r.bank.date))}${r.bank.doc_number ? " · № " + esc(r.bank.doc_number) : ""}</div>
+                   <div class="rc-bank-tag">${esc(r.bank.company || ctx.company || "")}${r.bank.account ? " · " + esc(bankOf(r.bank.account)) + " " + esc(ibanTail(r.bank.account)) : ""}</div>
                    <div class="rc-cell-sub"><b>${esc(r.bank.counterparty)}</b></div>
                    <div class="rc-cell-sub">${esc(r.bank.purpose)}</div>`
                 : `<span class="rc-cell-sub">— ${t("не найдено в выписке", "не знайдено у виписці", "not in bank")}</span>`}</td>
               <td>${r.ext
-                ? `<div class="rc-cell-main">${esc(fmtKop(r.ext.amountKop))} ₴${r.ext.dir ? " · " + esc(r.ext.dir === "D" ? t("Дт", "Дт", "Dr") : r.ext.dir === "C" ? t("Кт", "Кт", "Cr") : r.ext.dir === "IN" ? "+" : "−") : ""}</div>
+                ? `<div class="rc-cell-main">${esc(fmtKop(r.ext.amountKop))} ₴${r.ext.dir ? " · " + esc(r.ext.dir === "D" ? "Дт" : r.ext.dir === "C" ? "Кт" : r.ext.dir === "IN" ? "+" : "−") : ""}</div>
                    <div class="rc-cell-sub">${esc(fmtDate(r.ext.date))}${r.ext.doc ? " · № " + esc(r.ext.doc) : ""} · ${t("стр.", "ряд.", "row")} ${r.ext.idx}</div>
                    ${r.ext.cp ? `<div class="rc-cell-sub"><b>${esc(r.ext.cp)}</b></div>` : ""}
                    ${r.ext.desc ? `<div class="rc-cell-sub">${esc(r.ext.desc)}</div>` : ""}`
                 : `<span class="rc-cell-sub">— ${t("не найдено в файле", "не знайдено у файлі", "not in file")}</span>`}</td>
             </tr>`).join("")}</tbody>
-          </table></div>${rows.length > 400 ? `<p class="rc-hint">${t("Показаны первые 400 строк. Полный список доступен в выгрузке CSV.", "Показано перші 400 рядків. Повний список доступний у файлі CSV.", "Showing first 400 rows. Download CSV for full list.")}</p>` : ""}`
+          </table></div>${rows.length > 400 ? `<p class="rc-hint">${t("Показаны первые 400 строк. Полный список — в выгрузке для Excel.", "Показано перші 400 рядків. Повний список — у вивантаженні для Excel.", "Showing first 400 rows. Download CSV for full list.")}</p>` : ""}`
           : `<p class="rc-ok-note">${st.filter === "diff" ? t("Расхождений не найдено — все строки сошлись!", "Розбіжностей не знайдено — усі рядки зійшлися!", "No discrepancies found!") : t("По этому фильтру строк нет.", "За цим фільтром рядків немає.", "No matching rows.")}</p>`}
         </div>`;
 
@@ -1026,14 +1232,14 @@
         drawResults();
       } catch (e) {
         const msg = e && e.message === "legacy_xls_binary"
-          ? t("Это старый бинарный формат Excel (.xls). Пересохраните его как .xlsx или .csv — либо просто скопируйте таблицу из Excel (Ctrl+C) и вставьте в блок ниже.", "Це старий бінарний формат Excel (.xls). Перезбережіть його як .xlsx або .csv — або просто скопіюйте таблицю з Excel (Ctrl+C) та вставте в поле нижче.", "Legacy binary .xls is not supported directly. Save as .xlsx/.csv or paste rows below.")
-          : t("Не удалось прочитать файл. Попробуйте формат .xlsx / .csv или вставьте таблицу через буфер обмена ниже.", "Не вдалося прочитати файл. Спробуйте формат .xlsx / .csv або вставте таблицю через буфер обміну нижче.", "Could not read file. Try .xlsx/.csv or paste rows below.");
+          ? t("Это старый формат Excel (.xls). Сохраните отчёт в 1С как «Аркуш Excel2007 (*.xlsx)» или «Документ HTML (*.htm)» — либо скопируйте строки и вставьте текстом ниже.", "Це старий формат Excel (.xls). Збережіть звіт у 1С як «Аркуш Excel2007 (*.xlsx)» або «Документ HTML (*.htm)» — або скопіюйте рядки і вставте текстом нижче.", "Legacy binary .xls is not supported. Save as .xlsx or .htm, or paste rows below.")
+          : t("Не удалось прочитать файл. Сохраните его из 1С как .xlsx или .htm — либо вставьте строки текстом ниже.", "Не вдалося прочитати файл. Збережіть його з 1С як .xlsx або .htm — або вставте рядки текстом нижче.", "Could not read file. Try .xlsx/.htm or paste rows below.");
         $("#rcUploadMsg").innerHTML = `<div class="rc-err">${esc(msg)}</div>`;
       }
     }
 
     async function fetchBankOperations() {
-      const cols = "id,op_date,direction,amount,income,expense,counterparty,counterparty_code,counterparty_id,purpose,doc_number,doc_no,account,currency,company_code";
+      const cols = "id,op_date,direction,amount,income,expense,company,account,account_name,counterparty,counterparty_code,counterparty_id,purpose,doc_number,doc_no,currency,company_code";
       const q = [["select", cols], ["order", "op_date.desc,id.desc"]];
       if (st.companyCode) q.push(["company_code", "eq." + st.companyCode]);
       if (st.account) q.push(["account", "eq." + st.account]);
@@ -1058,6 +1264,12 @@
 
     async function runReconcile() {
       if (st.busy || !st.extracted || !st.extracted.items.length) return;
+      if (!st.companyCode) {
+        $("#rcUploadMsg").innerHTML = `<div class="rc-err">${t("Сначала выберите конкретную организацию или ФОП в шаге 1 (наверху), чтобы не смешивать чужие счета.", "Спочатку оберіть конкретну організацію або ФОП у кроці 1 (зверху), щоб не змішувати чужі рахунки.", "Please select a company or FOP in step 1 first.")}</div>`;
+        const coSel = $("#rcCompany");
+        if (coSel) { coSel.focus(); coSel.scrollIntoView({ behavior: "smooth", block: "center" }); }
+        return;
+      }
       st.busy = true;
       const btn = $("#rcRun");
       btn.disabled = true;
@@ -1069,14 +1281,22 @@
           toleranceDays: st.toleranceDays,
           dirMode: st.dirMode
         });
-        st.filter = st.result.summary.diffCount > 0 ? "diff" : "all";
+        st.resultContext = {
+          company: selectedCompanyName(),
+          account: selectedAccountName(),
+          from: st.from,
+          to: st.to,
+          cp: st.counterpartyQuery.trim(),
+          file: st.fileName || t("Вставленная таблица", "Вставлена таблиця", "Pasted table")
+        };
+        st.filter = st.result.summary.diffCount > 0 ? "diff" : "matched_all";
         st.search = "";
-        const coObj = st.companies.find((c) => c.code === st.companyCode);
         saveHistory({
           at: new Date().toLocaleString(lang === "uk" ? "uk-UA" : "ru-RU", { dateStyle: "short", timeStyle: "short" }),
-          company: coObj ? coObj.name : "",
-          cp: st.counterpartyQuery.trim(),
-          file: st.fileName || t("Вставленная таблица", "Вставлена таблиця", "Pasted table"),
+          company: st.resultContext.company,
+          account: st.resultContext.account,
+          cp: st.resultContext.cp,
+          file: st.resultContext.file,
           from: st.from,
           to: st.to,
           matched: st.result.summary.matchedCount,
@@ -1085,13 +1305,13 @@
         drawHistory();
         drawResults();
         toast(st.result.summary.diffCount
-          ? t("Сверка готова: найдено расхождений — ", "Звірка готова: знайдено розбіжностей — ", "Done, mismatches: ") + st.result.summary.diffCount
+          ? t("Сверка готова: расхождений — ", "Звірка готова: розбіжностей — ", "Done, mismatches: ") + st.result.summary.diffCount
           : t("Сверка готова: всё сошлось!", "Звірка готова: усе зійшлося!", "Done: everything matched!"));
       } catch (_) {
         $("#rcUploadMsg").innerHTML = `<div class="rc-err">${t("Не удалось загрузить банковские операции. Проверьте связь и попробуйте ещё раз.", "Не вдалося завантажити банківські операції. Перевірте зв’язок і спробуйте ще раз.", "Could not load bank operations.")}</div>`;
       } finally {
         st.busy = false;
-        btn.disabled = !st.extracted || !st.extracted.items.length;
+        updateRunButton();
         btn.textContent = t("Сверить с банковской выпиской", "Звірити з банківською випискою", "Reconcile with bank statement");
       }
     }
@@ -1125,7 +1345,7 @@
       drawResults();
     };
 
-    $("#rcCompany").onchange = (e) => { st.companyCode = e.target.value; st.account = ""; drawAccounts(); };
+    $("#rcCompany").onchange = (e) => { st.companyCode = e.target.value; st.account = ""; $("#rcUploadMsg").innerHTML = ""; drawAccounts(); };
     $("#rcAccount").onchange = (e) => { st.account = e.target.value; };
     $("#rcCpInput").oninput = (e) => {
       st.counterpartyQuery = e.target.value;
@@ -1139,7 +1359,7 @@
     $("#rcDirMode").onchange = (e) => { st.dirMode = e.target.value; };
     $("#rcRun").onclick = runReconcile;
     $("#rcClear").onclick = () => {
-      st.fileName = ""; st.sheets = []; st.mapping = null; st.extracted = null; st.result = null; st.datesLocked = false;
+      st.fileName = ""; st.sheets = []; st.mapping = null; st.extracted = null; st.result = null; st.resultContext = null; st.datesLocked = false;
       $("#rcFileBadge").innerHTML = ""; $("#rcUploadMsg").innerHTML = ""; $("#rcPaste").value = "";
       drawMapping(); drawResults();
     };
@@ -1164,15 +1384,20 @@
 
       const coSel = $("#rcCompany");
       if (coSel) {
-        coSel.innerHTML = `<option value="">${t("Все организации и ФОП", "Усі організації та ФОП", "All companies & FOPs")}</option>` +
-          st.companies.map((c) => `<option value="${esc(c.code)}">${esc(c.name)}</option>`).join("");
+        if (st.companies.length === 1) {
+          st.companyCode = st.companies[0].code;
+          coSel.innerHTML = `<option value="${esc(st.companies[0].code)}" selected>${esc(st.companies[0].name)}</option>`;
+        } else {
+          coSel.innerHTML = `<option value="">${t("— Выберите организацию или ФОП —", "— Оберіть організацію або ФОП —", "— Select company or FOP —")}</option>` +
+            st.companies.map((c) => `<option value="${esc(c.code)}">${esc(c.name)}</option>`).join("");
+        }
       }
       drawAccounts();
       const dl = $("#rcCpList");
       if (dl) dl.innerHTML = st.counterparties.map((c) => `<option value="${esc(c.label)}"></option>`).join("");
     } catch (_) {
       const coSel = $("#rcCompany");
-      if (coSel) coSel.innerHTML = `<option value="">${t("Все организации и ФОП", "Усі організації та ФОП", "All companies & FOPs")}</option>`;
+      if (coSel) coSel.innerHTML = `<option value="">${t("— Не удалось загрузить список —", "— Не вдалося завантажити список —", "— Failed to load list —")}</option>`;
     }
   };
 })(typeof window !== "undefined" ? window : globalThis);
