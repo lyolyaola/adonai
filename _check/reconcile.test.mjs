@@ -239,9 +239,34 @@ test("builds AI document sheet cleanly, respects custom skipPatterns, and finds 
   assert.equal(hints.splitPayments[0].parts.length, 2);
 });
 
-test("CSP hygiene: no inline HTML style or event handler attributes in reconcile.js and index.html wires module v3", () => {
+test("parses 1C XLSX with capital-S xl/SharedStrings.xml, Windows backslashes, and empty <si/> entries", async () => {
+  const zip1c = buildZip([
+    ["xl\\Workbook.xml", `<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Виписка" r:id="rId1"/></sheets></workbook>`],
+    ["xl\\_rels\\workbook.xml.rels", `<Relationships><Relationship Id="rId1" Target="/xl/worksheets/Sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="/xl/SharedStrings.xml"/></Relationships>`],
+    ["xl\\Styles.xml", `<styleSheet><cellXfs><xf numFmtId="0"/></cellXfs></styleSheet>`],
+    ["xl\\SharedStrings.xml", `<sst><si/><si><t>Дата</t></si><si><t>Документ</t></si><si><t>Дебет</t></si><si><t>Кредит</t></si><si><t>14.12.2026</t></si><si><t>Пл-555 ТОВ Букреева</t></si></sst>`],
+    ["xl\\worksheets\\Sheet1.xml", `<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>1</v></c><c r="B1" t="s"><v>2</v></c><c r="C1" t="s"><v>3</v></c><c r="D1" t="s"><v>4</v></c></row><row r="2"><c r="A2" t="s"><v>5</v></c><c r="B2" t="s"><v>6</v></c><c r="C2"><v>2100.80</v></c></row></sheetData></worksheet>`]
+  ]);
+  const parsed = await E.parseUploadedFile("Букреева выписка.xlsx", zip1c);
+  assert.equal(parsed.kind, "xlsx");
+  const rows = parsed.sheets[0].rows;
+  assert.equal(rows[0][0], "Дата");
+  assert.equal(rows[1][0], "14.12.2026");
+  assert.equal(rows[1][1], "Пл-555 ТОВ Букреева");
+  assert.equal(rows[1][2], "2100.80");
+  const map = E.detectColumns(rows);
+  assert.equal(map.date, 0);
+  assert.equal(map.debit, 2);
+  const ext = E.extractExternalRows(rows, map);
+  assert.equal(ext.items.length, 1);
+  assert.equal(ext.items[0].date, "2026-12-14");
+  assert.equal(ext.items[0].amountKop, 210080);
+  assert.equal(ext.items[0].doc, "Пл-555 ТОВ Букреева");
+});
+
+test("CSP hygiene: no inline HTML style or event handler attributes in reconcile.js and index.html wires module v4", () => {
   assert.equal(/\bstyle\s*=\s*["']/i.test(reconcileCode), false);
   assert.equal(/\bonclick\s*=\s*["']/i.test(reconcileCode), false);
-  assert.match(indexHtml, /assets\/reconcile\.css\?v=3/);
-  assert.match(indexHtml, /assets\/reconcile\.js\?v=3/);
+  assert.match(indexHtml, /assets\/reconcile\.css\?v=4/);
+  assert.match(indexHtml, /assets\/reconcile\.js\?v=4/);
 });

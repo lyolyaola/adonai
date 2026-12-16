@@ -241,6 +241,24 @@
     throw new Error("deflate_unsupported");
   }
 
+  function normZipPath(name) {
+    return String(name || "").replace(/\\/g, "/").replace(/^\/+/, "").replace(/^\.\//, "").toLowerCase();
+  }
+
+  function decodeXmlBytes(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xfe) {
+      return new TextDecoder("utf-16le").decode(u8.subarray(2));
+    }
+    if (u8.length >= 2 && u8[0] === 0xfe && u8[1] === 0xff) {
+      return new TextDecoder("utf-16be").decode(u8.subarray(2));
+    }
+    if (u8.length >= 3 && u8[0] === 0xef && u8[1] === 0xbb && u8[2] === 0xbf) {
+      return new TextDecoder("utf-8").decode(u8.subarray(3));
+    }
+    return new TextDecoder("utf-8").decode(u8);
+  }
+
   async function unzipEntries(buffer) {
     const u8 = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
     const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
@@ -262,7 +280,7 @@
       const extraLen = dv.getUint16(ptr + 30, true);
       const cmtLen = dv.getUint16(ptr + 32, true);
       const localOff = dv.getUint32(ptr + 42, true);
-      const name = dec.decode(u8.subarray(ptr + 46, ptr + 46 + nameLen));
+      const name = normZipPath(dec.decode(u8.subarray(ptr + 46, ptr + 46 + nameLen)));
       ptr += 46 + nameLen + extraLen + cmtLen;
       if (localOff + 30 > u8.length || dv.getUint32(localOff, true) !== 0x04034b50) continue;
       const lNameLen = dv.getUint16(localOff + 26, true);
@@ -277,13 +295,14 @@
 
   function parseSharedStrings(xml) {
     const out = [];
-    const siRe = /<si\b[^>]*>([\s\S]*?)<\/si>/gi;
+    const siRe = /<(?:[a-z0-9]+:)?si\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:[a-z0-9]+:)?si>)/gi;
     let m;
     while ((m = siRe.exec(xml)) !== null) {
+      const inner = (m[1] || "").replace(/<(?:[a-z0-9]+:)?rPh\b[\s\S]*?<\/(?:[a-z0-9]+:)?rPh>/gi, "");
       const parts = [];
-      const tRe = /<t\b[^>]*>([\s\S]*?)<\/t>/gi;
+      const tRe = /<(?:[a-z0-9]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9]+:)?t>/gi;
       let tm;
-      while ((tm = tRe.exec(m[1])) !== null) parts.push(decodeXmlEntities(tm[1]));
+      while ((tm = tRe.exec(inner)) !== null) parts.push(decodeXmlEntities(tm[1]));
       out.push(parts.join(""));
     }
     return out;
@@ -303,19 +322,19 @@
     const dateStyleIdx = new Set();
     if (!stylesXml) return dateStyleIdx;
     const customDateIds = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47]);
-    const nfRe = /<numFmt\b([^>]*)\/>/gi;
+    const nfRe = /<(?:[a-z0-9]+:)?numFmt\b([^>]*?)(?:\/>|>[\s\S]*?<\/(?:[a-z0-9]+:)?numFmt>)/gi;
     let m;
     while ((m = nfRe.exec(stylesXml)) !== null) {
-      const idM = m[1].match(/numFmtId="(\d+)"/i);
-      const codeM = m[1].match(/formatCode="([^"]+)"/i);
+      const idM = m[1].match(/numFmtId=["'](\d+)["']/i);
+      const codeM = m[1].match(/formatCode=["']([^"']+)["']/i);
       if (idM && codeM && isDateFormatCode(codeM[1])) customDateIds.add(Number(idM[1]));
     }
-    const xfsM = stylesXml.match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/i);
+    const xfsM = stylesXml.match(/<(?:[a-z0-9]+:)?cellXfs\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9]+:)?cellXfs>/i);
     if (xfsM) {
-      const xfRe = /<xf\b([^>]*)(?:\/>|>[\s\S]*?<\/xf>)/gi;
+      const xfRe = /<(?:[a-z0-9]+:)?xf\b([^>]*?)(?:\/>|>[\s\S]*?<\/(?:[a-z0-9]+:)?xf>)/gi;
       let idx = 0, xm;
       while ((xm = xfRe.exec(xfsM[1])) !== null) {
-        const nfId = xm[1].match(/numFmtId="(\d+)"/i);
+        const nfId = xm[1].match(/numFmtId=["'](\d+)["']/i);
         if (nfId && customDateIds.has(Number(nfId[1]))) dateStyleIdx.add(idx);
         idx++;
       }
@@ -325,29 +344,29 @@
 
   function parseSheetXml(xml, shared, dateStyles) {
     const rows = [];
-    const rowRe = /<row\b[^>]*>([\s\S]*?)<\/row>/gi;
-    const cellRe = /<c\b([^>]*)(?:\/>|>([\s\S]*?)<\/c>)/gi;
+    const rowRe = /<(?:[a-z0-9]+:)?row\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9]+:)?row>/gi;
+    const cellRe = /<(?:[a-z0-9]+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[a-z0-9]+:)?c>)/gi;
     let rm;
     while ((rm = rowRe.exec(xml)) !== null) {
       const r = [];
       let cm, seq = 0;
       while ((cm = cellRe.exec(rm[1])) !== null) {
         const attrs = cm[1] || "", body = cm[2] || "";
-        const refM = attrs.match(/\br="([A-Za-z]+\d+)"/);
+        const refM = attrs.match(/\br=["']([A-Za-z]+\d+)["']/);
         const col = refM ? colLettersToIndex(refM[1]) : seq;
         seq = col + 1;
-        const tM = attrs.match(/\bt="([^"]+)"/);
-        const sM = attrs.match(/\bs="(\d+)"/);
+        const tM = attrs.match(/\bt=["']([^"']+)["']/);
+        const sM = attrs.match(/\bs=["'](\d+)["']/);
         const type = tM ? tM[1] : "";
         let val = "";
-        if (type === "inlineStr") {
+        if (type === "inlineStr" || /<(?:[a-z0-9]+:)?is\b/i.test(body)) {
           const ts = [];
-          const tRe = /<t\b[^>]*>([\s\S]*?)<\/t>/gi;
+          const tRe = /<(?:[a-z0-9]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9]+:)?t>/gi;
           let tm;
           while ((tm = tRe.exec(body)) !== null) ts.push(decodeXmlEntities(tm[1]));
           val = ts.join("").trim();
         } else {
-          const vm = body.match(/<v\b[^>]*>([\s\S]*?)<\/v>/i);
+          const vm = body.match(/<(?:[a-z0-9]+:)?v\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9]+:)?v>/i);
           const raw = vm ? decodeXmlEntities(vm[1]).trim() : "";
           if (type === "s") val = (shared[Number(raw)] || "").trim();
           else if (type === "b") val = raw === "1" ? "TRUE" : "FALSE";
@@ -365,29 +384,51 @@
     return rows;
   }
 
+  function resolveXlTarget(tgt) {
+    const clean = normZipPath(tgt).replace(/^(?:\.\.\/)+/, "");
+    return clean.startsWith("xl/") ? clean : "xl/" + clean;
+  }
+
   async function parseXlsxBuffer(buffer) {
     const files = await unzipEntries(buffer);
-    const dec = new TextDecoder("utf-8");
-    const getText = (p) => files.has(p) ? dec.decode(files.get(p)) : "";
-    const shared = files.has("xl/sharedStrings.xml") ? parseSharedStrings(getText("xl/sharedStrings.xml")) : [];
-    const dateStyles = parseDateStyles(getText("xl/styles.xml"));
+    const getText = (p) => {
+      const k = normZipPath(p);
+      return files.has(k) ? decodeXmlBytes(files.get(k)) : "";
+    };
     const wbXml = getText("xl/workbook.xml");
     const relsXml = getText("xl/_rels/workbook.xml.rels");
     const relMap = new Map();
-    const relRe = /<Relationship\b([^>]*)\/>/gi;
+    let sharedPath = "xl/sharedstrings.xml";
+    let stylesPath = "xl/styles.xml";
+    const relRe = /<(?:[a-z0-9]+:)?Relationship\b([^>]*?)(?:\/>|>[\s\S]*?<\/(?:[a-z0-9]+:)?Relationship>)/gi;
     let rm;
     while ((rm = relRe.exec(relsXml)) !== null) {
-      const idM = rm[1].match(/\bId="([^"]+)"/);
-      const tgtM = rm[1].match(/\bTarget="([^"]+)"/);
-      if (idM && tgtM) relMap.set(idM[1], tgtM[1].replace(/^\/+/, "").replace(/^xl\//, ""));
+      const idM = rm[1].match(/\bId=["']([^"']+)["']/i);
+      const tgtM = rm[1].match(/\bTarget=["']([^"']+)["']/i);
+      const typeM = rm[1].match(/\bType=["']([^"']+)["']/i);
+      if (idM && tgtM) {
+        const resolved = resolveXlTarget(tgtM[1]);
+        relMap.set(idM[1], resolved);
+        if (typeM && /\/sharedstrings$/i.test(typeM[1])) sharedPath = resolved;
+        if (typeM && /\/styles$/i.test(typeM[1])) stylesPath = resolved;
+      }
     }
+    // Fallback lookup in case sharedStrings has an unusual filename inside xl/
+    if (!files.has(sharedPath)) {
+      for (const k of files.keys()) {
+        if (/sharedstrings.*\.xml$/i.test(k)) { sharedPath = k; break; }
+      }
+    }
+    const shared = files.has(sharedPath) ? parseSharedStrings(getText(sharedPath)) : [];
+    const dateStyles = parseDateStyles(getText(stylesPath));
+
     const sheets = [];
-    const shRe = /<sheet\b([^>]*)\/>/gi;
+    const shRe = /<(?:[a-z0-9]+:)?sheet\b([^>]*?)(?:\/>|>[\s\S]*?<\/(?:[a-z0-9]+:)?sheet>)/gi;
     let sm;
     while ((sm = shRe.exec(wbXml)) !== null) {
-      const nameM = sm[1].match(/\bname="([^"]+)"/);
-      const ridM = sm[1].match(/\br:id="([^"]+)"/);
-      const target = ridM && relMap.has(ridM[1]) ? "xl/" + relMap.get(ridM[1]) : "";
+      const nameM = sm[1].match(/\bname=["']([^"']+)["']/i);
+      const ridM = sm[1].match(/\b(?:[a-z0-9]+:)?id=["']([^"']+)["']/i);
+      const target = ridM && relMap.has(ridM[1]) ? relMap.get(ridM[1]) : "";
       if (target && files.has(target)) {
         sheets.push({ name: decodeXmlEntities(nameM ? nameM[1] : "Лист"), rows: parseSheetXml(getText(target), shared, dateStyles) });
       }
@@ -395,7 +436,7 @@
     if (!sheets.length) {
       for (const [k, v] of files.entries()) {
         if (/^xl\/worksheets\/sheet\d+\.xml$/i.test(k)) {
-          sheets.push({ name: k.split("/").pop().replace(/\.xml$/i, ""), rows: parseSheetXml(dec.decode(v), shared, dateStyles) });
+          sheets.push({ name: k.split("/").pop().replace(/\.xml$/i, ""), rows: parseSheetXml(decodeXmlBytes(v), shared, dateStyles) });
         }
       }
     }

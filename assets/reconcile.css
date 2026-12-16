@@ -3,7 +3,7 @@
 .rc-card { background: var(--bg-elev); border: 1px solid var(--line); border-radius: var(--radius-lg, 20px); padding: 18px; box-shadow: var(--shadow-sm); }
 .rc-step-title { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: 16px; font-weight: 700; }
 .rc-step-num { width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-size: 13px; font-weight: 800; display: inline-grid; place-items: center; flex: 0 0 auto; }
-.rc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.rc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
 .rc-field { display: grid; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; color: var(--text-2); }
 .rc-field .input, .rc-field .select { width: 100%; min-width: 0; box-sizing: border-box; font-size: 14px; }
 .rc-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
