@@ -235,6 +235,7 @@
       { id: "transfers", name: t("Перемещения"), icon: "swap", perm: ["stock"] }
     ]},
     { title: t("Производство"), items: [
+      { id: "lab", name: L.lang==="uk"?"Замір жирності":L.lang==="en"?"Milk fat test":"Замер жирности", icon: "factory", ready:true, perm: [] },
       { id: "milk", name: L.lang==="uk"?"Молочна сировина":L.lang==="en"?"Dairy intake":"Молочное сырьё", icon: "factory", ready:true, perm: [] },
       { id: "production", name: t("Производство"), icon: "factory", perm: ["production"] }
     ]},
@@ -304,6 +305,7 @@
   };
   const allSections = NAV.flatMap((g) => g.items);
   const canSee = (role, id) => {
+    if (id === "lab") return role==="owner" || !!state.director || !!state.milkLab;
     if (id === "crm" || id === "milk") return role === "owner" || !!state.director;
     const sec = allSections.find((x) => x.id === id);
     if (sec && sec.perm === "any") return !!role;
@@ -401,6 +403,8 @@
       await Api.signOut(); renderLogin(); hideSplash(); return;
     }
     if (!state.role) { await renderWaiting(); hideSplash(); return; }
+    state.milkLab=false;
+    if(state.role!=="owner"&&!state.director){try{state.milkLab=(await Api.rpc("milk_camera",{p:{action:"access"}}))===true}catch{}}
     try { if (!sessionStorage.getItem("adonai.login")) { sessionStorage.setItem("adonai.login", "1"); Api.rpc("app_log_login").catch(() => {}); } } catch (_) {}
     renderShell();
     hideSplash();
@@ -1461,6 +1465,7 @@
     if (id === "companies") return Companies.render(main);
     if (id === "users") return Users.render(main);
     if (id === "spend") return Spend.render(main);
+    if (id === "lab") return window.milkCamera(main,{Api,esc,owner:state.role==="owner",viewer:state.role==="owner"||state.director,toast});
     if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:state.role==="owner",openDrawer,closeDrawer,toast});
     if (id === "crm") return window.adonaiCRM(main,{Api,esc,money,isoToday,lang:L.lang,edit:state.role==="owner",card:Cps.peek,openDrawer,closeDrawer,toast});
     if (id === "counterparties") return Cps.render(main);

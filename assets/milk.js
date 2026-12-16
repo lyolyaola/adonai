@@ -31,7 +31,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  async function init(){
  root.innerHTML='<p>Загрузка молочного учёта…</p>';
  try{meta=await call('init');day=meta.last||today;if(!root.isConnected)return;
- root.innerHTML=`<div class="page-head"><h1 class="page-title">Молочное сырьё</h1>${btn('info','Как считается')}</div>
+ root.innerHTML=`<div class="page-head"><h1 class="page-title">Молочное сырьё</h1><a class="btn" href="#/lab">Замер жирности</a>${btn('info','Как считается')}</div>
  <div class="mk-tools"><select class="input" aria-label="Журнал" id="mk-tab"><option value="-1">Баланс дня</option>${meta.tabs.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><div id="mk-actions"></div></div>
  <div id="mk-filters"></div><div id="mk-view" aria-live="polite"></div>`;
  $('#mk-tab').onchange=e=>{tab=Number(e.target.value);offset=0;flags=false;term='';from=to='';render()};render()
@@ -89,10 +89,18 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  return `<div class="mk-cell"><small>${String.fromCharCode(j+65)} · ${esc(title(t,j))}</small><b>${cell(v)}</b>${fx?`<code>${esc(fx.replace(/\{(-?\d+)\}/g,(_,n)=>String(x.id+Number(n))))}</code>`:''}</div>`}).join('')}
  ${x.note?`<p>${esc(x.note)}</p>`:''}
  ${x.void?'Аннулировано · '+esc(x.void):x.fresh&&edit?btn('void','Аннулировать запись'):' ' }`);
+ if(t===0&&x.fresh){
+   const proof=document.createElement('p');body.prepend(proof);
+   Api.rpc('milk_camera',{p:{action:'list',receipt:x.id}}).then(async shots=>{
+     const s=shots[0];if(!s){proof.textContent='Без привязанного фото';return}
+     proof.textContent='Фото · '+s.code+' · '+(s.author||'')+' · '+new Date(s.taken).toLocaleString('ru-RU',{timeZone:'Europe/Kyiv'});
+     const img=new Image();img.alt='Прибор';img.className='lab-photo';img.src=await Api.signedUrl('milk-evidence',s.path,180);proof.append(img)
+   }).catch(()=>proof.textContent='Не удалось получить фото')
+ }
  const v=body.querySelector('[data-do=void]');if(v)v.onclick=async()=>{const reason=prompt('Укажите причину аннулирования. Запись останется в истории.');if(!reason?.trim())return;v.disabled=true;
  try{await call('void',{id:x.id,reason});if(body.isConnected)closeDrawer();if(root.isConnected)fetchView()}catch{v.disabled=false;toast('Не удалось аннулировать запись')}}
  }
- function add(t){
+ function add(t,shot=null){
  const input=(k,l,type='number',req=true,more='')=>`<label>${l}<input class="input" ${req?'required':''} name="${k}" type="${type}" ${type==='number'?'min="0" step="any" inputmode="decimal"':''} ${more}></label>`;
  const select=(k,l,opts)=>`<label>${l}<select class="input" name="${k}" required><option value="">Выберите</option>${opts.map(s=>`<option>${esc(s)}</option>`).join('')}</select></label>`;
  const milk=t===0||t===2;
@@ -111,6 +119,11 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  ${t===3?input('tank','Жирность в танке, %')+input('filler','Наполнитель, кг','number',false)+['1 кг','0,4 л','0,5 л','0,9 л','0,35 л','1 л'].map((s,i)=>input('p'+(i+1),'Фасовка · '+s+', шт.','number',false)).join(''):''}
  ${input('note','Примечание','text',false,'maxlength="500"')}<output></output><p role="alert"></p><button class="btn btn-primary" type="submit">Сохранить в Adonai</button></form>`);
  const form=body.querySelector('form'),save=form.querySelector('button'),warning=form.querySelector('[role=alert]'),token=crypto.randomUUID();
+ if(shot){
+  for(const k of ['who','doc','fat','kg','day']){const el=form.elements.namedItem(k);el.value=shot[k];el.readOnly=true}
+  const msg=document.createElement('p');msg.textContent='Фото проверено · код '+shot.code;form.prepend(msg)
+ }
+ const saveRow=a=>shot?Api.rpc('milk_camera',{p:{...a,action:'receive',id:shot.id}}):call('save',a);
  const get=()=>Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,v.trim()]).filter(([,v])=>v!==''));
  form.oninput=()=>{const p=get(),kg=num(p.kg),fat=num(p.fat),base=kg*fat/3.4,paid=p.tariff==='По жиру'?base:p.tariff==='За натуру'?kg:base*.4+kg*num(p.protein)/3*.6;
  form.querySelector('output').textContent=milk&&p.tariff&&p.price?'Расчётная масса '+fmt(paid,3)+' кг · '+fmt(paid*num(p.price))+' ₴':t===3&&num(p.tank)?'Молоко '+fmt(kg*fat/num(p.tank),3)+' кг · обрат '+fmt(kg*fat/num(p.tank)-kg+num(p.filler),3)+' кг':''};
@@ -118,9 +131,9 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  e.preventDefault();if(save.disabled)return;save.disabled=true;warning.textContent='';
  const {day:d,doc,...fields}=get(),args={tab:t,day:d,doc,fields,token};
  try{
- try{await call('save',args)}catch(ex){if(!String(ex.message).includes('milk_similar'))throw ex;
+ try{await saveRow(args)}catch(ex){if(!String(ex.message).includes('milk_similar'))throw ex;
  if(!confirm('Есть похожая строка или расчётный остаток. Это отдельная поставка или фактический замер?'))return;
- await call('save',{...args,confirm:'yes'})}
+ await saveRow({...args,confirm:'yes'})}
  if(body.isConnected)closeDrawer();
  if(root.isConnected){day=d;from=to=d;flags=false;term='';offset=0;render();toast('Сохранено в Adonai')}
  }catch(ex){warning.textContent=String(ex.message).includes('milk_duplicate')?'Документ или замер уже есть. Проверьте журнал.':'Сохранение не подтверждено. Проверьте поля и соединение.'}finally{save.disabled=false}
@@ -139,5 +152,14 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  if(k.startsWith('day')){tab=Number(k.slice(3));$('#mk-tab').value=String(tab);from=to=day;term='';flags=false;offset=0}
  render()
  };
- await init()
+ await init();
+ const sid=location.hash.match(/^#\/milk\/shot\/([0-9a-f-]{36})$/)?.[1];
+ if(sid&&edit&&root.isConnected&&meta){
+  try{
+   const [shot]=await Api.rpc('milk_camera',{p:{action:'list',id:sid}});
+   if(!root.isConnected)return;
+   if(!shot?.verdict||shot.receipt){toast('Замер уже использован или не подтверждён');return}
+   tab=0;$('#mk-tab').value='0';from=to=shot.day;render();add(0,shot)
+  }catch{toast('Не удалось получить замер')}
+ }
 };
