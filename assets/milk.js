@@ -19,7 +19,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  const title=(t,j)=>fields[t]?.[j-2]||meta.tabs[t].headers.at(-1)?.[j]||String.fromCharCode(65+j);
  const open=(html)=>{openDrawer('<section class="mk mk-dialog">'+html+'</section>');return document.querySelector('#drawerBody .mk-dialog')};
  const info=()=>open(`<h2>От сырья до остатков</h2>
- <p>Снимок таблицы «Молоко» от 15.12.2026. В архиве сохранены исходные цифры, в сводке к ним добавлены действующие записи Adonai. Данные не попадают в банк, проводки или склад 1С.</p>
+ <p>Снимок таблицы «Молоко» от 16.12.2026. В архиве сохранены исходные цифры, в сводке к ним добавлены действующие записи Adonai. Данные не попадают в банк, проводки или склад 1С.</p>
  <h3>Приёмка и реализация</h3><p>Жироединицы = натуральная масса × жирность в процентах. Базис по жиру = жироединицы / 3,4. Базис по жиру и белку = 40% базиса по жиру + 60% массы × белок / 3. Сумма = выбранный базис или натура × цена. В остаток идёт только натуральная масса. Цена для В.Г. хранится отдельно.</p>
  <h3>Производство</h3><p>Потребность в жироединицах = вес выпуска × жирность продукта. Молоко в кг = потребность / жирность танка. Обрат = молоко − выпуск + наполнитель. Плюс добавляет обрат, минус его расходует. К расходу жира добавляется обрат × 0,05. Формула взята из таблицы.</p>
  <p>Фасовка = сумма количества упаковок × 1, 0,4, 0,5, 0,9, 0,35 и 1. Вес без наполнителей = фасовка − наполнитель. Жир фасовки = фасовка × жирность продукта. Применены коэффициенты листа без дополнительной поправки плотности.</p>
@@ -64,7 +64,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  const read=(t,next=false)=>r.filter(x=>x.tab===t&&(next?x.day!==day:x.day===day)).sort((a,b)=>Number(b.fresh)-Number(a.fresh))[0];
  const start=read(4),end=read(4,true),skim=read(5),skEnd=read(5,true);
  const measured=(x,j)=>x&&!x.derived&&x.cells[j]!=null?num(x.cells[j]):null;
- const mass=sum(0,5),out=sum(2,6),used=sum(3,3),milkOk=list(3).every(x=>x.cells[3]!=null);
+ const mass=sum(0,5),out=sum(2,6),used=sum(3,3),milkOk=list(3).length>0&&list(3).every(x=>x.cells[3]!=null);
  const skimFlow=op=>list(1).filter(x=>x.cells[2]===op).reduce((a,x)=>a+num(x.cells[5]),0);
  const incoming=skimFlow('Оприбуткування'),sent=skimFlow('Відвантаження'),effect=sum(3,4);
  const missing=list(1).some(x=>x.cells[2]&&x.cells[5]==null);
@@ -73,8 +73,8 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  return `<section><h3>${name}</h3>${[['Утро',open],['Приход',plus],[tag,minus],['Производство (+/−)',ok?prod:null],['Расчёт на конец',calc],['Следующее утро',close],['Разница',calc==null||close==null?null:calc-close]].map(([label,x])=>`<div><span>${label}</span><b>${fmt(x,3)}</b></div>`).join('')}</section>`};
  const fat=x=>measured(x,2)==null||x.cells[3]==null?null:measured(x,2)*num(x.cells[3]);
  const concerns=r.filter(x=>x.day===day&&x.nflags).length;
- return `<div class="mk-hero"><span>Принято за ${date(day)}</span><strong>${fmt(mass,3)} кг</strong><span>${list(0).length} поставок · ${fmt(sum(0,15))} ₴</span><p>Выпуск ${fmt(sum(3,8),3)} кг · без наполнителя по фасовке ${fmt(sum(3,12),3)} кг</p></div>
- <p class="mk-muted">Снимок по ${date(meta.last)} + записи Adonai. Без проводок в основной склад. «—» означает недостаточно данных.${concerns?' Строк на проверку: '+concerns+'. Повторы включены.':''}</p>
+ return `<div class="mk-hero"><span>Принято за ${date(day)}</span><strong>${fmt(mass,3)} кг</strong><span>${list(0).length} поставок · ${fmt(sum(0,15))} ₴</span><p>${list(3).length?'Выпуск '+fmt(sum(3,8),3)+' кг · без наполнителя по фасовке '+fmt(sum(3,12),3)+' кг':'Нет записей о выпуске. Сводка предварительная.'}</p></div>
+ <p class="mk-muted">Архив приёмки по ${date(meta.last)} + записи Adonai. Без проводок в основной склад. «—» означает недостаточно данных.${concerns?' Строк на проверку: '+concerns+'. Возможные повторы не исключены.':''}</p>
  <div class="mk-cards">${card('Молоко · кг',measured(start,2),mass,out,-used,measured(end,2),milkOk,'Реализация')}
  ${card('Жироединицы',fat(start),sum(0,9),sum(2,8),-sum(3,2)-sum(3,5),fat(end),milkOk&&list(3).every(x=>x.cells[7]!=null),'Реализация')}
  ${card('Обрат · кг',measured(skim,2),incoming,sent,effect,measured(skEnd,2),milkOk&&!missing,'Отгрузка')}</div>
