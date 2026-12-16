@@ -234,6 +234,7 @@
       { id: "transfers", name: t("Перемещения"), icon: "swap", perm: ["stock"] }
     ]},
     { title: t("Производство"), items: [
+      { id: "milk", name: L.lang==="uk"?"Молочна сировина":L.lang==="en"?"Dairy intake":"Молочное сырьё", icon: "factory", ready:true, perm: [] },
       { id: "production", name: t("Производство"), icon: "factory", perm: ["production"] }
     ]},
     { title: t("Транспорт"), items: [
@@ -302,7 +303,7 @@
   };
   const allSections = NAV.flatMap((g) => g.items);
   const canSee = (role, id) => {
-    if (id === "crm") return role === "owner" || !!state.director;
+    if (id === "crm" || id === "milk") return role === "owner" || !!state.director;
     const sec = allSections.find((x) => x.id === id);
     if (sec && sec.perm === "any") return !!role;
     if (role === "owner" || state.admin) return true;
@@ -1458,6 +1459,7 @@
     if (id === "companies") return Companies.render(main);
     if (id === "users") return Users.render(main);
     if (id === "spend") return Spend.render(main);
+    if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:state.role==="owner",openDrawer,closeDrawer,toast});
     if (id === "crm") return window.adonaiCRM(main,{Api,esc,money,isoToday,lang:L.lang,edit:state.role==="owner",card:Cps.peek,openDrawer,closeDrawer,toast});
     if (id === "counterparties") return Cps.render(main);
     if (id === "home") return Home.render(main);
