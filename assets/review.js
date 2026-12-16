@@ -70,10 +70,10 @@ window.adonaiReview = function (host,{Api,esc,money,isoToday,addDays,docNo,lang,
       };
       const group=(g,i)=>{
         const o=g[0], checked=!!marks[keys[i]];
-        return `<details data-group="${esc(keys[i])}" ${openKeys.has(keys[i])?"open":""}><summary>${esc(o.counterparty||o.counterparty_code)} <b>${g.length} × ${money(o.amount)} ${esc(o.currency)}</b></summary>
+        return `<div class="ar-pair"><details data-group="${esc(keys[i])}" ${openKeys.has(keys[i])?"open":""}><summary>${esc(o.counterparty||o.counterparty_code)} <b>${g.length} × ${money(o.amount)} ${esc(o.currency)}</b></summary>
           <p>${esc(o.company)} · …${esc(o.account.slice(-4))}<br>${esc(o.purpose)}</p>
-          <div class="ar-docs">${g.map(payment).join("")}</div>
-          <button type="button" class="ar-ok" data-check="${i}">${checked?tr("Вернуть на сверку","Повернути на звірку","Reopen"):tr("Всё верно","Усе правильно","Payments verified")}</button></details>`;
+          <div class="ar-docs">${g.map(payment).join("")}</div></details>
+          <button type="button" class="ar-ok" data-check="${i}">${checked?tr("Вернуть на сверку","Повернути на звірку","Reopen"):tr("Всё верно","Усе правильно","Payments verified")}</button></div>`;
       };
       const max=Math.max(1,...daily);
       const partial=r.count!==r.rows.length;
