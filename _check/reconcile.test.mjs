@@ -55,19 +55,42 @@ function buildZip(entries) {
   return Buffer.concat([...localParts, cdBuf, eocd]);
 }
 
-test("parses Ukrainian/Russian dates, Excel serials, and kopeck amounts accurately", () => {
+test("parses Ukrainian/Russian dates, embedded 1C dates, rejects fake 2099 numbers, and parses kopeck amounts", () => {
   assert.equal(E.parseDateValue("15.12.2026"), "2026-12-15");
   assert.equal(E.parseDateValue("2026-12-15 14:30:00"), "2026-12-15");
   assert.equal(E.parseDateValue("05/11/26"), "2026-11-05");
-  assert.equal(E.parseDateValue(46371), "2026-12-15");
+  assert.equal(E.parseDateValue("Оплата постачальнику №12 від 15.12.2026"), "2026-12-15");
+  assert.equal(E.parseDateValue("Платіж 00045 от 05.11.26 10:15"), "2026-11-05");
+  // Plain 5-digit numbers (doc numbers / sums) MUST NOT be mistaken for dates
+  assert.equal(E.parseDateValue("72989"), "");
+  assert.equal(E.parseDateValue(72989), "");
+  assert.equal(E.parseDateValue("45000"), "");
+  assert.equal(E.excelSerialToIso(72989), "");
+  // Valid Excel serial inside 2015..2032 only when explicitly allowed
+  assert.equal(E.excelSerialToIso(46371), "2026-12-15");
+  assert.equal(E.parseDateValue(46371, true), "2026-12-15");
+  assert.equal(E.parseDateValue(46371, false), "");
+  // Invalid calendar day rejected
+  assert.equal(E.parseDateValue("31.02.2026"), "");
+  // Number format detector rejects [Red] currency styles and accepts real date formats
+  assert.equal(E.isDateFormatCode("#,##0.00;[Red]-#,##0.00"), false);
+  assert.equal(E.isDateFormatCode("0.00;[Magenta]-0.00"), false);
+  assert.equal(E.isDateFormatCode('#,##0" грн"'), false);
+  assert.equal(E.isDateFormatCode("General"), false);
+  assert.equal(E.isDateFormatCode("[$-419]dd.mm.yyyy;@"), true);
+  assert.equal(E.isDateFormatCode("dd.mm.yy hh:mm"), true);
+  // Kopeck amounts
   assert.equal(E.parseAmountKopecks("12 345,67 грн"), 1234567);
   assert.equal(E.parseAmountKopecks("-1\u00a0200,50"), -120050);
   assert.equal(E.parseAmountKopecks("(450.25)"), -45025);
   assert.equal(E.parseAmountKopecks("1,234.56"), 123456);
   assert.equal(E.parseAmountKopecks("—"), null);
+  // Bank MFO lookup
+  assert.equal(E.bankOf("UA123052990000026001234567890"), "ПриватБанк");
+  assert.equal(E.ibanTail("UA123052990000026001234567890"), "···7890");
 });
 
-test("parses CSV (semicolon, tab, quotes, UTF-8 BOM, Windows-1251) and XML/HTML spreadsheets", async () => {
+test("parses CSV (semicolon, tab, quotes, UTF-8 BOM, Windows-1251), 2-row 1C headers, and XML/HTML spreadsheets", async () => {
   const csv = "\uFEFFАкт звірки\nДата;Документ;Дебет;Кредит;Призначення\nСальдо на початок;;1000,00;;\n10.12.2026;Пл-101;;2 500,50;Оплата за товар\n12.12.2026;Пл-102;1 000,00;;Повернення\nОбороти за період;;1000,00;2500,50;\n";
   const parsed = await E.parseUploadedFile("akt.csv", Buffer.from(csv, "utf8"));
   assert.equal(parsed.kind, "csv");
@@ -85,6 +108,24 @@ test("parses CSV (semicolon, tab, quotes, UTF-8 BOM, Windows-1251) and XML/HTML 
     ["2026-12-12", "D", 100000]
   ]);
 
+  // 1C 2-row merged header ("Дата | Документ | За даними..." + " | | Дебет | Кредит")
+  const rows1c = [
+    ["Акт звірки взаєморозрахунків"],
+    ["Дата", "Документ", "За даними ТОВ Альфа", ""],
+    ["", "", "Дебет", "Кредит"],
+    ["14.12.2026", "Пл-72989", "", "72 989,00"],
+    ["15.12.2026", "Пл-72770", "1 200,00", ""]
+  ];
+  const map1c = E.detectColumns(rows1c);
+  assert.equal(map1c.headerRow, 2);
+  assert.equal(map1c.date, 0);
+  assert.equal(map1c.debit, 2);
+  assert.equal(map1c.credit, 3);
+  const ext1c = E.extractExternalRows(rows1c, map1c);
+  assert.equal(ext1c.items.length, 2);
+  assert.equal(ext1c.items[0].date, "2026-12-14");
+  assert.equal(ext1c.items[0].amountKop, 7298900);
+
   // Windows-1251 bytes ("Дата;Сума\n01.12.2026;150,00")
   const win1251 = Buffer.from([0xc4, 0xe0, 0xf2, 0xe0, 0x3b, 0xd1, 0xf3, 0xec, 0xe0, 0x0a, 0x30, 0x31, 0x2e, 0x31, 0x32, 0x2e, 0x32, 0x30, 0x32, 0x36, 0x3b, 0x31, 0x35, 0x30, 0x2c, 0x30, 0x30]);
   const p1251 = await E.parseUploadedFile("1c.csv", win1251);
@@ -100,33 +141,38 @@ test("parses CSV (semicolon, tab, quotes, UTF-8 BOM, Windows-1251) and XML/HTML 
   await assert.rejects(() => E.parseUploadedFile("old.xls", Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0, 0])), /legacy_xls_binary/);
 });
 
-test("parses real compressed .xlsx workbooks with sharedStrings, sparse cells, and Excel dates", async () => {
+test("parses real compressed .xlsx with [Red] numeric formats without turning numbers into 2099 dates", async () => {
   const zip = buildZip([
     ["xl/workbook.xml", `<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Акт сверки" r:id="rId1"/></sheets></workbook>`],
     ["xl/_rels/workbook.xml.rels", `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`],
-    ["xl/styles.xml", `<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>`],
-    ["xl/sharedStrings.xml", `<sst><si><t>Дата</t></si><si><t>Сумма</t></si><si><t>Назначение</t></si><si><t>Оплата по счету 7</t></si></sst>`],
-    ["xl/worksheets/sheet1.xml", `<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c><c r="D1" t="s"><v>2</v></c></row><row r="2"><c r="A2" s="1"><v>46371</v></c><c r="C2"><v>4500.75</v></c><c r="D2" t="s"><v>3</v></c></row></sheetData></worksheet>`]
+    ["xl/styles.xml", `<styleSheet><numFmts><numFmt numFmtId="164" formatCode="#,##0.00;[Red]-#,##0.00"/><numFmt numFmtId="165" formatCode="[$-419]dd.mm.yyyy;@"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="165"/><xf numFmtId="164"/></cellXfs></styleSheet>`],
+    ["xl/sharedStrings.xml", `<sst><si><t>Дата</t></si><si><t>Код</t></si><si><t>Сумма</t></si><si><t>Оплата по счету 7</t></si></sst>`],
+    ["xl/worksheets/sheet1.xml", `<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row><row r="2"><c r="A2" s="1"><v>46371</v></c><c r="B2" s="2"><v>72989</v></c><c r="C2" s="2"><v>4500.75</v></c><c r="D2" t="s"><v>3</v></c></row></sheetData></worksheet>`]
   ]);
   const parsed = await E.parseUploadedFile("report.xlsx", zip);
   assert.equal(parsed.kind, "xlsx");
   assert.equal(parsed.sheets[0].name, "Акт сверки");
   const rows = parsed.sheets[0].rows;
   assert.equal(rows[1][0], "2026-12-15");
+  // Cell B2 uses [Red] numeric format and value 72989 — MUST stay "72989", NOT "2099-11-02"!
+  assert.equal(rows[1][1], "72989");
   assert.equal(rows[1][2], "4500.75");
   assert.equal(rows[1][3], "Оплата по счету 7");
   const map = E.detectColumns(rows);
+  assert.equal(map.date, 0);
+  assert.equal(map.amount, 2);
   const ext = E.extractExternalRows(rows, map);
   assert.equal(ext.items.length, 1);
+  assert.equal(ext.items[0].date, "2026-12-15");
   assert.equal(ext.items[0].amountKop, 450075);
 });
 
 test("reconciles bank statement vs external report with exact kopecks, date shift, duplicates, and mirror mode", () => {
   const bankOps = [
-    { id: 1, op_date: "2026-12-10", direction: "D", amount: 2500.50, counterparty: "ТОВ Молоко", purpose: "Оплата №101", doc_number: "101" },
-    { id: 2, op_date: "2026-12-12", direction: "D", amount: 1000.00, counterparty: "ТОВ Молоко", purpose: "Оплата №102", doc_number: "102" },
-    { id: 3, op_date: "2026-12-12", direction: "D", amount: 1000.00, counterparty: "ТОВ Молоко", purpose: "Оплата №103", doc_number: "103" },
-    { id: 4, op_date: "2026-12-14", direction: "D", amount: 777.00, counterparty: "ТОВ Молоко", purpose: "Лишний платёж в банке", doc_number: "104" }
+    { id: 1, op_date: "2026-12-10", direction: "D", amount: 2500.50, company: "ФОП Тест", account: "UA123052990000026001234567890", counterparty: "ТОВ Молоко", purpose: "Оплата №101", doc_number: "101" },
+    { id: 2, op_date: "2026-12-12", direction: "D", amount: 1000.00, company: "ФОП Тест", account: "UA123052990000026001234567890", counterparty: "ТОВ Молоко", purpose: "Оплата №102", doc_number: "102" },
+    { id: 3, op_date: "2026-12-12", direction: "D", amount: 1000.00, company: "ФОП Тест", account: "UA123052990000026001234567890", counterparty: "ТОВ Молоко", purpose: "Оплата №103", doc_number: "103" },
+    { id: 4, op_date: "2026-12-14", direction: "D", amount: 777.00, company: "ФОП Тест", account: "UA123052990000026001234567890", counterparty: "ТОВ Молоко", purpose: "Лишний платёж в банке", doc_number: "104" }
   ];
   const extRows = [
     { idx: 2, date: "2026-12-10", amountKop: 250050, dir: "C", doc: "101", desc: "Оплата", cp: "ТОВ Молоко" },
@@ -141,11 +187,12 @@ test("reconciles bank statement vs external report with exact kopecks, date shif
   assert.equal(res.summary.bankOnlyCount, 1);
   assert.equal(res.summary.extOnlyKop, 50000);
   assert.equal(res.summary.bankOnlyKop, 77700);
+  assert.equal(res.rows.find((r) => r.bank)?.bank.company, "ФОП Тест");
 });
 
-test("CSP hygiene: no inline HTML style or event handler attributes in reconcile.js and index.html wires module", () => {
+test("CSP hygiene: no inline HTML style or event handler attributes in reconcile.js and index.html wires module v2", () => {
   assert.equal(/\bstyle\s*=\s*["']/i.test(reconcileCode), false);
   assert.equal(/\bonclick\s*=\s*["']/i.test(reconcileCode), false);
-  assert.match(indexHtml, /assets\/reconcile\.css\?v=1/);
-  assert.match(indexHtml, /assets\/reconcile\.js\?v=1/);
+  assert.match(indexHtml, /assets\/reconcile\.css\?v=2/);
+  assert.match(indexHtml, /assets\/reconcile\.js\?v=2/);
 });
