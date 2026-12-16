@@ -1969,6 +1969,7 @@
     function renderOps() {
       if (mode === "all") return jDraw();
       const box = $("#ops");
+      if (!box) return; // The payment drawer also opens on Home, without a bank list.
       if (!ops.length) {
         box.innerHTML = `<div class="empty"><div class="big">${I.search}</div><h3>${t("Операций не нашлось")}</h3><p>${t("Попробуйте другой период или уберите часть фильтров.")}</p></div>`;
         return;
@@ -2045,7 +2046,7 @@
       }
       if (got && state.route === "bank") renderOps();
     }
-    const refresh = () => { asked.clear(); itm.clear(); enrich(); };
+    const refresh = () => { asked.clear(); itm.clear(); if (state.route === "bank") enrich(); };
     const askBox = (q, btns) => `<div class="ask-box"><div class="ask-q">${esc(q)}</div><div class="ask-btns">${btns.map(([k, n, primary]) => `<button type="button" class="btn btn-sm${primary ? " btn-primary" : ""}" data-ans="${k}">${esc(n)}</button>`).join("")}</div></div>`;
 
     // In the payment card: «Эквайринг» (shop, terminal, re-binding) and «Статья».
@@ -2108,39 +2109,65 @@
       };
       const is = $("#dItem", box);
       if (is) is.onchange = async () => {
+        if (is.disabled) return;
         let v = is.value;
         if (v === "__new") {
           const n = (prompt(t("Название новой статьи затрат"), "") || "").trim();
           if (!n) { is.value = ti.item_id ? String(ti.item_id) : ""; return; }
+          is.disabled = true;
           try { v = String(await Api.rpc("expense_item_add", { p: { name: n } })); bItems = null; await bankItems(); is.innerHTML = bItemOpts(v); is.value = v; }
-          catch (ex) { toast(bErr(ex)); is.value = ti.item_id ? String(ti.item_id) : ""; return; }
+          catch (ex) { is.disabled = false; toast(bErr(ex)); is.value = ti.item_id ? String(ti.item_id) : ""; return; }
         }
         is.disabled = true;
+        let r;
         try {
-          const r = await Api.rpc("bank_tx_item_set", { p: { tx: o.id, item: v ? Number(v) : null } });
-          if (r && r.item_id) itm.set(o.id, r.item_id); else itm.delete(o.id);
-          renderOps();
+          r = await Api.rpc("bank_tx_item_set", { p: { tx: o.id, item: v ? Number(v) : null } });
+        } catch (ex) {
+          is.value = ti.item_id ? String(ti.item_id) : "";
+          is.disabled = false;
+          toast(bErr(ex));
+          return;
+        }
+        if (r && r.item_id) itm.set(o.id, r.item_id); else itm.delete(o.id);
+        if (state.route === "bank") renderOps();
+        if (!box.isConnected) return;
+        ti = r || {};
+        is.innerHTML = bItemOpts(ti.item_id);
+        is.value = ti.item_id ? String(ti.item_id) : "";
+        is.disabled = false;
+        $("#dItemNote", box).textContent = ti.source === "manual" ? t("Выбрано вручную{w}", { w: ti.set_by ? ": " + ti.set_by : "" }) : t("Не выбрана");
+        updateBankPostings(o);
+        {
           const ask = $("#dItemAsk", box);
+          ask.innerHTML = "";
+          ask.onclick = null;
           if (r && Number(r.others) > 0) {
             const q = (r.by === "acq" ? t("Переписать и прошлые платежи этой точки без ручной статьи?") : t("Переписать и прошлые платежи этого контрагента без ручной статьи?")) + " " + t("Таких {n}.", { n: nf0.format(r.others) });
             ask.innerHTML = askBox(q, [["yes", t("Да, переписать"), true], ["no", t("Нет, только новые")]]);
             ask.onclick = async (e) => {
               const b = e.target.closest("[data-ans]"); if (!b) return;
+              if (is.disabled) return;
+              is.disabled = true;
               $$("button", ask).forEach((x) => { x.disabled = true; });
               try {
                 await Api.rpc("bank_item_rule", { p: { tx: o.id, past: b.dataset.ans === "yes" } });
                 toast(b.dataset.ans === "yes" ? t("Прошлые платежи переписаны, новые пойдут так же") : t("Прошлые остались как были, новые пойдут так"));
                 refresh(); extraDetail(o, box);
               } catch (ex) { toast(bErr(ex)); $$("button", ask).forEach((x) => { x.disabled = false; }); }
+              finally { is.disabled = false; }
             };
           } else {
             toast(v ? t("Статья сохранена и запомнена") : t("Статья убрана"));
             refresh(); extraDetail(o, box);
           }
-        } catch (ex) { toast(bErr(ex)); is.disabled = false; }
+        }
       };
     }
 
+    function updateBankPostings(o) {
+      if (!$("#dGl")) return;
+      glBlock($("#dGl"), { tx: o.id }, isBoss() || state.accountant, (acc) => { const x = ops.find((y) => String(y.id) === String(o.id)); if (x) { x.acc = acc; renderOps(); } });
+    }
     async function detail(id) {
       openDrawer(`<div class="d-hero"><div class="sk op-ava"></div><div class="sk sk-line"></div></div>`);
       try {
@@ -2174,7 +2201,7 @@
           ${row(t("Статус"), o.status === "r" ? t("Проведена") : o.status)}`;
         $$("[data-copy]", $("#drawerBody")).forEach((b) => b.onclick = () => copyText(b.dataset.copy));
         extraDetail(o, $("#dExtra"));
-        glBlock($("#dGl"), { tx: o.id }, isBoss() || state.accountant, (acc) => { const x = ops.find((y) => String(y.id) === String(o.id)); if (x) { x.acc = acc; renderOps(); } });
+        updateBankPostings(o);
       } catch (e) {
         $("#drawerBody").innerHTML = `<div class="empty"><h3>${t("Не удалось открыть операцию")}</h3></div>`;
       }
