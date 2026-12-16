@@ -190,9 +190,58 @@ test("reconciles bank statement vs external report with exact kopecks, date shif
   assert.equal(res.rows.find((r) => r.bank)?.bank.company, "ФОП Тест");
 });
 
-test("CSP hygiene: no inline HTML style or event handler attributes in reconcile.js and index.html wires module v2", () => {
+test("builds AI document sheet cleanly, respects custom skipPatterns, and finds split payments / wide shifts / bank fees", () => {
+  // 1. AI document sheet round-trip
+  const built = E.buildAiRowsSheet([
+    { date: "2026-12-01", amount: 5000, dir: "C", doc: "П-1", cp: "ТОВ Альфа", desc: "Оплата" },
+    { date: "2026-12-02", amount: 1250.5, dir: "D", doc: "П-2", cp: "ТОВ Альфа", desc: "Повернення" },
+    { date: "2026-12-03", amount: 300, dir: "OUT", doc: "П-3", cp: "", desc: "Списание" }
+  ]);
+  const extBuilt = E.extractExternalRows(built.rows, built.mapping);
+  assert.equal(extBuilt.items.length, 3);
+  assert.deepEqual(JSON.parse(JSON.stringify(extBuilt.items.map((x) => [x.date, x.dir, x.amountKop]))), [
+    ["2026-12-01", "C", 500000],
+    ["2026-12-02", "D", 125050],
+    ["2026-12-03", "OUT", 30000]
+  ]);
+
+  // 2. Custom skipPatterns from AI
+  const rows = [
+    ["Дата", "Сумма", "Описание"],
+    ["01.12.2026", "1000,00", "Оплата"],
+    ["01.12.2026", "1000,00", "Підсумок по договору №5"]
+  ];
+  const extSkip = E.extractExternalRows(rows, { headerRow: 0, date: 0, amount: 1, debit: -1, credit: -1, doc: -1, desc: 2, cp: -1, skipPatterns: ["підсумок по договору"] });
+  assert.equal(extSkip.items.length, 1);
+  assert.equal(extSkip.skippedSummary, 1);
+
+  // 3. findSmartHints: split payment (2 bank ops = 1 file row), wide date shift (10 days), and bank fee
+  const bankOps = [
+    { id: 1, op_date: "2026-12-05", direction: "D", amount: 3000.00, counterparty: "ТОВ Альфа", purpose: "Часть 1" },
+    { id: 2, op_date: "2026-12-06", direction: "D", amount: 2000.00, counterparty: "ТОВ Альфа", purpose: "Часть 2" },
+    { id: 3, op_date: "2026-12-20", direction: "D", amount: 888.88, counterparty: "ТОВ Альфа", purpose: "Поздний платёж" },
+    { id: 4, op_date: "2026-12-10", direction: "D", amount: 25.00, counterparty: "ПриватБанк", purpose: "Комісія банку за РКО" }
+  ];
+  const extRows = [
+    { idx: 2, date: "2026-12-05", amountKop: 500000, dir: "C", doc: "1", desc: "Одной строкой", cp: "ТОВ Альфа" },
+    { idx: 3, date: "2026-12-10", amountKop: 88888, dir: "C", doc: "2", desc: "Сдвиг 10 дней", cp: "ТОВ Альфа" }
+  ];
+  const res = E.reconcileRows(bankOps, extRows, { toleranceDays: 3, dirMode: "any" });
+  const hints = E.findSmartHints(res);
+  assert.equal(hints.likelyFees.count, 1);
+  assert.equal(hints.likelyFees.totalKop, 2500);
+  assert.equal(hints.wideDateShifts.length, 1);
+  assert.equal(hints.wideDateShifts[0].amount, 888.88);
+  assert.equal(hints.wideDateShifts[0].dayDelta, 10);
+  assert.equal(hints.splitPayments.length, 1);
+  assert.equal(hints.splitPayments[0].kind, "bank_split_to_file");
+  assert.equal(hints.splitPayments[0].total, 5000);
+  assert.equal(hints.splitPayments[0].parts.length, 2);
+});
+
+test("CSP hygiene: no inline HTML style or event handler attributes in reconcile.js and index.html wires module v3", () => {
   assert.equal(/\bstyle\s*=\s*["']/i.test(reconcileCode), false);
   assert.equal(/\bonclick\s*=\s*["']/i.test(reconcileCode), false);
-  assert.match(indexHtml, /assets\/reconcile\.css\?v=2/);
-  assert.match(indexHtml, /assets\/reconcile\.js\?v=2/);
+  assert.match(indexHtml, /assets\/reconcile\.css\?v=3/);
+  assert.match(indexHtml, /assets\/reconcile\.js\?v=3/);
 });
