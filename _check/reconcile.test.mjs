@@ -1,0 +1,151 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import zlib from "node:zlib";
+import vm from "node:vm";
+
+const reconcileCode = fs.readFileSync("assets/reconcile.js", "utf8");
+const indexHtml = fs.readFileSync("index.html", "utf8");
+const ctx = vm.createContext({
+  TextDecoder, TextEncoder, Uint8Array, DataView, DecompressionStream,
+  Date, Math, Number, String, Array, Object, Set, Map, RegExp, Error, parseInt
+});
+vm.runInContext(reconcileCode, ctx);
+const E = ctx.adonaiReconcileEngine;
+
+// Minimal valid ZIP builder (supports deflate-raw method 8) for testing real .xlsx files
+function buildZip(entries) {
+  const localParts = [], centralParts = [];
+  let offset = 0;
+  for (const [name, content, compress = true] of entries) {
+    const nameBuf = Buffer.from(name, "utf8");
+    const rawBuf = Buffer.from(content, "utf8");
+    const dataBuf = compress ? zlib.deflateRawSync(rawBuf) : rawBuf;
+    const method = compress ? 8 : 0;
+    const local = Buffer.alloc(30 + nameBuf.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(method, 8);
+    local.writeUInt32LE(dataBuf.length, 18);
+    local.writeUInt32LE(rawBuf.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    nameBuf.copy(local, 30);
+    localParts.push(local, dataBuf);
+
+    const central = Buffer.alloc(46 + nameBuf.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(method, 10);
+    central.writeUInt32LE(dataBuf.length, 20);
+    central.writeUInt32LE(rawBuf.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt32LE(offset, 42);
+    nameBuf.copy(central, 46);
+    centralParts.push(central);
+    offset += local.length + dataBuf.length;
+  }
+  const cdBuf = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...localParts, cdBuf, eocd]);
+}
+
+test("parses Ukrainian/Russian dates, Excel serials, and kopeck amounts accurately", () => {
+  assert.equal(E.parseDateValue("15.12.2026"), "2026-12-15");
+  assert.equal(E.parseDateValue("2026-12-15 14:30:00"), "2026-12-15");
+  assert.equal(E.parseDateValue("05/11/26"), "2026-11-05");
+  assert.equal(E.parseDateValue(46371), "2026-12-15");
+  assert.equal(E.parseAmountKopecks("12 345,67 грн"), 1234567);
+  assert.equal(E.parseAmountKopecks("-1\u00a0200,50"), -120050);
+  assert.equal(E.parseAmountKopecks("(450.25)"), -45025);
+  assert.equal(E.parseAmountKopecks("1,234.56"), 123456);
+  assert.equal(E.parseAmountKopecks("—"), null);
+});
+
+test("parses CSV (semicolon, tab, quotes, UTF-8 BOM, Windows-1251) and XML/HTML spreadsheets", async () => {
+  const csv = "\uFEFFАкт звірки\nДата;Документ;Дебет;Кредит;Призначення\nСальдо на початок;;1000,00;;\n10.12.2026;Пл-101;;2 500,50;Оплата за товар\n12.12.2026;Пл-102;1 000,00;;Повернення\nОбороти за період;;1000,00;2500,50;\n";
+  const parsed = await E.parseUploadedFile("akt.csv", Buffer.from(csv, "utf8"));
+  assert.equal(parsed.kind, "csv");
+  const rows = parsed.sheets[0].rows;
+  const map = E.detectColumns(rows);
+  assert.equal(map.headerRow, 1);
+  assert.equal(map.date, 0);
+  assert.equal(map.debit, 2);
+  assert.equal(map.credit, 3);
+  const ext = E.extractExternalRows(rows, map);
+  assert.equal(ext.skippedSummary, 2);
+  assert.equal(ext.items.length, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(ext.items.map((x) => [x.date, x.dir, x.amountKop]))), [
+    ["2026-12-10", "C", 250050],
+    ["2026-12-12", "D", 100000]
+  ]);
+
+  // Windows-1251 bytes ("Дата;Сума\n01.12.2026;150,00")
+  const win1251 = Buffer.from([0xc4, 0xe0, 0xf2, 0xe0, 0x3b, 0xd1, 0xf3, 0xec, 0xe0, 0x0a, 0x30, 0x31, 0x2e, 0x31, 0x32, 0x2e, 0x32, 0x30, 0x32, 0x36, 0x3b, 0x31, 0x35, 0x30, 0x2c, 0x30, 0x30]);
+  const p1251 = await E.parseUploadedFile("1c.csv", win1251);
+  assert.equal(p1251.sheets[0].rows[0][0], "Дата");
+
+  // XML SpreadsheetML 2003
+  const xml = `<?xml version="1.0"?><Workbook><Worksheet><Table><Row><Cell><Data>Дата</Data></Cell><Cell><Data>Сума</Data></Cell></Row><Row><Cell><Data>2026-12-14</Data></Cell><Cell><Data>320.00</Data></Cell></Row></Table></Worksheet></Workbook>`;
+  const pXml = await E.parseUploadedFile("1c.xls", Buffer.from(xml, "utf8"));
+  assert.equal(pXml.kind, "xml");
+  assert.equal(pXml.sheets[0].rows.length, 2);
+
+  // Legacy binary OLE2 .xls gives clear error code
+  await assert.rejects(() => E.parseUploadedFile("old.xls", Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0, 0])), /legacy_xls_binary/);
+});
+
+test("parses real compressed .xlsx workbooks with sharedStrings, sparse cells, and Excel dates", async () => {
+  const zip = buildZip([
+    ["xl/workbook.xml", `<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Акт сверки" r:id="rId1"/></sheets></workbook>`],
+    ["xl/_rels/workbook.xml.rels", `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`],
+    ["xl/styles.xml", `<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>`],
+    ["xl/sharedStrings.xml", `<sst><si><t>Дата</t></si><si><t>Сумма</t></si><si><t>Назначение</t></si><si><t>Оплата по счету 7</t></si></sst>`],
+    ["xl/worksheets/sheet1.xml", `<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c><c r="D1" t="s"><v>2</v></c></row><row r="2"><c r="A2" s="1"><v>46371</v></c><c r="C2"><v>4500.75</v></c><c r="D2" t="s"><v>3</v></c></row></sheetData></worksheet>`]
+  ]);
+  const parsed = await E.parseUploadedFile("report.xlsx", zip);
+  assert.equal(parsed.kind, "xlsx");
+  assert.equal(parsed.sheets[0].name, "Акт сверки");
+  const rows = parsed.sheets[0].rows;
+  assert.equal(rows[1][0], "2026-12-15");
+  assert.equal(rows[1][2], "4500.75");
+  assert.equal(rows[1][3], "Оплата по счету 7");
+  const map = E.detectColumns(rows);
+  const ext = E.extractExternalRows(rows, map);
+  assert.equal(ext.items.length, 1);
+  assert.equal(ext.items[0].amountKop, 450075);
+});
+
+test("reconciles bank statement vs external report with exact kopecks, date shift, duplicates, and mirror mode", () => {
+  const bankOps = [
+    { id: 1, op_date: "2026-12-10", direction: "D", amount: 2500.50, counterparty: "ТОВ Молоко", purpose: "Оплата №101", doc_number: "101" },
+    { id: 2, op_date: "2026-12-12", direction: "D", amount: 1000.00, counterparty: "ТОВ Молоко", purpose: "Оплата №102", doc_number: "102" },
+    { id: 3, op_date: "2026-12-12", direction: "D", amount: 1000.00, counterparty: "ТОВ Молоко", purpose: "Оплата №103", doc_number: "103" },
+    { id: 4, op_date: "2026-12-14", direction: "D", amount: 777.00, counterparty: "ТОВ Молоко", purpose: "Лишний платёж в банке", doc_number: "104" }
+  ];
+  const extRows = [
+    { idx: 2, date: "2026-12-10", amountKop: 250050, dir: "C", doc: "101", desc: "Оплата", cp: "ТОВ Молоко" },
+    { idx: 3, date: "2026-12-11", amountKop: 100000, dir: "C", doc: "102", desc: "Сдвиг +1 день", cp: "ТОВ Молоко" },
+    { idx: 4, date: "2026-12-12", amountKop: 100000, dir: "C", doc: "103", desc: "Второй одинаковый", cp: "ТОВ Молоко" },
+    { idx: 5, date: "2026-12-15", amountKop: 50000, dir: "C", doc: "105", desc: "Нет в банке", cp: "ТОВ Молоко" }
+  ];
+  const res = E.reconcileRows(bankOps, extRows, { toleranceDays: 3, dirMode: "mirror" });
+  assert.equal(res.summary.exactCount, 2);
+  assert.equal(res.summary.shiftCount, 1);
+  assert.equal(res.summary.extOnlyCount, 1);
+  assert.equal(res.summary.bankOnlyCount, 1);
+  assert.equal(res.summary.extOnlyKop, 50000);
+  assert.equal(res.summary.bankOnlyKop, 77700);
+});
+
+test("CSP hygiene: no inline HTML style or event handler attributes in reconcile.js and index.html wires module", () => {
+  assert.equal(/\bstyle\s*=\s*["']/i.test(reconcileCode), false);
+  assert.equal(/\bonclick\s*=\s*["']/i.test(reconcileCode), false);
+  assert.match(indexHtml, /assets\/reconcile\.css\?v=1/);
+  assert.match(indexHtml, /assets\/reconcile\.js\?v=1/);
+});

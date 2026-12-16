@@ -220,6 +220,7 @@
     ]},
     { title: t("Финансы"), items: [
       { id: "bank", name: t("Банк"), icon: "bank", ready: true, perm: ["bank"] },
+      { id: "reconcile", name: L.lang==="uk"?"Акти звірок":L.lang==="en"?"Reconciliation":"Акты сверок", icon: "clipboard", ready: true, perm: ["bank"] },
       { id: "cash", name: t("Касса"), icon: "cash", ready: true, perm: ["cash"] },
       { id: "spend", name: t("Заявки на расходы"), icon: "clipboard", ready: true, perm: ["requests", "payments"] },
       { id: "payroll", name: t("Зарплата"), icon: "wallet", ready: true, perm: ["salary"] }
@@ -1456,6 +1457,7 @@
     const main = $("#main");
     main.scrollTop = 0; window.scrollTo(0, 0);
     if (id === "bank") return Bank.render(main);
+    if (id === "reconcile") return window.adonaiReconcile(main, { Api, esc, money, isoToday, lang: L.lang, companies: state.companies, companiesReady: state.companiesReady, toast });
     if (id === "companies") return Companies.render(main);
     if (id === "users") return Users.render(main);
     if (id === "spend") return Spend.render(main);
