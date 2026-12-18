@@ -5836,7 +5836,7 @@
       draw(); if (!open) return;
       try { const d = await Api.rpc("feedback_thread", { p: { fb: id, after: 0 } }); if (open !== id) return; thread = { id, msgs: (d && d.msgs) || [] }; }
       catch (_) { toast(t("Не получилось загрузить")); return; }
-      const r = list.find((x) => x.id === id); if (r) r.unread = false;
+      const r = list.find((x) => x.id === id); if (r) { r.unread = false; updRow(r); }
       drawThread(); count();
       const sub = $("#fbSub"); if (sub) { const u = list.filter((x) => x.unread).length; sub.textContent = t("Новых: {n}", { n: list.filter((x) => x.status === "new").length }) + (u ? " · " + t("непрочитанных: {n}", { n: u }) : ""); }
       if (!matchMedia("(pointer: coarse)").matches) { const i = $("#fbIn"); if (i) i.focus(); }
@@ -5854,6 +5854,13 @@
       const r = list.find((x) => x.id === open); if (!r || !thread || !thread.msgs.length) return;
       const m = thread.msgs[thread.msgs.length - 1];
       Object.assign(r, { msgs: thread.msgs.length, last_at: m.created_at, last_name: m.kind === "ai" ? t("ИИ-помощник") : m.author_name, last_kind: m.kind, last_text: m.text });
+      updRow(r);
+    }
+    // Refreshes one line of the list (count, last message, dot) without touching the open chat.
+    function updRow(r) {
+      const b = $(`#fbList [data-fb="${r.id}"]`); if (!b) return;
+      const tmp = document.createElement("div"); tmp.innerHTML = row(r);
+      const nb = tmp.querySelector("[data-fb]"); if (nb) b.replaceWith(nb);
     }
     async function askAi(id) {
       if (aiBusy || !Ai.on) return;

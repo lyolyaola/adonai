@@ -1250,15 +1250,16 @@ body.ai-open .fab { display: none; }
 .fbc-h span { color: var(--text-3); }
 .fbc-t { font-size: 13px; line-height: 1.4; white-space: normal; word-break: break-word; }
 .fbc-in { display: flex; align-items: flex-end; gap: 4px; flex-wrap: wrap; }
-.fbc-in textarea { flex: 1 1 200px; min-width: 0; resize: none; min-height: 34px; max-height: 160px; font-size: 13.5px; padding: 6px 9px; }
+.fbc-in textarea { font-family: inherit; flex: 1 1 200px; min-width: 0; resize: none; min-height: 34px; max-height: 160px; font-size: 13.5px; padding: 6px 9px; }
 .fbc-drafts { flex: 1 1 100%; display: flex; gap: 5px; flex-wrap: wrap; }
 .fbc-drafts:empty { display: none; }
 .fbc-send { color: var(--accent-text); }
 .fb-new { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin-bottom: 10px; }
 .fb-new-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fb-new-row .select { width: auto; min-width: 160px; }
-.fb-new textarea { resize: vertical; min-height: 72px; font-size: 14px; }
+.fb-new textarea { font-family: inherit; resize: vertical; min-height: 72px; font-size: 14px; }
 .fb-new .fb-foot { margin-left: auto; }
+.page-head #fbAdd, .fb-new .btn-sm { width: auto; flex: none; height: 34px; padding: 0 14px; font-size: 13.5px; border-radius: 10px; }
 .fb-big { display: block; max-width: 100%; height: auto; border-radius: 8px; }
 @media (max-width: 640px) {
   .fbr { grid-template-columns: 48px minmax(0,1fr) auto auto; grid-template-areas: "no who n st" "txt txt txt txt"; row-gap: 2px; padding: 6px 10px; }
