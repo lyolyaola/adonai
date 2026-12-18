@@ -1117,15 +1117,16 @@
   function renderShell() {
     const email = (Api.user && Api.user.email) || "";
     const nav = NAV.map((g) => {
-      const items = g.items.filter((it) => canSee(state.role, it.id));
+      const items = g.items.filter((it) => it.ready && canSee(state.role, it.id));
       if (!items.length) return "";
       return `<div class="nav-group">${g.title ? `<div class="nav-title">${esc(g.title)}</div>` : ""}${items.map((it) => `
-        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.ready ? (it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : it.id === "feedback" ? '<span class="badge-count hidden" data-fb-badge></span>' : it.id === "tasks" ? '<span class="badge-count hidden" data-tasks-badge></span>' : "") : `<span class="soon">${t("скоро")}</span>`}</a>`).join("")}</div>`;
+        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : it.id === "feedback" ? '<span class="badge-count hidden" data-fb-badge></span>' : it.id === "tasks" ? '<span class="badge-count hidden" data-tasks-badge></span>' : ""}</a>`).join("")}</div>`;
     }).join("");
     root.innerHTML = `
       <div class="app">
         <aside class="sidebar" id="sidebar">
           <div class="brand"><div class="logo-mark">${I.logo}</div><div class="brand-txt">${nameBox()}<div class="brand-sub">${t("Управленческий учёт")}</div><div class="lang-mini">${langSwitch()}</div></div></div>
+          <button type="button" class="qk-side-btn" data-act="qsearch" aria-label="${t("Поиск")}">${I.search}<span>${t("Быстрый поиск")}</span><kbd>⌘K</kbd></button>
           <div class="upd side-upd" data-upd></div>
           <nav class="nav">${nav}</nav>
           <div class="side-foot">
@@ -1139,6 +1140,7 @@
             <div class="brand"><div class="logo-mark">${I.logo}</div>${nameBox()}</div>
             <div class="lang-mini lang-top">${langSwitch()}</div>
             <span class="upd" data-upd></span>
+            <button class="icon-btn qk-top-btn" data-act="qsearch" aria-label="${t("Поиск")}" title="${t("Быстрый поиск")} (⌘K)">${I.search}</button>
             <div class="top-actions"><button class="icon-btn ai-top" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")}">${I.sparkle}</button></div>
           </header>
           <main class="main" id="main"></main>
@@ -1152,7 +1154,21 @@
     root.addEventListener("click", onShellClick);
     root.addEventListener("keydown", onNameKey);
     root.addEventListener("focusout", (e) => { if (e.target.matches("[data-name-in]")) saveName(e.target); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.target.matches("[data-name-in]")) { if (e.target.closest("#aiBox")) { Ai.close(); return; } closeTop(); closeMenu(); } });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.target.matches("[data-name-in]")) { if (window.AdonaiMorning && window.AdonaiMorning.isSearchOpen()) { window.AdonaiMorning.closeSearch(); return; } if (e.target.closest("#aiBox")) { Ai.close(); return; } closeTop(); closeMenu(); } });
+    if (window.AdonaiMorning) {
+      window.AdonaiMorning.initSearch({
+        Api, esc, I, refNorm, refLoose,
+        lang: () => L.lang,
+        canSee: (id) => canSee(state.role, id),
+        sections: () => allSections.filter((it) => it.ready && canSee(state.role, it.id)),
+        companies: () => state.companies || [],
+        getCps: () => Cps.list(),
+        openCompany: (id) => Cps.peekCompany(id),
+        openCp: (id) => Cps.peek(id),
+        openDesk: (id) => Cash.peekDesk(id),
+        closeMenu
+      });
+    }
     state.companiesReady = loadCompanies();
     lastSync(); setInterval(lastSync, 60000);
     Activity.start();
@@ -1188,6 +1204,7 @@
       if (act === "profile") { closeMenu(); openProfile(); }
       if (act === "rename") editName(a.closest(".site-name"));
       if (act === "ai") { closeMenu(); Ai.open(); }
+      if (act === "qsearch") { closeMenu(); if (window.AdonaiMorning) window.AdonaiMorning.openSearch(); }
       return;
     }
     if (e.target.id === "scrim") { closeTop(); closeMenu(); }
@@ -3311,30 +3328,21 @@
       const hints = HINTS();
       main.innerHTML = `<div id="hmWrap">
         <div class="page-head fade-in"><div><h1 class="page-title">${t("Главная")}</h1></div></div>
-        ${list.length ? `<div class="ch-grid fade-in">${list.map((c) => `<div class="card ch ${wideOf(c) ? "ch-wide" : ""} cht-${esc(c.type || "bar")}" data-ch="${esc(c.id)}">
+        <div id="amHost"></div>
+        ${list.length ? `<div class="hm-sec-label fade-in">${L.lang === "uk" ? "Показники й графіки" : L.lang === "en" ? "Metrics & charts" : "Показатели и графики"}</div><div class="ch-grid fade-in">${list.map((c) => `<div class="card ch ${wideOf(c) ? "ch-wide" : ""} cht-${esc(c.type || "bar")}" data-ch="${esc(c.id)}">
             <div class="ch-head"><div class="ch-t"><b>${esc(name(c))}</b><span class="ch-sub"></span></div>
               <button type="button" class="icon-btn ch-x-btn" data-rm="${esc(c.id)}" title="${t("Убрать с главной")}" aria-label="${t("Убрать с главной")}">${I.x}</button></div>
             <div class="ch-body"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`).join("")}</div>`
           : `<div class="card ch-none fade-in">${t("Графиков нет. Попросите помощника построить нужный.")}</div>`}
-        <div class="ch-hints fade-in"><div class="ch-hints-t">${I.sparkle}<span>${t("Попросите помощника, например:")}</span>${state.chartsDefault ? "" : `<button type="button" class="link-btn" id="chReset">${t("Вернуть стандартные")}</button>`}</div>
-          <div class="ch-chips">${hints.map((h) => `<button type="button" class="chip" data-hint>${esc(h)}</button>`).join("")}</div></div></div>`;
+        <details class="ch-hints-fold fade-in"><summary>${I.sparkle}<span>${L.lang === "uk" ? "Додати або налаштувати графіки" : L.lang === "en" ? "Add or customize charts" : "Добавить или настроить графики"}</span>${state.chartsDefault ? "" : `<button type="button" class="link-btn ch-reset-inline" id="chReset">${t("Вернуть стандартные")}</button>`}</summary>
+          <div class="ch-chips">${hints.map((h) => `<button type="button" class="chip" data-hint>${esc(h)}</button>`).join("")}</div></details></div>`;
+      if (window.AdonaiMorning) {
+        window.AdonaiMorning.render($("#amHost"), { Api, esc, money, ago, lang: L.lang, I });
+      }
       if ((state.role === "owner" || state.director) && canSee(state.role,"bank") && window.adonaiReview) {
         const panel = document.createElement("div");
-        $("#hmWrap").firstElementChild.after(panel);
+        $("#amHost").after(panel);
         window.adonaiReview(panel,{Api,esc,money,isoToday,addDays,docNo,lang:L.lang,detail:Bank.detail});
-      }
-      if(canSee(state.role,"crm")){
-        const link=document.createElement("a");
-        link.className="cr-link";
-        link.href="#/crm";
-        link.textContent=L.lang==="uk"?"Клієнти · CRM":L.lang==="en"?"Customers · CRM":"Клиенты · CRM";
-        $("#hmWrap").firstElementChild.append(link);
-        Api.rpc("crm_clients",{p:{action:"count"}}).then(n=>{
-          if(Number(n)>0 && link.isConnected){
-            link.href="#/crm/due";
-            link.textContent+=(L.lang==="uk"?" · Час зв’язатися: ":L.lang==="en"?" · Due now: ":" · Пора связаться: ")+Number(n);
-          }
-        }).catch(()=>{});
       }
       $("#hmWrap").onclick = (e) => {
         const rm = e.target.closest("[data-rm]");
