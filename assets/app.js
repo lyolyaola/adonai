@@ -2500,8 +2500,8 @@
     function row(c) {
       return `
         <div class="card co ${kind(c)}${c.active === false ? " off" : ""}" data-co="${esc(c.id)}" role="button" tabindex="0" title="${esc(t("Открыть карточку"))}">
-          <div class="co-top"><div class="acc-ico">${I.building}</div><div class="co-txt"><div class="co-name">${esc(c.name)}</div><div class="co-code num">${t("Код")} ${esc(c.code)}</div><div class="co-tags">${tags(c)}</div></div></div>
-          <span class="status ${cls(c.token_status)}">${esc(stText(c.token_status))}</span>
+          <div class="co-top"><div class="acc-ico">${I.building}</div><div class="co-txt"><div class="co-name">${esc(c.name)}</div><div class="co-code num"><span class="co-lbl">${t("Код")} </span>${esc(c.code)}</div><div class="co-tags">${tags(c)}</div></div></div>
+          <span class="status ${cls(c.token_status)}" title="${esc(stText(c.token_status))}"><span class="st-t">${esc(stText(c.token_status))}</span></span>
           <div class="co-facts"><div class="co-n"><b class="num">${esc(c.accounts)}</b>${pl("счёт|счёта|счетов", Number(c.accounts) || 0)}</div><div class="co-last"><b>${esc(ago(c.last_success_at))}</b>${t("последняя загрузка")}</div></div>
           ${cls(c.token_status) === "bad" && c.active !== false ? `<div class="hint">${I.key} ${t("Банк не принимает токен. Вставьте новый токен в Supabase: Integrations → Vault, секрет этой организации. Загрузка продолжится сама.")}</div>` : ""}
         </div>`;
