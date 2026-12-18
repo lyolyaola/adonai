@@ -257,7 +257,7 @@
     { title: t("Администрирование"), items: [
       { id: "users", name: t("Пользователи"), icon: "users", ready: true },
       { id: "audit", name: t("Журнал регистрации"), icon: "clock", ready: true, perm: "any" },
-      { id: "feedback", name: t("Замечания"), icon: "clipboard", ready: true }
+      { id: "feedback", name: t("Замечания"), icon: "clipboard", ready: true, perm: "any" }
     ]}
   ];
   // Access is given by sections (checkboxes). The database checks the same sections.
@@ -1063,7 +1063,7 @@
     }
     // Opens the assistant and sends a ready phrase, e.g. a chart hint from the home page.
     function ask() { open(); }
-    return { open, close, readInvoice, ask };
+    return { open, close, readInvoice, ask, shrink, b64, on: externalAiEnabled };
   })();
   /* ---------------- profile photos: a small round picture per person ---------------- */
   const Photos = (() => {
@@ -1455,6 +1455,7 @@
     if (!first) { renderNothing($("#main")); return; }
     const sid = id === "cashbook" ? "cash" : id === "paysheet" ? "payroll" : id;
     if (!id || !allSections.some((s) => s.id === sid) || !canSee(state.role, sid)) { location.replace("#/" + first.id); return; }
+    if (id === "feedback" && state.route !== "feedback") state.fromRoute = state.route;
     state.route = id;
     $$(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.nav === sid));
     drawBankSub(id === "bank" ? undefined : "");
@@ -2785,7 +2786,7 @@
     const short = (v, n) => { const x = val(v); return x.length > n ? x.slice(0, n - 1) + "…" : x; };
     const fname = (k) => FIELD[k] || k;
     const RQ = { draft: t("Черновик"), pending: t("На согласовании"), approved: t("Одобрена"), sent: t("Создан в Привате"), paid: t("Оплачена"), rejected: t("Отклонена"), cancelled: t("Отменена") };
-    const FBS = { new: t("Новое"), discuss: t("Обсуждаем"), done: t("Сделано"), rejected: t("Отклонено") };
+    const FBS = { new: t("Новое"), discuss: t("В работе"), done: t("Сделано"), rejected: t("Отклонено") };
     const US = { pending: t("Ждёт решения"), active: t("Доступ открыт"), rejected: t("Отклонена"), disabled: t("Отключён") };
     const BS = { deleted: t("Банк удалил платёж"), zabrakovan: t("Банк отклонил платёж"), canceled: t("Платёж отменён в банке"), success: t("Банк провёл платёж"), new: t("В Привате: сохранён, ждёт подписи") };
     const BKS = { ok: t("сделана"), error: t("с ошибками"), missing: t("копии нет") };
@@ -5707,88 +5708,272 @@
     return { render, count };
   })();
 
+  /* Замечания — групповой чат (v83, Оля Dec 15): каждое замечание — переписка сотрудников; ИИ-помощник отвечает, когда его зовут.
+     Все сотрудники видят все замечания и пишут в них; статус меняет руководитель. Фото — сжатые JPEG в хранилище feedback-files. */
   const Fb = (() => {
-    const ST = [["new", t("Новое")], ["discuss", t("Обсуждаем")], ["done", t("Сделано")], ["rejected", t("Отклонено")]];
+    const ST = [["new", t("Новое")], ["discuss", t("В работе")], ["done", t("Сделано")], ["rejected", t("Отклонено")]];
     const stName = (s) => (ST.find((x) => x[0] === s) || [s, s])[1];
     const flt = { status: "open", author: "" };
-    let list = [], open = null;
+    let list = [], open = null, thread = null, nf = null, draft = { photos: [] }, aiBusy = false, ticks = 0;
+    const thumbs = new Map();
     const KF = new Intl.DateTimeFormat("en-GB", { timeZone: KYIV, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
     const when = (ts) => { const p = {}; KF.formatToParts(new Date(ts)).forEach((x) => { p[x.type] = x.value; }); return `${p.day}.${p.month} ${p.hour}:${p.minute}`; };
     const secName = (id) => { const s = allSections.find((x) => x.id === id); return s ? s.name : id || ""; };
+    const myId = () => Api.user && Api.user.id;
+    // The assistant answers here only while the site's AI is switched on (paused Dec 16 to protect data).
+    const callsAi = (s) => Ai.on && /^\s*@?(ии|ai|ші|помощник|помічник)[\s,:!.?]/i.test(s + " ");
+    const fmt = (s) => esc(s).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
+    const fail = (ex) => {
+      const m = String((ex && ex.message) || "");
+      toast(/too_many_photos/.test(m) ? t("Не больше 5 фото") : /text_too_long/.test(m) ? t("Слишком длинный текст") : /owner_only|not_allowed|no_access/.test(m) ? t("Нет прав на это действие") : t("Не получилось. Попробуйте ещё раз."));
+    };
     async function count() {
-      if (!isBoss()) return;
       try {
-        const { total } = await Api.select("feedback", [["select", "id"], ["status", "eq.new"]], { count: true, range: [0, 0] });
-        $$("[data-fb-badge]").forEach((b) => { b.textContent = total || 0; b.classList.toggle("hidden", !total); });
+        const n = await Api.rpc("feedback_unread");
+        $$("[data-fb-badge]").forEach((b) => { b.textContent = n || 0; b.classList.toggle("hidden", !n); });
       } catch (_) { /* badge stays hidden */ }
     }
+    // Photos: shrunk to JPEG, up to 5, put in the person's own folder.
+    async function addPhoto(pick, to) {
+      const file = await pick; if (!file) return;
+      if (!/^image\//.test(file.type || "image/")) { toast(t("Нужна фотография или картинка")); return; }
+      if (to.photos.length >= 5) { toast(t("Не больше 5 фото")); return; }
+      try { const blob = await Ai.shrink(file); to.photos.push({ blob, preview: "data:image/jpeg;base64," + await Ai.b64(blob) }); }
+      catch (_) { toast(t("Не получилось прочитать фото")); return; }
+      if (to === nf) drawNew(); else drawDraft();
+    }
+    async function upload(photos) {
+      const paths = [];
+      for (const ph of photos) {
+        const path = myId() + "/fb-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + ".jpg";
+        await Api.upload("feedback-files", path, ph.blob); paths.push(path);
+      }
+      return paths;
+    }
+    const pickThumbs = (arr, rm) => arr.map((p, i) => `<span class="fb-thumb"><img src="${p.preview}" alt=""><button type="button" data-${rm}="${i}" aria-label="${t("Убрать фото")}">${I.x}</button></span>`).join("");
+    // Stored photos are read with the person's login and shown as data, one by one.
+    const ph = (paths) => (paths || []).filter(Boolean).length ? `<div class="fbc-ph">${paths.filter(Boolean).map((p) => `<button type="button" class="fb-thumb" data-fbimg="${esc(p)}">${thumbs.has(p) ? `<img src="${thumbs.get(p)}" alt="">` : I.camera}</button>`).join("")}</div>` : "";
+    async function loadThumbs() {
+      for (const b of $$("[data-fbimg]")) {
+        const p = b.dataset.fbimg; if (b.querySelector("img")) continue;
+        try {
+          if (!thumbs.has(p)) thumbs.set(p, "data:image/jpeg;base64," + await Ai.b64(await Api.download("feedback-files", p)));
+          $$(`[data-fbimg="${CSS.escape(p)}"]`).forEach((x) => { x.innerHTML = `<img src="${thumbs.get(p)}" alt="">`; });
+        } catch (_) { /* the camera icon stays */ }
+      }
+    }
+    function bigPhoto(p) { if (thumbs.has(p)) openDrawer(`<img class="fb-big" src="${thumbs.get(p)}" alt="">`); }
     const shown = () => list.filter((r) => (flt.status === "all" || (flt.status === "open" ? r.status === "new" || r.status === "discuss" : r.status === flt.status))
       && (!flt.author || r.author_id === flt.author));
     function row(r) {
-      return `<div class="fbr-wrap ${open === r.id ? "on" : ""}"><button type="button" class="fbr st-${r.status}" data-fb="${r.id}">
-        <span class="fbr-no num">${esc(docNo("fb", r.doc_no))}</span>
-        <span class="fbr-at num">${esc(when(r.created_at))}</span>
+      const last = r.msgs ? (r.last_kind === "status" ? `${r.last_name}: ${stName(r.last_text)}` : `${r.last_name}: ${r.last_text || t("фото")}`) : "";
+      return `<div class="fbr-wrap ${open === r.id ? "on" : ""}"><button type="button" class="fbr st-${r.status}${r.unread ? " unread" : ""}" data-fb="${r.id}">
+        <span class="fbr-no num">${r.unread ? '<i class="fbr-dot"></i>' : ""}${esc(docNo("fb", r.doc_no))}</span>
+        <span class="fbr-at num" title="${esc(t("Последнее сообщение"))}">${esc(when(r.last_at))}</span>
         <span class="fbr-who">${Photos.ava(r.author_id, r.author_name, "ava-xs")}<span>${esc(r.author_name || "")}</span></span>
-        <span class="fbr-txt"><b>${esc(secName(r.section))}</b> ${esc(r.text)}${r.owner_note ? `<i> · ${esc(r.owner_note)}</i>` : ""}</span>
+        <span class="fbr-txt"><b>${esc(secName(r.section))}</b> ${esc(r.text)}${last ? `<i> · ${esc(last)}</i>` : r.owner_note ? `<i> · ${esc(r.owner_note)}</i>` : ""}</span>
+        <span class="fbr-n num" title="${esc(t("Сообщений"))}">${r.msgs ? I.send + r.msgs : ""}</span>
         <span class="fbr-st">${esc(stName(r.status))}</span>
-        ${r.screenshot_path ? `<span class="fbr-ph" data-fb-photo="${r.id}" role="button" tabindex="0" title="${t("Открыть фото")}" aria-label="${t("Открыть фото")}">${I.camera}</span>` : `<span class="fbr-ph"></span>`}
       </button>${open === r.id ? detail(r) : ""}</div>`;
     }
+    function msg(m) {
+      if (m.kind === "status") return `<div class="fbc-st">${esc(m.author_name)} · ${esc(when(m.created_at))} · ${t("статус")}: <b>${esc(stName(m.text))}</b></div>`;
+      const ai = m.kind === "ai", me = !ai && m.author_id === myId();
+      return `<div class="fbc-m${ai ? " ai" : ""}${me ? " me" : ""}">
+        ${me ? "" : ai ? `<span class="fbc-ava">${I.sparkle}</span>` : Photos.ava(m.author_id, m.author_name, "ava-xs")}
+        <div class="fbc-b"><div class="fbc-h"><b>${esc(ai ? t("ИИ-помощник") : me ? t("Я") : m.author_name)}</b><span class="num">${esc(when(m.created_at))}</span></div>
+          ${m.text ? `<div class="fbc-t">${fmt(m.text)}</div>` : ""}${ph(m.photos)}</div></div>`;
+    }
+    const msgsHtml = () => !thread ? `<div class="sk sk-line"></div>` : (thread.msgs.length ? thread.msgs.map(msg).join("") : `<div class="fbc-empty">${(Ai.on ? t("Сообщений пока нет. Напишите первым или спросите ИИ.") : t("Сообщений пока нет. Напишите первым."))}</div>`)
+      + (aiBusy ? `<div class="fbc-m ai"><span class="fbc-ava">${I.sparkle}</span><div class="fbc-b"><span class="ai-think"><i></i><i></i><i></i><em>${t("ИИ-помощник пишет…")}</em></span></div></div>` : "");
     function detail(r) {
       return `<div class="fbr-det">
         <p class="fbr-full">${esc(r.text).replace(/\n/g, "<br>")}</p>
-        <div class="fbr-meta">${esc([secName(r.section), r.page, r.source === "ai" ? t("через помощника") : "", r.device].filter(Boolean).join(" · "))}</div>
-        <div class="seg fbr-seg" role="group" aria-label="${t("Статус")}">${ST.map(([k, n]) => `<button type="button" data-fbs="${k}" class="${r.status === k ? "on" : ""}">${esc(n)}</button>`).join("")}</div>
-        <div class="fbr-note"><input class="input" id="fbNote" maxlength="1000" placeholder="${esc(t("Ответ или пометка"))}" value="${esc(r.owner_note || "")}">
-          <button type="button" class="btn" data-fbn="1">${t("Сохранить")}</button></div>
-        ${r.updated_by_name ? `<div class="fbr-meta">${t("Изменил(а)")}: ${esc(r.updated_by_name)} · ${esc(when(r.updated_at))}</div>` : ""}
+        ${ph([...(r.photos || []), r.screenshot_path])}
+        <div class="fbr-meta">${esc([when(r.created_at), secName(r.section), r.source === "ai" ? t("через помощника") : ""].filter(Boolean).join(" · "))}${r.owner_note ? " · " + esc(t("Пометка")) + ": " + esc(r.owner_note) : ""}</div>
+        ${isBoss() ? `<div class="seg seg-sm fbr-seg" role="group" aria-label="${t("Статус")}">${ST.map(([k, n]) => `<button type="button" data-fbs="${k}" class="${r.status === k ? "on" : ""}">${esc(n)}</button>`).join("")}</div>` : ""}
+        <div class="fbc" id="fbThread">${msgsHtml()}</div>
+        <div class="fbc-in">
+          <div class="fbc-drafts" id="fbDraft">${pickThumbs(draft.photos, "fbrm")}</div>
+          <textarea class="input" id="fbIn" rows="1" maxlength="4000" placeholder="${esc(Ai.on ? t("Сообщение… Начните с «ИИ,», чтобы спросить помощника") : t("Сообщение…"))}" aria-label="${esc(t("Сообщение"))}">${esc(draft.text || "")}</textarea>
+          <button type="button" class="icon-btn" data-fbc="cam" title="${t("Фото")}" aria-label="${t("Фото")}">${I.camera}</button>
+          <button type="button" class="icon-btn" data-fbc="file" title="${t("Скриншот")}" aria-label="${t("Скриншот")}">${I.clip}</button>
+          ${Ai.on ? `<button type="button" class="icon-btn fbc-ai" data-fbc="ai" title="${t("Отправить и спросить ИИ")}" aria-label="${t("Отправить и спросить ИИ")}">${I.sparkle}</button>` : ""}
+          <button type="button" class="icon-btn fbc-send" data-fbc="send" title="${t("Отправить")}" aria-label="${t("Отправить")}">${I.send}</button>
+        </div>
       </div>`;
+    }
+    const keepDraft = () => { const i = $("#fbIn"); if (i) draft.text = i.value; };
+    function drawDraft() { const d = $("#fbDraft"); if (d) d.innerHTML = pickThumbs(draft.photos, "fbrm"); }
+    function drawThread() {
+      const box = $("#fbThread"); if (!box) return;
+      box.innerHTML = msgsHtml(); box.scrollTop = box.scrollHeight; loadThumbs();
     }
     function draw() {
       const box = $("#fbList"); if (!box) return;
+      keepDraft();
       const n = (s) => list.filter((r) => s === "all" || (s === "open" ? r.status === "new" || r.status === "discuss" : r.status === s)).length;
       $("#fbSt").innerHTML = [["open", t("Открытые")], ...ST, ["all", t("Все")]].map(([k, nm]) =>
         `<button type="button" class="chip ${flt.status === k ? "on" : ""}" data-fst="${k}">${esc(nm)} <span class="num">${n(k)}</span></button>`).join("");
       const rows = shown();
       box.innerHTML = rows.length ? `<div class="card journal fb-list">${rows.map(row).join("")}</div>`
-        : `<div class="card empty"><p>${list.length ? t("Нет записей по этим отборам.") : t("Замечаний пока нет. Их пишут кнопкой «Замечание» в помощнике.")}</p></div>`;
-      $("#fbSub").textContent = t("Новых: {n}", { n: n("new") });
+        : `<div class="card empty"><p>${list.length ? t("Нет записей по этим отборам.") : t("Замечаний пока нет. Нажмите «Замечание», чтобы написать первое.")}</p></div>`;
+      const u = list.filter((r) => r.unread).length;
+      $("#fbSub").textContent = t("Новых: {n}", { n: n("new") }) + (u ? " · " + t("непрочитанных: {n}", { n: u }) : "");
+      const tb = $("#fbThread"); if (tb) tb.scrollTop = tb.scrollHeight;
+      loadThumbs();
     }
-    async function photo(id) {
-      const r = list.find((x) => x.id === id); if (!r || !r.screenshot_path) return;
-      const w = window.open("", "_blank");
-      try { const url = await Api.signedUrl("feedback-files", r.screenshot_path, 600); if (w) w.location = url; else window.open(url, "_blank", "noopener"); }
-      catch (_) { if (w) w.close(); toast(t("Не получилось открыть фото")); }
+    async function loadList() {
+      list = (await Api.rpc("feedback_list", { p: {} })) || [];
+      const who = [...new Map(list.map((r) => [r.author_id, r.author_name || ""])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+      const sel = $("#fbWho");
+      if (sel) { sel.innerHTML = `<option value="">${t("Все авторы")}</option>` + who.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join(""); sel.value = flt.author; }
+    }
+    async function openThread(id) {
+      keepDraft();
+      if (open !== id) draft = { photos: [], text: "" };
+      open = open === id ? null : id; thread = null;
+      draw(); if (!open) return;
+      try { const d = await Api.rpc("feedback_thread", { p: { fb: id, after: 0 } }); if (open !== id) return; thread = { id, msgs: (d && d.msgs) || [] }; }
+      catch (_) { toast(t("Не получилось загрузить")); return; }
+      const r = list.find((x) => x.id === id); if (r) r.unread = false;
+      drawThread(); count();
+      const sub = $("#fbSub"); if (sub) { const u = list.filter((x) => x.unread).length; sub.textContent = t("Новых: {n}", { n: list.filter((x) => x.status === "new").length }) + (u ? " · " + t("непрочитанных: {n}", { n: u }) : ""); }
+      if (!matchMedia("(pointer: coarse)").matches) { const i = $("#fbIn"); if (i) i.focus(); }
+    }
+    async function more() {
+      if (!thread || !open) return;
+      const id = thread.id, after = thread.msgs.length ? thread.msgs[thread.msgs.length - 1].id : 0;
+      try {
+        const d = await Api.rpc("feedback_thread", { p: { fb: id, after } });
+        const add = ((d && d.msgs) || []).filter((m) => !thread.msgs.some((x) => x.id === m.id));
+        if (thread && thread.id === id && add.length) { thread.msgs.push(...add); drawThread(); syncRow(); }
+      } catch (_) { /* next time */ }
+    }
+    function syncRow() {
+      const r = list.find((x) => x.id === open); if (!r || !thread || !thread.msgs.length) return;
+      const m = thread.msgs[thread.msgs.length - 1];
+      Object.assign(r, { msgs: thread.msgs.length, last_at: m.created_at, last_name: m.kind === "ai" ? t("ИИ-помощник") : m.author_name, last_kind: m.kind, last_text: m.text });
+    }
+    async function askAi(id) {
+      if (aiBusy || !Ai.on) return;
+      aiBusy = true; drawThread();
+      const r = list.find((x) => x.id === id);
+      const d = await Api.fn("fb-ai", { fb: id, lang: L.lang, section_name: r ? secName(r.section) : "" }).catch(() => ({ error: "net" }));
+      aiBusy = false;
+      if (d && d.msg) { if (thread && thread.id === id && !thread.msgs.some((x) => x.id === d.msg.id)) thread.msgs.push(d.msg); syncRow(); }
+      else toast(d && d.error === "no_question" ? t("ИИ уже ответил. Напишите вопрос.") : aiErr(d && d.error));
+      drawThread();
+    }
+    async function send(ai) {
+      const i = $("#fbIn"); if (!i || !thread) return;
+      const id = thread.id, text = i.value.trim();
+      if (!text && !draft.photos.length) {
+        if (ai) { askAi(id); return; }
+        i.focus(); return;
+      }
+      const btns = $$("[data-fbc]"); btns.forEach((b) => { b.disabled = true; });
+      try {
+        const photos = await upload(draft.photos);
+        const m = await Api.rpc("feedback_msg_add", { p: { fb: id, text, photos } });
+        draft = { photos: [], text: "" }; i.value = ""; drawDraft(); sizeIn();
+        if (thread && thread.id === id && m && !thread.msgs.some((x) => x.id === m.id)) thread.msgs.push(m);
+        syncRow(); drawThread();
+        if (ai || callsAi(text)) askAi(id);
+      } catch (ex) { fail(ex); }
+      btns.forEach((b) => { b.disabled = false; });
+    }
+    function sizeIn() { const i = $("#fbIn"); if (!i) return; i.style.height = "auto"; i.style.height = Math.min(160, i.scrollHeight + 2) + "px"; }
+    // A new remark: text, up to 5 photos; the section is the page the person came from.
+    function drawNew() {
+      const box = $("#fbNew"); if (!box) return;
+      if (!nf) { box.innerHTML = ""; return; }
+      const keep = $("#fbNewText"); if (keep) nf.text = keep.value;
+      const secs = allSections.filter((s) => s.ready && s.id !== "feedback" && canSee(state.role, s.id));
+      box.innerHTML = `<div class="card fb-new fade-in">
+        <div class="fb-new-row"><select class="select in-sm" id="fbNewSec" aria-label="${esc(t("Раздел"))}"><option value="">${t("Общее")}</option>${secs.map((s) => `<option value="${esc(s.id)}"${nf.section === s.id ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select>
+          <span class="fb-tip">${t("Сайт сам запомнит, кто и когда написал.")}</span></div>
+        <textarea class="input" id="fbNewText" rows="3" maxlength="4000" placeholder="${esc(t("Что не так или что улучшить?"))}" aria-label="${esc(t("Текст замечания"))}">${esc(nf.text || "")}</textarea>
+        <div class="fb-acts"><button type="button" class="chip" data-fbn="cam">${I.camera}<span>${t("Фото")}</span></button>
+          <button type="button" class="chip" data-fbn="file">${I.clip}<span>${t("Скриншот")}</span></button>${pickThumbs(nf.photos, "fbnrm")}
+          <span class="fb-foot"><button type="button" class="btn btn-sm" data-fbn="cancel">${t("Отмена")}</button>
+          <button type="button" class="btn btn-sm btn-primary" data-fbn="send"${nf.busy ? " disabled" : ""}>${I.send}${nf.busy ? t("Отправляю…") : t("Отправить")}</button></span></div></div>`;
+      $("#fbNewSec").onchange = (e) => { nf.section = e.target.value; };
+    }
+    async function sendNew() {
+      if (!nf || nf.busy) return;
+      const text = ($("#fbNewText").value || "").trim(); nf.text = text;
+      if (!text) { toast(t("Напишите, что не так.")); $("#fbNewText").focus(); return; }
+      nf.busy = true; drawNew();
+      let r;
+      try {
+        const photos = await upload(nf.photos);
+        r = await Api.rpc("feedback_add", { p: { text, photos, section: nf.section || "", page: nf.section ? "#/" + nf.section : "#/feedback", lang: L.lang, source: "button",
+          device: `${window.innerWidth}×${window.innerHeight} · ${navigator.userAgent}` } });
+      } catch (ex) { nf.busy = false; drawNew(); fail(ex); return; }
+      nf = null; drawNew();
+      toast(t("Замечание {n} записано. Спасибо!", { n: docNo("fb", r && r.doc_no) }));
+      flt.status = "open"; flt.author = "";
+      try { await loadList(); } catch (_) {}
+      if (r && r.id) { open = null; await openThread(r.id); } else draw();
     }
     async function save(id, patch) {
       try { await Api.rpc("feedback_set", { p: { id, ...patch } }); }
-      catch (_) { toast(t("Не получилось. Попробуйте ещё раз.")); return; }
+      catch (ex) { fail(ex); return; }
       const r = list.find((x) => x.id === id);
-      if (r) { Object.assign(r, patch); r.updated_by_name = (Api.user && Api.user.email) || r.updated_by_name; r.updated_at = new Date().toISOString(); }
-      toast(t("Сохранено")); draw(); count();
+      if (r) Object.assign(r, patch);
+      toast(t("Сохранено")); keepDraft(); draw(); await more(); count();
+    }
+    async function tick() {
+      if (document.visibilityState !== "visible" || state.route !== "feedback") return;
+      ticks++;
+      if (open) await more();
+      else if (!nf && ticks % 6 === 0) { try { await loadList(); draw(); } catch (_) {} }
+      count();
     }
     async function render(main) {
-      if (!isBoss()) { location.hash = "#/"; return; }
+      open = null; thread = null; nf = null; draft = { photos: [], text: "" }; aiBusy = false;
       main.innerHTML = `
-        <div class="page-head fade-in"><div><h1 class="page-title">${t("Замечания")}</h1><div class="page-sub" id="fbSub"></div></div></div>
+        <div class="page-head fade-in"><div><h1 class="page-title">${t("Замечания")}</h1><div class="page-sub" id="fbSub"></div></div>
+          <button type="button" class="btn btn-primary btn-sm" id="fbAdd">${I.plus}${t("Замечание")}</button></div>
+        <div id="fbNew"></div>
         <div class="card filters fb-filters fade-in"><div class="chips" id="fbSt"></div>
           <select class="select" id="fbWho" aria-label="${esc(t("Автор"))}"><option value="">${t("Все авторы")}</option></select></div>
         <div id="fbList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
-      $("#fbSt").onclick = (e) => { const b = e.target.closest("[data-fst]"); if (b) { flt.status = b.dataset.fst; open = null; draw(); } };
-      $("#fbWho").onchange = (e) => { flt.author = e.target.value; open = null; draw(); };
-      $("#fbList").onclick = (e) => {
-        const ph = e.target.closest("[data-fb-photo]"); if (ph) { e.stopPropagation(); photo(Number(ph.dataset.fbPhoto)); return; }
-        const s = e.target.closest("[data-fbs]"); if (s) { save(open, { status: s.dataset.fbs }); return; }
-        if (e.target.closest("[data-fbn]")) { save(open, { owner_note: ($("#fbNote").value || "").trim() || null }); return; }
-        const b = e.target.closest("[data-fb]"); if (b) { const id = Number(b.dataset.fb); open = open === id ? null : id; draw(); }
+      $("#fbAdd").onclick = () => {
+        if (!nf) { const from = state.fromRoute === "cashbook" ? "cash" : state.fromRoute === "paysheet" ? "payroll" : state.fromRoute; nf = { text: "", photos: [], section: allSections.some((s) => s.id === from && s.id !== "feedback") ? from : "" }; }
+        drawNew(); const i = $("#fbNewText"); if (i) i.focus();
       };
-      $("#fbList").onkeydown = (e) => { const ph = e.target.closest("[data-fb-photo]"); if (ph && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); photo(Number(ph.dataset.fbPhoto)); } };
-      try { const { data } = await Api.select("feedback", [["select", "*"], ["order", "created_at.desc"], ["limit", "500"]]); list = data || []; }
+      $("#fbNew").onclick = (e) => {
+        const rm = e.target.closest("[data-fbnrm]"); if (rm && nf) { nf.photos.splice(Number(rm.dataset.fbnrm), 1); drawNew(); return; }
+        const b = e.target.closest("[data-fbn]"); if (!b || !nf) return;
+        const a = b.dataset.fbn;
+        if (a === "cancel") { nf = null; drawNew(); }
+        if (a === "cam") addPhoto(takePhoto("environment"), nf);
+        if (a === "file") addPhoto(pickFile("image/*"), nf);
+        if (a === "send") sendNew();
+      };
+      $("#fbSt").onclick = (e) => { const b = e.target.closest("[data-fst]"); if (b) { flt.status = b.dataset.fst; open = null; thread = null; draw(); } };
+      $("#fbWho").onchange = (e) => { flt.author = e.target.value; open = null; thread = null; draw(); };
+      $("#fbList").onclick = (e) => {
+        const im = e.target.closest("[data-fbimg]"); if (im) { e.stopPropagation(); bigPhoto(im.dataset.fbimg); return; }
+        const rm = e.target.closest("[data-fbrm]"); if (rm) { draft.photos.splice(Number(rm.dataset.fbrm), 1); drawDraft(); return; }
+        const c = e.target.closest("[data-fbc]"); if (c) {
+          const a = c.dataset.fbc;
+          if (a === "send") send(false); if (a === "ai") send(true);
+          if (a === "cam") addPhoto(takePhoto("environment"), draft); if (a === "file") addPhoto(pickFile("image/*"), draft);
+          return;
+        }
+        const s = e.target.closest("[data-fbs]"); if (s) { save(open, { status: s.dataset.fbs }); return; }
+        const b = e.target.closest("[data-fb]"); if (b) openThread(Number(b.dataset.fb));
+      };
+      $("#fbList").addEventListener("input", (e) => { if (e.target.id === "fbIn") sizeIn(); });
+      $("#fbList").addEventListener("keydown", (e) => { if (e.target.id === "fbIn" && e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); send(false); } });
+      try { await loadList(); }
       catch (_) { $("#fbList").innerHTML = `<div class="card empty"><p>${t("Не получилось загрузить")}</p></div>`; return; }
-      const who = [...new Map(list.map((r) => [r.author_id, r.author_name || ""])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
-      $("#fbWho").innerHTML = `<option value="">${t("Все авторы")}</option>` + who.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join("");
-      $("#fbWho").value = flt.author;
+      if (state.route !== "feedback") return;
       draw(); count();
+      clearInterval(pageTimer); pageTimer = setInterval(tick, 10000);
     }
     return { render, count };
   })();

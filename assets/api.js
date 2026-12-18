@@ -247,6 +247,14 @@
       if (!res.ok) throw new Error("upload_failed_" + res.status);
       return true;
     },
+    // Reads a private file with the person's own login (pictures in remarks).
+    async download(bucket, path) {
+      const res = await fetch(storageUrl("object/authenticated/" + bucket + "/" + encPath(path)), {
+        headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + (await token()) }
+      });
+      if (!res.ok) throw new Error("download_failed_" + res.status);
+      return res.blob();
+    },
     async signedUrl(bucket, path, seconds) {
       const res = await fetch(storageUrl("object/sign/" + bucket + "/" + encPath(path)), {
         method: "POST",
