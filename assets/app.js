@@ -2459,21 +2459,117 @@
   })();
 
   /* ================= COMPANIES ================= */
-  const Companies = {
-    async render(main) {
-      main.innerHTML = `<div class="page-head fade-in"><div><h1 class="page-title">${t("Организации")}</h1><div class="page-sub">${t("ФОП и ТОВ, подключённые к банку")}</div></div></div><div class="companies stagger" id="cos"></div>`;
-      await loadCompanies();
-      const list = state.companies;
-      const cls = (s) => s === "работает" ? "ok" : s === "не проверен" ? "wait" : "bad";
-      $("#cos").innerHTML = list.map((c) => `
-        <div class="card co">
-          <div class="co-top"><div class="acc-ico">${I.building}</div><div class="co-txt"><div class="co-name">${esc(c.name)}</div><div class="co-code num">${t("Код")} ${esc(c.code)}${c.last_success_at ? `<span class="co-ago"> · ${esc(ago(c.last_success_at))}</span>` : ""}</div></div></div>
-          <span class="status ${cls(c.token_status)}">${esc(c.token_status === "работает" ? t("Банк подключён") : c.token_status === "не проверен" ? t("Проверяем токен") : c.token_status === "нет токена" ? t("Нет токена") : t("Нужен новый токен"))}</span>
-          <div class="co-facts"><div class="co-n"><b class="num">${esc(c.accounts)}</b>${pl("счёт|счёта|счетов", Number(c.accounts) || 0)}</div><div class="co-last"><b>${esc(ago(c.last_success_at))}</b>${t("последняя загрузка")}</div></div>
-          ${cls(c.token_status) === "bad" ? `<div class="hint">${I.key} ${t("Банк не принимает токен. Вставьте новый токен в Supabase: Integrations → Vault, секрет этой организации. Загрузка продолжится сама.")}</div>` : ""}
-        </div>`).join("") || `<div class="card empty"><div class="big">${I.building}</div><h3>${t("Организаций пока нет")}</h3><p>${t("Организация появится, когда для неё добавят токен банка.")}</p></div>`;
+  const Companies = (() => {
+    let bal = [];
+    // ЄДРПОУ has 8 digits (a legal entity), РНОКПП has 10 (a person, so a ФОП)
+    const kind = (c) => /^\d{10}$/.test(String(c.code || "")) ? "fop" : /^\d{8}$/.test(String(c.code || "")) ? "tov" : /^ФОП/i.test(c.name || "") ? "fop" : "tov";
+    const KIND = { tov: t("ТОВ"), fop: t("ФОП") };
+    const cls = (s) => s === "работает" ? "ok" : s === "не проверен" ? "wait" : "bad";
+    const stText = (s) => s === "работает" ? t("Банк подключён") : s === "не проверен" ? t("Проверяем токен") : s === "нет токена" ? t("Нет токена") : t("Нужен новый токен");
+    const grp = (c) => c.tax_group ? t("{n} гр.", { n: c.tax_group }) : t("общая");
+    const canEdit = () => isBoss() || state.accountant;
+    const accsOf = (c) => bal.filter((b) => b.company_code === c.code);
+    const sumBy = (rows) => { const m = {}; rows.forEach((b) => { const k = b.currency || "UAH"; m[k] = (m[k] || 0) + (Number(b.balance) || 0); }); return Object.entries(m).sort((x, y) => (x[0] === "UAH" ? -1 : y[0] === "UAH" ? 1 : x[0].localeCompare(y[0]))); };
+    const sumTxt = (rows) => sumBy(rows).map(([k, v]) => `${money(v)} ${cur(k)}`).join(" · ");
+
+    function tags(c) {
+      const k = kind(c);
+      return `<span class="co-tag ${k}">${KIND[k]}</span>`
+        + (k === "fop" || c.tax_group ? `<span class="co-tag grp${c.tax_group ? "" : " gen"}${c.tax_group_confirmed ? "" : " unc"}" title="${esc(c.tax_group_confirmed ? t("Группа единого налога") : t("Группа не проверена"))}">${esc(grp(c))}${c.tax_group_confirmed ? "" : "?"}</span>` : "")
+        + (c.vat_payer === true ? `<span class="co-tag vat">${t("НДС")}</span>` : c.vat_payer === false ? `<span class="co-tag novat">${t("без НДС")}</span>` : "")
+        + (c.active === false ? `<span class="co-tag off">${t("выключена")}</span>` : "");
     }
-  };
+
+    function summary(list) {
+      const n = list.length, accs = list.reduce((x, c) => x + (Number(c.accounts) || 0), 0);
+      const tov = list.filter((c) => kind(c) === "tov").length, fop = n - tov;
+      const groups = {}; list.forEach((c) => { if (kind(c) === "fop" || c.tax_group) { const g = c.tax_group || 0; groups[g] = (groups[g] || 0) + 1; } });
+      const unc = list.filter((c) => (kind(c) === "fop" || c.tax_group) && !c.tax_group_confirmed).length;
+      const vatY = list.filter((c) => c.vat_payer === true).length, vatN = list.filter((c) => c.vat_payer === false).length, vatU = n - vatY - vatN;
+      const ok = list.filter((c) => cls(c.token_status) === "ok").length, bad = n - ok;
+      const it = (v, l, c) => `<span class="cs-i${c ? " " + c : ""}"><b class="num">${v}</b>${esc(l)}</span>`;
+      const g = Object.keys(groups).sort().map((k) => it(groups[k], k === "0" ? t("общая") : t("{n} гр.", { n: k }), "grp")).join("");
+      return `<div class="co-sum card">
+        <div class="cs-row">${it(n, pl("организация|организации|организаций", n))}${it(accs, pl("счёт|счёта|счетов", accs))}${bal.length ? `<span class="cs-i cs-money"><b class="num">${esc(sumTxt(bal))}</b>${t("на счетах")}</span>` : ""}</div>
+        <div class="cs-row">${it(tov, t("ТОВ"), "tov")}${it(fop, t("ФОП"), "fop")}${g}${unc ? it(unc, t("группа не проверена"), "warn") : ""}
+          ${it(vatY, t("плательщик НДС"), "vat")}${vatN ? it(vatN, t("без НДС")) : ""}${vatU ? it(vatU, t("НДС не указан"), "muted") : ""}
+          ${it(ok, t("банк работает"), "ok")}${bad ? it(bad, t("банк не загружает"), "bad") : ""}</div>
+      </div>`;
+    }
+
+    function row(c) {
+      return `
+        <div class="card co ${kind(c)}${c.active === false ? " off" : ""}" data-co="${esc(c.id)}" role="button" tabindex="0" title="${esc(t("Открыть карточку"))}">
+          <div class="co-top"><div class="acc-ico">${I.building}</div><div class="co-txt"><div class="co-name">${esc(c.name)}</div><div class="co-code num">${t("Код")} ${esc(c.code)}</div><div class="co-tags">${tags(c)}</div></div></div>
+          <span class="status ${cls(c.token_status)}">${esc(stText(c.token_status))}</span>
+          <div class="co-facts"><div class="co-n"><b class="num">${esc(c.accounts)}</b>${pl("счёт|счёта|счетов", Number(c.accounts) || 0)}</div><div class="co-last"><b>${esc(ago(c.last_success_at))}</b>${t("последняя загрузка")}</div></div>
+          ${cls(c.token_status) === "bad" && c.active !== false ? `<div class="hint">${I.key} ${t("Банк не принимает токен. Вставьте новый токен в Supabase: Integrations → Vault, секрет этой организации. Загрузка продолжится сама.")}</div>` : ""}
+        </div>`;
+    }
+
+    function card(c) {
+      const k = kind(c), accs = accsOf(c);
+      const when = (ts) => ts ? new Date(ts).toLocaleString(L.locale, { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: KYIV }) : "—";
+      const day = (d) => d ? new Date(d + "T12:00:00Z").toLocaleDateString(L.locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "—";
+      const kv = (l, v, copy) => `<dl class="kv"><dt>${esc(l)}</dt><dd><div class="co-v">${v}</div>${copy ? `<button type="button" class="copy" data-copy="${esc(copy)}" title="${t("Скопировать")}">${I.copy}</button>` : ""}</dd></dl>`;
+      const seg = (attr, opts, cur) => `<div class="seg seg-sm co-seg">${opts.map(([v, l]) => `<button type="button" ${attr}="${v}" class="${String(cur) === String(v) ? "on" : ""}">${esc(l)}</button>`).join("")}</div>`;
+      const grpVal = canEdit() ? seg("data-g", [[0, t("общая")], [1, "1"], [2, "2"], [3, "3"]], c.tax_group || 0) + (c.tax_group_confirmed ? "" : `<div class="co-note">${t("Группа не проверена: нажмите нужную, чтобы подтвердить")}</div>`)
+        : esc(grp(c)) + (c.tax_group_confirmed ? "" : ` <span class="muted">(${t("не проверена")})</span>`);
+      const vatTxt = c.vat_payer === true ? t("Да") : c.vat_payer === false ? t("Нет") : t("не указано");
+      const vatVal = canEdit() ? seg("data-vat", [["1", t("Да")], ["0", t("Нет")], ["", t("не знаю")]], c.vat_payer === true ? "1" : c.vat_payer === false ? "0" : "") + `<div class="co-note">${t("Проверьте в реестре плательщиков НДС на сайте налоговой")}</div>` : esc(vatTxt);
+      const accRows = accs.map((b) => `<a class="co-acc" href="#/bank/${encodeURIComponent(b.account)}"><span><b>${esc(b.account_name || "")}</b><i class="num">${esc(b.account)}</i></span><b class="num">${esc(money(b.balance))} ${esc(cur(b.currency))}</b></a>`).join("");
+      return `<div class="co-card" data-cid="${esc(c.id)}">
+        <div class="co-card-h ${k}"><div class="acc-ico">${I.building}</div><div><div class="co-name">${esc(c.name)}</div><div class="co-tags">${tags(c)}</div></div></div>
+        ${kv(k === "fop" ? t("РНОКПП") : t("Код ЄДРПОУ"), `<span class="num">${esc(c.code)}</span>`, c.code)}
+        ${kv(t("Вид"), esc(k === "fop" ? t("ФОП — физическое лицо-предприниматель") : t("ТОВ — юридическое лицо")))}
+        ${kv(t("Группа единого налога"), grpVal)}
+        ${kv(t("Плательщик НДС"), vatVal)}
+        <div class="d-section">${t("Банк")}</div>
+        ${kv(t("Состояние"), `<span class="status ${cls(c.token_status)}">${esc(stText(c.token_status))}</span>`)}
+        ${kv(t("Последняя загрузка"), esc(when(c.last_success_at)))}
+        ${c.token_checked_at ? kv(t("Токен проверен"), esc(when(c.token_checked_at))) : ""}
+        ${kv(t("Выписки загружаются с"), esc(day(c.history_from)))}
+        ${c.active === false ? kv(t("Загрузка"), esc(t("выключена"))) : ""}
+        <div class="d-section">${t("Счета")} · ${esc(c.accounts)}${accs.length ? ` · ${esc(sumTxt(accs))}` : ""}</div>
+        <div class="co-accs">${accRows || `<div class="muted">${t("Счетов пока нет")}</div>`}</div>
+        <div class="co-card-acts"><a class="btn" href="#/bank/co/${encodeURIComponent(c.code)}">${I.bank}${t("Открыть в банке")}</a></div>
+      </div>`;
+    }
+
+    function open(id) {
+      const c = state.companies.find((x) => x.id === id); if (!c) return;
+      openDrawer(card(c));
+      const box = $("#drawerBody");
+      $$("[data-copy]", box).forEach((b) => b.onclick = (e) => { e.preventDefault(); copyText(b.dataset.copy); });
+      $$(".co-acc", box).forEach((a) => a.addEventListener("click", () => closeDrawer()));
+      $$("[data-g],[data-vat]", box).forEach((b) => b.onclick = async () => {
+        b.parentNode.querySelectorAll("button").forEach((x) => { x.disabled = true; });
+        try {
+          if (b.dataset.g !== undefined) await Api.rpc("app_company_tax_group_set", { p_company: id, p_group: Number(b.dataset.g) });
+          else await Api.rpc("app_company_vat_set", { p_company: id, p_vat: b.dataset.vat === "" ? null : b.dataset.vat === "1" });
+          toast(t("Сохранено"));
+        } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+        await loadCompanies(); draw(); if ($("#drawerBody .co-card")) open(id);
+      });
+    }
+
+    function draw() {
+      const list = state.companies, w = $("#cos"); if (!w) return;
+      $("#coSum").innerHTML = list.length ? summary(list) : "";
+      w.innerHTML = list.map(row).join("") || `<div class="card empty"><div class="big">${I.building}</div><h3>${t("Организаций пока нет")}</h3><p>${t("Организация появится, когда для неё добавят токен банка.")}</p></div>`;
+    }
+
+    async function render(main) {
+      main.innerHTML = `<div class="page-head fade-in"><div><h1 class="page-title">${t("Организации")}</h1><div class="page-sub">${t("ФОП и ТОВ, подключённые к банку")}</div></div></div><div id="coSum"></div><div class="companies stagger" id="cos"></div>`;
+      await Promise.all([loadCompanies(), Api.select("site_balances", [["select", "account,account_name,company_code,currency,balance"], ["order", "balance.desc.nullslast"]]).then((r) => { bal = r.data || []; }).catch(() => { bal = []; })]);
+      if (state.route !== "companies" || !$("#cos")) return;
+      draw();
+      const go = (e) => { const el = e.target.closest("[data-co]"); if (el) open(el.dataset.co); };
+      $("#cos").addEventListener("click", go);
+      $("#cos").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(e); } });
+    }
+    return { render };
+  })();
 
   /* ================= USERS (owner only) ================= */
   const Users = (() => {

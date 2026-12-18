@@ -2040,26 +2040,75 @@ table.ts { border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-
   .tk-ppl-h span { display: none; }
 }
 
+/* ---------- «Организации»: totals on top, colour by kind (ТОВ / ФОП), group and VAT marks, a card on click ---------- */
+.co { cursor: pointer; border-left: 4px solid var(--kc, var(--line)); transition: border-color .2s, box-shadow .2s, transform .15s; }
+.co:hover { box-shadow: var(--shadow-md); }
+.co:focus-visible { outline: 2px solid var(--kc, var(--accent)); outline-offset: 2px; }
+.co.tov { --kc: #3b82f6; --ks: rgba(59, 130, 246, .14); --kt: #2f6fe0; }
+.co.fop, .co-card-h.fop { --kc: #10b981; --ks: rgba(16, 185, 129, .15); --kt: #0e9f6e; }
+.co-card-h.tov { --kc: #3b82f6; --ks: rgba(59, 130, 246, .14); --kt: #2f6fe0; }
+.co .acc-ico, .co-card-h .acc-ico { background: var(--ks, var(--accent-soft)); color: var(--kt, var(--accent-text)); }
+.co.off { opacity: .6; }
+.co-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.co-tag { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 6px; font-size: 10.5px; font-weight: 800; line-height: 1.55; letter-spacing: .02em; white-space: nowrap; border: 1px solid transparent; }
+.co-tag.tov { background: rgba(59, 130, 246, .14); color: #2f6fe0; }
+.co-tag.fop { background: rgba(16, 185, 129, .15); color: #0e9f6e; }
+.co-tag.grp { background: #f59e0b; color: #fff; }
+.co-tag.grp.unc { background: transparent; color: #d97706; border-color: #f59e0b; border-style: dashed; }
+.co-tag.grp.gen { background: var(--bg-soft); color: var(--text-2); }
+.co-tag.vat { background: #8b5cf6; color: #fff; }
+.co-tag.novat { background: var(--bg-soft); color: var(--text-3); }
+.co-tag.off { background: var(--out-soft); color: var(--out); }
+.co-sum { padding: 10px 14px; margin-bottom: 12px; display: grid; gap: 6px; }
+.cs-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.cs-i { display: inline-flex; align-items: baseline; gap: 4px; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+.cs-i b { color: var(--text); font-size: 15px; font-weight: 800; }
+.cs-row + .cs-row .cs-i b { font-size: 13.5px; }
+.cs-i::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dc, transparent); align-self: center; }
+.cs-row:first-child .cs-i::before { display: none; }
+.cs-i.tov { --dc: #3b82f6; } .cs-i.fop { --dc: #10b981; } .cs-i.grp { --dc: #f59e0b; } .cs-i.vat { --dc: #8b5cf6; }
+.cs-i.ok { --dc: var(--in); } .cs-i.bad { --dc: var(--out); } .cs-i.warn { --dc: #f59e0b; color: #d97706; } .cs-i.muted { --dc: var(--line-strong); color: var(--text-3); }
+.co-card-h { display: flex; gap: 12px; align-items: center; padding: 4px 0 10px; border-bottom: 3px solid var(--kc); }
+.co-card .co-name { font-size: 16px; }
+.co-v { min-width: 0; }
+.co-seg button { padding: 4px 10px; }
+.co-seg button:disabled { opacity: .6; }
+.co-note { margin-top: 4px; font-size: 11.5px; font-weight: 500; color: var(--text-3); }
+.co-accs { display: grid; margin-top: 6px; }
+.co-acc { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 2px; border-bottom: 1px solid var(--line); color: var(--text); text-decoration: none; font-size: 13px; }
+.co-acc:hover { background: var(--bg-hover); }
+.co-acc > span { min-width: 0; }
+.co-acc span b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.co-acc i { display: block; font-style: normal; font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.co-acc > b { white-space: nowrap; }
+.co-card-acts { margin-top: 14px; }
+
 /* ---------- Phone, narrower than 768px: companies in one row, AI helper floating, top bar fits ---------- */
 .ai-float { display: none; }
-.co-ago { display: none; }
 @media (max-width: 767px) {
-  /* «Организации»: one narrow row each — icon, name and code on the left, bank status and accounts on the right */
+  /* «Организации»: one narrow row each — icon, name, code and marks on the left, bank status and accounts on the right */
   .companies { grid-template-columns: 1fr; gap: 6px; }
-  .co { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "top st" "top n" "hint hint"; align-items: center; gap: 3px 10px; padding: 9px 12px; }
+  .co-sum { padding: 8px 12px; gap: 4px; margin-bottom: 8px; }
+  .cs-row { gap: 2px 10px; }
+  .cs-i { font-size: 11.5px; }
+  .cs-i b { font-size: 13.5px; }
+  .cs-row + .cs-row .cs-i b { font-size: 12.5px; }
+  .co { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "top st" "top n" "hint hint"; align-items: center; gap: 3px 10px; padding: 8px 12px 8px 10px; }
   .co-top { grid-area: top; gap: 10px; min-width: 0; }
   .co-top .acc-ico { width: 34px; height: 34px; border-radius: 11px; }
   .co-top .acc-ico svg.i { width: 18px; height: 18px; }
   .co-txt { min-width: 0; }
   .co-name { font-size: 14px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .co-code { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .co-ago { display: inline; }
+  .co-txt .co-code { display: inline; font-size: 12px; white-space: nowrap; }
+  .co-txt .co-tags { display: inline-flex; flex-wrap: nowrap; margin: 0 0 0 6px; vertical-align: 1px; }
+  .co-top .co-tag.tov, .co-top .co-tag.fop { display: none; }
   .co .status { grid-area: st; justify-self: end; padding: 3px 8px; gap: 5px; font-size: 11px; }
   .co .status::before { width: 6px; height: 6px; }
   .co-facts { grid-area: n; justify-self: end; gap: 0; font-size: 11.5px; white-space: nowrap; }
   .co-facts b { display: inline; font-size: 12.5px; margin-right: 3px; }
   .co-last { display: none; }
   .co .hint { grid-area: hint; margin-top: 5px; padding: 8px 10px; font-size: 12px; }
+  .kv { grid-template-columns: 38% 62%; padding: 9px 0; font-size: 13.5px; }
 
   /* AI helper: out of the top bar, a round button in the bottom right corner over everything */
   .top-actions { display: none; }
