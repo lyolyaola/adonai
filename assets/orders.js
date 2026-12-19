@@ -80,6 +80,7 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
     const edit = !o || o.can_edit, qty = new Map((o ? o.lines : []).map((l) => [l.goods_id, Number(l.qty)]));
     // Товар из заказа, которого уже нет в продаже, всё равно показываем строкой.
     (o ? o.lines : []).forEach((l) => { if (!goods.some((g) => g.id === l.goods_id)) goods = goods.concat([{ id: l.goods_id, name: l.name, unit: l.unit, price: l.price, gone: true }]); });
+    goods = goods.map((x) => ({ ...x })); // цены ниже меняются под клиента, общий список не трогаем
     const price = new Map((o ? o.lines : []).map((l) => [l.goods_id, Number(l.price)]));
     const pr = (g) => o && price.has(g.id) && o.status !== "new" ? price.get(g.id) : Number(g.price);
     let only = !!o && !edit;
@@ -104,9 +105,9 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
     const draw = () => {
       if (!goods.length) return;
       const ws = words(search.value);
-      let rows = goods.filter((g) => (!only || qty.has(g.id)) && (!ws.length || hit(g.name + " " + (g.article || ""), ws)));
+      let rows = goods.filter((g) => (!only || qty.has(g.id)) && (!ws.length || hit([g.name, g.article, g.no, g.group, g.gno].filter(Boolean).join(" "), ws)));
       let grp = null;
-      list.innerHTML = rows.slice(0, 300).map((g) => { const q = qty.get(g.id) || ""; const head = g.group && g.group !== grp && !only ? `<div class="so-grp">${esc(grp = g.group)}</div>` : ""; return `${head}<div class="so-g${q ? " on" : ""}${g.gone ? " gone" : ""}" data-g="${g.id}"><span class="so-gn">${esc(g.name)}<small>${money(pr(g))} ₴ / ${esc(g.unit)}</small></span>
+      list.innerHTML = rows.slice(0, 300).map((g) => { const q = qty.get(g.id) || ""; const head = g.group && g.group !== grp && !only ? `<div class="so-grp">${esc(grp = g.group)}</div>` : ""; return `${head}<div class="so-g${q ? " on" : ""}${g.gone ? " gone" : ""}" data-g="${g.id}"><span class="so-gn">${esc(g.name)}<small>${g.no ? `№ ${esc(g.no)} · ` : ""}${money(pr(g))} ₴ / ${esc(g.unit)}</small></span>
         <input class="input so-qty" type="number" inputmode="decimal" min="0" step="any" value="${q}" ${edit && !g.gone ? "" : "disabled"} aria-label="${t("Количество", "Кількість", "Quantity")}"><span class="so-gs">${q ? money(Math.round(q * pr(g) * 100) / 100) : ""}</span></div>`; }).join("")
         || `<p class="so-empty">${t("Ничего не нашлось", "Нічого не знайшлося", "Nothing found")}</p>`;
       if (rows.length > 300) list.innerHTML += `<p class="so-empty">${t("Уточните поиск: показаны первые 300", "Уточніть пошук: показано перші 300", "Refine the search: first 300 shown")}</p>`;
@@ -114,6 +115,14 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
     list.oninput = (e) => { const i = e.target.closest(".so-qty"); if (!i) return; const row = i.closest("[data-g]"), gid = +row.dataset.g, v = Number(String(i.value).replace(",", ".")); if (v > 0) qty.set(gid, v); else qty.delete(gid); row.classList.toggle("on", v > 0); const g = goods.find((x) => x.id === gid); row.querySelector(".so-gs").textContent = v > 0 ? money(Math.round(v * pr(g) * 100) / 100) : ""; total(); };
     search.oninput = draw; onlyBox.onchange = () => { only = onlyBox.checked; draw(); };
     draw(); total();
+    // Цена клиенту — по типу цен его договора в один-эс (Оля, 19.12): при выборе клиента перечитываем цены.
+    const cpSel = form.elements.cp;
+    const reprice = async () => {
+      if (!cpSel.value) return;
+      try { const pc = await Api.rpc("sales_catalog", { p: { client: +cpSel.value } }); const m = new Map((pc || []).map((x) => [x.id, x.price]));
+        goods.forEach((g) => { if (m.has(g.id)) g.price = m.get(g.id); }); draw(); total(); } catch (_) { /* общие цены остаются */ }
+    };
+    if (edit) { cpSel.addEventListener("change", reprice); reprice(); }
     const acts = box.querySelector(".so-acts"), canMgr = !!(data && data.manage);
     const stBtn = (s, label, cls = "") => `<button type="button" class="btn ${cls}" data-to="${s}">${label}</button>`;
     if (o) acts.innerHTML = [
@@ -205,16 +214,19 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
   /* ---------------- номенклатура ---------------- */
   async function renderGoods() {
     main.innerHTML = `<section class="so"><div class="page-head"><h1 class="page-title">${t("Номенклатура", "Номенклатура", "Items")}</h1><div class="so-head"><button class="btn hidden" data-x1c>${t("Обмен с один-эс", "Обмін з 1С", "1C exchange")}</button><button class="btn" data-gnew>+ ${t("Товар", "Товар", "Item")}</button></div></div>
-      <div class="so-flt"><input class="input so-q" type="search" placeholder="${t("Часть названия или артикул", "Частина назви або артикул", "Part of name or code")}"></div><div class="so-sum"></div><div class="so-list">…</div></section>`;
+      <div class="so-flt"><input class="input so-q" type="search" placeholder="${t("Название, код один-эс, артикул или группа", "Назва, код 1С, артикул або група", "Name, 1C code, article or group")}"></div><div class="so-sum"></div><div class="so-list">…</div></section>`;
     const r = main.querySelector(".so"), list = r.querySelector(".so-list"), q = r.querySelector(".so-q");
     let g; try { g = await loadCatalog(true); } catch (e) { list.textContent = t("Не удалось загрузить", "Не вдалося завантажити", "Could not load"); return; }
     let manage = false; try { manage = !!(await Api.rpc("sales_setup", { p: { action: "list" } })).manage; } catch (_) { /* agent or no rights */ }
     r.querySelector("[data-gnew]").classList.toggle("hidden", !manage);
     let x1c = null; try { x1c = await Api.rpc("exchange_1c_status"); } catch (_) { /* not the owner */ }
     r.querySelector("[data-x1c]").classList.toggle("hidden", !x1c);
-    const draw = () => { const ws = words(q.value), rows = g.filter((x) => !ws.length || hit(x.name + " " + (x.article || ""), ws));
+    const draw = () => { const ws = words(q.value), rows = g.filter((x) => !ws.length || hit([x.name, x.article, x.no, x.group, x.gno].filter(Boolean).join(" "), ws));
       r.querySelector(".so-sum").innerHTML = `<b>${rows.length}</b> ${t("товаров", "товарів", "items")}`;
-      list.innerHTML = rows.slice(0, 500).map((x) => `<button class="so-row so-r2${x.active ? "" : " off"}" data-gid="${x.id}"><span><b>${esc(x.name)}</b><small>${esc([x.article, x.group, x.unit].filter(Boolean).join(" · "))}</small></span><span class="so-amt">${money(x.price)} ₴</span></button>`).join("")
+      // По группам, как в один-эс: заголовок группы с её кодом, у товара — код один-эс первым.
+      let grp;
+      list.innerHTML = rows.slice(0, 500).map((x) => { const head = (x.gid || 0) !== grp ? `<div class="so-grp">${esc(x.group ? [x.gno ? "№ " + x.gno : "", x.group].filter(Boolean).join(" · ") : t("Без группы", "Без групи", "No group"))}</div>` : ""; grp = x.gid || 0;
+        return `${head}<button class="so-row so-r2${x.active ? "" : " off"}" data-gid="${x.id}"><span><b>${esc(x.name)}</b><small>${esc([x.no ? "№ " + x.no : "", x.article, x.unit].filter(Boolean).join(" · "))}</small></span><span class="so-amt">${money(x.price)} ₴</span></button>`; }).join("")
         || `<p class="so-empty">${t("Товаров пока нет: перенесём их из один-эс.", "Товарів поки немає: перенесемо їх з 1С.", "No items yet: they will come from 1C.")}</p>`; };
     q.oninput = draw; draw();
     r.onclick = (e) => { const b = e.target.closest("button"); if (b && b.hasAttribute("data-x1c")) return exchangeForm(); if (!b || !manage) return; if (b.hasAttribute("data-gnew")) goodsForm(null); if (b.dataset.gid) goodsForm(g.find((x) => x.id === +b.dataset.gid)); };

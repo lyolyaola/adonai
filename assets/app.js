@@ -1253,7 +1253,7 @@
       // site_counterparties gives only how many accounts there are, not the list
       const accounts = Array.isArray(c.accounts) ? c.accounts.map((a) => typeof a === "string" ? { iban: a } : a) : [];
       const x = { ...c, accounts };
-      return { id: c.id, name: c.name, sub: [Cps.kindName(c.kind), cpSub(x)].filter(Boolean).join(" · "), key: [c.name, c.code, ...accounts.map((a) => a.iban)].join(" "), raw: x };
+      return { id: c.id, name: c.name, sub: [c.no_1c ? "№ " + c.no_1c : "", Cps.kindName(c.kind), cpSub(x)].filter(Boolean).join(" · "), key: [c.name, c.code, c.no_1c, ...accounts.map((a) => a.iban)].join(" "), raw: x };
     }) },
     co: { title: () => t("Организации"), open: (id) => Cps.peekCompany(id) },
     desk: { title: () => t("Кассы"), open: (id) => Cash.peekDesk(id) },
@@ -1431,6 +1431,7 @@
     if (!hit || hit === "name") return "";
     const i = hit.indexOf(":"), k = hit.slice(0, i), v = hit.slice(i + 1);
     if (k === "code") return t("Код") + " " + v;
+    if (k === "n1c") return t("Код один-эс") + " " + v;
     if (k === "iban") return "IBAN ··" + v.slice(-8);
     if (k === "alias") return t("Другое название") + ": " + v;
     if (k === "note") return t("Заметка") + ": " + v;
@@ -6643,7 +6644,7 @@
           ${canCash() ? `<button class="btn jb" id="cpNewShop">${I.plus}${t("Торговая точка")}</button>` : ""}
         </div>
         <div class="card filters cp-filters fade-in">
-          <label class="search">${I.search}<input class="input" id="cpQ" type="search" autocomplete="off" placeholder="${esc(t("Название, код, IBAN или заметка"))}" value="${esc(q)}"></label>
+          <label class="search">${I.search}<input class="input" id="cpQ" type="search" autocomplete="off" placeholder="${esc(t("Название, код, № один-эс, IBAN или заметка"))}" value="${esc(q)}"></label>
           <div class="cp-bar"><div class="chips" id="cpKinds"></div>
             <select class="select" id="cpSort" aria-label="${esc(t("Сортировка"))}">
               <option value="last">${t("Сначала недавние")}</option><option value="turn">${t("По обороту")}</option><option value="name">${t("По названию")}</option>
@@ -6685,6 +6686,8 @@
         if (!nq) return "name";
         if (qn !== null && Number(c.id) === qn) return "no:" + c.id;
         if (norm(c.name).includes(nq)) return "name";
+        // Код (номер) из один-эс, как в один-эс: «1234» находит и «000001234».
+        if (c.no_1c && norm(c.no_1c).includes(nq)) return "n1c:" + c.no_1c;
         if (c.code && nq.length >= 3 && c.code.includes(qd)) return "code:" + c.code;
         if (qd.length >= 4 && /^[0-9A-Z]+$/.test(qd)) {
           const a = (c.accounts || []).find((x) => qd.length < 6 ? String(x).endsWith(qd) : String(x).includes(qd));
@@ -6713,7 +6716,7 @@
         return `<button class="op cp-row" data-cp="${c.id}">
           <div class="op-ava ${c.kind === "own" ? "in" : isOuter(c.kind) ? "cp" : "out"}">${esc(initials(c.name))}</div>
           <div class="op-main"><div class="op-name"><span class="doc-no num">${esc(cpNo(c))}</span> ${esc(c.name)}${hitText(hits.get(c.id)) && !/^parent:/.test(hits.get(c.id)) ? ` <span class="cp-hit">${esc(hitText(hits.get(c.id)))}</span>` : ""}</div>
-            <div class="op-meta">${c.code ? `<span class="num">${esc(codeLabel(c.code))}</span>` : ""}${flag(c.kind)}${shopMeta(c)}${c.parent_name ? `<span class="cp-parent">${esc(t("входит в {name}", { name: c.parent_name }))}</span>` : ""}${Number(c.children) ? `<span class="cp-parent">${esc(nf0.format(c.children) + " " + pl("дочернее|дочерних|дочерних", Number(c.children)))}</span>` : ""}<span>${nf0.format(c.ops || 0)} ${esc(pl("операция|операции|операций", c.ops || 0))}</span>${c.last_op ? `<span>${esc(t("последняя {d}", { d: shortDate(c.last_op) }))}</span>` : ""}</div></div>
+            <div class="op-meta">${c.no_1c ? `<span class="num" title="${esc(t("Код один-эс"))}">№ ${esc(c.no_1c)}</span>` : ""}${c.code ? `<span class="num">${esc(codeLabel(c.code))}</span>` : ""}${flag(c.kind)}${shopMeta(c)}${c.parent_name ? `<span class="cp-parent">${esc(t("входит в {name}", { name: c.parent_name }))}</span>` : ""}${Number(c.children) ? `<span class="cp-parent">${esc(nf0.format(c.children) + " " + pl("дочернее|дочерних|дочерних", Number(c.children)))}</span>` : ""}<span>${nf0.format(c.ops || 0)} ${esc(pl("операция|операции|операций", c.ops || 0))}</span>${c.last_op ? `<span>${esc(t("последняя {d}", { d: shortDate(c.last_op) }))}</span>` : ""}</div></div>
           <div class="cp-sums">${inc ? `<div class="op-sum num in">+${money(inc)}</div>` : ""}${exp ? `<div class="op-sum num">−${money(exp)}</div>` : ""}</div>
         </button>`;
       }).join("") + (rows.length > shown.length ? `<div class="list-foot hint">${esc(t("Показаны первые {n}. Уточните поиск.", { n: shown.length }))}</div>` : "");
@@ -6832,7 +6835,7 @@
         <div class="d-hero">
           <div class="op-ava ${c.kind === "own" ? "in" : "cp"}">${esc(initials(c.name))}</div>
           <h2 class="d-title cp-title">${esc(c.name)}</h2>
-          <div class="d-badges"><span class="flag idle num">${esc(cpNo(c))}</span>${c.code ? `<span class="flag idle num">${esc(codeLabel(c.code))}</span>` : ""}${flag(c.kind)}</div>
+          <div class="d-badges"><span class="flag idle num">${esc(cpNo(c))}</span>${c.no_1c ? `<span class="flag idle num" title="${esc(t("Код один-эс"))}">№ ${esc(c.no_1c)}</span>` : ""}${c.code ? `<span class="flag idle num">${esc(codeLabel(c.code))}</span>` : ""}${flag(c.kind)}</div>
           <div class="mini-money">
             <div><span>${t("Получили от них")}</span><b class="num in-text">+${money(c.income)}</b></div>
             <div><span>${t("Заплатили им")}</span><b class="num">−${money(c.expense)}</b></div>
