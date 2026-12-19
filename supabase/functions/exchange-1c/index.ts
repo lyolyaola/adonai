@@ -114,6 +114,18 @@ Deno.serve(async (req) => {
     return text("success");
   }
 
+  // Своя обработка один-эс (Оля, 19.12): присылает товары и цены сразу в JSON, без файлов и встроенного обмена.
+  if (mode === "json") {
+    const raw = new TextDecoder("utf-8").decode(new Uint8Array(await req.arrayBuffer())).replace(/^\uFEFF/, "");
+    let data;
+    try { data = JSON.parse(raw); } catch (e) { await log(kind, mode, null, raw.length, false, "Не удалось разобрать данные: " + String(e).slice(0, 200)); return text("failure\nНе удалось разобрать данные"); }
+    const { data: res, error } = await db.rpc("exchange_1c_apply", { p: data });
+    if (error) { await log(kind, mode, null, raw.length, false, "Ошибка записи: " + error.message.slice(0, 200)); return text("failure\nОшибка записи в базу"); }
+    const r = res as Record<string, number>;
+    await log(kind, mode, "обработка Адонай", raw.length, true, `Группы ${r.groups}, товары изменено ${r.goods}, цены ${r.prices}`);
+    return text("success");
+  }
+
   const name = safeName(url.searchParams.get("filename") || "");
   if (mode === "file") {
     if (!name) return text("failure\nНет имени файла");
