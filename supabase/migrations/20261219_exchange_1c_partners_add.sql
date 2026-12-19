@@ -76,3 +76,6 @@ end $$;
 -- 12:40 миграции exchange_1c_doc_stats (onec_doc_stats, приём сводки) и exchange_1c_docs:
 -- onec_warehouses, onec_docs (kind = имя вида документа в один-эс, removed), onec_doc_lines; app_private.exchange_1c_apply_docs(p):
 -- {docs_kind, docs:[...]} — upsert с заменой строк; {docs_kind, from, to, ids} — снять документы периода, которых нет в списке.
+
+-- 13:01 миграция exchange_1c_mk_bank (до «Подожди, не спеши» Оли): onec_docs + acc_1c/purpose, onec_bank_accounts,
+-- приём {bank_accounts:[...]}, снятие документов по окну с учётом org; данных не загружено. Обработку для карт МК НЕ писать до её слова.
