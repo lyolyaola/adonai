@@ -106,7 +106,7 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
       const ws = words(search.value);
       let rows = goods.filter((g) => (!only || qty.has(g.id)) && (!ws.length || hit(g.name + " " + (g.article || ""), ws)));
       let grp = null;
-      list.innerHTML = rows.slice(0, 300).map((g) => { const q = qty.get(g.id) || ""; const head = g.group && g.group !== grp && !only ? `<div class="so-grp">${esc(grp = g.group)}</div>` : ""; return `${head}<div class="so-g${q ? " on" : ""}${g.gone ? " gone" : ""}" data-g="${g.id}"><span class="so-gn">${esc(g.name)}<small>${money(pr(g))} ₴ / ${esc(g.unit)}${g.stock_1c != null ? ` · ${t("в один-эс", "в 1С", "in 1C")} ${qtyF(g.stock_1c)}` : ""}</small></span>
+      list.innerHTML = rows.slice(0, 300).map((g) => { const q = qty.get(g.id) || ""; const head = g.group && g.group !== grp && !only ? `<div class="so-grp">${esc(grp = g.group)}</div>` : ""; return `${head}<div class="so-g${q ? " on" : ""}${g.gone ? " gone" : ""}" data-g="${g.id}"><span class="so-gn">${esc(g.name)}<small>${money(pr(g))} ₴ / ${esc(g.unit)}</small></span>
         <input class="input so-qty" type="number" inputmode="decimal" min="0" step="any" value="${q}" ${edit && !g.gone ? "" : "disabled"} aria-label="${t("Количество", "Кількість", "Quantity")}"><span class="so-gs">${q ? money(Math.round(q * pr(g) * 100) / 100) : ""}</span></div>`; }).join("")
         || `<p class="so-empty">${t("Ничего не нашлось", "Нічого не знайшлося", "Nothing found")}</p>`;
       if (rows.length > 300) list.innerHTML += `<p class="so-empty">${t("Уточните поиск: показаны первые 300", "Уточніть пошук: показано перші 300", "Refine the search: first 300 shown")}</p>`;
@@ -244,7 +244,7 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
     const URL1C = "https://vfsjrwdxrcvdwgfvktla.supabase.co/functions/v1/exchange-1c";
     const tm = (s) => new Date(s).toLocaleString(lang === "en" ? "en-GB" : "uk-UA", { timeZone: "Europe/Kyiv", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
     box.innerHTML = `<h2>${t("Обмен с один-эс", "Обмін з 1С", "1C exchange")}</h2>
-      <p class="so-meta">${t("Один-эс сам отправляет сюда товары, цены и остатки. Обратно в один-эс ничего не уходит.", "1С сама надсилає сюди товари, ціни й залишки. Назад у 1С нічого не йде.", "1C sends items, prices and stock here. Nothing goes back.")}</p>
+      <p class="so-meta">${t("Из один-эс сюда приходят товары и цены. Остатки и картинки не берём, обратно в один-эс ничего не уходит.", "З 1С сюди надходять товари й ціни. Залишки й картинки не беремо, назад у 1С нічого не йде.", "Items and prices come from 1C. No stock or pictures; nothing goes back.")}</p>
       <div class="so-kv"><span>${t("Адрес сайта", "Адреса сайту", "Site address")}</span><code>${URL1C}</code>
         <span>${t("Пользователь", "Користувач", "User")}</span><code>${esc(x.login)}</code>
         <span>${t("Пароль", "Пароль", "Password")}</span><b>${x.has_password ? t("задан", "задано", "set") : t("не задан", "не задано", "not set")}</b>

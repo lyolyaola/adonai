@@ -193,11 +193,7 @@ begin
   get diagnostics n_p = row_count;
   update public.goods g set price = gp.price, updated_at = now() from public.goods_prices gp
     where gp.goods_id = g.id and gp.price_type_id = v_pt and g.price is distinct from gp.price;
-  update public.goods g set stock_1c = s.q, stock_1c_at = now()
-  from (select o->>'id' id, sum((o->>'qty')::numeric) q from jsonb_array_elements(coalesce(p->'offers','[]')) o
-        where o->>'qty' ~ '^-?\d+(\.\d+)?$' group by 1) s
-  where g.code_1c = s.id;
-  get diagnostics n_s = row_count;
+  -- Остатки из один-эс не берём (Оля, 19.12: «остатки там неправильно у нас показывает», «Остатки пускай Адонай считает сам»).
   return jsonb_build_object('groups', n_g, 'goods', n_t, 'prices', n_p, 'stocks', n_s);
 end $$;
 
