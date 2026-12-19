@@ -647,7 +647,7 @@
   let forgotTimer = null;
   function stopForgot() { clearInterval(forgotTimer); forgotTimer = null; }
   const savedReset = () => {
-    try { const r = JSON.parse(localStorage.getItem(RKEY) || "null"); if (r && r.key && Date.now() - r.at < 24 * 3600e3) return r; localStorage.removeItem(RKEY); } catch (_) {}
+    try { const r = JSON.parse(localStorage.getItem(RKEY) || "null"); if (r && r.key && Date.now() - r.at < 7 * 24 * 3600e3) return r; localStorage.removeItem(RKEY); } catch (_) {}
     return null;
   };
   const dropReset = () => { try { localStorage.removeItem(RKEY); } catch (_) {} };
@@ -688,12 +688,12 @@
     };
     const allowed = () => {
       stopForgot();
-      authPage(t("Новый пароль"), t("Смену пароля разрешили. На это есть 30 минут."), `<${FORM} id="npBox" class="login-box" novalidate><h2>${t("Новый пароль")}</h2>
+      authPage(t("Новый пароль"), t("Смену пароля разрешили. На это есть 3 дня."), `<${FORM} id="npBox" class="login-box" novalidate><h2>${t("Новый пароль")}</h2>
         <p class="lead">${plainEmail(r.email)}</p>${newPwFields()}</${FORM}>`);
       wireNewPw($("#npBox"), async (pw) => {
         const d = await Api.publicFn("pw-reset", { action: "set", key: r.key, token: r.token, password: pw }).catch(() => ({ error: "network" }));
         if (!d.ok) {
-          if (d.error === "not_allowed") { end(t("Время вышло"), t("Разрешение действует 30 минут. Отправьте запрос ещё раз.")); return; }
+          if (d.error === "not_allowed") { end(t("Время вышло"), t("Разрешение действует 3 дня. Отправьте запрос ещё раз.")); return; }
           throw new Error(pwErrText(String(d.error || "")));
         }
         dropReset();
@@ -2605,7 +2605,7 @@
     const badge = (n) => $$("[data-users-badge]").forEach((b) => { b.textContent = n; b.classList.toggle("hidden", !n); });
 
     async function load() {
-      const since = new Date(Date.now() - 24 * 3600e3).toISOString();
+      const since = new Date(Date.now() - 3 * 24 * 3600e3).toISOString();
       const [u, r] = await Promise.all([
         Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,is_director,journal_all,is_accountant,point_id,cash_desks,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
         Api.select("password_reset_requests", [["select", "id,email,user_id,user_name,code,device,created_at"], ["status", "eq.pending"], ["created_at", "gte." + since], ["order", "created_at.desc"]]).catch(() => ({ data: [] }))
@@ -2710,7 +2710,7 @@
       b.disabled = true;
       try {
         await Api.rpc("pw_reset_decide", { p_id: r.id, p_ok: ok });
-        toast(ok ? t("Разрешено. У человека 30 минут, чтобы задать новый пароль.") : t("Запрос отклонён"));
+        toast(ok ? t("Разрешено. У человека 3 дня, чтобы задать новый пароль.") : t("Запрос отклонён"));
       } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
       await load().catch(() => {}); draw();
     }
