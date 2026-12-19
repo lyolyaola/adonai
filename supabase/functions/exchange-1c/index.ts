@@ -114,7 +114,7 @@ Deno.serve(async (req) => {
     return text("success");
   }
 
-  // Своя обработка один-эс (Оля, 19.12): присылает товары и цены сразу в JSON, без файлов и встроенного обмена.
+  // Своя обработка один-эс (Оля, 19.12): присылает товары, цены, организации, контрагентов и договоры сразу в JSON, без файлов и встроенного обмена.
   if (mode === "json") {
     const raw = new TextDecoder("utf-8").decode(new Uint8Array(await req.arrayBuffer())).replace(/^\uFEFF/, "");
     let data;
@@ -122,7 +122,12 @@ Deno.serve(async (req) => {
     const { data: res, error } = await db.rpc("exchange_1c_apply", { p: data });
     if (error) { await log(kind, mode, null, raw.length, false, "Ошибка записи: " + error.message.slice(0, 200)); return text("failure\nОшибка записи в базу"); }
     const r = res as Record<string, number>;
-    await log(kind, mode, "обработка Адонай", raw.length, true, `Группы ${r.groups}, товары изменено ${r.goods}, цены ${r.prices}`);
+    const parts: string[] = [];
+    if (data.orgs) parts.push(`Организации ${r.orgs} (сошлись с нашими ${r.orgs_matched})`);
+    if (data.partners) parts.push(`Контрагенты ${r.partners} (сошлись с нашими ${r.partners_matched})`);
+    if (data.contracts) parts.push(`Договоры ${r.contracts}`);
+    const note = r.partners !== undefined ? parts.join(", ") : `Группы ${r.groups}, товары изменено ${r.goods}, цены ${r.prices}`;
+    await log(kind, mode, "обработка Адонай", raw.length, true, note);
     return text("success");
   }
 
