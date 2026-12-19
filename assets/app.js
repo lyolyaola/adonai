@@ -6844,6 +6844,7 @@
         ${cos.length ? row(t("Работали с нами"), cos.join(", ")) : ""}
         ${c.note ? row(t("Заметка"), c.note) : ""}
         ${c.kind === "shop" && c.point_id ? `<div id="cpPoint"></div><div id="cpTerms"></div>` : ""}
+        ${/^\d{10}$/.test(String(c.code || "")) ? `<div id="cpPerson"></div>` : ""}
         <div class="d-section">${t("Счета")} · ${accs.length}</div>
         <div class="cp-accs" id="cpAccs">${accRows(accs)}</div>
         ${kids.length ? `<div class="d-section">${t("Дочерние организации")} · ${kids.length}</div>
@@ -6867,6 +6868,7 @@
         </form>` : ""}`;
       drawOps(ops, total, id);
       if (c.kind === "shop" && c.point_id) { drawPoint(c); drawTerms(c); }
+      if ($("#cpPerson")) drawPerson(c);
       $$("[data-copy]", $("#drawerBody")).forEach((b) => b.onclick = () => copyText(b.dataset.copy));
       $$("[data-open-cp]", $("#drawerBody")).forEach((b) => b.onclick = () => openCard(Number(b.dataset.openCp), over ? "push" : undefined));
       // Main account: owner, admin or accountant marks it; the mark wins over «last paid».
@@ -6942,6 +6944,61 @@
           err.classList.remove("hidden"); btn.disabled = false;
         }
       };
+    }
+
+    // Физлицо: ФОП и человек с одним ІПН — одна карточка. Почты, телефоны, пользователь сайта, сотрудник.
+    async function drawPerson(c) {
+      const box = $("#cpPerson"); if (!box) return;
+      let r;
+      try { r = await Api.rpc("person_card", { p_cp: c.id }); } catch (_) { box.innerHTML = ""; return; }
+      if (!r || !box.isConnected) { box.innerHTML = ""; return; }
+      const head = `<div class="d-section">${t("Физлицо")}</div>`;
+      if (!r.person) {
+        const nm = String(r.suggest_name || "").replace(/(^|\s)ФОП(\s|$)/gi, " ").replace(/\s+/g, " ").trim();
+        box.innerHTML = r.can_edit ? head + `<div class="hint">${t("Карточки физлица ещё нет.")} <button type="button" class="link-btn" id="psNew">${t("Завести")}</button></div>` : "";
+        const nb = $("#psNew");
+        if (nb) nb.onclick = async () => {
+          nb.disabled = true;
+          try { await Api.rpc("person_save", { p: { full_name: nm || c.name, tax_id: r.tax_id } }); drawPerson(c); }
+          catch (_) { nb.disabled = false; toast(t("Не получилось. Попробуйте ещё раз.")); }
+        };
+        return;
+      }
+      const p = r.person, ed = r.can_edit;
+      const ct = (x) => `<div class="ps-ct"><span class="flag idle">${x.kind === "email" ? "@" : "☎"}</span><span class="num ps-val">${esc(x.value)}</span>${x.source ? `<span class="muted ps-src">${esc(x.source)}</span>` : ""}
+        <button class="copy" data-copy="${esc(x.value)}" title="${t("Скопировать")}">${I.copy}</button>${ed ? `<button type="button" class="link-btn ps-x" data-psdel="${x.id}" title="${esc(t("Убрать"))}">×</button>` : ""}</div>`;
+      const links = [];
+      (r.users || []).forEach((u) => links.push(`<span class="flag info">${esc(t("Пользователь сайта"))}: ${esc(u.name || u.email || "")}</span>`));
+      (r.staff || []).forEach((e) => links.push(`<span class="flag ${e.fired ? "idle" : "info"}">${esc(t("Сотрудник"))}: ${esc(e.name)}${e.position ? " · " + esc(e.position) : ""}</span>`));
+      (r.cps || []).filter((x) => x.id !== c.id).forEach((x) => links.push(`<button type="button" class="link-btn" data-open-cp="${x.id}">${esc(x.name)}</button>`));
+      box.innerHTML = head + `<dl class="kv"><dt>${t("ФИО")}</dt><dd><span>${esc(p.full_name)}</span></dd></dl>
+        <div class="ps-cts">${(r.contacts || []).map(ct).join("") || `<div class="hint">${t("Почты и телефона пока нет.")}</div>`}</div>
+        ${links.length ? `<div class="ps-links">${links.join("")}</div>` : ""}
+        ${ed ? `<form class="ps-add" id="psAdd" novalidate><select class="select input input-sm" id="psKind" data-native><option value="phone">${t("Телефон")}</option><option value="email">${t("Почта")}</option></select>
+          <input class="input input-sm" id="psVal" autocomplete="off" placeholder="${esc(t("Номер или почта"))}"><button class="btn btn-sm" type="submit">${t("Добавить")}</button></form>` : ""}`;
+      $$("[data-copy]", box).forEach((b) => b.onclick = () => copyText(b.dataset.copy));
+      $$("[data-open-cp]", box).forEach((b) => b.onclick = () => openCard(Number(b.dataset.openCp), "push"));
+      $$("[data-psdel]", box).forEach((b) => b.onclick = async () => {
+        if (!confirm(t("Убрать этот контакт из карточки?"))) return;
+        b.disabled = true;
+        try { await Api.rpc("person_contact_del", { p_id: Number(b.dataset.psdel) }); drawPerson(c); }
+        catch (_) { b.disabled = false; toast(t("Не получилось. Попробуйте ещё раз.")); }
+      });
+      const f = $("#psAdd");
+      if (f) {
+        const v = $("#psVal"), k = $("#psKind");
+        v.oninput = () => { if (/@/.test(v.value)) k.value = "email"; };
+        f.onsubmit = async (e) => {
+          e.preventDefault();
+          if (!v.value.trim()) { v.focus(); return; }
+          const btn = $("button[type=submit]", f); btn.disabled = true;
+          try { await Api.rpc("person_contact_add", { p_person: p.id, p_kind: k.value, p_value: v.value, p_source: t("вручную") }); toast(t("Сохранено")); drawPerson(c); }
+          catch (ex) {
+            btn.disabled = false; const m = String(ex.message);
+            toast(/taken/.test(m) ? t("Этот контакт уже есть у другого человека") : /bad_email/.test(m) ? t("Проверьте почту") : /bad_phone|bad_value/.test(m) ? t("Проверьте номер телефона") : /not_allowed/.test(m) ? t("Нет прав на это действие.") : t("Не получилось. Попробуйте ещё раз."));
+          }
+        };
+      }
     }
 
     function drawOps(ops, total, id) {

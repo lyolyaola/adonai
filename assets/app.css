@@ -2137,3 +2137,14 @@ table.ts { border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-
 @media (max-width: 360px) {
   .topbar .logo-mark { display: none; }
 }
+/* Физлицо в карточке контрагента (v86): компактно, контакт в одну строку */
+.ps-cts { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; }
+.ps-ct { display: flex; align-items: center; gap: 6px; font-size: 13px; min-height: 28px; }
+.ps-ct .ps-val { font-weight: 600; }
+.ps-ct .ps-src { font-size: 11px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-ct .ps-x { font-size: 16px; line-height: 1; padding: 0 4px; }
+.ps-links { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 8px; }
+.ps-add { display: flex; gap: 6px; align-items: center; padding: 4px 0 10px; }
+.ps-add .input-sm { height: 32px; font-size: 13px; padding: 0 8px; }
+.ps-add select.input-sm { width: auto; flex: none; }
+.ps-add input.input-sm { flex: 1; min-width: 0; }
