@@ -150,3 +150,6 @@ language sql stable security definer set search_path to '' as $$
     'contracts', (select count(*) from public.onec_contracts where not deleted),
     'contracts_priced', (select count(*) from public.onec_contracts where not deleted and price_type_id is not null)) end $$;
 grant execute on function public.exchange_1c_match() to authenticated;
+
+-- 12:15 UTC: в один-эс у организаций ЕДРПОУ/ИНН пустые → запасное сведение по названию (миграции exchange_1c_org_name_key, exchange_1c_org_name_match):
+-- app_private.org_name_key(name): фамилия + инициалы / слова названия; app_private.exchange_1c_match_orgs() — только единственные совпадения.
