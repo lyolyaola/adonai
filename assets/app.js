@@ -228,7 +228,7 @@
     { title: t("Продажи"), items: [
       { id: "handover", name: t("Сдача выручки"), icon: "cash", ready: true, perm: ["shops", "cash"] },
       { id: "crm", name: L.lang==="uk"?"Клієнти · CRM":L.lang==="en"?"Customers · CRM":"Клиенты · CRM", icon: "handshake", ready: true, perm: [] },
-      { id: "sales", name: t("Продажи"), icon: "receipt", perm: ["sales"] },
+      { id: "sales", name: L.lang==="uk"?"Замовлення":L.lang==="en"?"Orders":"Заказы", icon: "receipt", ready: true, perm: ["sales"] },
     ]},
     { title: t("Склад"), items: [
       { id: "stock", name: t("Остатки товаров"), icon: "warehouse", perm: ["stock"] },
@@ -247,7 +247,7 @@
       { id: "companies", name: t("Организации"), icon: "building", ready: true, perm: ["bank"] },
       { id: "counterparties", name: t("Контрагенты"), icon: "handshake", ready: true, perm: ["bank", "payments"] },
       { id: "desks", name: t("Кассы"), icon: "cash", ready: true, perm: ["cash"] },
-      { id: "items", name: t("Номенклатура"), icon: "box", perm: ["stock", "production", "sales"] },
+      { id: "items", name: t("Номенклатура"), icon: "box", ready: true, perm: ["stock", "production", "sales"] },
       { id: "staff", name: t("Сотрудники"), icon: "users", ready: true, perm: ["salary"] }
     ]},
     { title: t("Аналитика"), items: [
@@ -282,6 +282,7 @@
     { name: t("Кладовщик"), perms: ["stock", "requests"] },
     { name: t("Производство"), perms: ["production", "stock", "requests"] },
     { name: t("Водитель"), perms: ["fleet", "requests"] },
+    { name: L.lang==="uk"?"Торговий":L.lang==="en"?"Sales agent":"Торговый", perms: ["sales"] },
     { name: t("Управляющий"), perms: PERMS.map((x) => x.id) }
   ];
   const permList = (arr) => (arr || []).filter((x) => PERM_NAME[x]).map((x) => PERM_NAME[x]);
@@ -305,6 +306,8 @@
   };
   const allSections = NAV.flatMap((g) => g.items);
   const canSee = (role, id) => {
+    // A sales agent (торговый) sees only his orders (Оля, 19.12.2026: «вход только для торговых»).
+    if (state.agent && role !== "owner" && !state.admin && !state.director) return ["sales", "tasks", "feedback"].includes(id);
     if (id === "lab") return role==="owner" || !!state.director || !!state.milkLab;
     if (id === "crm" || id === "milk") return role === "owner" || !!state.director;
     const sec = allSections.find((x) => x.id === id);
@@ -396,6 +399,7 @@
       state.charts = acc && Array.isArray(acc.charts) ? acc.charts : [];
       state.chartsDefault = !!(acc && acc.charts_default);
       state.director = !!(acc && acc.director);
+      state.agent = acc && acc.agent ? acc.agent : null;
       state.view = acc && Array.isArray(acc.sections) ? acc.sections : [];
       state.sections = state.director ? [] : state.view;
       state.title = acc && typeof acc.title === "string" ? acc.title : "";
@@ -1468,7 +1472,8 @@
     let id = (location.hash.match(/^#\/([a-z]+)/) || [])[1];
     // a seller of a point opens straight on «Сдача выручки»: that is their whole job here
     const seller = !isBoss() && state.sections.includes("shops") && !state.sections.includes("cash") && canSee(state.role, "handover");
-    const first = (seller && allSections.find((s) => s.id === "handover")) || allSections.find((s) => canSee(state.role, s.id) && s.ready) || allSections.find((s) => canSee(state.role, s.id));
+    const agentFirst = state.agent && canSee(state.role, "sales") && allSections.find((s) => s.id === "sales");
+    const first = agentFirst || (seller && allSections.find((s) => s.id === "handover")) || allSections.find((s) => canSee(state.role, s.id) && s.ready) || allSections.find((s) => canSee(state.role, s.id));
     if (!first) { renderNothing($("#main")); return; }
     const sid = id === "cashbook" ? "cash" : id === "paysheet" ? "payroll" : id;
     if (!id || !allSections.some((s) => s.id === sid) || !canSee(state.role, sid)) { location.replace("#/" + first.id); return; }
@@ -1487,6 +1492,7 @@
     if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:state.role==="owner",openDrawer,closeDrawer,toast});
     if (id === "crm") return window.adonaiCRM(main,{Api,esc,money,isoToday,lang:L.lang,edit:state.role==="owner",card:Cps.peek,openDrawer,closeDrawer,toast});
     if (id === "counterparties") return Cps.render(main);
+    if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, view: id === "items" ? "items" : "orders" });
     if (id === "home") return Home.render(main);
     if (id === "audit") return Audit.render(main);
     if (id === "cash") return Cash.render(main);
