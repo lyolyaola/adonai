@@ -75,7 +75,8 @@ begin
     if length(coalesce(p->>'password','')) < 10 or p->>'password' !~ '[A-Za-z]' or p->>'password' !~ '\d' then
       raise exception using errcode = '22023', message = 'weak_password'; end if;
     update app_private.exchange_1c_settings set pass_hash = extensions.crypt(p->>'password', extensions.gen_salt('bf')), updated_at = now() where id = 1;
-    delete from app_private.exchange_1c_sessions;
+    -- WHERE обязателен: запросы сайта не дают удалять без него (v88).
+    delete from app_private.exchange_1c_sessions where true;
     insert into public.audit_log (user_id, user_name, section, tbl, row_id, action, note)
       select w.uid, w.uname, 'sales', 'exchange_1c', '1', 'update', 'Пароль обмена с один-эс изменён' from app_private.audit_who() w;
   end if;

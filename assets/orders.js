@@ -11,6 +11,7 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
     locked: t("Заказ уже принят, менять его нельзя", "Замовлення вже прийняте, змінювати не можна", "The order is already accepted"),
     bad_goods: t("Товар больше не продаётся, обновите страницу", "Товар більше не продається, оновіть сторінку", "An item is no longer sold, reload the page"),
     bad_name: t("Название слишком короткое", "Назва закоротка", "Name is too short"),
+    weak_password: t("Нужны латинские буквы и цифры, от 10 символов", "Потрібні латинські літери й цифри, від 10 символів", "Use Latin letters and digits, 10+"),
     read_only: t("Директор только смотрит", "Директор лише переглядає", "Director can only view"),
     not_allowed: t("Нет прав", "Немає прав", "Not allowed")
   };
