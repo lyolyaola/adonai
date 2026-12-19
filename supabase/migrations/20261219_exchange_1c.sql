@@ -106,7 +106,7 @@ language plpgsql security definer set search_path to '' as $$
 declare s record; v_tok text;
 begin
   select * into s from app_private.exchange_1c_settings where id = 1;
-  if s.pass_hash is null or p_login is distinct from s.login or extensions.crypt(coalesce(p_password,''), s.pass_hash) <> s.pass_hash then
+  if s.pass_hash is null or lower(btrim(coalesce(p_login,''))) <> lower(s.login) or extensions.crypt(coalesce(p_password,''), s.pass_hash) <> s.pass_hash then
     insert into public.exchange_1c_log (kind, mode, ok, note) values ('auth', 'checkauth', false, 'Неверный логин или пароль');
     return null;
   end if;
