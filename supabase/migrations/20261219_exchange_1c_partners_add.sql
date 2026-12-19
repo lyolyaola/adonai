@@ -72,3 +72,7 @@ end $$;
 -- 12:30 миграции codes_1c, site_counterparties_no_1c (Оля: «как в один-эс… по коду, по номеру всё найти»):
 -- goods.no_1c, goods_groups.no_1c (из поля code обработки), counterparties.no_1c (= мин. код один-эс среди связанных карточек),
 -- site_counterparties + no_1c, sales_catalog + no/gno/gid.
+
+-- 12:40 миграции exchange_1c_doc_stats (onec_doc_stats, приём сводки) и exchange_1c_docs:
+-- onec_warehouses, onec_docs (kind = имя вида документа в один-эс, removed), onec_doc_lines; app_private.exchange_1c_apply_docs(p):
+-- {docs_kind, docs:[...]} — upsert с заменой строк; {docs_kind, from, to, ids} — снять документы периода, которых нет в списке.

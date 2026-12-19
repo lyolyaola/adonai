@@ -126,7 +126,10 @@ Deno.serve(async (req) => {
     if (data.orgs) parts.push(`Организации ${r.orgs} (сошлись с нашими ${r.orgs_matched})`);
     if (data.partners) parts.push(`Контрагенты ${r.partners} (сошлись с нашими ${r.partners_matched})`);
     if (data.contracts) parts.push(`Договоры ${r.contracts}`);
-    const note = r.partners !== undefined ? parts.join(", ") : `Группы ${r.groups}, товары изменено ${r.goods}, цены ${r.prices}`;
+    if (data.warehouses) parts.push(`Склады ${r.orgs}`);
+    const note = data.docs_kind ? `${String(data.docs_kind).slice(0, 60)}: ${data.ids ? `проверено за период, снято ${r.removed}, всего ${r.kind_total}` : `документов ${r.docs}, строк ${r.lines}`}`
+      : data.doc_stats ? `Сводка документов за 3 месяца: видов с документами ${r.doc_kinds}, документов ${r.docs}`
+      : r.partners !== undefined ? parts.join(", ") : `Группы ${r.groups}, товары изменено ${r.goods}, цены ${r.prices}`;
     await log(kind, mode, "обработка Адонай", raw.length, true, note);
     return text("success");
   }
