@@ -1996,7 +1996,7 @@
       main.innerHTML = `<section class="rc fade-in">
         <div class="rc-doc-topbar">
           <div class="rc-doc-topbar-left">
-            <button type="button" class="btn" id="rcBackList">← ${t("Журнал актов", "Журнал актів", "Journal")}</button>
+            <button type="button" class="btn" id="rcBackList" data-inner-back>← ${t("Журнал актов", "Журнал актів", "Journal")}</button>
             <div>
               <h1 class="rc-doc-title">${a.doc_number ? t("Акт сверки № ", "Акт звірки № ", "Act № ") + esc(a.doc_number) : t("Новый акт сверки", "Новий акт звірки", "New reconciliation act")}</h1>
               <div class="rc-cell-sub">${a.agreed ? t("Согласован ✓", "Узгоджено ✓", "Agreed ✓") + (a.agreed_by_name ? " · " + esc(a.agreed_by_name) : "") : (st.dirty ? t("Есть несохранённые изменения", "Є незбережені зміни", "Unsaved changes") : t("Черновик", "Чернетка", "Draft"))}</div>

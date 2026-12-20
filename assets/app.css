@@ -2150,3 +2150,23 @@ table.ts { border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-
 .ps-add .input-sm { height: 32px; font-size: 13px; padding: 0 8px; }
 .ps-add select.input-sm { width: auto; flex: none; }
 .ps-add input.input-sm { flex: 1; min-width: 0; }
+
+/* ---------- Dec 20 (v99): phone — the page does not slide sideways; «Назад» / «Вперёд» in the top bar ---------- */
+html, body { max-width: 100%; overscroll-behavior-x: none; }
+@supports not (overflow: clip) { html, body { overflow-x: hidden; } body { position: relative; } }
+.tbl-wrap { overflow-x: auto; max-width: 100%; }
+.nav-hist { display: flex; gap: 2px; flex: none; }
+.nav-hist .icon-btn { width: 34px; height: 34px; }
+.nav-hist svg { width: 18px; height: 18px; }
+@media (min-width: 981px) { .topbar > .nav-hist { margin-right: auto; } }
+@media (max-width: 980px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .col, .main { min-width: 0; max-width: 100vw; }
+  .main { overflow-x: clip; }
+  .main img, .main video, .main canvas { max-width: 100%; height: auto; }
+  .main pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .page-head, .page-head > *, .page-title, .page-sub { min-width: 0; overflow-wrap: anywhere; }
+  .search { min-width: 0; }
+  .fb-filters .select, .fb-new-row .select { min-width: 0; max-width: 100%; }
+  .topbar .nav-hist .icon-btn { width: 32px; height: 32px; }
+}

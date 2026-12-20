@@ -157,6 +157,8 @@
   /* ---------------- icons ---------------- */
   const ic = (paths) => '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + paths + "</svg>";
   const I = {
+    hBack: ic('<path d="M15 5l-7 7 7 7"/>'),
+    hFwd: ic('<path d="M9 5l7 7-7 7"/>'),
     logo: ic('<path d="M4 20 12 4l8 16"/><path d="M8 14h8"/>'),
     pen: ic('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
     bank: ic('<path d="M12 3 3 8h18z"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 21h18"/>'),
@@ -1150,6 +1152,7 @@
         <div class="col">
           <header class="topbar">
             <button class="icon-btn" data-act="menu" aria-label="${t("Меню")}">${I.menu}</button>
+            <div class="nav-hist"><button type="button" class="icon-btn" data-act="hback" aria-label="${t("Назад")}" title="${t("Назад")}">${I.hBack}</button><button type="button" class="icon-btn" data-act="hfwd" aria-label="${t("Вперёд")}" title="${t("Вперёд")}">${I.hFwd}</button></div>
             <div class="brand"><div class="logo-mark">${I.logo}</div>${nameBox()}</div>
             <div class="lang-mini lang-top">${langSwitch()}</div>
             <span class="upd" data-upd></span>
@@ -1207,6 +1210,14 @@
       if (myFullName) $$("[data-my-name]").forEach((el) => { el.textContent = myFullName; });
     } catch (_) { /* the email stays */ }
   }
+  // «Назад» в шапке (Оля, 20.12.2026: «нет кнопочки назад, вперёд… как оттуда выйти»): сначала закрывает открытую карточку
+  // или меню, потом шаг назад внутри раздела (например, из акта в журнал актов), потом предыдущий раздел сайта.
+  function goBack() {
+    if ($("#sidebar") && $("#sidebar").classList.contains("open")) { closeMenu(); return; }
+    const d = $("#drawer"); if (d && d.classList.contains("show")) { closeTop(); return; }
+    const inner = $("#main [data-inner-back]"); if (inner) { inner.click(); return; }
+    if (history.length > 1) history.back();
+  }
   async function onShellClick(e) {
     const a = e.target.closest("[data-act]");
     if (a) {
@@ -1214,6 +1225,8 @@
       if (act === "logout") await signOutNow("logout");
       if (act === "logout_all") { if (confirm(t("Выйти на всех устройствах? На телефонах и других компьютерах тоже нужно будет войти заново."))) await signOutNow("logout_all"); }
       if (act === "menu") openMenu();
+      if (act === "hback") goBack();
+      if (act === "hfwd") { closeMenu(); history.forward(); }
       if (act === "close" || act === "back") closeTop();
       if (act === "profile") { closeMenu(); openProfile(); }
       if (act === "rename") editName(a.closest(".site-name"));
