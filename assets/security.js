@@ -35,6 +35,7 @@
 
   async function load() {
     data = await ctx.Api.rpc("security_overview", { p: { days: 30 } });
+    try { const m = await ctx.Api.rpc("security_mfa_list"); if (Array.isArray(m)) data.mfa = m; } catch (_) {}
     const n = (data && data.unseen) || 0;
     document.querySelectorAll("[data-sec-badge]").forEach((b) => { b.textContent = n; b.classList.toggle("hidden", !n); });
   }
@@ -54,7 +55,7 @@
       ${t(nw ? "mid" : "good", IC.door, tr("Входы за неделю", "Входи за тиждень", "Sign-ins, 7 days"), num(lg.length), nw ? tr("новых устройств: ", "нових пристроїв: ", "new devices: ") + nw : tr("все устройства знакомые", "усі пристрої знайомі", "all devices known"), "logins")}
       ${t(d.check ? (red ? "bad" : yel ? "mid" : "good") : "mid", red ? IC.warn : IC.ok, tr("Ночная проверка", "Нічна перевірка", "Night check"), d.check ? (red ? red + " " + tr("проблем", "проблем", "problems") : tr("всё в порядке", "усе гаразд", "all good")) : tr("ещё не было", "ще не було", "not yet"), d.check ? when(d.check.at) : "", "check")}
       ${t("good", IC.bank, tr("Приват за час", "Приват за годину", "Privat, last hour"), num(d.bank_hour), tr("за сутки: ", "за добу: ", "24 h: ") + num(d.bank_day), "bank")}
-      ${t(mOn ? "good" : "mid", IC.phone, tr("Код с телефона", "Код з телефону", "Phone code"), mOn + " " + tr("из", "з", "of") + " " + d.mfa.length, tr("включают в «Профиле»", "вмикають у «Профілі»", "turned on in Profile"), "devices")}
+      ${t(mOn ? "good" : "mid", IC.phone, tr("Код с телефона", "Код з телефону", "Phone code"), mOn + " " + tr("из", "з", "of") + " " + d.mfa.length, tr("обязателен для всех", "обов'язковий для всіх", "required for all"), "devices")}
     </div>`;
   }
 
@@ -107,8 +108,8 @@
     const by = new Map();
     d.devices.forEach((x) => { if (!by.has(x.who)) by.set(x.who, []); by.get(x.who).push(x); });
     return `<div class="sec-cap">${tr("Код с телефона при входе", "Код з телефону під час входу", "Phone code at sign-in")}</div>
-      <div class="sec-mfa">${d.mfa.map((m) => `<span class="${m.on ? "on" : ""}">${esc(m.who)} <b>${m.on ? tr("включён", "увімкнено", "on") : tr("нет", "ні", "off")}</b></span>`).join("")}</div>
-      <div class="sec-note">${tr("Каждый включает сам: «Профиль» → «Код с телефона». Обязательным для всех сделаем по вашему слову.", "Кожен вмикає сам: «Профіль» → «Код з телефону». Обов'язковим для всіх зробимо за вашим словом.", "Each person turns it on in Profile.")}</div>
+      <div class="sec-mfa">${d.mfa.map((m) => `<span class="${m.on ? "on" : ""}">${esc(m.who)} <b>${m.on ? tr("настроен", "налаштовано", "set up") : tr("ещё нет", "ще ні", "not yet")}</b>${m.on && m.id ? `<button type="button" class="link-btn" data-mreset="${esc(m.id)}" data-mwho="${esc(m.who)}">${tr("Сбросить", "Скинути", "Reset")}</button>` : ""}</span>`).join("")}</div>
+      <div class="sec-note">${tr("Код обязателен для всех: у кого его нет, сайт при входе попросит настроить. Новый или потерянный телефон: нажмите «Сбросить», и при следующем входе сайт попросит настроить код заново.", "Код обов'язковий для всіх: у кого його немає, сайт під час входу попросить налаштувати. Новий або загублений телефон: натисніть «Скинути», і під час наступного входу сайт попросить налаштувати код знову.", "The code is required for everyone. New or lost phone: press Reset.")}</div>
       <div class="sec-cap">${tr("Знакомые устройства", "Знайомі пристрої", "Known devices")}</div>
       <div class="tbl-wrap"><table class="sec-tbl"><tbody>${[...by.entries()].map(([who, list]) => list.map((x, i) => `<tr><td>${i ? "" : esc(who)}</td><td>${esc(x.device)}</td><td class="nw sec-ip">${when(x.last)}<span>${tr("с ", "з ", "since ")}${when(x.first)}</span></td></tr>`).join("")).join("")}</tbody></table></div>`;
   }
@@ -162,6 +163,12 @@
       try { await ctx.Api.rpc("security_seen", { p: { id: Number(b.dataset.seen) } }); await load(); draw(); } catch (_) { b.disabled = false; }
     });
     $$("[data-al]").forEach((r) => r.onclick = () => r.classList.toggle("open"));
+    $$("[data-mreset]").forEach((b) => b.onclick = async () => {
+      if (!confirm(tr("Сбросить код с телефона: ", "Скинути код з телефону: ", "Reset the phone code: ") + b.dataset.mwho + "? " + tr("При следующем входе сайт попросит настроить его заново.", "Під час наступного входу сайт попросить налаштувати його знову.", "The next sign-in will ask to set it up again."))) return;
+      b.disabled = true;
+      try { await ctx.Api.rpc("security_mfa_reset", { p: { user_id: b.dataset.mreset } }); ctx.toast(tr("Код сброшен", "Код скинуто", "Code reset")); await load(); draw(); }
+      catch (_) { ctx.toast(tr("Не получилось сбросить", "Не вдалося скинути", "Couldn't reset")); b.disabled = false; }
+    });
     drawPush();
   }
 

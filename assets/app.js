@@ -438,7 +438,14 @@
   async function boot() {
     stopForgot();
     await Api.ready;
-    if (Api.recovery) { renderNewPassword(); hideSplash(); return; }
+    if (Api.recovery) {
+      // with the code from the phone turned on, the new password is set after the code (the server asks for it)
+      if (Api.mfa.aal() !== "aal2") {
+        let fs = null; try { fs = (await Api.mfa.factors()).filter((f) => f.status === "verified"); } catch (_) { fs = null; }
+        if (fs && fs.length) { renderMfaLogin(fs[0].id); hideSplash(); return; }
+      }
+      renderNewPassword(); hideSplash(); return;
+    }
     if (Api.linkError) {
       Api.doneRecovery();
       if (!Api.signedIn) { renderLogin(t("Ссылка для смены пароля устарела или уже использована. Нажмите «Забыли пароль?» ещё раз.")); hideSplash(); return; }
@@ -449,9 +456,11 @@
     }
     syncLang();
     // Code from the phone: someone who turned it on is asked for it after the password, also after a reload.
+    let mfaNone = false;
     if (Api.mfa.aal() !== "aal2") {
       let fs = null; try { fs = (await Api.mfa.factors()).filter((f) => f.status === "verified"); } catch (_) { fs = null; }
       if (fs && fs.length) { renderMfaLogin(fs[0].id); hideSplash(); return; }
+      mfaNone = !!fs;
     }
     try {
       const acc = await Api.rpc("app_my_access");
@@ -470,6 +479,8 @@
       await Api.signOut(); renderLogin(); hideSplash(); return;
     }
     if (!state.role) { await renderWaiting(); hideSplash(); return; }
+    let skip = false; try { skip = sessionStorage.getItem("adonai.mfa.skip") === "1"; } catch (_) {}
+    if (mfaNone && !skip) { renderMfaSetup(); hideSplash(); return; }
     state.milkLab=false;
     if(state.role!=="owner"&&!state.director){try{state.milkLab=(await Api.rpc("milk_camera",{p:{action:"access"}}))===true}catch{}}
     try { if (!sessionStorage.getItem("adonai.login")) { sessionStorage.setItem("adonai.login", "1"); Api.rpc("app_log_login").catch(() => {}); } } catch (_) {}
@@ -1492,43 +1503,62 @@
     });
   }
 
-  // «Код с телефона» in the profile: turn on (QR for the authenticator app, then a code) or off.
+  // «Код с телефона» (обязателен для всех с v105, Оля 20.12: «Сделать обязательным»).
+  // mfaSetup draws the steps into box: QR for the authenticator app, then the 6 digits. onDone runs after the code is accepted.
+  async function mfaSetup(box, head, onDone, onFail) {
+    let e; try { e = await Api.mfa.enroll(); } catch (ex) { if (onFail) onFail(ex); else toast(t("Не получилось включить. Попробуйте ещё раз.")); return; }
+    const q = (e.totp && e.totp.qr_code) || "", sec = (e.totp && e.totp.secret) || "";
+    const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(q.replace(/^data:image\/svg\+xml;[^,]*,/, ""));
+    box.innerHTML = head + `<p class="muted pw-note">${t("1. Установите на телефон приложение Google Authenticator. 2. Нажмите в нём «+» и наведите камеру на картинку. 3. Введите 6 цифр, которые покажет приложение.")}</p>
+      <img class="mfa-qr" alt="QR" src="${esc(src)}">
+      <p class="muted pw-note">${t("Если сайт открыт на этом же телефоне: в приложении выберите «Ввести ключ» и вставьте этот ключ.")}</p>
+      <div class="mfa-secret"><span>${esc(sec)}</span><button type="button" class="icon-btn" data-mfa-copy title="${t("Копировать")}">${I.copy}</button></div>
+      <div class="form-error hidden" data-mfa-err></div>
+      <div class="field"><label for="mfaNew">${t("Код из приложения")}</label><input class="input mfa-code" id="mfaNew" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>
+      <button type="button" class="btn btn-primary" data-mfa-ok>${t("Включить")}</button>`;
+    box.querySelector("[data-mfa-copy]").onclick = () => { try { navigator.clipboard.writeText(sec); toast(t("Скопировано")); } catch (_) {} };
+    const ok = box.querySelector("[data-mfa-ok]"), inp = box.querySelector("#mfaNew"), er = box.querySelector("[data-mfa-err]");
+    ok.onclick = async () => {
+      const c = inp.value.replace(/\D/g, "");
+      if (c.length !== 6) { er.textContent = t("Введите 6 цифр."); er.classList.remove("hidden"); return; }
+      ok.disabled = true;
+      try { await Api.mfa.verify(e.id, c); Api.rpc("app_log_auth", { p_kind: "mfa_on" }).catch(() => {}); toast(t("Код с телефона включён")); onDone(); }
+      catch (_) { er.textContent = t("Код не подошёл. Введите новый код из приложения."); er.classList.remove("hidden"); ok.disabled = false; }
+    };
+  }
   async function drawMfa() {
     const box = $("#mfaBox"); if (!box) return;
     const head = `<div class="d-section">${t("Код с телефона")}</div>`;
     let fs; try { fs = await Api.mfa.factors(); } catch (_) { box.innerHTML = head + `<p class="muted pw-note">${t("Не получилось проверить. Обновите страницу.")}</p>`; return; }
-    const on = fs.find((f) => f.status === "verified");
-    if (on) {
+    if (fs.find((f) => f.status === "verified")) {
       box.innerHTML = head + `<div class="mfa-on">${I.check}${t("Включён: при входе, кроме пароля, спрашивается код из приложения")}</div>
-        <button type="button" class="btn btn-sm" id="mfaOff">${t("Выключить код")}</button>`;
-      $("#mfaOff").onclick = async () => {
-        if (!confirm(t("Выключить код с телефона? Входить можно будет только по паролю."))) return;
-        try { await Api.mfa.remove(on.id); Api.rpc("app_log_auth", { p_kind: "mfa_off" }).catch(() => {}); toast(t("Код выключен")); }
-        catch (ex) { toast(/aal|insufficient/i.test(String(ex.code || "") + String(ex.message || "")) ? t("Чтобы выключить, выйдите и войдите заново с кодом") : t("Не получилось. Попробуйте ещё раз.")); }
-        drawMfa();
-      };
+        <p class="muted pw-note">${t("Код обязателен для всех. Новый телефон: владелец нажимает «Сбросить код» в разделе «Безопасность», и при входе сайт попросит настроить код заново.")}</p>`;
       return;
     }
     box.innerHTML = head + `<p class="muted pw-note">${t("Защита, если пароль кто-то узнает: при входе сайт спросит ещё 6 цифр из приложения на вашем телефоне (Google Authenticator или другое).")}</p>
       <button type="button" class="btn btn-sm btn-primary" id="mfaStart">${I.lock}${t("Включить код")}</button>`;
-    $("#mfaStart").onclick = async () => {
-      let e; try { e = await Api.mfa.enroll(); } catch (ex) { toast(t("Не получилось включить. Попробуйте ещё раз.")); return; }
-      const q = (e.totp && e.totp.qr_code) || "", sec = (e.totp && e.totp.secret) || "";
-      const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(q.replace(/^data:image\/svg\+xml;[^,]*,/, ""));
-      box.innerHTML = head + `<p class="muted pw-note">${t("1. Установите на телефон приложение Google Authenticator. 2. Нажмите в нём «+» и наведите камеру на картинку. 3. Введите 6 цифр, которые покажет приложение.")}</p>
-        <img class="mfa-qr" alt="QR" src="${esc(src)}">
-        <div class="mfa-secret"><span>${esc(sec)}</span><button type="button" class="icon-btn" id="mfaCopy" title="${t("Копировать")}">${I.copy}</button></div>
-        <div class="form-error hidden" id="mfaErr"></div>
-        <div class="field"><label for="mfaNew">${t("Код из приложения")}</label><input class="input mfa-code" id="mfaNew" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>
-        <button type="button" class="btn btn-primary" id="mfaOk">${t("Включить")}</button>`;
-      $("#mfaCopy").onclick = () => { try { navigator.clipboard.writeText(sec); toast(t("Скопировано")); } catch (_) {} };
-      $("#mfaOk").onclick = async () => {
-        const c = $("#mfaNew").value.replace(/\D/g, ""), er = $("#mfaErr");
-        if (c.length !== 6) { er.textContent = t("Введите 6 цифр."); er.classList.remove("hidden"); return; }
-        try { await Api.mfa.verify(e.id, c); Api.rpc("app_log_auth", { p_kind: "mfa_on" }).catch(() => {}); toast(t("Код с телефона включён")); drawMfa(); }
-        catch (_) { er.textContent = t("Код не подошёл. Введите новый код из приложения."); er.classList.remove("hidden"); }
-      };
-    };
+    $("#mfaStart").onclick = () => mfaSetup(box, head, drawMfa);
+  }
+  // At sign-in, for someone who has no code yet: the site opens only after it is set up.
+  function renderMfaSetup() {
+    stopForgot();
+    root.innerHTML = `
+      <div class="login"><section class="login-form-wrap">
+        <div class="lang-row">${langSwitch()}</div>
+        <div class="login-card fade-in"><div class="login-box" id="mfaSetupBox">
+          <h2>${t("Код с телефона")}</h2>
+          <p class="lead">${t("Теперь для входа в Адонай, кроме пароля, нужен код с телефона. Настройте его один раз, это займёт пару минут.")}</p>
+          <button type="button" class="btn btn-primary" id="mfaGo">${I.lock}${t("Настроить код")}</button>
+          <button type="button" class="link-btn forgot-link" id="mfaSetupOut">${t("Выйти")}</button>
+        </div></div></section></div>`;
+    const box = $("#mfaSetupBox");
+    $("#mfaSetupOut").onclick = async () => { await Api.signOut(); renderLogin(); };
+    $("#mfaGo").onclick = () => mfaSetup(box, `<h2>${t("Код с телефона")}</h2>`, () => boot(), (ex) => {
+      const m = String(ex && (ex.code || "")) + " " + String(ex && (ex.message || ""));
+      // If the code cannot be turned on at all (a server setting), nobody is locked out: the site opens as before.
+      if (/not_enabled|disabled|not enabled/i.test(m)) { try { sessionStorage.setItem("adonai.mfa.skip", "1"); } catch (_) {} boot(); return; }
+      toast(t("Не получилось включить. Попробуйте ещё раз."));
+    });
   }
 
   async function loadCompanies() {
@@ -3121,7 +3151,7 @@
     let rid = 0;
     const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы"), site: t("Сайт"), system: t("Фоновые задачи"), salary: t("Зарплата"), tasks: t("Задания") };
     const ACTS = { seq_start: t("Восстановление последовательности начато"), seq_done: t("Последовательность проводок восстановлена"), insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"), backup: t("Ночная копия базы"), release: t("Обновление сайта"), job_off: t("Задача выключена после 3 сбоев"),
-      logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"), mfa_on: t("Включил(а) код с телефона"), mfa_off: t("Выключил(а) код с телефона"),
+      logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"), mfa_on: t("Включил(а) код с телефона"), mfa_reset: t("Сбросил(а) код с телефона"), mfa_off: t("Выключил(а) код с телефона"),
       reset_request: t("Просит сменить пароль"), reset_approved: t("Разрешил(а) сменить пароль"), reset_rejected: t("Отклонил(а) смену пароля"),
       reset_done: t("Задал(а) новый пароль после разрешения"), reset_mailed: t("Письмо владельцу для смены пароля") };
     const KIND = { spend_requests: t("Заявка"), cash_ops: t("Касса"), cash_points: t("Точка"), cash_handovers: t("Сдача выручки"), counterparties: t("Контрагент"), counterparty_accounts: t("Счёт контрагента"), cash_desks: t("Касса"),

@@ -71,3 +71,4 @@
   .sec-al { grid-template-columns: 10px minmax(0, 1fr); } .sec-alm { grid-column: 2; justify-content: space-between; }
 }
 .nav-item .sec-badge { background: var(--out); }
+.sec-mfa .link-btn { margin-left: 6px; font-size: 12px; }
