@@ -2070,6 +2070,8 @@ table.ts { border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-
 .cs-i.ok { --dc: var(--in); } .cs-i.bad { --dc: var(--out); } .cs-i.warn { --dc: #f59e0b; color: #d97706; } .cs-i.muted { --dc: var(--line-strong); color: var(--text-3); }
 .co-card-h { display: flex; gap: 12px; align-items: center; padding: 4px 0 10px; border-bottom: 3px solid var(--kc); }
 .co-card .co-name { font-size: 16px; }
+.co-card-h > div:last-child { min-width: 0; }
+.co-card-h .co-name { white-space: normal; overflow-wrap: anywhere; }
 .co-v { min-width: 0; }
 .co-seg button { padding: 4px 10px; }
 .co-seg button:disabled { opacity: .6; }
@@ -2118,7 +2120,7 @@ table.ts { border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-
     color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 8px 24px rgba(91, 76, 240, .4); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .15s; }
   .ai-float:active { transform: scale(.94); }
   .ai-float svg.i { width: 24px; height: 24px; }
-  body.ai-open .ai-float { display: none; }
+  body.ai-open .ai-float, body:has(#scrim.show) .ai-float { display: none; }
   /* the page's own floating button and the last buttons of a form stay above it */
   .fab { right: 16px; bottom: 86px; }
   .main { padding-bottom: 92px; }
