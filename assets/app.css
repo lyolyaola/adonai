@@ -2202,3 +2202,8 @@ html, body { max-width: 100%; overscroll-behavior-x: none; }
 .d-back svg { width: 18px; height: 18px; }
 .d-back:hover, .d-back:focus-visible { background: var(--accent-soft); color: var(--accent-text); }
 @media (max-width: 640px) { .drawer-head { padding: 8px 14px 0; } .drawer-head [data-act="close"] { width: 40px; height: 40px; } }
+
+/* «Похоже»: сайт сам предлагает связать похожие карточки */
+.u-ps-sug { border-top: 1px dashed var(--line); }
+.u-sg { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.u-sg .btn-sm { height: 28px; padding: 0 10px; font-size: 12.5px; }

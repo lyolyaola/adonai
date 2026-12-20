@@ -2574,7 +2574,7 @@
 
   /* ================= USERS (owner only) ================= */
   const Users = (() => {
-    let list = [], resets = [], tab = "pending", touched = 0, points = [], uDesks = [], pmap = {};
+    let list = [], resets = [], tab = "pending", touched = 0, points = [], uDesks = [], pmap = {}, psug = {};
     const meOwner = () => state.role === "owner";
     const TABS = [["pending", t("Заявки")], ["active", t("Активные")], ["off", t("Отключённые")]];
     const inTab = (u, t) => t === "off" ? (u.status === "rejected" || u.status === "disabled") : u.status === t;
@@ -2592,6 +2592,7 @@
       resets = (r.data || []).filter((x) => x.user_id);
       if (isBoss()) { try { const pr = await Api.rpc("cash_points_list"); points = (pr && pr.points) || []; uDesks = (pr && pr.desks) || []; } catch (_) { points = []; uDesks = []; } }
       if (isBoss()) { try { pmap = (await Api.rpc("person_users")) || {}; } catch (_) { pmap = {}; } }
+      if (isBoss()) { try { psug = (await Api.rpc("person_suggest_users")) || {}; } catch (_) { psug = {}; } }
       badge(list.filter((x) => x.status === "pending").length + resets.filter((x) => x.user_id !== myId()).length);
     }
     async function count() { try { await load(); } catch (_) { /* badge stays hidden */ } }
@@ -2624,10 +2625,23 @@
     }
 
     // Физлицо пользователя одной строкой: ФИО, ІПН, его ФОП, контрагенты, сотрудник; из каждого — в карточку
+    // «Похоже»: сайт нашёл карточку с той же фамилией и именем и спрашивает, связать ли
+    function sugRow(u, p) {
+      const l = psug[u.user_id] || [];
+      if (!l.length) return "";
+      const subj = p ? "p:" + p.id : "u:" + u.user_id;
+      const one = (x) => {
+        const what = p ? (x.kind === "emp" ? t("Сотрудник") : t("Контрагент") + (x.no_1c ? " № " + x.no_1c : "")) : (x.tax_id ? t("ІПН") + " " + x.tax_id : t("Физлицо"));
+        return `<span class="u-sg"><span class="fchip u-ps-c"><i>${esc(what)}</i><b>${esc(x.name)}</b></span>
+          <button type="button" class="btn btn-sm btn-primary" data-sg-link="${esc(u.user_id)}" data-sg-kind="${esc(p ? x.kind : "user")}" data-sg-id="${esc(String(x.id || x.person_id || ""))}" data-sg-tax="${esc(x.tax_id || "")}" data-sg-name="${esc(x.name)}" data-ps-p="${p ? esc(String(p.id)) : ""}">${t("Связать")}</button>
+          <button type="button" class="btn btn-sm" data-sg-skip="${esc(subj)}" data-sg-target="${esc(x.target)}">${t("Не то")}</button></span>`;
+      };
+      return `<div class="u-ps u-ps-sug"><span class="u-ps-h">${t("Похоже, это тот же человек. Связать?")}</span><span class="u-ps-chips">${l.map(one).join("")}</span></div>`;
+    }
     function personRow(u) {
       if (!isBoss()) return "";
       const uid = esc(u.user_id), p = pmap[u.user_id];
-      if (!p) return `<div class="u-ps"><span class="u-ps-h">${t("Физлицо")}</span><span class="u-ps-q"><input class="input input-sm" data-ps-q="${uid}" placeholder="${esc(t("Имя, ІПН или код один-эс"))}"></span></div>`;
+      if (!p) return `<div class="u-ps"><span class="u-ps-h">${t("Физлицо")}</span><span class="u-ps-q"><input class="input input-sm" data-ps-q="${uid}" placeholder="${esc(t("Имя, ІПН или код один-эс"))}"></span></div>` + sugRow(u, null);
       const ch = [];
       (p.fops || []).forEach((f) => ch.push(`<button type="button" class="fchip u-ps-c" data-ps-co="${esc(f.id)}"><i>${t("ФОП")}</i><b>${esc(f.name.replace(/^\s*ФОП\s+/i, ""))}</b></button>`));
       (p.cps || []).forEach((c) => ch.push(`<span class="fchip u-ps-c"><a class="lbl-link" data-ps-cp="${esc(String(c.id))}"><i>${t("Контрагент")}${c.no_1c ? " № " + esc(c.no_1c) : ""}</i> <b>${esc(c.name)}</b></a>${c.linked ? `<button type="button" data-ps-cpx="${esc(String(c.id))}" data-ps-p="${esc(String(p.id))}" data-uid="${uid}" aria-label="${esc(t("Отвязать"))}">×</button>` : ""}</span>`));
@@ -2635,7 +2649,7 @@
       if (!(p.staff || []).length) ch.push(`<span class="muted u-ps-none">${t("в зарплате нет")}</span>`);
       return `<div class="u-ps"><span class="u-ps-h">${t("Физлицо")}</span><b class="u-ps-n">${esc(p.full_name)}</b>${p.tax_id ? `<span class="num muted">${t("ІПН")} ${esc(p.tax_id)}</span>` : ""}
         <button type="button" class="link-btn u-ps-x" data-ps-un="${uid}" title="${esc(t("Отвязать"))}">×</button>
-        <span class="u-ps-chips">${ch.join("")}<span class="u-ps-q"><input class="input input-sm" data-ps-add="${uid}" data-ps-p="${esc(String(p.id))}" placeholder="${esc(t("+ контрагент"))}"></span></span></div>`;
+        <span class="u-ps-chips">${ch.join("")}<span class="u-ps-q"><input class="input input-sm" data-ps-add="${uid}" data-ps-p="${esc(String(p.id))}" placeholder="${esc(t("+ контрагент"))}"></span></span></div>` + sugRow(u, p);
     }
     function wirePersons(box) {
       $$("[data-ps-q]", box).forEach((q) => miniSug(q, (v) => Api.rpc("person_find", { p_q: v }),
@@ -2655,6 +2669,25 @@
       if (box.dataset.psWired) return;
       box.dataset.psWired = "1";
       box.addEventListener("click", async (e) => {
+        const sl = e.target.closest("[data-sg-link]");
+        if (sl) {
+          sl.disabled = true;
+          const d = sl.dataset;
+          try {
+            if (d.sgKind === "cp") await Api.rpc("person_link_cp", { p_person: Number(d.psP), p_cp: Number(d.sgId), p_on: true });
+            else if (d.sgKind === "emp") await Api.rpc("person_link_emp", { p_person: Number(d.psP), p_emp: Number(d.sgId), p_on: true });
+            else await Api.rpc("person_link_user", { p_user: d.sgLink, p_person: d.sgId ? Number(d.sgId) : null, p_tax: d.sgTax || null, p_name: d.sgName });
+            toast(t("Связано"));
+          } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+          await load().catch(() => {}); draw(); return;
+        }
+        const sk = e.target.closest("[data-sg-skip]");
+        if (sk) {
+          sk.disabled = true;
+          try { await Api.rpc("person_skip", { p_subject: sk.dataset.sgSkip, p_target: sk.dataset.sgTarget }); toast(t("Больше не предложу")); }
+          catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+          await load().catch(() => {}); draw(); return;
+        }
         const co = e.target.closest("[data-ps-co]"); if (co) { Cps.peekCompany(co.dataset.psCo); return; }
         const cp = e.target.closest("[data-ps-cp]"); if (cp) { Cps.peek(Number(cp.dataset.psCp)); return; }
         const x = e.target.closest("[data-ps-cpx]");
@@ -7030,6 +7063,45 @@
 
     // Физлицо: ФОП и человек с одним ІПН — одна карточка. Почты, телефоны, пользователь сайта, сотрудник.
     async function drawPerson(c) {
+      await drawPersonMain(c);
+      if (isBoss()) drawPersonSug(c);
+    }
+    // «Похоже»: похожие карточки этого человека (или похожее физлицо для контрагента без ІПН) — «Связать?» / «Не то»
+    async function drawPersonSug(c) {
+      const box = $("#cpPerson"); if (!box || !box.isConnected) return;
+      let r; try { r = await Api.rpc("person_suggest_cp", { p_cp: c.id }); } catch (_) { return; }
+      const old = $(".ps-sug", box); if (old) old.remove();
+      if (!r) return;
+      const pid = r.person_id, l = pid ? (r.similar || []) : (r.people || []);
+      if (!l.length) return;
+      const subj = pid ? "p:" + pid : "cp:" + c.id;
+      const one = (x) => {
+        const what = pid ? (x.kind === "emp" ? t("Сотрудник") : t("Контрагент") + (x.no_1c ? " № " + x.no_1c : "")) : (x.tax_id ? t("ІПН") + " " + x.tax_id : t("Физлицо"));
+        return `<span class="u-sg"><span class="fchip u-ps-c"><i>${esc(what)}</i><b>${esc(x.name)}</b></span>
+          <button type="button" class="btn btn-sm btn-primary" data-sgl="${esc(String(x.id || x.person_id || ""))}" data-kind="${esc(pid ? x.kind : "person")}" data-tax="${esc(x.tax_id || "")}" data-name="${esc(x.name)}">${t("Связать")}</button>
+          <button type="button" class="btn btn-sm" data-sgs="${esc(x.target)}">${t("Не то")}</button></span>`;
+      };
+      const el = document.createElement("div"); el.className = "ps-sug";
+      el.innerHTML = `${box.innerHTML.trim() ? "" : `<div class="d-section">${t("Физлицо")}</div>`}<div class="u-ps u-ps-sug"><span class="u-ps-h">${t("Похоже, это тот же человек. Связать?")}</span><span class="u-ps-chips">${l.map(one).join("")}</span></div>`;
+      box.appendChild(el);
+      el.onclick = async (e) => {
+        const b = e.target.closest("[data-sgl]"), s2 = e.target.closest("[data-sgs]");
+        if (!b && !s2) return;
+        (b || s2).disabled = true;
+        try {
+          if (s2) { await Api.rpc("person_skip", { p_subject: subj, p_target: s2.dataset.sgs }); toast(t("Больше не предложу")); }
+          else if (b.dataset.kind === "cp") await Api.rpc("person_link_cp", { p_person: pid, p_cp: Number(b.dataset.sgl), p_on: true });
+          else if (b.dataset.kind === "emp") await Api.rpc("person_link_emp", { p_person: pid, p_emp: Number(b.dataset.sgl), p_on: true });
+          else {
+            const id = b.dataset.sgl ? Number(b.dataset.sgl) : Number(await Api.rpc("person_save", { p: { full_name: b.dataset.name, tax_id: b.dataset.tax } }));
+            await Api.rpc("person_link_cp", { p_person: id, p_cp: c.id, p_on: true });
+          }
+          if (b) toast(t("Связано"));
+        } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+        drawPerson(c);
+      };
+    }
+    async function drawPersonMain(c) {
       const box = $("#cpPerson"); if (!box) return;
       let r;
       try { r = await Api.rpc("person_card", { p_cp: c.id }); } catch (_) { box.innerHTML = ""; return; }
