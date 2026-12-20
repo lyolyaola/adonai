@@ -201,6 +201,7 @@
     open: ic('<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
     chevron: ic('<path d="M9 18l6-6-6-6"/>'),
     clipboard: ic('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M9 10h6M9 14h6M9 18h3"/>'),
+    chat: ic('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>'),
     plus: ic('<path d="M12 5v14M5 12h14"/>'),
     send: ic('<path d="M21 3 10 14"/><path d="M21 3 14.5 21 10 14 3 9.5z"/>'),
     camera: ic('<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.6"/>'),
@@ -216,7 +217,8 @@
   const NAV = [
     { title: "", items: [
       { id: "home", name: t("Главная"), icon: "home", ready: true, perm: "any" },
-      { id: "tasks", name: t("Задания"), icon: "check", ready: true, perm: "any" }
+      { id: "tasks", name: t("Задания"), icon: "check", ready: true, perm: "any" },
+      { id: "chat", name: L.lang === "uk" ? "Чат" : L.lang === "en" ? "Chat" : "Чат", icon: "chat", ready: true, perm: "any" }
     ]},
     { title: t("Финансы"), items: [
       { id: "bank", name: t("Банк"), icon: "bank", ready: true, perm: ["bank"] },
@@ -307,7 +309,7 @@
   const allSections = NAV.flatMap((g) => g.items);
   const canSee = (role, id) => {
     // A sales agent (торговый) sees only his orders (Оля, 19.12.2026: «вход только для торговых»).
-    if (state.agent && role !== "owner" && !state.admin && !state.director) return ["sales", "tasks", "feedback"].includes(id);
+    if (state.agent && role !== "owner" && !state.admin && !state.director) return ["sales", "tasks", "feedback", "chat"].includes(id);
     if (id === "lab") return role==="owner" || !!state.director || !!state.milkLab;
     if (id === "crm" || id === "milk") return role === "owner" || !!state.director;
     const sec = allSections.find((x) => x.id === id);
@@ -1117,6 +1119,13 @@
     document.body.appendChild(inp); inp.click();
   });
 
+  // Чат: unread messages in the person's own chats, on the menu item.
+  async function chatCount() {
+    if (!window.adonaiChatUnread) return;
+    const n = await window.adonaiChatUnread(Api);
+    $$("[data-chat-badge]").forEach((b) => { b.textContent = n || 0; b.classList.toggle("hidden", !n); });
+  }
+
   /* ---------------- shell ---------------- */
   function renderShell() {
     const email = (Api.user && Api.user.email) || "";
@@ -1124,7 +1133,7 @@
       const items = g.items.filter((it) => it.ready && canSee(state.role, it.id));
       if (!items.length) return "";
       return `<div class="nav-group">${g.title ? `<div class="nav-title">${esc(g.title)}</div>` : ""}${items.map((it) => `
-        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : it.id === "feedback" ? '<span class="badge-count hidden" data-fb-badge></span>' : it.id === "tasks" ? '<span class="badge-count hidden" data-tasks-badge></span>' : ""}</a>`).join("")}</div>`;
+        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : it.id === "feedback" ? '<span class="badge-count hidden" data-fb-badge></span>' : it.id === "chat" ? '<span class="badge-count hidden" data-chat-badge></span>' : it.id === "tasks" ? '<span class="badge-count hidden" data-tasks-badge></span>' : ""}</a>`).join("")}</div>`;
     }).join("");
     root.innerHTML = `
       <div class="app">
@@ -1180,6 +1189,7 @@
     if (isBoss() || state.director || state.sections.includes("payments")) Spend.count();
     Fb.count();
     Tasks.count();
+    chatCount(); setInterval(() => { if (document.visibilityState === "visible") chatCount(); }, 30000);
     myName();
   }
   // Writes the sign-out to the journal while the login still works, then ends it.
@@ -1504,6 +1514,7 @@
     if (id === "reports") return Reports.render(main);
     if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
+    if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, route: () => state.route, count: chatCount });
     if (id === "tasks") return Tasks.render(main);
     if (id === "staff") return Pay.renderStaff(main);
     if (id === "payroll") return Pay.render(main);

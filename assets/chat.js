@@ -1,0 +1,388 @@
+/* Чат сотрудников (Оля, 20.12.2026): вместо Вайбера. Общий чат, группы и личные переписки; фото, файлы, голосовые;
+   уведомления на телефон. Все переписки, и личные тоже, видят руководитель и помощник Claude — это написано в чате.
+   Сообщения идут только через функции базы chat_*; файлы лежат в закрытом хранилище chat-files/<чат>/<автор>/. */
+(function () {
+  const BUCKET = "chat-files", MAX_FILE = 10 * 1024 * 1024, MAX_VOICE = 120;
+  const FILE_TYPES = ["application/pdf", "text/plain", "text/csv", "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "image/jpeg", "image/png", "image/webp"];
+  const EXT = { "application/pdf": "pdf", "text/plain": "txt", "text/csv": "csv", "application/msword": "doc",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx", "application/vnd.ms-excel": "xls",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
+    "audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/aac": "aac", "audio/mpeg": "mp3" };
+  const files = new Map(); // path -> object URL, kept while the page is open
+  let ctx = null, rooms = [], cur = null, thread = null, people = null, timer = null, listTimer = null, rec = null, busy = false, q = "";
+
+  const tr = (r, u, e) => ctx.lang === "uk" ? u : ctx.lang === "en" ? e : r;
+  const $ = (s) => ctx.main.querySelector(s);
+  const ic = (p) => `<svg class="i" viewBox="0 0 24 24">${p}</svg>`;
+  const IC = {
+    clip: ic('<path d="M21 11l-8.5 8.5a5 5 0 01-7-7L14 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L15 7"/>'),
+    cam: ic('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'),
+    mic: ic('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>'),
+    send: ic('<path d="M4 12l16-8-6 16-2-7z"/>'),
+    eye: ic('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+    file: ic('<path d="M6 2h8l5 5v15H6z"/><path d="M14 2v5h5"/>'),
+    back: ic('<path d="M15 5l-7 7 7 7"/>'),
+    stop: ic('<rect x="7" y="7" width="10" height="10" rx="2"/>'),
+    x: ic('<path d="M6 6l12 12M18 6 6 18"/>'),
+    bell: ic('<path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 20a2 2 0 004 0"/>')
+  };
+  const KF = () => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kyiv", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const when = (ts) => { const p = {}; KF().formatToParts(new Date(ts)).forEach((x) => { p[x.type] = x.value; }); return { day: `${p.day}.${p.month}`, time: `${p.hour}:${p.minute}` }; };
+  const today = () => when(Date.now()).day;
+  const size = (n) => n > 1048576 ? (n / 1048576).toFixed(1).replace(".0", "") + " " + tr("МБ", "МБ", "MB") : Math.max(1, Math.round(n / 1024)) + " " + tr("КБ", "КБ", "KB");
+  const secs = (n) => Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
+  const ini = (s) => (String(s || "?").trim()[0] || "?").toUpperCase();
+  const COLORS = [0, 1, 2, 3, 4, 5, 6]; // classes ch-c0…ch-c6 in chat.css: the site allows no inline styles
+  const color = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % COLORS.length; };
+  const rnd = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const fmt = (s) => ctx.esc(s).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>').replace(/\n/g, "<br>");
+  const fail = (ex) => {
+    const m = String((ex && ex.message) || ex || "");
+    ctx.toast(/text_too_long/.test(m) ? tr("Слишком длинный текст", "Задовгий текст", "Text too long")
+      : /no_access/.test(m) ? tr("Нет прав на это действие", "Немає прав на цю дію", "Not allowed")
+      : /upload_failed_413|too_big/.test(m) ? tr("Файл больше 10 МБ", "Файл більший за 10 МБ", "File is over 10 MB")
+      : /upload_failed_415|bad_type/.test(m) ? tr("Такой файл нельзя отправить", "Такий файл не можна надіслати", "This file type can't be sent")
+      : /bad_name/.test(m) ? tr("Название от 2 до 60 букв", "Назва від 2 до 60 літер", "Name: 2 to 60 letters")
+      : tr("Не получилось. Попробуйте ещё раз.", "Не вдалося. Спробуйте ще раз.", "Didn't work. Try again."));
+  };
+  const lastLine = (r) => {
+    const l = r.last; if (!l) return tr("Пока нет сообщений", "Поки немає повідомлень", "No messages yet");
+    const who = r.kind !== "direct" && l.author ? l.author.split(" ")[0] + ": " : "";
+    const what = l.kind === "photo" ? tr("Фото", "Фото", "Photo") : l.kind === "voice" ? tr("Голосовое", "Голосове", "Voice") : l.kind === "file" ? tr("Файл", "Файл", "File") : l.text;
+    return who + what;
+  };
+
+  async function fileUrl(path) {
+    if (files.has(path)) return files.get(path);
+    const u = URL.createObjectURL(await ctx.Api.download(BUCKET, path));
+    files.set(path, u); return u;
+  }
+
+  /* ---------- layout ---------- */
+  function shell() {
+    ctx.main.innerHTML = `<div class="ch fade-in" id="ch">
+      <aside class="ch-list">
+        <div class="ch-lhead"><h1 class="page-title">${tr("Чат", "Чат", "Chat")}</h1>
+          <button class="btn btn-sm" id="chNew">+ ${tr("Новая", "Нова", "New")}</button></div>
+        <input class="input ch-find" id="chFind" type="search" placeholder="${tr("Поиск по названию или имени", "Пошук за назвою чи ім'ям", "Search by name")}" autocomplete="off">
+        <div class="ch-rows" id="chRows"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>
+        <div class="ch-push hidden" id="chPush"></div>
+      </aside>
+      <section class="ch-room" id="chRoom"><div class="ch-empty">${tr("Выберите переписку слева", "Оберіть листування ліворуч", "Pick a conversation")}</div></section>
+    </div>`;
+    $("#chNew").onclick = startNew;
+    $("#chFind").oninput = (e) => { q = e.target.value.trim().toLowerCase(); drawList(); };
+    $("#chRows").onclick = (e) => { const b = e.target.closest("[data-room]"); if (b) open(Number(b.dataset.room)); };
+    drawPush();
+  }
+
+  function drawList() {
+    const box = $("#chRows"); if (!box) return;
+    const list = rooms.filter((r) => !q || String(r.title).toLowerCase().includes(q));
+    box.innerHTML = list.length ? list.map((r) => {
+      const t = r.last_at ? when(r.last_at) : null;
+      const name = r.kind === "all" ? tr("Общий чат", "Загальний чат", "Everyone") : r.title || "—";
+      const sub = r.kind === "direct" && !r.mine ? tr("чужая личка", "чуже листування", "others' private chat") : "";
+      return `<button class="ch-row${cur === r.id ? " on" : ""}" data-room="${r.id}">
+        <span class="ch-av ch-c${color(name)}">${ctx.esc(ini(name))}</span>
+        <span class="ch-rt"><b>${ctx.esc(name)}${sub ? ` <i>${sub}</i>` : ""}</b><span>${ctx.esc(lastLine(r))}</span></span>
+        <span class="ch-rm">${t ? (t.day === today() ? t.time : t.day) : ""}${r.unread && r.mine ? `<span class="badge-count">${r.unread}</span>` : ""}</span></button>`;
+    }).join("") : `<div class="ch-none">${tr("Ничего не нашлось", "Нічого не знайшлося", "Nothing found")}</div>`;
+  }
+
+  async function loadList() {
+    rooms = (await ctx.Api.rpc("chat_list", { p: {} })) || [];
+    drawList(); ctx.count();
+  }
+
+  /* ---------- a room ---------- */
+  async function open(id) {
+    cur = id; thread = null; stopRec(true); drawList();
+    $("#ch").classList.add("open");
+    const room = $("#chRoom");
+    room.innerHTML = `<div class="ch-empty"><div class="sk sk-line"></div></div>`;
+    try {
+      const d = await ctx.Api.rpc("chat_thread", { p: { room: id, after: 0 } });
+      if (cur !== id) return;
+      thread = { id, ...d, msgs: d.msgs || [] };
+    } catch (ex) { room.innerHTML = `<div class="ch-empty">${tr("Не получилось загрузить", "Не вдалося завантажити", "Couldn't load")}</div>`; return; }
+    const r = rooms.find((x) => x.id === id); if (r) r.unread = 0; drawList(); ctx.count();
+    const name = thread.kind === "all" ? tr("Общий чат", "Загальний чат", "Everyone") : thread.title || "—";
+    const sub = thread.kind === "all" ? tr("все сотрудники", "усі співробітники", "all staff")
+      : thread.kind === "direct" ? tr("личная переписка", "особисте листування", "private chat")
+      : (thread.members || []).join(", ");
+    room.innerHTML = `
+      <div class="ch-head"><button class="ch-back" id="chBack" aria-label="${tr("Назад", "Назад", "Back")}">${IC.back}</button>
+        <span class="ch-av ch-c${color(name)}">${ctx.esc(ini(name))}</span>
+        <div class="ch-ht"><b>${ctx.esc(name)}</b><span>${ctx.esc(sub)}</span></div></div>
+      <div class="ch-note">${IC.eye}<span>${tr("Все переписки, и личные тоже, видят руководитель и помощник Claude", "Усі листування, і особисті теж, бачать керівник і помічник Claude", "All chats, private ones too, are seen by the manager and the Claude assistant")}</span></div>
+      <div class="ch-msgs" id="chMsgs"></div>
+      ${thread.can_write ? `<div class="ch-bar" id="chBar">
+        <button class="ch-ic" data-a="file" title="${tr("Файл", "Файл", "File")}">${IC.clip}</button>
+        <button class="ch-ic" data-a="photo" title="${tr("Фото", "Фото", "Photo")}">${IC.cam}</button>
+        <textarea class="ch-in" id="chIn" rows="1" maxlength="4000" placeholder="${tr("Сообщение", "Повідомлення", "Message")}"></textarea>
+        <button class="ch-ic" data-a="mic" id="chMic" title="${tr("Голосовое", "Голосове", "Voice")}">${IC.mic}</button>
+        <button class="ch-ic ch-send" data-a="send" title="${tr("Отправить", "Надіслати", "Send")}">${IC.send}</button>
+      </div>` : `<div class="ch-ro">${tr("Вы читаете эту переписку. Писать в неё могут только её участники.", "Ви читаєте це листування. Писати можуть лише його учасники.", "You can read this chat. Only its members can write.")}</div>`}`;
+    $("#chBack").onclick = () => { cur = null; stopRec(true); $("#ch").classList.remove("open"); drawList(); };
+    const bar = $("#chBar");
+    if (bar) {
+      bar.onclick = (e) => { const b = e.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a;
+        if (a === "send") sendText(); if (a === "photo") sendPhoto(); if (a === "file") sendFile(); if (a === "mic") toggleRec(); };
+      const inp = $("#chIn");
+      inp.addEventListener("input", grow);
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); sendText(); } });
+    }
+    $("#chMsgs").onclick = (e) => {
+      const im = e.target.closest("[data-img]"); if (im) { ctx.openDrawer(`<img class="ch-big" src="${files.get(im.dataset.img) || ""}" alt="">`); return; }
+      const f = e.target.closest("[data-file]"); if (f) { e.preventDefault(); openFile(f.dataset.file, f.dataset.name); }
+    };
+    drawMsgs(true);
+  }
+  function grow() { const i = $("#chIn"); if (!i) return; i.style.height = "auto"; i.style.height = Math.min(i.scrollHeight, 140) + "px"; }
+
+  function msgHtml(m, prevDay) {
+    const t = when(m.created_at), me = m.author_id === ctx.me();
+    const day = t.day !== prevDay ? `<div class="ch-day">${t.day === today() ? tr("Сегодня", "Сьогодні", "Today") : t.day}</div>` : "";
+    let body = "";
+    if (m.kind === "photo") body = `<button class="ch-ph" data-img="${ctx.esc(m.file_path)}"><img alt="" data-src="${ctx.esc(m.file_path)}"></button>`;
+    if (m.kind === "file") body = `<a class="ch-file" href="#" data-file="${ctx.esc(m.file_path)}" data-name="${ctx.esc(m.file_name)}">${IC.file}<span>${ctx.esc(m.file_name)}<i>${m.file_size ? size(m.file_size) : ""}</i></span></a>`;
+    if (m.kind === "voice") body = `<div class="ch-voice"><audio controls preload="none" data-src="${ctx.esc(m.file_path)}"></audio><i>${secs(m.duration || 0)}</i></div>`;
+    const text = m.text ? `<div class="ch-tx">${fmt(m.text)}</div>` : "";
+    const who = !me && thread.kind !== "direct" ? `<div class="ch-who ch-k${color(m.author_name)}">${ctx.esc(m.author_name || "")}</div>` : "";
+    return `${day}<div class="ch-m${me ? " me" : ""}" data-id="${m.id}">${who}${body}${text}<div class="ch-t">${t.time}</div></div>`;
+  }
+  function drawMsgs(toEnd) {
+    const box = $("#chMsgs"); if (!box || !thread) return;
+    const near = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+    let prev = "";
+    box.innerHTML = thread.msgs.length ? thread.msgs.map((m) => { const h = msgHtml(m, prev); prev = when(m.created_at).day; return h; }).join("")
+      : `<div class="ch-empty">${tr("Напишите первое сообщение", "Напишіть перше повідомлення", "Write the first message")}</div>`;
+    loadMedia(box);
+    if (toEnd || near) box.scrollTop = box.scrollHeight;
+  }
+  function loadMedia(box) {
+    box.querySelectorAll("img[data-src]").forEach(async (img) => {
+      const p = img.dataset.src; img.removeAttribute("data-src");
+      try { img.src = await fileUrl(p); img.onload = () => { const b = $("#chMsgs"); if (b && b.scrollHeight - b.scrollTop - b.clientHeight < 400) b.scrollTop = b.scrollHeight; }; } catch (_) { img.alt = "×"; }
+    });
+    box.querySelectorAll("audio[data-src]").forEach((a) => {
+      const p = a.dataset.src; a.removeAttribute("data-src");
+      if (files.has(p)) { a.src = files.get(p); return; }
+      a.addEventListener("play", async function first() {
+        if (a.src) return; a.removeEventListener("play", first);
+        try { a.src = await fileUrl(p); a.play().catch(() => {}); } catch (_) { fail(); }
+      });
+    });
+  }
+  async function openFile(path, name) {
+    try {
+      const u = await fileUrl(path), a = document.createElement("a");
+      a.href = u; a.download = name || "file"; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove();
+    } catch (ex) { fail(ex); }
+  }
+
+  async function poll() {
+    if (document.visibilityState !== "visible" || ctx.route() !== "chat") return;
+    if (thread && cur === thread.id) {
+      const after = thread.msgs.length ? thread.msgs[thread.msgs.length - 1].id : 0;
+      try {
+        const d = await ctx.Api.rpc("chat_thread", { p: { room: thread.id, after } });
+        const add = ((d && d.msgs) || []).filter((m) => !thread.msgs.some((x) => x.id === m.id));
+        if (add.length && cur === thread.id) { thread.msgs.push(...add); drawMsgs(false); }
+      } catch (_) { /* next time */ }
+    }
+  }
+
+  /* ---------- sending ---------- */
+  async function post(p) {
+    const m = await ctx.Api.rpc("chat_send", { p: { room: thread.id, ...p } });
+    if (m && thread && thread.id === m.room_id && !thread.msgs.some((x) => x.id === m.id)) { thread.msgs.push(m); drawMsgs(true); }
+    ctx.Api.fn("chat-push", { msg: m.id }).catch(() => {});
+    loadList().catch(() => {});
+    return m;
+  }
+  async function sendText() {
+    const i = $("#chIn"); if (!i || busy) return;
+    const text = i.value.trim(); if (!text) return;
+    busy = true;
+    try { await post({ kind: "text", text }); i.value = ""; grow(); } catch (ex) { fail(ex); }
+    busy = false; i.focus();
+  }
+  async function upload(blob, ext) {
+    const path = `${thread.id}/${ctx.me()}/${rnd()}.${ext}`;
+    await ctx.Api.upload(BUCKET, path, blob);
+    files.set(path, URL.createObjectURL(blob));
+    return path;
+  }
+  function wait(on) { const b = $("#chBar"); if (b) b.classList.toggle("busy", on); busy = on; }
+  async function sendPhoto() {
+    if (busy) return;
+    const f = await ctx.takePhoto(); if (!f) return;
+    wait(true);
+    try {
+      const blob = await ctx.shrink(f);
+      const path = await upload(blob, "jpg");
+      const i = $("#chIn"), text = i ? i.value.trim() : "";
+      await post({ kind: "photo", path, name: "photo.jpg", text });
+      if (i) { i.value = ""; grow(); }
+    } catch (ex) { fail(ex); }
+    wait(false);
+  }
+  async function sendFile() {
+    if (busy) return;
+    const f = await ctx.pickFile(FILE_TYPES.join(",") + ",.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"); if (!f) return;
+    let type = (f.type || "").toLowerCase();
+    if (!type) { const e = (f.name.split(".").pop() || "").toLowerCase(); type = Object.keys(EXT).find((k) => EXT[k] === e) || ""; }
+    if (!FILE_TYPES.includes(type)) { fail("bad_type"); return; }
+    wait(true);
+    try {
+      let blob = f, kind = "file";
+      if (/^image\//.test(type)) { blob = await ctx.shrink(f); kind = "photo"; type = "image/jpeg"; }
+      if (blob.size > MAX_FILE) throw new Error("too_big");
+      const typed = blob.type === type ? blob : new Blob([blob], { type });
+      const path = await upload(typed, EXT[type]);
+      await post({ kind, path, name: f.name.slice(0, 120) });
+    } catch (ex) { fail(ex); }
+    wait(false);
+  }
+
+  /* ---------- voice: tap to start, tap to send, cross to cancel; up to 2 minutes ---------- */
+  function pickMime() {
+    if (!window.MediaRecorder) return null;
+    for (const m of ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4", "audio/webm"]) if (MediaRecorder.isTypeSupported(m)) return m;
+    return "";
+  }
+  async function toggleRec() {
+    if (rec) { stopRec(false); return; }
+    const mime = pickMime();
+    if (mime === null || !navigator.mediaDevices) { ctx.toast(tr("Этот браузер не записывает голос", "Цей браузер не записує голос", "This browser can't record voice")); return; }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch (_) { ctx.toast(tr("Разрешите микрофон для сайта в настройках браузера", "Дозвольте мікрофон для сайту в налаштуваннях браузера", "Allow the microphone for this site")); return; }
+    const r = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 });
+    const parts = [], start = Date.now();
+    rec = { r, stream, parts, start, cancel: false, tick: null };
+    r.ondataavailable = (e) => { if (e.data && e.data.size) parts.push(e.data); };
+    r.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const me = rec; rec = null; clearInterval(me.tick); drawRec();
+      if (me.cancel || !thread) return;
+      const dur = Math.round((Date.now() - me.start) / 1000);
+      if (dur < 1) return;
+      const type = (r.mimeType || mime || "audio/webm").split(";")[0];
+      const blob = new Blob(parts, { type });
+      wait(true);
+      try { const path = await upload(blob, EXT[type] || "webm"); await post({ kind: "voice", path, name: "voice." + (EXT[type] || "webm"), duration: dur }); }
+      catch (ex) { fail(ex); }
+      wait(false);
+    };
+    r.start(1000);
+    rec.tick = setInterval(() => { if (!rec) return; const s = Math.round((Date.now() - rec.start) / 1000); if (s >= MAX_VOICE) stopRec(false); else drawRec(s); }, 500);
+    drawRec(0);
+  }
+  function stopRec(cancel) { if (!rec) return; rec.cancel = cancel; try { rec.r.stop(); } catch (_) { rec = null; } }
+  function drawRec(s) {
+    const bar = $("#chBar"); if (!bar) return;
+    let box = bar.querySelector(".ch-rec");
+    if (!rec) { if (box) box.remove(); bar.classList.remove("recording"); const mic = $("#chMic"); if (mic) mic.innerHTML = IC.mic; return; }
+    bar.classList.add("recording");
+    if (!box) {
+      box = document.createElement("div"); box.className = "ch-rec";
+      box.innerHTML = `<button class="ch-ic" data-cancel title="${tr("Отменить", "Скасувати", "Cancel")}">${IC.x}</button><span class="ch-dot"></span><b></b><span>${tr("Запись… нажмите ещё раз, чтобы отправить", "Запис… натисніть ще раз, щоб надіслати", "Recording… tap again to send")}</span>`;
+      box.querySelector("[data-cancel]").onclick = (e) => { e.stopPropagation(); stopRec(true); };
+      bar.insertBefore(box, $("#chMic"));
+      $("#chMic").innerHTML = IC.send;
+    }
+    box.querySelector("b").textContent = secs(s || 0);
+  }
+
+  /* ---------- new chat ---------- */
+  async function startNew() {
+    try { people = people || (await ctx.Api.rpc("chat_people", { p: {} })) || []; } catch (ex) { fail(ex); return; }
+    let mode = "direct", pick = new Set(), qq = "";
+    const draw = () => {
+      const list = people.filter((p) => !qq || p.name.toLowerCase().includes(qq));
+      ctx.openDrawer(`<div class="ch-new">
+        <h2>${tr("Новая переписка", "Нове листування", "New conversation")}</h2>
+        <div class="seg"><button class="${mode === "direct" ? "on" : ""}" data-m="direct">${tr("Личная", "Особисте", "Private")}</button><button class="${mode === "group" ? "on" : ""}" data-m="group">${tr("Группа", "Група", "Group")}</button></div>
+        ${mode === "group" ? `<input class="input" id="chGName" maxlength="60" placeholder="${tr("Название группы", "Назва групи", "Group name")}">` : ""}
+        <input class="input" id="chPFind" type="search" autocomplete="off" placeholder="${tr("Начните вводить имя", "Почніть вводити ім'я", "Start typing a name")}" value="${ctx.esc(qq)}">
+        <div class="ch-people">${list.map((p) => mode === "direct"
+          ? `<button class="ch-row" data-p="${ctx.esc(p.id)}"><span class="ch-av ch-c${color(p.name)}">${ctx.esc(ini(p.name))}</span><span class="ch-rt"><b>${ctx.esc(p.name)}</b></span></button>`
+          : `<label class="ch-row"><input type="checkbox" data-g="${ctx.esc(p.id)}"${pick.has(p.id) ? " checked" : ""}><span class="ch-av ch-c${color(p.name)}">${ctx.esc(ini(p.name))}</span><span class="ch-rt"><b>${ctx.esc(p.name)}</b></span></label>`).join("") || `<div class="ch-none">${tr("Никого не нашлось", "Нікого не знайшлося", "No one found")}</div>`}</div>
+        ${mode === "group" ? `<button class="btn btn-primary" id="chGMake">${tr("Создать группу", "Створити групу", "Create group")}</button>` : ""}
+      </div>`);
+      const body = document.querySelector(".ch-new");
+      const gName = body.querySelector("#chGName"); if (gName && draw.name) gName.value = draw.name;
+      body.querySelector("#chPFind").oninput = (e) => { qq = e.target.value.trim().toLowerCase(); if (gName) draw.name = gName.value; draw(); const f = document.querySelector("#chPFind"); f.focus(); f.setSelectionRange(f.value.length, f.value.length); };
+      body.onclick = async (e) => {
+        const m = e.target.closest("[data-m]"); if (m) { mode = m.dataset.m; draw(); return; }
+        const p = e.target.closest("[data-p]");
+        if (p) { try { const id = await ctx.Api.rpc("chat_direct", { p: { with: p.dataset.p } }); ctx.closeDrawer(); await loadList(); open(Number(id)); } catch (ex) { fail(ex); } return; }
+        if (e.target.id === "chGMake") {
+          const title = (body.querySelector("#chGName").value || "").trim();
+          if (!pick.size) { ctx.toast(tr("Отметьте, кто будет в группе", "Позначте, хто буде в групі", "Pick the members")); return; }
+          try { const id = await ctx.Api.rpc("chat_group", { p: { title, members: [...pick] } }); ctx.closeDrawer(); await loadList(); open(Number(id)); } catch (ex) { fail(ex); }
+        }
+      };
+      body.onchange = (e) => { const g = e.target.closest("[data-g]"); if (g) { if (g.checked) pick.add(g.dataset.g); else pick.delete(g.dataset.g); } };
+    };
+    draw();
+  }
+
+  /* ---------- phone notifications ---------- */
+  const pushOk = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const iosNeedsHome = () => /iPhone|iPad|iPod/i.test(navigator.userAgent) && !(navigator.standalone || matchMedia("(display-mode: standalone)").matches);
+  async function mySub() { if (!pushOk()) return null; const reg = await navigator.serviceWorker.getRegistration(); return reg ? reg.pushManager.getSubscription() : null; }
+  async function drawPush() {
+    const box = $("#chPush"); if (!box) return;
+    if (iosNeedsHome()) {
+      box.innerHTML = `${IC.bell}<span>${tr("Уведомления на iPhone: в Safari нажмите «Поделиться» → «На экран Домой» и откройте сайт оттуда", "Сповіщення на iPhone: у Safari натисніть «Поділитися» → «На екран Додому» й відкрийте сайт звідти", "iPhone notifications: in Safari tap Share → Add to Home Screen, then open the site from there")}</span>`;
+      box.classList.remove("hidden"); return;
+    }
+    if (!pushOk()) { box.classList.add("hidden"); return; }
+    let on = false; try { on = Notification.permission === "granted" && !!(await mySub()); } catch (_) {}
+    if (on) { box.classList.add("hidden"); return; }
+    box.innerHTML = Notification.permission === "denied"
+      ? `${IC.bell}<span>${tr("Уведомления запрещены в настройках браузера для этого сайта", "Сповіщення заборонені в налаштуваннях браузера", "Notifications are blocked in the browser settings")}</span>`
+      : `${IC.bell}<span>${tr("Уведомления на этот телефон", "Сповіщення на цей телефон", "Notifications on this device")}</span><button class="btn btn-sm btn-primary" id="chPushOn">${tr("Включить", "Увімкнути", "Turn on")}</button>`;
+    box.classList.remove("hidden");
+    const b = $("#chPushOn"); if (b) b.onclick = turnOn;
+  }
+  const keyBytes = (s) => { const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+  async function turnOn() {
+    try {
+      if ((await Notification.requestPermission()) !== "granted") { drawPush(); return; }
+      const reg = await navigator.serviceWorker.register("sw.js");
+      await navigator.serviceWorker.ready;
+      const k = await ctx.Api.fn("chat-push", { key: true });
+      if (!k || !k.key) throw new Error("no_key");
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(k.key) });
+      const j = sub.toJSON();
+      await ctx.Api.rpc("chat_push_save", { p: { endpoint: j.endpoint, keys: j.keys } });
+      ctx.toast(tr("Уведомления включены", "Сповіщення увімкнено", "Notifications are on"));
+    } catch (ex) { fail(ex); }
+    drawPush();
+  }
+
+  /* ---------- entry ---------- */
+  window.adonaiChat = async function (main, opts) {
+    ctx = { main, ...opts };
+    clearInterval(timer); clearInterval(listTimer); stopRec(true);
+    cur = null; thread = null; q = "";
+    shell();
+    try { await loadList(); } catch (_) { $("#chRows").innerHTML = `<div class="ch-none">${tr("Не получилось загрузить", "Не вдалося завантажити", "Couldn't load")}</div>`; return; }
+    const want = Number((location.hash.match(/^#\/chat\/(\d+)/) || [])[1]);
+    const wide = matchMedia("(min-width: 721px)").matches;
+    if (want && rooms.some((r) => r.id === want)) open(want);
+    else if (wide && rooms.length) open(rooms[0].id);
+    timer = setInterval(() => { if (ctx.route() !== "chat") { clearInterval(timer); clearInterval(listTimer); stopRec(true); return; } poll(); }, 4000);
+    listTimer = setInterval(() => { if (document.visibilityState === "visible" && ctx.route() === "chat") loadList().catch(() => {}); }, 15000);
+  };
+  // Unread messages for the menu badge.
+  window.adonaiChatUnread = async function (Api) { try { return (await Api.rpc("chat_unread")) || 0; } catch (_) { return 0; } };
+})();
