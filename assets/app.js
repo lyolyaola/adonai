@@ -888,6 +888,8 @@
   async function aiCall(body) {
     try { return (await Api.fn("ai", body)) || { error: "failed" }; } catch (_) { return { error: "net" }; }
   }
+  // Said wherever someone can ask the assistant: the question and the data for the answer go to an outside AI.
+  const aiExt = () => L.lang === "uk" ? "Питання й потрібні для відповіді дані йдуть у зовнішній ШІ (Claude, компанія Anthropic). Паролі й токени банку він не бачить." : L.lang === "en" ? "Questions and the data needed for the answer go to an outside AI (Claude by Anthropic). It never sees passwords or bank tokens." : "Вопросы и нужные для ответа данные уходят во внешний ИИ (Claude, компания Anthropic). Пароли и токены банка он не видит.";
   const aiPause = () => L.lang === "uk" ? "Для захисту даних ШІ тимчасово вимкнено. Ви можете залишити зауваження." : L.lang === "en" ? "AI is paused to protect your data. You can still leave feedback." : "Для защиты данных ИИ временно отключён. Вы можете оставить замечание.";
   const Ai = (() => {
     const KEY = "adonai.ai.chat", SPK = "adonai.ai.voice";
@@ -903,7 +905,7 @@
       try { msgs = JSON.parse(localStorage.getItem(k) || sessionStorage.getItem(KEY) || "[]").filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string").slice(-40); } catch (_) { msgs = []; }
     }
     const store = () => { try { localStorage.setItem(owner || keyFor(), JSON.stringify(msgs.slice(-40))); } catch (_) {} };
-    const externalAiEnabled = false;
+    const externalAiEnabled = true; // paused 16.12 «для защиты данных», switched back on 20.12 (Оля: «Да, включаем»)
     const SR = externalAiEnabled && (window.SpeechRecognition || window.webkitSpeechRecognition);
     const canSay = false;
     let speak = false; // reading answers aloud was taken out (Dec 12): she found it confusing
@@ -911,14 +913,17 @@
     const box = () => $("#aiBox");
     function draw() {
       const log = $("#aiLog"); if (!log) return;
-      const f = $("#aiForm"); if (f) f.classList.add("hidden");
+      const f = $("#aiForm"); if (f) f.classList.toggle("hidden", !!fb);
       const fbBtn = $('[data-ai="fb"]'); if (fbBtn) fbBtn.classList.toggle("on", !!fb);
       if (fb) { drawFb(log); return; }
       const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
       const think = (st) => `<span class="ai-think"><i></i><i></i><i></i>${st ? `<em>${esc(st)}</em>` : ""}</span>`;
       const typing = busy ? (live && live.text ? `<div class="ai-msg live">${fmt(live.text)}${live.st ? `<div>${think(live.st)}</div>` : ""}</div>`
         : `<div class="ai-msg typing">${think(live && live.st ? live.st : t("Думаю…"))}</div>`) : "";
-      log.innerHTML = msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${fmt(m.text)}</div>`).join("") + `<div class="ai-intro" role="status">${esc(aiPause())}</div>`;
+      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())}</div>` + (msgs.length || busy ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${fmt(m.text)}</div>`).join("") + typing
+        : `<div class="ai-intro">${t("Спрашивайте про деньги, операции, заявки и кассы: отвечу цифрами. Попросите график, и я поставлю его на главную. Ничего не плачу и не отправляю.")}</div>
+           <div class="ai-hints">${[t("Сколько денег на счетах?"), t("Топ-10 получателей платежей за месяц"), t("Приход по каждому ФОП по неделям за 3 месяца"), t("Расходы по контрагентам за прошлый месяц, круговая"), t("Заявки на согласовании")].map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>
+`);
       if (stick || !busy) log.scrollTop = log.scrollHeight;
     }
     // The field grows with the text, up to about a third of the screen.
@@ -1151,8 +1156,8 @@
       return aiCall({ mode: "photo", lang: L.lang, file: { media_type: media, data } });
     }
     // Opens the assistant and sends a ready phrase, e.g. a chart hint from the home page.
-    function ask() { open(); }
-    return { open, close, readInvoice, ask, shrink, b64, on: externalAiEnabled };
+    function ask(text) { open(); if (busy || !text) return; if (fb) { fb = null; draw(); } const i = $("#aiIn"); if (!i) return; i.value = text; send(); }
+    return { open, close, readInvoice, ask, shrink, b64, on: externalAiEnabled, err: aiErr, ext: aiExt };
   })();
   /* ---------------- profile photos: a small round picture per person ---------------- */
   const Photos = (() => {
@@ -1709,7 +1714,7 @@
     if (id === "reports") return Reports.render(main);
     if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
-    if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, route: () => state.route, count: chatCount });
+    if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, route: () => state.route, count: chatCount });
     if (id === "tasks") return Tasks.render(main);
     if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, lang: L.lang, route: () => state.route });
     if (id === "staff") return Pay.renderStaff(main);
@@ -3859,7 +3864,7 @@
             <div class="urgent-cell"><button type="button" class="tgl ${r && r.urgent ? "on" : ""}" id="fUrgent" role="switch" aria-checked="${!!(r && r.urgent)}"><span class="tgl-track"><span class="tgl-dot"></span></span>${t("Срочно")}</button></div>
           </div>
           <div class="field"><label for="fNote">${t("Комментарий для согласования")}<span class="opt">${t("необязательно")}</span></label><textarea class="input textarea" id="fNote" maxlength="1000" rows="2">${r && r.note ? esc(r.note) : ""}</textarea></div>
-          ${r ? "" : `<div class="field"><label>${t("Счёт или фото чека")}<span class="opt">${t("необязательно")}</span></label><div class="file-btns"><button type="button" class="file-drop" id="fPhoto">${I.camera}<span>${t("Сфотографировать")}</span></button><label class="file-drop"><input type="file" id="fFile" accept="application/pdf,image/*" hidden>${I.clip}<span>${t("Выбрать файл")}</span></label></div><div class="field-note" id="fFileName">${t("PDF или фото до 10 МБ")}</div></div>`}
+          ${r ? "" : `<div class="field"><label>${t("Счёт или фото чека")}<span class="opt">${t("необязательно")}</span></label><div class="file-btns"><button type="button" class="file-drop" id="fPhoto">${I.camera}<span>${t("Сфотографировать")}</span></button><label class="file-drop"><input type="file" id="fFile" accept="application/pdf,image/*" hidden>${I.clip}<span>${t("Выбрать файл")}</span></label>${Ai.on ? `<button type="button" class="file-drop ai-fill" id="fAi">${I.sparkle}<span>${t("Заполнить по счёту")}</span></button>` : ""}</div><div class="field-note" id="fFileName">${t("PDF или фото до 10 МБ")}${Ai.on ? " · " + esc(t("«Заполнить по счёту» отправляет счёт во внешний ИИ (Claude, компания Anthropic)")) : ""}</div></div>`}
           <div class="form-btns">
             <button class="btn btn-primary" type="submit" id="fSubmit">${I.send}${r && r.status === "pending" ? t("Сохранить") : t("Отправить на согласование")}</button>
             ${!r || r.status !== "pending" ? `<button class="btn" type="button" id="fDraft">${t("Сохранить черновик")}</button>` : ""}
@@ -5937,7 +5942,7 @@
     const when = (ts) => { const p = {}; KF.formatToParts(new Date(ts)).forEach((x) => { p[x.type] = x.value; }); return `${p.day}.${p.month} ${p.hour}:${p.minute}`; };
     const secName = (id) => { const s = allSections.find((x) => x.id === id); return s ? s.name : id || ""; };
     const myId = () => Api.user && Api.user.id;
-    // The assistant answers here only while the site's AI is switched on (paused Dec 16 to protect data).
+    // The assistant answers here only while the site's AI is switched on (paused 16.12, back on 20.12).
     const callsAi = (s) => Ai.on && /^\s*@?(ии|ai|ші|помощник|помічник)[\s,:!.?]/i.test(s + " ");
     const fmt = (s) => esc(s).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
     const fail = (ex) => {
@@ -6018,6 +6023,7 @@
           ${Ai.on ? `<button type="button" class="icon-btn fbc-ai" data-fbc="ai" title="${t("Отправить и спросить ИИ")}" aria-label="${t("Отправить и спросить ИИ")}">${I.sparkle}</button>` : ""}
           <button type="button" class="icon-btn fbc-send" data-fbc="send" title="${t("Отправить")}" aria-label="${t("Отправить")}">${I.send}</button>
         </div>
+        ${Ai.on ? `<div class="ai-intro ai-ext">${esc(aiExt())}</div>` : ""}
       </div>`;
     }
     const keepDraft = () => { const i = $("#fbIn"); if (i) draft.text = i.value; };

@@ -11,7 +11,9 @@
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
     "audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/aac": "aac", "audio/mpeg": "mp3" };
   const files = new Map(); // path -> object URL, kept while the page is open
-  let ctx = null, rooms = [], cur = null, thread = null, people = null, timer = null, listTimer = null, rec = null, busy = false, q = "";
+  let ctx = null, rooms = [], cur = null, thread = null, people = null, timer = null, listTimer = null, rec = null, busy = false, q = "", aiBusy = false;
+  // «ИИ, …» or «помощник, …» at the start of a message asks the site's assistant (v109, 20.12.2026).
+  const callsAi = (s) => ctx.ai && /^\s*@?(ии|ai|ші|помощник|помічник)[\s,:!.?]/i.test(String(s || "") + " ");
 
   const tr = (r, u, e) => ctx.lang === "uk" ? u : ctx.lang === "en" ? e : r;
   const $ = (s) => ctx.main.querySelector(s);
@@ -26,7 +28,8 @@
     back: ic('<path d="M15 5l-7 7 7 7"/>'),
     stop: ic('<rect x="7" y="7" width="10" height="10" rx="2"/>'),
     x: ic('<path d="M6 6l12 12M18 6 6 18"/>'),
-    bell: ic('<path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 20a2 2 0 004 0"/>')
+    bell: ic('<path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 20a2 2 0 004 0"/>'),
+    spark: ic('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>')
   };
   const KF = () => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kyiv", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const when = (ts) => { const p = {}; KF().formatToParts(new Date(ts)).forEach((x) => { p[x.type] = x.value; }); return { day: `${p.day}.${p.month}`, time: `${p.hour}:${p.minute}` }; };
@@ -49,7 +52,7 @@
   };
   const lastLine = (r) => {
     const l = r.last; if (!l) return tr("Пока нет сообщений", "Поки немає повідомлень", "No messages yet");
-    const who = r.kind !== "direct" && l.author ? l.author.split(" ")[0] + ": " : "";
+    const who = r.kind !== "direct" && l.author ? (l.author === "ИИ-помощник" ? tr("ИИ-помощник", "ШІ-помічник", "AI assistant") : l.author.split(" ")[0]) + ": " : "";
     const what = l.kind === "photo" ? tr("Фото", "Фото", "Photo") : l.kind === "voice" ? tr("Голосовое", "Голосове", "Voice") : l.kind === "file" ? tr("Файл", "Файл", "File") : l.text;
     return who + what;
   };
@@ -118,19 +121,21 @@
         <span class="ch-av ch-c${color(name)}">${ctx.esc(ini(name))}</span>
         <div class="ch-ht"><b>${ctx.esc(name)}</b><span>${ctx.esc(sub)}</span></div></div>
       <div class="ch-note">${IC.eye}<span>${tr("Все переписки, и личные тоже, видят руководитель и помощник Claude", "Усі листування, і особисті теж, бачать керівник і помічник Claude", "All chats, private ones too, are seen by the manager and the Claude assistant")}</span></div>
+      ${ctx.ai && thread.can_write ? `<div class="ch-note ch-ainote">${IC.spark}<span>${ctx.esc(tr("Чтобы спросить ИИ-помощника, начните сообщение с «ИИ,» или нажмите звёздочку. Его ответ видят все в этой переписке.", "Щоб запитати ШІ-помічника, почніть повідомлення з «ШІ,» або натисніть зірочку. Його відповідь бачать усі в цьому листуванні.", "To ask the AI assistant, start with «AI,» or tap the star. Everyone in this chat sees its answer.") + " " + ctx.aiExt())}</span></div>` : ""}
       <div class="ch-msgs" id="chMsgs"></div>
       ${thread.can_write ? `<div class="ch-bar" id="chBar">
         <button class="ch-ic" data-a="file" title="${tr("Файл", "Файл", "File")}">${IC.clip}</button>
         <button class="ch-ic" data-a="photo" title="${tr("Фото", "Фото", "Photo")}">${IC.cam}</button>
         <textarea class="ch-in" id="chIn" rows="1" maxlength="4000" placeholder="${tr("Сообщение", "Повідомлення", "Message")}"></textarea>
         <button class="ch-ic" data-a="mic" id="chMic" title="${tr("Голосовое", "Голосове", "Voice")}">${IC.mic}</button>
+        ${ctx.ai ? `<button class="ch-ic ch-aib" data-a="ai" title="${tr("Отправить и спросить ИИ", "Надіслати й запитати ШІ", "Send and ask the AI")}">${IC.spark}</button>` : ""}
         <button class="ch-ic ch-send" data-a="send" title="${tr("Отправить", "Надіслати", "Send")}">${IC.send}</button>
       </div>` : `<div class="ch-ro">${tr("Вы читаете эту переписку. Писать в неё могут только её участники.", "Ви читаєте це листування. Писати можуть лише його учасники.", "You can read this chat. Only its members can write.")}</div>`}`;
     $("#chBack").onclick = () => { cur = null; stopRec(true); $("#ch").classList.remove("open"); drawList(); };
     const bar = $("#chBar");
     if (bar) {
       bar.onclick = (e) => { const b = e.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a;
-        if (a === "send") sendText(); if (a === "photo") sendPhoto(); if (a === "file") sendFile(); if (a === "mic") toggleRec(); };
+        if (a === "send") sendText(); if (a === "ai") sendText(true); if (a === "photo") sendPhoto(); if (a === "file") sendFile(); if (a === "mic") toggleRec(); };
       const inp = $("#chIn");
       inp.addEventListener("input", grow);
       inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); sendText(); } });
@@ -144,22 +149,26 @@
   function grow() { const i = $("#chIn"); if (!i) return; i.style.height = "auto"; i.style.height = Math.min(i.scrollHeight, 140) + "px"; }
 
   function msgHtml(m, prevDay) {
-    const t = when(m.created_at), me = m.author_id === ctx.me();
+    const t = when(m.created_at), ai = !!m.ai, me = !ai && m.author_id === ctx.me();
     const day = t.day !== prevDay ? `<div class="ch-day">${t.day === today() ? tr("Сегодня", "Сьогодні", "Today") : t.day}</div>` : "";
     let body = "";
     if (m.kind === "photo") body = `<button class="ch-ph" data-img="${ctx.esc(m.file_path)}"><img alt="" data-src="${ctx.esc(m.file_path)}"></button>`;
     if (m.kind === "file") body = `<a class="ch-file" href="#" data-file="${ctx.esc(m.file_path)}" data-name="${ctx.esc(m.file_name)}">${IC.file}<span>${ctx.esc(m.file_name)}<i>${m.file_size ? size(m.file_size) : ""}</i></span></a>`;
     if (m.kind === "voice") body = `<div class="ch-voice"><audio controls preload="none" data-src="${ctx.esc(m.file_path)}"></audio><i>${secs(m.duration || 0)}</i></div>`;
     const text = m.text ? `<div class="ch-tx">${fmt(m.text)}</div>` : "";
-    const who = !me && thread.kind !== "direct" ? `<div class="ch-who ch-k${color(m.author_name)}">${ctx.esc(m.author_name || "")}</div>` : "";
-    return `${day}<div class="ch-m${me ? " me" : ""}" data-id="${m.id}">${who}${body}${text}<div class="ch-t">${t.time}</div></div>`;
+    const who = ai ? `<div class="ch-who ch-aiw">${IC.spark}${ctx.esc(tr("ИИ-помощник", "ШІ-помічник", "AI assistant"))}</div>`
+      : !me && thread.kind !== "direct" ? `<div class="ch-who ch-k${color(m.author_name)}">${ctx.esc(m.author_name || "")}</div>` : "";
+    const fmtd = ai ? ctx.esc(m.text || "").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>") : null;
+    const text2 = ai ? (m.text ? `<div class="ch-tx">${fmtd}</div>` : "") : text;
+    return `${day}<div class="ch-m${me ? " me" : ""}${ai ? " ai" : ""}" data-id="${m.id}">${who}${body}${text2}<div class="ch-t">${t.time}</div></div>`;
   }
   function drawMsgs(toEnd) {
     const box = $("#chMsgs"); if (!box || !thread) return;
     const near = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
     let prev = "";
-    box.innerHTML = thread.msgs.length ? thread.msgs.map((m) => { const h = msgHtml(m, prev); prev = when(m.created_at).day; return h; }).join("")
-      : `<div class="ch-empty">${tr("Напишите первое сообщение", "Напишіть перше повідомлення", "Write the first message")}</div>`;
+    box.innerHTML = (thread.msgs.length ? thread.msgs.map((m) => { const h = msgHtml(m, prev); prev = when(m.created_at).day; return h; }).join("")
+      : `<div class="ch-empty">${tr("Напишите первое сообщение", "Напишіть перше повідомлення", "Write the first message")}</div>`)
+      + (aiBusy ? `<div class="ch-m ai"><div class="ch-who ch-aiw">${IC.spark}${ctx.esc(tr("ИИ-помощник", "ШІ-помічник", "AI assistant"))}</div><div class="ch-tx"><i>${ctx.esc(tr("пишет…", "пише…", "typing…"))}</i></div></div>` : "");
     loadMedia(box);
     if (toEnd || near) box.scrollTop = box.scrollHeight;
   }
@@ -204,12 +213,24 @@
     loadList().catch(() => {});
     return m;
   }
-  async function sendText() {
+  async function sendText(ask) {
     const i = $("#chIn"); if (!i || busy) return;
-    const text = i.value.trim(); if (!text) return;
-    busy = true;
-    try { await post({ kind: "text", text }); i.value = ""; grow(); } catch (ex) { fail(ex); }
+    const text = i.value.trim(); if (!text) { if (ask) i.focus(); return; }
+    busy = true; let sent = false;
+    try { await post({ kind: "text", text }); i.value = ""; grow(); sent = true; } catch (ex) { fail(ex); }
     busy = false; i.focus();
+    if (sent && ctx.ai && (ask === true || callsAi(text))) askAi();
+  }
+  // The assistant answers in the room; the server checks that the last message is the caller's and saves the answer.
+  async function askAi() {
+    if (aiBusy || !thread) return;
+    const id = thread.id; aiBusy = true; drawMsgs(true);
+    let d;
+    try { d = await ctx.Api.fn("ai", { mode: "chat", room: id, lang: ctx.lang }); } catch (_) { d = { error: "net" }; }
+    aiBusy = false;
+    if (d && d.msg) { if (thread && thread.id === id && !thread.msgs.some((x) => x.id === d.msg.id)) thread.msgs.push(d.msg); loadList().catch(() => {}); }
+    else ctx.toast(ctx.aiErr(d && d.error));
+    if (thread && thread.id === id) drawMsgs(true);
   }
   async function upload(blob, ext) {
     const path = `${thread.id}/${ctx.me()}/${rnd()}.${ext}`;

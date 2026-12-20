@@ -444,6 +444,7 @@
     "Вопрос": ["Питання", "Question"],
     "Отправить": ["Надіслати", "Send"],
     "Заполнить по счёту": ["Заповнити за рахунком", "Fill from invoice"],
+    "«Заполнить по счёту» отправляет счёт во внешний ИИ (Claude, компания Anthropic)": ["«Заповнити за рахунком» надсилає рахунок у зовнішній ШІ (Claude, компанія Anthropic)", "«Fill from invoice» sends the invoice to an outside AI (Claude by Anthropic)"],
     "ИИ читает счёт…": ["ШІ читає рахунок…", "The AI is reading the invoice…"],
     "IBAN из счёта, в справочнике его нет — проверьте": ["IBAN з рахунку, у довіднику його немає — перевірте", "The IBAN from the invoice isn't in the directory — please check"],
     "Валюта счёта: {c}": ["Валюта рахунку: {c}", "Invoice currency: {c}"],

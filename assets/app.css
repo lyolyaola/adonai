@@ -2207,3 +2207,6 @@ html, body { max-width: 100%; overscroll-behavior-x: none; }
 .u-ps-sug { border-top: 1px dashed var(--line); }
 .u-sg { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .u-sg .btn-sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
+/* v109: где можно спросить помощника — что вопрос уходит во внешний ИИ */
+.ai-intro.ai-ext { font-size: 11.5px; opacity: .8; }
+.fbc + .fbc-in + .ai-ext, .fbr-det > .ai-ext { margin-top: 4px; }

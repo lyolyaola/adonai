@@ -74,3 +74,9 @@
 .ch-c0 { background: #5b4cf0; } .ch-c1 { background: #0f9f6e; } .ch-c2 { background: #e5484d; } .ch-c3 { background: #c27c0e; } .ch-c4 { background: #2f7fd8; } .ch-c5 { background: #8b5cf6; } .ch-c6 { background: #d6457a; }
 .ch-k0 { color: #5b4cf0; } .ch-k1 { color: #0f9f6e; } .ch-k2 { color: #e5484d; } .ch-k3 { color: #c27c0e; } .ch-k4 { color: #2f7fd8; } .ch-k5 { color: #8b5cf6; } .ch-k6 { color: #d6457a; }
 [data-theme="dark"] .ch-k0 { color: #a99fff; } [data-theme="dark"] .ch-k2 { color: #ff8a8d; } [data-theme="dark"] .ch-k4 { color: #7fb4ff; }
+/* v109: ИИ-помощник в чате */
+.ch-ainote { color: var(--accent); background: var(--accent-soft); font-weight: 500; }
+.ch-m.ai { background: var(--bg-elev); border-color: var(--accent-soft); }
+.ch-aiw { display: flex; align-items: center; gap: 4px; color: var(--accent); }
+.ch-aiw .i { width: 13px; height: 13px; }
+.ch-aib { color: var(--accent); }
