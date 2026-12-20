@@ -2195,3 +2195,10 @@ html, body { max-width: 100%; overscroll-behavior-x: none; }
 .cmenu hr { border: 0; border-top: 1px solid var(--line); margin: 3px 4px; }
 .cf-copy { padding: 6px 10px; border-radius: 8px; background: var(--line); color: var(--text-2); }
 @media (pointer: coarse) { .cmenu button { padding: 9px 10px; font-size: 14px; } }
+
+/* ---------- Dec 20 (v102): exit from a form without saving ---------- */
+.drawer-head { gap: 8px; }
+.d-back { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 12px 0 6px; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--bg-soft); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.d-back svg { width: 18px; height: 18px; }
+.d-back:hover, .d-back:focus-visible { background: var(--accent-soft); color: var(--accent-text); }
+@media (max-width: 640px) { .drawer-head { padding: 8px 14px 0; } .drawer-head [data-act="close"] { width: 40px; height: 40px; } }

@@ -1218,13 +1218,15 @@
         <button type="button" class="ai-float" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")}">${I.sparkle}</button>
       </div>
       <div class="scrim" id="scrim"></div>
-      <aside class="drawer" id="drawer" aria-hidden="true"><div class="drawer-head"><div></div><button class="icon-btn" data-act="close">${I.x}</button></div><div class="drawer-body" id="drawerBody"></div></aside>`;
+      <aside class="drawer" id="drawer" aria-hidden="true"><div class="drawer-head"><div></div><button class="icon-btn" data-act="close" title="${t("Закрыть")}" aria-label="${t("Закрыть")}">${I.x}</button></div><div class="drawer-body" id="drawerBody"></div></aside>`;
     setTabTitle();
     Photos.load();
     root.addEventListener("click", onShellClick);
+    const markDirty = (e) => { if (e.isTrusted && e.target.closest && e.target.closest("#drawerBody") && e.target.matches("input, textarea, select")) drawerDirty = true; };
+    root.addEventListener("input", markDirty); root.addEventListener("change", markDirty);
     root.addEventListener("keydown", onNameKey);
     root.addEventListener("focusout", (e) => { if (e.target.matches("[data-name-in]")) saveName(e.target); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.target.matches("[data-name-in]")) { if (window.AdonaiMorning && window.AdonaiMorning.isSearchOpen()) { window.AdonaiMorning.closeSearch(); return; } if (e.target.closest("#aiBox")) { Ai.close(); return; } closeTop(); closeMenu(); } });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.target.matches("[data-name-in]")) { if (window.AdonaiMorning && window.AdonaiMorning.isSearchOpen()) { window.AdonaiMorning.closeSearch(); return; } if (e.target.closest("#aiBox")) { Ai.close(); return; } userCloseTop(); closeMenu(); } });
     if (window.AdonaiMorning) {
       window.AdonaiMorning.initSearch({
         Api, esc, I, refNorm, refLoose,
@@ -1268,8 +1270,9 @@
   // или меню, потом шаг назад внутри раздела (например, из акта в журнал актов), потом предыдущий раздел сайта.
   function goBack() {
     if ($("#sidebar") && $("#sidebar").classList.contains("open")) { closeMenu(); return; }
-    const d = $("#drawer"); if (d && d.classList.contains("show")) { closeTop(); return; }
+    const d = $("#drawer"); if (d && d.classList.contains("show")) { userCloseTop(); return; }
     const inner = $("#main [data-inner-back]"); if (inner) { inner.click(); return; }
+    if (history.state && history.state.adDup) { history.go(-2); return; }
     if (history.length > 1) history.back();
   }
   async function onShellClick(e) {
@@ -1281,14 +1284,14 @@
       if (act === "menu") openMenu();
       if (act === "hback") goBack();
       if (act === "hfwd") { closeMenu(); history.forward(); }
-      if (act === "close" || act === "back") closeTop();
+      if (act === "close" || act === "back") userCloseTop();
       if (act === "profile") { closeMenu(); openProfile(); }
       if (act === "rename") editName(a.closest(".site-name"));
       if (act === "ai") { closeMenu(); Ai.open(); }
       if (act === "qsearch") { closeMenu(); if (window.AdonaiMorning) window.AdonaiMorning.openSearch(); }
       return;
     }
-    if (e.target.id === "scrim") { closeTop(); closeMenu(); }
+    if (e.target.id === "scrim") { userCloseTop(); closeMenu(); }
     if (e.target.closest(".nav-item, .nav-sub-item")) closeMenu();
   }
   const openMenu = () => { $("#sidebar").classList.add("open"); $("#scrim").classList.add("show"); };
@@ -1298,22 +1301,41 @@
   const drawerStack = [];
   function drawerBack() {
     const h = $("#drawer .drawer-head > div"); if (!h) return;
-    h.innerHTML = drawerStack.length ? `<button class="icon-btn" data-act="back" title="${esc(t("Назад"))}" aria-label="${esc(t("Назад"))}">${I.back}</button>` : "";
+    h.innerHTML = `<button type="button" class="d-back" data-act="back" title="${esc(t("Назад"))}">${I.back}<span>${esc(t("Назад"))}</span></button>`;
   }
-  function openDrawer(html) { drawerStack.length = 0; drawerBack(); $("#drawerBody").innerHTML = html; $("#drawer").classList.add("show"); $("#drawer").setAttribute("aria-hidden", "false"); $("#scrim").classList.add("show"); }
+  // Phone «назад» and unsaved forms (Оля, 20.12.2026: «захожу в приходный, хочу выйти с него, не сохраняя»).
+  let drawerDirty = false, drawerTok = 0;
+  const ownEntry = () => !!drawerTok && !!history.state && history.state.adDrawer === drawerTok;
+  const drawerEntry = () => { if (ownEntry()) return; drawerTok = Date.now() + Math.random(); history.pushState({ adDrawer: drawerTok }, "", location.href); };
+  function userCloseTop() {
+    const d = $("#drawer"); if (!d || !d.classList.contains("show")) return;
+    if (drawerDirty && !confirm(t("Выйти без сохранения?"))) return;
+    drawerDirty = false;
+    const mine = ownEntry();
+    closeTop();
+    if (!d.classList.contains("show") && mine) history.back();
+  }
+  addEventListener("popstate", () => {
+    const d = $("#drawer"); if (!d || !d.classList.contains("show")) return;
+    if (drawerDirty && !confirm(t("Выйти без сохранения?"))) { drawerEntry(); return; }
+    drawerDirty = false;
+    if (popDrawer()) { drawerEntry(); return; }
+    closeDrawer();
+  });
+  function openDrawer(html) { drawerDirty = false; drawerEntry(); drawerStack.length = 0; drawerBack(); $("#drawerBody").innerHTML = html; $("#drawer").classList.add("show"); $("#drawer").setAttribute("aria-hidden", "false"); $("#scrim").classList.add("show"); }
   function pushDrawer(html) {
     const b = $("#drawerBody"), keep = document.createDocumentFragment();
     while (b.firstChild) keep.appendChild(b.firstChild);
-    drawerStack.push({ keep, top: b.scrollTop });
+    drawerStack.push({ keep, top: b.scrollTop, dirty: drawerDirty }); drawerDirty = false;
     b.innerHTML = html; b.scrollTop = 0; drawerBack();
   }
   function popDrawer() {
-    const s = drawerStack.pop(); if (!s) return false;
+    const s = drawerStack.pop(); if (!s) return false; drawerDirty = !!s.dirty;
     const b = $("#drawerBody"); b.innerHTML = ""; b.appendChild(s.keep); b.scrollTop = s.top; drawerBack();
     return true;
   }
   const closeTop = () => { if (!popDrawer()) closeDrawer(); };
-  function closeDrawer() { drawerStack.length = 0; drawerBack(); const d = $("#drawer"); if (!d) return; d.classList.remove("show"); d.setAttribute("aria-hidden", "true"); if (!$("#sidebar").classList.contains("open")) $("#scrim").classList.remove("show"); }
+  function closeDrawer() { drawerDirty = false; if (ownEntry()) history.replaceState({ adDup: 1 }, "", location.href); drawerTok = 0; drawerStack.length = 0; drawerBack(); const d = $("#drawer"); if (!d) return; d.classList.remove("show"); d.setAttribute("aria-hidden", "true"); if (!$("#sidebar").classList.contains("open")) $("#scrim").classList.remove("show"); }
   // A small arrow next to a field's label that opens the card of what is picked in it.
   const openBtn = (id) => `<button type="button" class="fld-open hidden" id="${id}" title="${esc(t("Открыть карточку"))}" aria-label="${esc(t("Открыть карточку"))}">${I.open}</button>`;
   // «…» inside a field: the whole directory to choose from, as in 1C.
