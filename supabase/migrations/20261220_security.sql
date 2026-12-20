@@ -386,10 +386,9 @@ begin
     delete from app_private.sec_state where key = 'check_now';
     perform app_private.sec_nightly(true);
   end if;
-  perform app_private.sec_push();
 end $$;
 
--- ---------- push to the owner's phone ----------
+-- ---------- push to the owner's phone (its own job, so new alerts are already saved when the function reads them) ----------
 create or replace function app_private.sec_push() returns void
 language plpgsql security definer set search_path = '' as $$
 declare k text; r extensions.http_response;
@@ -397,13 +396,14 @@ begin
   if not exists (select 1 from app_private.sec_alerts where pushed_at is null and push_tries < 5 and at > now() - interval '2 days') then return; end if;
   select decrypted_secret into k from vault.decrypted_secrets where name = 'adonai_sec_push_key';
   if k is null then return; end if;
-  update app_private.sec_alerts set push_tries = push_tries + 1 where pushed_at is null and push_tries < 5 and at > now() - interval '2 days';
   perform extensions.http_set_curlopt('CURLOPT_TIMEOUT', '20');
   begin
     r := extensions.http(('POST', 'https://vfsjrwdxrcvdwgfvktla.supabase.co/functions/v1/security-push',
       array[extensions.http_header('x-adonai-sec', k)], 'application/json', '{}')::extensions.http_request);
   exception when others then null;
   end;
+  -- counted after the call, so this job never holds the rows the push function marks
+  update app_private.sec_alerts set push_tries = push_tries + 1 where pushed_at is null and push_tries < 5 and at > now() - interval '2 days';
 end $$;
 
 -- For the Edge Function only: checks its key, hands back the owner's phones and the new alerts, marks them sent.
@@ -516,3 +516,19 @@ end $$;
 select cron.schedule('adonai-sec-tick', '*/2 * * * *', $$set statement_timeout = '280s'; select app_private.sec_tick();$$);
 select cron.schedule('adonai-sec-bank', '*/10 * * * *', $$set statement_timeout = '60s'; select app_private.sec_bank_watch();$$);
 select cron.schedule('adonai-sec-night', '40 1 * * *', $$set statement_timeout = '600s'; select app_private.sec_nightly(true);$$);
+select cron.schedule('adonai-sec-push', '1-59/2 * * * *', $$set statement_timeout = '60s'; select app_private.sec_push();$$);
+
+-- the profile writes «Включил(а)/Выключил(а) код с телефона» into «Журнал регистрации»
+create or replace function app_private.audit_auth(p_kind text)
+ returns void language plpgsql security definer set search_path to '' as $function$
+begin
+  if auth.uid() is null then return; end if;
+  if p_kind not in ('logout', 'auto_logout', 'logout_all', 'password', 'mfa_on', 'mfa_off') then
+    raise exception using errcode = '22023', message = 'bad_kind'; end if;
+  insert into public.audit_log (user_id, user_name, section, tbl, row_id, action, old_data, new_data, note)
+  values (auth.uid(), app_private.my_name(), 'login', null, null, p_kind, null, null, null);
+end $function$;
+
+-- also 20.12.2026: the exchange check with один-эс needs a login (it was callable without one; it showed nothing to strangers, but now it is closed)
+revoke execute on function public.exchange_1c_match() from public, anon;
+grant execute on function public.exchange_1c_match() to authenticated, service_role;
