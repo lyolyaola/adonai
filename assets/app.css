@@ -2170,3 +2170,15 @@ html, body { max-width: 100%; overscroll-behavior-x: none; }
   .fb-filters .select, .fb-new-row .select { min-width: 0; max-width: 100%; }
   .topbar .nav-hist .icon-btn { width: 32px; height: 32px; }
 }
+/* Физлицо в карточке пользователя: одна узкая строка */
+.u-ps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; padding: 6px 0; border-top: 1px solid var(--line); }
+.u-ps-h { font-size: 11.5px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; }
+.u-ps-n { font-weight: 600; }
+.u-ps-x { color: var(--text-3); padding: 0 4px; }
+.u-ps-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
+.u-ps-c { border: 0; cursor: pointer; }
+.u-ps-c.off { opacity: .55; }
+.u-ps-c i { margin-right: 3px; }
+.u-ps-q { position: relative; flex: 1 1 160px; min-width: 140px; max-width: 260px; }
+.u-ps-q .input { width: 100%; height: 28px; }
+.u-ps-none { font-size: 12.5px; }

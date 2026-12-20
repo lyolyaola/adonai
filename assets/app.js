@@ -2621,7 +2621,7 @@
 
   /* ================= USERS (owner only) ================= */
   const Users = (() => {
-    let list = [], resets = [], tab = "pending", touched = 0, points = [], uDesks = [];
+    let list = [], resets = [], tab = "pending", touched = 0, points = [], uDesks = [], pmap = {};
     const meOwner = () => state.role === "owner";
     const TABS = [["pending", t("Заявки")], ["active", t("Активные")], ["off", t("Отключённые")]];
     const inTab = (u, t) => t === "off" ? (u.status === "rejected" || u.status === "disabled") : u.status === t;
@@ -2638,6 +2638,7 @@
       list = u.data || [];
       resets = (r.data || []).filter((x) => x.user_id);
       if (isBoss()) { try { const pr = await Api.rpc("cash_points_list"); points = (pr && pr.points) || []; uDesks = (pr && pr.desks) || []; } catch (_) { points = []; uDesks = []; } }
+      if (isBoss()) { try { pmap = (await Api.rpc("person_users")) || {}; } catch (_) { pmap = {}; } }
       badge(list.filter((x) => x.status === "pending").length + resets.filter((x) => x.user_id !== myId()).length);
     }
     async function count() { try { await load(); } catch (_) { /* badge stays hidden */ } }
@@ -2667,6 +2668,55 @@
       if (u.is_accountant) can.push(t("видит оборот ФОП против лимита"));
       rows.push([t("Может"), can.join(", ")]);
       return `<div class="u-sees"><div class="u-sees-h">${t("Что видит и может")}</div>${rows.map((r) => `<div class="u-sees-r"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join("")}</div>`;
+    }
+
+    // Физлицо пользователя одной строкой: ФИО, ІПН, его ФОП, контрагенты, сотрудник; из каждого — в карточку
+    function personRow(u) {
+      if (!isBoss()) return "";
+      const uid = esc(u.user_id), p = pmap[u.user_id];
+      if (!p) return `<div class="u-ps"><span class="u-ps-h">${t("Физлицо")}</span><span class="u-ps-q"><input class="input input-sm" data-ps-q="${uid}" placeholder="${esc(t("Имя, ІПН или код один-эс"))}"></span></div>`;
+      const ch = [];
+      (p.fops || []).forEach((f) => ch.push(`<button type="button" class="fchip u-ps-c" data-ps-co="${esc(f.id)}"><i>${t("ФОП")}</i><b>${esc(f.name.replace(/^\s*ФОП\s+/i, ""))}</b></button>`));
+      (p.cps || []).forEach((c) => ch.push(`<span class="fchip u-ps-c"><a class="lbl-link" data-ps-cp="${esc(String(c.id))}"><i>${t("Контрагент")}${c.no_1c ? " № " + esc(c.no_1c) : ""}</i> <b>${esc(c.name)}</b></a>${c.linked ? `<button type="button" data-ps-cpx="${esc(String(c.id))}" data-ps-p="${esc(String(p.id))}" data-uid="${uid}" aria-label="${esc(t("Отвязать"))}">×</button>` : ""}</span>`));
+      (p.staff || []).forEach((e) => ch.push(`<span class="fchip u-ps-c${e.fired ? " off" : ""}"><i>${t("Сотрудник")}</i><b>${esc(e.name)}</b></span>`));
+      if (!(p.staff || []).length) ch.push(`<span class="muted u-ps-none">${t("в зарплате нет")}</span>`);
+      return `<div class="u-ps"><span class="u-ps-h">${t("Физлицо")}</span><b class="u-ps-n">${esc(p.full_name)}</b>${p.tax_id ? `<span class="num muted">${t("ІПН")} ${esc(p.tax_id)}</span>` : ""}
+        <button type="button" class="link-btn u-ps-x" data-ps-un="${uid}" title="${esc(t("Отвязать"))}">×</button>
+        <span class="u-ps-chips">${ch.join("")}<span class="u-ps-q"><input class="input input-sm" data-ps-add="${uid}" data-ps-p="${esc(String(p.id))}" placeholder="${esc(t("+ контрагент"))}"></span></span></div>`;
+    }
+    function wirePersons(box) {
+      $$("[data-ps-q]", box).forEach((q) => miniSug(q, (v) => Api.rpc("person_find", { p_q: v }),
+        async (c) => {
+          try { await Api.rpc("person_link_user", { p_user: q.dataset.psQ, p_person: c.person_id || null, p_tax: c.tax_id || null, p_name: c.name }); toast(t("Физлицо привязано")); }
+          catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+          await load().catch(() => {}); draw();
+        }, (c) => ({ name: c.name, sub: c.tax_id ? t("ІПН") + " " + c.tax_id : "" })));
+      $$("[data-ps-add]", box).forEach((q) => miniSug(q, async (v) => {
+          const l = v.toLowerCase();
+          return (await Cps.list()).filter((c) => [c.name, c.code, c.no_1c].filter(Boolean).join(" ").toLowerCase().includes(l)).slice(0, 20);
+        }, async (c) => {
+          try { await Api.rpc("person_link_cp", { p_person: Number(q.dataset.psP), p_cp: c.id, p_on: true }); toast(t("Контрагент привязан")); }
+          catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+          await load().catch(() => {}); draw();
+        }, (c) => ({ name: c.name, sub: [c.no_1c ? "№ " + c.no_1c : "", c.code || ""].filter(Boolean).join(" · ") })));
+      if (box.dataset.psWired) return;
+      box.dataset.psWired = "1";
+      box.addEventListener("click", async (e) => {
+        const co = e.target.closest("[data-ps-co]"); if (co) { Cps.peekCompany(co.dataset.psCo); return; }
+        const cp = e.target.closest("[data-ps-cp]"); if (cp) { Cps.peek(Number(cp.dataset.psCp)); return; }
+        const x = e.target.closest("[data-ps-cpx]");
+        if (x) {
+          if (!confirm(t("Отвязать этого контрагента от физлица?"))) return;
+          try { await Api.rpc("person_link_cp", { p_person: Number(x.dataset.psP), p_cp: Number(x.dataset.psCpx), p_on: false }); } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+          await load().catch(() => {}); draw(); return;
+        }
+        const un = e.target.closest("[data-ps-un]");
+        if (un) {
+          if (!confirm(t("Отвязать физлицо от пользователя? Карточка физлица останется."))) return;
+          try { await Api.rpc("person_link_user", { p_user: un.dataset.psUn }); } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+          await load().catch(() => {}); draw();
+        }
+      });
     }
 
     function card(u) {
@@ -2713,6 +2763,7 @@
           ${u.phone ? `<div><span>${t("Телефон")}</span><b class="num">${esc(u.phone)}</b></div>` : ""}
           <div><span>${t("Заявка")}</span><b>${esc(when(u.created_at))}</b></div>
         </div>
+        ${personRow(u)}
         ${u.comment ? `<div class="u-comment">${esc(u.comment)}</div>` : ""}
         ${u.status === "active" && !owner ? sees(u) : ""}
         ${body}
@@ -2821,6 +2872,7 @@
       $("#uTabs").innerHTML = TABS.map(([t, n]) => `<button type="button" data-tab="${t}" class="${t === tab ? "on" : ""}">${n}${counts[t] ? ` <span class="u-cnt">${counts[t]}</span>` : ""}</button>`).join("");
       const empty = { pending: [t("Новых заявок нет"), t("Отправьте человеку ссылку выше. Его заявка появится здесь.")], active: [t("Пока никого"), t("Одобренные пользователи появятся здесь.")], off: [t("Пусто"), t("Здесь будут отклонённые заявки и отключённые пользователи.")] }[tab];
       $("#uList").innerHTML = shown.map(card).join("") || `<div class="card empty"><div class="big">${I.users}</div><h3>${esc(empty[0])}</h3><p>${esc(empty[1])}</p></div>`;
+      if (isBoss()) wirePersons($("#uList"));
       $$("[data-picker]", $("#uList")).forEach((el) => {
         const u = list.find((x) => x.user_id === el.dataset.picker);
         const save = $(`[data-do="save"][data-id="${CSS.escape(el.dataset.picker)}"]`);
@@ -7003,6 +7055,7 @@
       const links = [];
       (r.users || []).forEach((u) => links.push(`<span class="flag info">${esc(t("Пользователь сайта"))}: ${esc(u.name || u.email || "")}</span>`));
       (r.staff || []).forEach((e) => links.push(`<span class="flag ${e.fired ? "idle" : "info"}">${esc(t("Сотрудник"))}: ${esc(e.name)}${e.position ? " · " + esc(e.position) : ""}</span>`));
+      (r.fops || []).forEach((f) => links.push(`<button type="button" class="link-btn" data-open-co="${esc(f.id)}">${esc(f.name)}</button>`));
       (r.cps || []).filter((x) => x.id !== c.id).forEach((x) => links.push(`<button type="button" class="link-btn" data-open-cp="${x.id}">${esc(x.name)}</button>`));
       box.innerHTML = head + `<dl class="kv"><dt>${t("ФИО")}</dt><dd><span>${esc(p.full_name)}</span></dd></dl>
         <div class="ps-cts">${(r.contacts || []).map(ct).join("") || `<div class="hint">${t("Почты и телефона пока нет.")}</div>`}</div>
@@ -7011,6 +7064,7 @@
           <input class="input input-sm" id="psVal" autocomplete="off" placeholder="${esc(t("Номер или почта"))}"><button class="btn btn-sm" type="submit">${t("Добавить")}</button></form>` : ""}`;
       $$("[data-copy]", box).forEach((b) => b.onclick = () => copyText(b.dataset.copy));
       $$("[data-open-cp]", box).forEach((b) => b.onclick = () => openCard(Number(b.dataset.openCp), "push"));
+      $$("[data-open-co]", box).forEach((b) => b.onclick = () => peekCompany(b.dataset.openCo));
       $$("[data-psdel]", box).forEach((b) => b.onclick = async () => {
         if (!confirm(t("Убрать этот контакт из карточки?"))) return;
         b.disabled = true;
