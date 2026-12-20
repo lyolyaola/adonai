@@ -443,8 +443,6 @@
     }
     if (!Api.signedIn) {
       let bye = null; try { bye = sessionStorage.getItem("adonai.bye"); sessionStorage.removeItem("adonai.bye"); } catch (_) {}
-      // A «Забыл пароль» request sent from this browser picks up where it was.
-      if (!bye && !/^#\/register/.test(location.hash) && savedReset()) { renderForgot(); hideSplash(); return; }
       renderLogin(bye, /^#\/register/.test(location.hash) ? "register" : "login"); hideSplash(); return;
     }
     syncLang();
@@ -689,7 +687,7 @@
   const pwErrText = (c) => /same_password|different from the old/i.test(c) ? t("Новый пароль совпадает со старым. Придумайте другой.")
     : /weak|pwned|leaked/i.test(c) ? t("Пароль слишком простой. Придумайте посложнее.")
     : /fetch|network/i.test(c) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось сменить пароль. Попробуйте ещё раз.");
-  // After the link in Supabase's reset email (the owner's own request).
+  // After the link in the reset email («Забыли пароль?»).
   function renderNewPassword() {
     authPage(t("Новый пароль"), t("Придумайте новый пароль для входа."), `<${FORM} id="npBox" class="login-box" novalidate><h2>${t("Новый пароль")}</h2>
       <p class="lead">${plainEmail((Api.user && Api.user.email) || "")}</p>${newPwFields()}</${FORM}>`);
@@ -701,80 +699,52 @@
       boot();
     });
   }
+  // v103 (Оля, Dec 20: «Да, делай»): «Забыли пароль?» sends the reset email to the person; no approval by the owner.
+  // The link in the email opens renderNewPassword() above. A request kept in this browser by the old way is dropped.
   const RKEY = "adonai.reset";
   let forgotTimer = null;
   function stopForgot() { clearInterval(forgotTimer); forgotTimer = null; }
-  const savedReset = () => {
-    try { const r = JSON.parse(localStorage.getItem(RKEY) || "null"); if (r && r.key && Date.now() - r.at < 7 * 24 * 3600e3) return r; localStorage.removeItem(RKEY); } catch (_) {}
-    return null;
-  };
-  const dropReset = () => { try { localStorage.removeItem(RKEY); } catch (_) {} };
-  function renderForgot() {
+  try { localStorage.removeItem(RKEY); } catch (_) {}
+  function renderForgot(prefill) {
     stopForgot();
-    const r = savedReset();
-    if (!r) {
-      authPage(t("Забыли пароль?"), t("Владелец или администратор разрешит смену пароля, и вы зададите новый."), `
-        <${FORM} id="fgBox" class="login-box" novalidate><h2>${t("Забыли пароль?")}</h2>
-        <p class="lead">${t("Введите почту, с которой входите. Запрос придёт владельцу.")}</p>
-        <div class="form-error hidden" id="fgErr"></div>
-        <div class="field"><label for="fgEmail">${t("Почта")}</label><input class="input" id="fgEmail" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" inputmode="email" required></div>
-        <button class="btn btn-primary" id="fgSend" type="submit">${t("Отправить запрос")}</button>
-        <button type="button" class="link-btn" id="fgBack">${t("Ко входу")}</button></${FORM}>`);
-      $("#fgBack").onclick = () => renderLogin();
-      setTimeout(() => $("#fgEmail") && $("#fgEmail").focus(), 300);
-      onSend($("#fgBox"), $("#fgSend"), async () => {
-        const email = $("#fgEmail").value.trim(), err = $("#fgErr"), btn = $("#fgSend");
-        if (!/^\S+@\S+\.\S+$/.test(email)) { err.textContent = t("Проверьте почту."); err.classList.remove("hidden"); return; }
-        btn.disabled = true; btn.textContent = t("Отправляем…");
-        const d = await Api.publicFn("pw-reset", { action: "request", email, device: `${MOBILE ? "mobile" : "desktop"} · ${(navigator.userAgent || "").slice(0, 160)}` }).catch(() => ({ error: "network" }));
-        if (!d.ok) { err.textContent = d.error === "network" ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось отправить запрос. Попробуйте ещё раз."); err.classList.remove("hidden"); btn.disabled = false; btn.textContent = t("Отправить запрос"); return; }
-        try { localStorage.setItem(RKEY, JSON.stringify({ key: d.key, token: d.token, code: d.code, email, at: Date.now() })); } catch (_) {}
-        renderForgot();
-      });
-      return;
-    }
-    const wait = () => authPage(t("Запрос отправлен"), t("Владелец или администратор получит его и может позвонить вам."), `
-      <div class="empty fg-wait"><div class="big">${I.clock}</div><h3>${t("Ждём разрешения")}</h3>
-      <p>${t("Когда владелец или администратор разрешит, здесь появится поле для нового пароля. Эту страницу можно не закрывать.")}</p>
-      <div class="fg-code"><span>${t("Код для проверки")}</span><b class="num">${esc(r.code)}</b></div>
-      <p class="muted">${t("Если позвонят, назовите этот код. Владельцу письмо для смены пароля приходит сразу на почту.")}</p></div>
-      <button class="btn" id="fgCancel">${t("Отменить запрос")}</button>`);
-    const end = (h, p) => {
-      stopForgot(); dropReset();
-      authPage(h, "", `<div class="empty"><div class="big">${I.lock}</div><h3>${h}</h3><p>${p}</p></div><button class="btn btn-primary" id="fgBack">${t("Ко входу")}</button>`);
-      $("#fgBack").onclick = () => renderLogin();
-    };
-    const allowed = () => {
-      stopForgot();
-      authPage(t("Новый пароль"), t("Смену пароля разрешили. На это есть 3 дня."), `<${FORM} id="npBox" class="login-box" novalidate><h2>${t("Новый пароль")}</h2>
-        <p class="lead">${plainEmail(r.email)}</p>${newPwFields()}</${FORM}>`);
-      wireNewPw($("#npBox"), async (pw) => {
-        const d = await Api.publicFn("pw-reset", { action: "set", key: r.key, token: r.token, password: pw }).catch(() => ({ error: "network" }));
-        if (!d.ok) {
-          if (d.error === "not_allowed") { end(t("Время вышло"), t("Разрешение действует 3 дня. Отправьте запрос ещё раз.")); return; }
-          throw new Error(pwErrText(String(d.error || "")));
-        }
-        dropReset();
-        await Api.signIn(d.email || r.email, pw);
-        toast(t("Пароль изменён"));
-        boot();
-      });
-    };
-    let shown = "";
-    const check = async () => {
-      const d = await Api.publicFn("pw-reset", { action: "status", key: r.key, token: r.token }).catch(() => ({}));
-      const st = d.status || "pending";
-      if (st === shown) return;
-      shown = st;
-      if (st === "approved") allowed();
-      else if (st === "rejected") end(t("Запрос отклонён"), t("Смену пароля не разрешили. Свяжитесь с владельцем."));
-      else if (st === "expired" || st === "done") end(t("Время вышло"), t("Запрос больше не действует. Отправьте его ещё раз."));
-      else { wait(); $("#fgCancel").onclick = () => { stopForgot(); dropReset(); renderLogin(); }; }
-    };
-    wait(); $("#fgCancel").onclick = () => { stopForgot(); dropReset(); renderLogin(); };
-    shown = "pending";
-    check();
-    forgotTimer = setInterval(check, 8000);
+    authPage(t("Забыли пароль?"), t("Пришлём письмо со ссылкой. По ней вы сами зададите новый пароль."), `
+      <${FORM} id="fgBox" class="login-box" novalidate><h2>${t("Забыли пароль?")}</h2>
+      <p class="lead">${t("Введите почту, с которой входите.")}</p>
+      <div class="form-error hidden" id="fgErr"></div>
+      <div class="field"><label for="fgEmail">${t("Почта")}</label><input class="input" id="fgEmail" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" inputmode="email" required></div>
+      <button class="btn btn-primary" id="fgSend" type="submit">${t("Прислать письмо")}</button>
+      <button type="button" class="link-btn" id="fgBack">${t("Ко входу")}</button></${FORM}>`);
+    $("#fgBack").onclick = () => renderLogin();
+    if (prefill) $("#fgEmail").value = prefill;
+    setTimeout(() => $("#fgEmail") && $("#fgEmail").focus(), 300);
+    onSend($("#fgBox"), $("#fgSend"), async () => {
+      const email = $("#fgEmail").value.trim(), err = $("#fgErr"), btn = $("#fgSend");
+      err.classList.add("hidden");
+      if (!/^\S+@\S+\.\S+$/.test(email)) { err.textContent = t("Проверьте почту."); err.classList.remove("hidden"); return; }
+      btn.disabled = true; btn.textContent = t("Отправляем…");
+      const d = await Api.publicFn("pw-reset", { action: "request", email, device: `${MOBILE ? "mobile" : "desktop"} · ${(navigator.userAgent || "").slice(0, 160)}` }).catch(() => ({ error: "network" }));
+      if (!d.ok) { err.textContent = d.error === "network" ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось отправить письмо. Попробуйте ещё раз."); err.classList.remove("hidden"); btn.disabled = false; btn.textContent = t("Прислать письмо"); return; }
+      renderForgotSent(email);
+    });
+  }
+  // The same answer for any address, so nobody learns which addresses are on the site.
+  function renderForgotSent(email) {
+    stopForgot();
+    authPage(t("Письмо отправлено"), t("Откройте почту и нажмите кнопку в письме."), `
+      <div class="empty fg-wait"><div class="big">${I.check}</div><h3>${t("Проверьте почту")}</h3>
+      <p>${t("Если {email} есть на сайте, туда придёт письмо «Смена пароля в Адонае». Нажмите в нём кнопку и придумайте новый пароль.", { email: "<b>" + plainEmail(email) + "</b>" })}</p>
+      <p class="muted">${t("Письма нет через пару минут? Загляните в «Спам». Ссылка работает один раз.")}</p></div>
+      <button class="btn btn-primary" id="fgBack">${t("Ко входу")}</button>
+      <button type="button" class="link-btn" id="fgAgain" disabled>${t("Отправить ещё раз")} <span class="num" id="fgLeft">60</span></button>`);
+    $("#fgBack").onclick = () => renderLogin();
+    const again = $("#fgAgain"), left = $("#fgLeft");
+    let n = 60;
+    forgotTimer = setInterval(() => {
+      n -= 1;
+      if (n > 0) { left.textContent = n; return; }
+      stopForgot(); left.remove(); again.disabled = false;
+    }, 1000);
+    again.onclick = () => renderForgot(email);
   }
   function renderCheckMail(email) {
     root.innerHTML = `
@@ -2760,7 +2730,7 @@
         rows.push([t("Точка"), pt ? pt.name : t("не выбрана")]);
       }
       const can = [];
-      if (u.is_admin) can.push(t("одобряет новых пользователей и смену паролей"), t("открывает разделы"), t("видит весь журнал и замечания"));
+      if (u.is_admin) can.push(t("одобряет новых пользователей"), t("открывает разделы"), t("видит весь журнал и замечания"));
       else if (u.journal_all) can.push(t("видит весь журнал"));
       else can.push(t("в журнале только свои действия"));
       if (u.is_accountant) can.push(t("видит оборот ФОП против лимита"));
@@ -2825,7 +2795,7 @@
       const start = u.status === "active" ? u.sections : (u.sections && u.sections.length ? u.sections : u.requested_sections);
       let body = "";
       const adminBox = meOwner() && u.status === "active" && !self && !u.is_director
-        ? `<label class="u-admin"><input type="checkbox" data-admin="${uid}"${u.is_admin ? " checked" : ""}><span><b>${t("Администратор")}</b><small>${t("одобряет новых пользователей и смену паролей, открывает им разделы, видит весь журнал и замечания")}</small></span></label>` : "";
+        ? `<label class="u-admin"><input type="checkbox" data-admin="${uid}"${u.is_admin ? " checked" : ""}><span><b>${t("Администратор")}</b><small>${t("одобряет новых пользователей, открывает им разделы, видит весь журнал и замечания")}</small></span></label>` : "";
       const dirBox = meOwner() && u.status === "active" && !self && !owner
         ? `<label class="u-admin"><input type="checkbox" data-director="${uid}"${u.is_director ? " checked" : ""}><span><b>${t("Директор")}</b><small>${t("видит все разделы и графики, даёт задания, видит, кто как работает; ничего не меняет")}</small></span></label>` : "";
       const jBox = isBoss() && u.status === "active" && !self && !owner && !u.is_admin && !u.is_director
