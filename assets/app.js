@@ -1507,15 +1507,27 @@
   // mfaSetup draws the steps into box: QR for the authenticator app, then the 6 digits. onDone runs after the code is accepted.
   async function mfaSetup(box, head, onDone, onFail) {
     let e; try { e = await Api.mfa.enroll(); } catch (ex) { if (onFail) onFail(ex); else toast(t("Не получилось включить. Попробуйте ещё раз.")); return; }
-    const q = (e.totp && e.totp.qr_code) || "", sec = (e.totp && e.totp.secret) || "";
+    const q = (e.totp && e.totp.qr_code) || "", sec = (e.totp && e.totp.secret) || "", uri = (e.totp && e.totp.uri) || "";
     const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(q.replace(/^data:image\/svg\+xml;[^,]*,/, ""));
-    box.innerHTML = head + `<p class="muted pw-note">${t("1. Установите на телефон приложение Google Authenticator. 2. Нажмите в нём «+» и наведите камеру на картинку. 3. Введите 6 цифр, которые покажет приложение.")}</p>
-      <img class="mfa-qr" alt="QR" src="${esc(src)}">
-      <p class="muted pw-note">${t("Если сайт открыт на этом же телефоне: в приложении выберите «Ввести ключ» и вставьте этот ключ.")}</p>
-      <div class="mfa-secret"><span>${esc(sec)}</span><button type="button" class="icon-btn" data-mfa-copy title="${t("Копировать")}">${I.copy}</button></div>
+    // Google Authenticator in the stores (Оля, 20.12: «нужна ссылка на скачивание и для iPhone, и для Android»)
+    const ua = navigator.userAgent || "", ios = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1), android = /Android/i.test(ua);
+    const store = [
+      !android ? `<a class="btn btn-sm" href="https://apps.apple.com/app/id388497605" target="_blank" rel="noopener noreferrer">${t("Скачать для iPhone")}</a>` : "",
+      !ios ? `<a class="btn btn-sm" href="https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2" target="_blank" rel="noopener noreferrer">${t("Скачать для Android")}</a>` : ""].join("");
+    const addBtn = /^otpauth:\/\//.test(uri) ? `<a class="btn btn-primary mfa-add" href="${esc(uri)}">${I.lock}${t("Добавить в приложение")}</a>` : "";
+    const keyRow = `<div class="mfa-secret"><span>${esc(sec)}</span><button type="button" class="icon-btn" data-mfa-copy title="${t("Копировать")}">${I.copy}</button></div>`;
+    box.innerHTML = head + `<ol class="mfa-steps">
+      <li><b>${t("Скачайте приложение Google Authenticator")}</b><div class="mfa-store">${store}</div></li>
+      ${MOBILE ? `<li><b>${t("Нажмите кнопку — ключ сам добавится в приложение")}</b>${addBtn}
+          <span class="muted">${t("Если кнопка не сработала: скопируйте ключ, в приложении нажмите «+» → «Ввести ключ настройки» и вставьте его.")}</span>${keyRow}</li>`
+        : `<li><b>${t("В приложении на телефоне нажмите «+» → «Сканировать QR-код» и наведите камеру")}</b><img class="mfa-qr" alt="QR" src="${esc(src)}">
+          <span class="muted">${t("Не сканируется: в приложении «+» → «Ввести ключ настройки», ключ ниже.")}</span>${keyRow}</li>`}
+      <li><b>${t("Вернитесь сюда и введите 6 цифр из приложения")}</b></li></ol>
       <div class="form-error hidden" data-mfa-err></div>
       <div class="field"><label for="mfaNew">${t("Код из приложения")}</label><input class="input mfa-code" id="mfaNew" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>
       <button type="button" class="btn btn-primary" data-mfa-ok>${t("Включить")}</button>`;
+    const back = () => { if (document.visibilityState === "visible" && box.isConnected) { const i = box.querySelector("#mfaNew"); if (i) i.focus(); } else if (!box.isConnected) document.removeEventListener("visibilitychange", back); };
+    document.addEventListener("visibilitychange", back);
     box.querySelector("[data-mfa-copy]").onclick = () => { try { navigator.clipboard.writeText(sec); toast(t("Скопировано")); } catch (_) {} };
     const ok = box.querySelector("[data-mfa-ok]"), inp = box.querySelector("#mfaNew"), er = box.querySelector("[data-mfa-err]");
     ok.onclick = async () => {

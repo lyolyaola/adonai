@@ -72,3 +72,9 @@
 }
 .nav-item .sec-badge { background: var(--out); }
 .sec-mfa .link-btn { margin-left: 6px; font-size: 12px; }
+.mfa-steps { margin: 6px 0 10px; padding-left: 20px; display: grid; gap: 10px; font-size: 13.5px; }
+.mfa-steps li > b { display: block; margin-bottom: 5px; }
+.mfa-steps .muted { display: block; font-size: 12.5px; margin: 6px 0 4px; }
+.mfa-store { display: flex; flex-wrap: wrap; gap: 6px; }
+.mfa-add { width: 100%; justify-content: center; }
+.mfa-steps .mfa-secret { justify-content: flex-start; }
