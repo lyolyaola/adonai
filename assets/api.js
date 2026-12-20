@@ -137,8 +137,40 @@
     }
     return result;
   }
+  // Code from the phone at sign-in (Supabase MFA, TOTP). Turned on by each person in «Профиль» (20.12.2026).
+  async function authReq(method, path, body) {
+    const res = await fetch(CFG.supabaseUrl + "/auth/v1/" + path, {
+      method,
+      headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + (await token()), "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) { const e = new Error(d.msg || d.message || d.error_description || "mfa_error"); e.code = d.error_code || d.code || res.status; throw e; }
+    return d;
+  }
+  const jwtAal = () => {
+    try { const b = session.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"); return JSON.parse(atob(b + "===".slice((b.length + 3) % 4))).aal || "aal1"; }
+    catch (_) { return "aal1"; }
+  };
+  const mfaFactors = async () => ((await authReq("GET", "user")).factors || []).filter((f) => f.factor_type === "totp");
+  const mfa = {
+    factors: mfaFactors,
+    aal: () => (session ? jwtAal() : null),
+    async enroll() {
+      for (const f of await mfaFactors()) if (f.status !== "verified") await authReq("DELETE", "factors/" + f.id).catch(() => {});
+      return authReq("POST", "factors", { factor_type: "totp", issuer: "Адонай", friendly_name: "Адонай " + new Date().toISOString().slice(0, 16).replace("T", " ") });
+    },
+    async verify(id, code) {
+      const c = await authReq("POST", "factors/" + id + "/challenge", {});
+      const d = await authReq("POST", "factors/" + id + "/verify", { challenge_id: c.id, code: String(code).replace(/\D/g, "") });
+      if (d.access_token) save(fromToken(d));
+      return true;
+    },
+    async remove(id) { await authReq("DELETE", "factors/" + id); return true; }
+  };
   window.Api = {
     ready,
+    mfa,
     get recovery() { return recovery; },
     get linkError() { return linkError; },
     doneRecovery() { recovery = false; linkError = ""; },

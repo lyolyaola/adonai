@@ -1,4 +1,4 @@
-/* Адонай — уведомления чата на телефон. Этот файл только показывает уведомления и открывает чат по нажатию;
+/* Адонай — уведомления чата и тревоги «Безопасности» на телефон. Этот файл только показывает уведомления и открывает чат по нажатию;
    страницы сайта он не сохраняет и не подменяет. */
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
@@ -12,13 +12,14 @@ self.addEventListener("push", (e) => {
     renotify: true,
     icon: "assets/icon-192.png",
     badge: "assets/icon-192.png",
-    data: { room }
+    data: { room, page: d.url === "#/security" ? "security" : "" }
   }));
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   const room = Number(e.notification.data && e.notification.data.room) || 0;
-  const url = new URL("./#/chat" + (room ? "/" + room : ""), self.registration.scope).href;
+  const sec = e.notification.data && e.notification.data.page === "security";
+  const url = new URL(sec ? "./#/security" : "./#/chat" + (room ? "/" + room : ""), self.registration.scope).href;
   e.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     for (const c of all) { if (c.url.startsWith(self.registration.scope)) { await c.focus(); try { await c.navigate(url); } catch (_) {} return; } }

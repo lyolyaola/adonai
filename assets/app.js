@@ -261,7 +261,8 @@
     { title: t("Администрирование"), items: [
       { id: "users", name: t("Пользователи"), icon: "users", ready: true },
       { id: "audit", name: t("Журнал регистрации"), icon: "clock", ready: true, perm: "any" },
-      { id: "feedback", name: t("Замечания"), icon: "clipboard", ready: true, perm: "any" }
+      { id: "feedback", name: t("Замечания"), icon: "clipboard", ready: true, perm: "any" },
+      { id: "security", name: L.lang === "uk" ? "Безпека" : L.lang === "en" ? "Security" : "Безопасность", icon: "lock", ready: true }
     ]}
   ];
   // Access is given by sections (checkboxes). The database checks the same sections.
@@ -312,6 +313,7 @@
   const canSee = (role, id) => {
     // A sales agent (торговый) sees only his orders (Оля, 19.12.2026: «вход только для торговых»).
     if (state.agent && role !== "owner" && !state.admin && !state.director) return ["sales", "tasks", "feedback", "chat"].includes(id);
+    if (id === "security") return role === "owner";
     if (id === "lab") return role==="owner" || !!state.director || !!state.milkLab;
     if (id === "crm" || id === "milk") return role === "owner" || !!state.director;
     const sec = allSections.find((x) => x.id === id);
@@ -446,6 +448,11 @@
       renderLogin(bye, /^#\/register/.test(location.hash) ? "register" : "login"); hideSplash(); return;
     }
     syncLang();
+    // Code from the phone: someone who turned it on is asked for it after the password, also after a reload.
+    if (Api.mfa.aal() !== "aal2") {
+      let fs = null; try { fs = (await Api.mfa.factors()).filter((f) => f.status === "verified"); } catch (_) { fs = null; }
+      if (fs && fs.length) { renderMfaLogin(fs[0].id); hideSplash(); return; }
+    }
     try {
       const acc = await Api.rpc("app_my_access");
       state.role = acc ? acc.role : null;
@@ -466,6 +473,7 @@
     state.milkLab=false;
     if(state.role!=="owner"&&!state.director){try{state.milkLab=(await Api.rpc("milk_camera",{p:{action:"access"}}))===true}catch{}}
     try { if (!sessionStorage.getItem("adonai.login")) { sessionStorage.setItem("adonai.login", "1"); Api.rpc("app_log_login").catch(() => {}); } } catch (_) {}
+    try { if (!sessionStorage.getItem("adonai.hello")) { sessionStorage.setItem("adonai.hello", "1"); Api.rpc("security_hello", { p: {} }).catch(() => {}); } } catch (_) {}
     renderShell();
     hideSplash();
     window.addEventListener("hashchange", route);
@@ -586,6 +594,44 @@
         btn.disabled = false; btn.textContent = t("Войти");
       }
     });
+  }
+
+  // After the password: the 6-digit code from the authenticator app on the phone.
+  function renderMfaLogin(factorId) {
+    stopForgot();
+    root.innerHTML = `
+      <div class="login"><section class="login-form-wrap">
+        <div class="lang-row">${langSwitch()}</div>
+        <div class="login-card fade-in">
+          <${FORM} id="mfaForm" class="login-box" novalidate>
+            <h2>${t("Код с телефона")}</h2>
+            <p class="lead">${t("Откройте приложение для кодов на телефоне и введите 6 цифр для «Адонай».")}</p>
+            <div class="form-error hidden" id="mfaError"></div>
+            <div class="field"><label for="mfaCode">${t("Код")}</label>
+              <input class="input mfa-code" id="mfaCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" required></div>
+            <button class="btn btn-primary" id="mfaBtn" type="submit">${t("Войти")}</button>
+            <button type="button" class="link-btn forgot-link" id="mfaOut">${t("Выйти")}</button>
+            <div class="login-foot">${I.lock}<span>${t("Код меняется каждые 30 секунд. Никому его не говорите.")}</span></div>
+          </${FORM}>
+        </div></section></div>`;
+    const inp = $("#mfaCode"), err = $("#mfaError"), btn = $("#mfaBtn");
+    setTimeout(() => inp.focus(), 200);
+    $("#mfaOut").onclick = async () => { await Api.signOut(); renderLogin(); };
+    const go = async () => {
+      if (btn.disabled) return;
+      const code = inp.value.replace(/\D/g, "");
+      if (code.length !== 6) { err.textContent = t("Введите 6 цифр."); err.classList.remove("hidden"); return; }
+      btn.disabled = true; btn.textContent = t("Входим…"); err.classList.add("hidden");
+      try { await Api.mfa.verify(factorId, code); boot(); }
+      catch (ex) {
+        const m = String(ex.code || "") + " " + String(ex.message || "");
+        err.textContent = /invalid|expired|code/i.test(m) ? t("Код не подошёл. Введите новый код из приложения.") : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось войти. Попробуйте ещё раз.");
+        err.classList.remove("hidden"); inp.value = ""; inp.focus();
+        btn.disabled = false; btn.textContent = t("Войти");
+      }
+    };
+    inp.oninput = () => { if (inp.value.replace(/\D/g, "").length === 6) go(); };
+    onSend($("#mfaForm"), btn, go);
   }
 
   function registerForm() {
@@ -1145,6 +1191,12 @@
     document.body.appendChild(inp); inp.click();
   });
 
+  // Безопасность: unseen alerts on the menu item (the owner only).
+  async function secCount() {
+    if (!window.adonaiSecurityBadge) return;
+    const n = await window.adonaiSecurityBadge(Api);
+    $$("[data-sec-badge]").forEach((b) => { b.textContent = n || 0; b.classList.toggle("hidden", !n); });
+  }
   // Чат: unread messages in the person's own chats, on the menu item.
   async function chatCount() {
     if (!window.adonaiChatUnread) return;
@@ -1159,7 +1211,7 @@
       const items = g.items.filter((it) => it.ready && canSee(state.role, it.id));
       if (!items.length) return "";
       return `<div class="nav-group">${g.title ? `<div class="nav-title">${esc(g.title)}</div>` : ""}${items.map((it) => `
-        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : it.id === "feedback" ? '<span class="badge-count hidden" data-fb-badge></span>' : it.id === "chat" ? '<span class="badge-count hidden" data-chat-badge></span>' : it.id === "tasks" ? '<span class="badge-count hidden" data-tasks-badge></span>' : ""}</a>`).join("")}</div>`;
+        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : it.id === "feedback" ? '<span class="badge-count hidden" data-fb-badge></span>' : it.id === "chat" ? '<span class="badge-count hidden" data-chat-badge></span>' : it.id === "tasks" ? '<span class="badge-count hidden" data-tasks-badge></span>' : it.id === "security" ? '<span class="badge-count sec-badge hidden" data-sec-badge></span>' : ""}</a>`).join("")}</div>`;
     }).join("");
     root.innerHTML = `
       <div class="app">
@@ -1219,6 +1271,7 @@
     Fb.count();
     Tasks.count();
     chatCount(); setInterval(() => { if (document.visibilityState === "visible") chatCount(); }, 30000);
+    if (state.role === "owner") { secCount(); setInterval(() => { if (document.visibilityState === "visible") secCount(); }, 60000); }
     myName();
   }
   // Writes the sign-out to the journal while the login still works, then ends it.
@@ -1395,6 +1448,7 @@
         <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Есть буквы и цифры")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
         <button class="btn btn-primary" id="pwSave" type="submit">${t("Сохранить пароль")}</button>
       </${FORM}>
+      <div class="pw-form" id="mfaBox"><div class="d-section">${t("Код с телефона")}</div><p class="muted pw-note">${t("Проверяю…")}</p></div>
       <div class="prof-out">
         <button type="button" class="btn" data-act="logout">${I.logout}${t("Выйти")}</button>
         <button type="button" class="btn" data-act="logout_all">${I.lock}${t("Выйти на всех устройствах")}</button>
@@ -1414,6 +1468,7 @@
     };
     p1.oninput = check; p2.oninput = check;
     setTimeout(() => p1.focus(), 350);
+    drawMfa();
     onSend($("#pwForm"), btn, async () => {
       err.classList.add("hidden");
       if (!check()) { err.textContent = t("В пароле нужны буквы и цифры, не меньше 6 символов, и оба поля должны совпадать."); err.classList.remove("hidden"); return; }
@@ -1435,6 +1490,45 @@
       }
       btn.disabled = false; btn.textContent = t("Сохранить пароль");
     });
+  }
+
+  // «Код с телефона» in the profile: turn on (QR for the authenticator app, then a code) or off.
+  async function drawMfa() {
+    const box = $("#mfaBox"); if (!box) return;
+    const head = `<div class="d-section">${t("Код с телефона")}</div>`;
+    let fs; try { fs = await Api.mfa.factors(); } catch (_) { box.innerHTML = head + `<p class="muted pw-note">${t("Не получилось проверить. Обновите страницу.")}</p>`; return; }
+    const on = fs.find((f) => f.status === "verified");
+    if (on) {
+      box.innerHTML = head + `<div class="mfa-on">${I.check}${t("Включён: при входе, кроме пароля, спрашивается код из приложения")}</div>
+        <button type="button" class="btn btn-sm" id="mfaOff">${t("Выключить код")}</button>`;
+      $("#mfaOff").onclick = async () => {
+        if (!confirm(t("Выключить код с телефона? Входить можно будет только по паролю."))) return;
+        try { await Api.mfa.remove(on.id); Api.rpc("app_log_auth", { p_kind: "mfa_off" }).catch(() => {}); toast(t("Код выключен")); }
+        catch (ex) { toast(/aal|insufficient/i.test(String(ex.code || "") + String(ex.message || "")) ? t("Чтобы выключить, выйдите и войдите заново с кодом") : t("Не получилось. Попробуйте ещё раз.")); }
+        drawMfa();
+      };
+      return;
+    }
+    box.innerHTML = head + `<p class="muted pw-note">${t("Защита, если пароль кто-то узнает: при входе сайт спросит ещё 6 цифр из приложения на вашем телефоне (Google Authenticator или другое).")}</p>
+      <button type="button" class="btn btn-sm btn-primary" id="mfaStart">${I.lock}${t("Включить код")}</button>`;
+    $("#mfaStart").onclick = async () => {
+      let e; try { e = await Api.mfa.enroll(); } catch (ex) { toast(t("Не получилось включить. Попробуйте ещё раз.")); return; }
+      const q = (e.totp && e.totp.qr_code) || "", sec = (e.totp && e.totp.secret) || "";
+      const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(q.replace(/^data:image\/svg\+xml;[^,]*,/, ""));
+      box.innerHTML = head + `<p class="muted pw-note">${t("1. Установите на телефон приложение Google Authenticator. 2. Нажмите в нём «+» и наведите камеру на картинку. 3. Введите 6 цифр, которые покажет приложение.")}</p>
+        <img class="mfa-qr" alt="QR" src="${esc(src)}">
+        <div class="mfa-secret"><span>${esc(sec)}</span><button type="button" class="icon-btn" id="mfaCopy" title="${t("Копировать")}">${I.copy}</button></div>
+        <div class="form-error hidden" id="mfaErr"></div>
+        <div class="field"><label for="mfaNew">${t("Код из приложения")}</label><input class="input mfa-code" id="mfaNew" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>
+        <button type="button" class="btn btn-primary" id="mfaOk">${t("Включить")}</button>`;
+      $("#mfaCopy").onclick = () => { try { navigator.clipboard.writeText(sec); toast(t("Скопировано")); } catch (_) {} };
+      $("#mfaOk").onclick = async () => {
+        const c = $("#mfaNew").value.replace(/\D/g, ""), er = $("#mfaErr");
+        if (c.length !== 6) { er.textContent = t("Введите 6 цифр."); er.classList.remove("hidden"); return; }
+        try { await Api.mfa.verify(e.id, c); Api.rpc("app_log_auth", { p_kind: "mfa_on" }).catch(() => {}); toast(t("Код с телефона включён")); drawMfa(); }
+        catch (_) { er.textContent = t("Код не подошёл. Введите новый код из приложения."); er.classList.remove("hidden"); }
+      };
+    };
   }
 
   async function loadCompanies() {
@@ -1575,6 +1669,7 @@
     if (id === "feedback") return Fb.render(main);
     if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, route: () => state.route, count: chatCount });
     if (id === "tasks") return Tasks.render(main);
+    if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, lang: L.lang, route: () => state.route });
     if (id === "staff") return Pay.renderStaff(main);
     if (id === "payroll") return Pay.render(main);
     if (id === "paysheet") return Pay.renderSheet(main);
@@ -3026,7 +3121,7 @@
     let rid = 0;
     const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы"), site: t("Сайт"), system: t("Фоновые задачи"), salary: t("Зарплата"), tasks: t("Задания") };
     const ACTS = { seq_start: t("Восстановление последовательности начато"), seq_done: t("Последовательность проводок восстановлена"), insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"), backup: t("Ночная копия базы"), release: t("Обновление сайта"), job_off: t("Задача выключена после 3 сбоев"),
-      logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"),
+      logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"), mfa_on: t("Включил(а) код с телефона"), mfa_off: t("Выключил(а) код с телефона"),
       reset_request: t("Просит сменить пароль"), reset_approved: t("Разрешил(а) сменить пароль"), reset_rejected: t("Отклонил(а) смену пароля"),
       reset_done: t("Задал(а) новый пароль после разрешения"), reset_mailed: t("Письмо владельцу для смены пароля") };
     const KIND = { spend_requests: t("Заявка"), cash_ops: t("Касса"), cash_points: t("Точка"), cash_handovers: t("Сдача выручки"), counterparties: t("Контрагент"), counterparty_accounts: t("Счёт контрагента"), cash_desks: t("Касса"),
