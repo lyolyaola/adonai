@@ -35,7 +35,8 @@
 
   async function load() {
     data = await ctx.Api.rpc("security_overview", { p: { days: 30 } });
-    try { const m = await ctx.Api.rpc("security_mfa_list"); if (Array.isArray(m)) data.mfa = m; } catch (_) {}
+    data.code = { required: false, devices: [] };
+    try { const c = await ctx.Api.rpc("security_devices_list"); if (c) data.code = c; } catch (_) {}
     const n = (data && data.unseen) || 0;
     document.querySelectorAll("[data-sec-badge]").forEach((b) => { b.textContent = n; b.classList.toggle("hidden", !n); });
   }
@@ -47,7 +48,7 @@
     const wk = Date.now() - 7 * 864e5;
     const lg = d.logins.filter((l) => new Date(l.at) > wk);
     const nw = lg.filter((l) => l.new).length;
-    const mOn = d.mfa.filter((m) => m.on).length;
+    const req = !!d.code.required;
     const unseen = d.unseen || 0;
     const t = (cls, icon, head, big, small, go) => `<button type="button" class="sec-tile ${cls}" data-go="${go}">${icon}<span class="sec-tt"><b>${head}</b><span class="sec-big">${big}</span><span class="sec-sm">${small}</span></span></button>`;
     return `<div class="sec-tiles">
@@ -55,7 +56,7 @@
       ${t(nw ? "mid" : "good", IC.door, tr("Входы за неделю", "Входи за тиждень", "Sign-ins, 7 days"), num(lg.length), nw ? tr("новых устройств: ", "нових пристроїв: ", "new devices: ") + nw : tr("все устройства знакомые", "усі пристрої знайомі", "all devices known"), "logins")}
       ${t(d.check ? (red ? "bad" : yel ? "mid" : "good") : "mid", red ? IC.warn : IC.ok, tr("Ночная проверка", "Нічна перевірка", "Night check"), d.check ? (red ? red + " " + tr("проблем", "проблем", "problems") : tr("всё в порядке", "усе гаразд", "all good")) : tr("ещё не было", "ще не було", "not yet"), d.check ? when(d.check.at) : "", "check")}
       ${t("good", IC.bank, tr("Приват за час", "Приват за годину", "Privat, last hour"), num(d.bank_hour), tr("за сутки: ", "за добу: ", "24 h: ") + num(d.bank_day), "bank")}
-      ${t(mOn ? "good" : "mid", IC.phone, tr("Код с телефона", "Код з телефону", "Phone code"), mOn + " " + tr("из", "з", "of") + " " + d.mfa.length, tr("обязателен для всех", "обов'язковий для всіх", "required for all"), "devices")}
+      ${t(req ? "good" : "mid", IC.phone, tr("Код из письма", "Код з листа", "Code by mail"), req ? tr("включён", "увімкнено", "on") : tr("выключен", "вимкнено", "off"), tr("запомнено устройств: ", "запам'ятовано пристроїв: ", "devices remembered: ") + d.code.devices.length, "devices")}
     </div>`;
   }
 
@@ -107,10 +108,18 @@
     const d = data;
     const by = new Map();
     d.devices.forEach((x) => { if (!by.has(x.who)) by.set(x.who, []); by.get(x.who).push(x); });
-    return `<div class="sec-cap">${tr("Код с телефона при входе", "Код з телефону під час входу", "Phone code at sign-in")}</div>
-      <div class="sec-mfa">${d.mfa.map((m) => `<span class="${m.on ? "on" : ""}">${esc(m.who)} <b>${m.on ? tr("настроен", "налаштовано", "set up") : tr("ещё нет", "ще ні", "not yet")}</b>${m.on && m.id ? `<button type="button" class="link-btn" data-mreset="${esc(m.id)}" data-mwho="${esc(m.who)}">${tr("Сбросить", "Скинути", "Reset")}</button>` : ""}</span>`).join("")}</div>
-      <div class="sec-note">${tr("Код обязателен для всех: у кого его нет, сайт при входе попросит настроить. Новый или потерянный телефон: нажмите «Сбросить», и при следующем входе сайт попросит настроить код заново.", "Код обов'язковий для всіх: у кого його немає, сайт під час входу попросить налаштувати. Новий або загублений телефон: натисніть «Скинути», і під час наступного входу сайт попросить налаштувати код знову.", "The code is required for everyone. New or lost phone: press Reset.")}</div>
-      <div class="sec-cap">${tr("Знакомые устройства", "Знайомі пристрої", "Known devices")}</div>
+    const c = d.code;
+    const head = c.required
+      ? `<div class="sec-ck good"><span class="sec-dot"></span><b>${tr("Код из письма включён для всех", "Код з листа увімкнено для всіх", "Code by mail is on for everyone")}</b><span>${tr("новое устройство получает код на почту, знакомое сайт помнит 90 дней", "новий пристрій отримує код на пошту, знайомий сайт пам'ятає 90 днів", "a new device gets a code by mail; known ones are remembered 90 days")} <button type="button" class="link-btn" id="secCodeOff">${tr("Выключить", "Вимкнути", "Turn off")}</button></span></div>`
+      : `<div class="sec-code" id="secCodeBox"><b>${tr("Код из письма сейчас выключен", "Код з листа зараз вимкнено", "Code by mail is off")}</b>
+          <span>${tr("Сайт пришлёт вам письмо с кодом. Введёте код, и он включится для всех: на новом устройстве после пароля придёт письмо с цифрами.", "Сайт надішле вам лист із кодом. Введете код, і він увімкнеться для всіх: на новому пристрої після пароля прийде лист із цифрами.", "The site mails you a code. Enter it, and the code turns on for everyone.")}</span>
+          <button type="button" class="btn btn-sm btn-primary" id="secCodeOn">${IC.shield}${tr("Проверить и включить", "Перевірити й увімкнути", "Check and turn on")}</button></div>`;
+    return `<div class="sec-cap">${tr("Код из письма", "Код з листа", "Code by mail")}</div>${head}
+      <div class="sec-cap">${tr("Запомненные устройства", "Запам'ятовані пристрої", "Remembered devices")}</div>
+      ${c.devices.length ? `<div class="tbl-wrap"><table class="sec-tbl"><tbody>${c.devices.map((x) => `<tr><td>${esc(x.who)}</td><td>${esc(x.name)}</td><td class="nw sec-ip">${when(x.last)}<span>${tr("до ", "до ", "until ")}${when(x.until)}</span></td><td><button type="button" class="link-btn" data-forget="${x.id}" data-fwho="${esc(x.who)}">${tr("Забыть", "Забути", "Forget")}</button></td></tr>`).join("")}</tbody></table></div>`
+        : `<div class="sec-none">${tr("Пока ни одного", "Поки жодного", "None yet")}</div>`}
+      <div class="sec-note">${tr("«Забыть»: на этом устройстве при следующем входе сайт снова спросит код из письма. Так делают, если телефон потерян или сменился.", "«Забути»: на цьому пристрої під час наступного входу сайт знову спитає код з листа. Так роблять, якщо телефон загублено або змінено.", "Forget: the next sign-in on that device asks for the mailed code again.")}</div>
+      <div class="sec-cap">${tr("Входили с устройств", "Входили з пристроїв", "Signed in from")}</div>
       <div class="tbl-wrap"><table class="sec-tbl"><tbody>${[...by.entries()].map(([who, list]) => list.map((x, i) => `<tr><td>${i ? "" : esc(who)}</td><td>${esc(x.device)}</td><td class="nw sec-ip">${when(x.last)}<span>${tr("с ", "з ", "since ")}${when(x.first)}</span></td></tr>`).join("")).join("")}</tbody></table></div>`;
   }
 
@@ -148,6 +157,35 @@
     };
   }
 
+  // «Проверить и включить»: the owner gets the letter herself first, so the letter is known to work before everyone needs it.
+  async function codeOn() {
+    const box = $("#secCodeBox"); if (!box) return;
+    const email = ctx.Api.user && ctx.Api.user.email;
+    box.innerHTML = `<b>${tr("Письмо отправлено на ", "Лист надіслано на ", "Letter sent to ")}${esc(email)}</b>
+      <span>${tr("Введите цифры из письма. Письма нет: посмотрите в «Спаме».", "Введіть цифри з листа. Листа немає: подивіться у «Спамі».", "Enter the digits from the letter. Check Spam if it's not there.")}</span>
+      <div class="sec-code-row"><input class="input mfa-code" id="secCodeIn" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8"><button type="button" class="btn btn-primary" id="secCodeGo">${tr("Включить", "Увімкнути", "Turn on")}</button></div>
+      <div class="form-error hidden" id="secCodeErr"></div>`;
+    const err = $("#secCodeErr"), show = (m) => { err.textContent = m; err.classList.remove("hidden"); };
+    try { await ctx.Api.emailCode.send(email); }
+    catch (ex) { if (!/rate|seconds|429/i.test(String(ex.code || "") + String(ex.message || ""))) show(tr("Не получилось отправить письмо. Попробуйте через минуту.", "Не вдалося надіслати лист. Спробуйте за хвилину.", "Couldn't send the letter.")); }
+    $("#secCodeGo").onclick = async () => {
+      const code = $("#secCodeIn").value.replace(/\D/g, "");
+      if (code.length < 6) { show(tr("Введите цифры из письма.", "Введіть цифри з листа.", "Enter the digits.")); return; }
+      const b = $("#secCodeGo"); b.disabled = true;
+      try {
+        await ctx.Api.emailCode.verify(email, code);
+        try { const r = await ctx.Api.rpc("security_device_trust", { p: {} }); if (r && r.device) ctx.Api.device.set(r.device); } catch (_) {}
+        await ctx.Api.rpc("security_code_require", { p: { on: true } });
+        ctx.toast(tr("Код из письма включён для всех", "Код з листа увімкнено для всіх", "Code by mail is on"));
+        await load(); draw();
+      } catch (ex) {
+        const m = String(ex.code || "") + " " + String(ex.message || "");
+        show(/expired|invalid|otp|token/i.test(m) ? tr("Код не подошёл или устарел.", "Код не підійшов або застарів.", "Wrong or old code.") : tr("Не получилось включить. Попробуйте ещё раз.", "Не вдалося увімкнути. Спробуйте ще раз.", "Couldn't turn on."));
+        b.disabled = false;
+      }
+    };
+  }
+
   function draw() {
     const views = { alerts: alertsView, logins: loginsView, bank: bankView, check: checkView, devices: devicesView };
     const names = { alerts: tr("Тревоги", "Тривоги", "Alerts"), logins: tr("Входы", "Входи", "Sign-ins"), bank: tr("Приват", "Приват", "Privat"), check: tr("Проверка", "Перевірка", "Check"), devices: tr("Устройства", "Пристрої", "Devices") };
@@ -163,12 +201,19 @@
       try { await ctx.Api.rpc("security_seen", { p: { id: Number(b.dataset.seen) } }); await load(); draw(); } catch (_) { b.disabled = false; }
     });
     $$("[data-al]").forEach((r) => r.onclick = () => r.classList.toggle("open"));
-    $$("[data-mreset]").forEach((b) => b.onclick = async () => {
-      if (!confirm(tr("Сбросить код с телефона: ", "Скинути код з телефону: ", "Reset the phone code: ") + b.dataset.mwho + "? " + tr("При следующем входе сайт попросит настроить его заново.", "Під час наступного входу сайт попросить налаштувати його знову.", "The next sign-in will ask to set it up again."))) return;
+    $$("[data-forget]").forEach((b) => b.onclick = async () => {
+      if (!confirm(tr("Забыть устройство: ", "Забути пристрій: ", "Forget the device: ") + b.dataset.fwho + "? " + tr("При следующем входе там спросят код из письма.", "Під час наступного входу там спитають код з листа.", "The next sign-in there asks for the code."))) return;
       b.disabled = true;
-      try { await ctx.Api.rpc("security_mfa_reset", { p: { user_id: b.dataset.mreset } }); ctx.toast(tr("Код сброшен", "Код скинуто", "Code reset")); await load(); draw(); }
-      catch (_) { ctx.toast(tr("Не получилось сбросить", "Не вдалося скинути", "Couldn't reset")); b.disabled = false; }
+      try { await ctx.Api.rpc("security_device_forget", { p: { id: Number(b.dataset.forget) } }); ctx.toast(tr("Устройство забыто", "Пристрій забуто", "Device forgotten")); await load(); draw(); }
+      catch (_) { ctx.toast(tr("Не получилось", "Не вдалося", "Didn't work")); b.disabled = false; }
     });
+    const off = $("#secCodeOff");
+    if (off) off.onclick = async () => {
+      if (!confirm(tr("Выключить код из письма для всех? Входить будут только по паролю.", "Вимкнути код з листа для всіх? Входитимуть лише за паролем.", "Turn off the mailed code for everyone?"))) return;
+      try { await ctx.Api.rpc("security_code_require", { p: { on: false } }); await load(); draw(); } catch (_) { ctx.toast(tr("Не получилось", "Не вдалося", "Didn't work")); }
+    };
+    const on = $("#secCodeOn");
+    if (on) on.onclick = () => codeOn();
     drawPush();
   }
 

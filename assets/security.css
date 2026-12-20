@@ -78,3 +78,8 @@
 .mfa-store { display: flex; flex-wrap: wrap; gap: 6px; }
 .mfa-add { width: 100%; justify-content: center; }
 .mfa-steps .mfa-secret { justify-content: flex-start; }
+.sec-code { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--warn-soft); font-size: 13px; }
+.sec-code > span { color: var(--text-2); }
+.sec-code .btn { justify-self: start; }
+.sec-code-row { display: flex; gap: 6px; } .sec-code-row .input { flex: 1; min-width: 0; }
+.code-links { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; }

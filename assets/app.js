@@ -438,14 +438,7 @@
   async function boot() {
     stopForgot();
     await Api.ready;
-    if (Api.recovery) {
-      // with the code from the phone turned on, the new password is set after the code (the server asks for it)
-      if (Api.mfa.aal() !== "aal2") {
-        let fs = null; try { fs = (await Api.mfa.factors()).filter((f) => f.status === "verified"); } catch (_) { fs = null; }
-        if (fs && fs.length) { renderMfaLogin(fs[0].id); hideSplash(); return; }
-      }
-      renderNewPassword(); hideSplash(); return;
-    }
+    if (Api.recovery) { renderNewPassword(); hideSplash(); return; }
     if (Api.linkError) {
       Api.doneRecovery();
       if (!Api.signedIn) { renderLogin(t("Ссылка для смены пароля устарела или уже использована. Нажмите «Забыли пароль?» ещё раз.")); hideSplash(); return; }
@@ -456,12 +449,10 @@
     }
     syncLang();
     // Code from the phone: someone who turned it on is asked for it after the password, also after a reload.
-    let mfaNone = false;
-    if (Api.mfa.aal() !== "aal2") {
-      let fs = null; try { fs = (await Api.mfa.factors()).filter((f) => f.status === "verified"); } catch (_) { fs = null; }
-      if (fs && fs.length) { renderMfaLogin(fs[0].id); hideSplash(); return; }
-      mfaNone = !!fs;
-    }
+    // Код из письма (Оля, 20.12: «Да, код по почте»): a new device gets a code by mail after the password; a known one is remembered 90 days.
+    let dev = null; try { dev = await Api.rpc("security_device_state", { p: { device: Api.device.get() } }); } catch (_) { dev = null; }
+    if (dev && dev.required && !dev.trusted) { renderEmailCode(dev.email || (Api.user && Api.user.email) || ""); hideSplash(); return; }
+    if (dev && dev.remember) { try { const r = await Api.rpc("security_device_trust", { p: {} }); if (r && r.device) Api.device.set(r.device); } catch (_) {} }
     try {
       const acc = await Api.rpc("app_my_access");
       state.role = acc ? acc.role : null;
@@ -479,8 +470,6 @@
       await Api.signOut(); renderLogin(); hideSplash(); return;
     }
     if (!state.role) { await renderWaiting(); hideSplash(); return; }
-    let skip = false; try { skip = sessionStorage.getItem("adonai.mfa.skip") === "1"; } catch (_) {}
-    if (mfaNone && !skip) { renderMfaSetup(); hideSplash(); return; }
     state.milkLab=false;
     if(state.role!=="owner"&&!state.director){try{state.milkLab=(await Api.rpc("milk_camera",{p:{action:"access"}}))===true}catch{}}
     try { if (!sessionStorage.getItem("adonai.login")) { sessionStorage.setItem("adonai.login", "1"); Api.rpc("app_log_login").catch(() => {}); } } catch (_) {}
@@ -607,42 +596,59 @@
     });
   }
 
-  // After the password: the 6-digit code from the authenticator app on the phone.
-  function renderMfaLogin(factorId) {
+  // A new device: the code from the letter (sent by the site's own mail, Adonaytov@gmail.com). After it the device is remembered.
+  function renderEmailCode(email) {
     stopForgot();
     root.innerHTML = `
       <div class="login"><section class="login-form-wrap">
         <div class="lang-row">${langSwitch()}</div>
         <div class="login-card fade-in">
-          <${FORM} id="mfaForm" class="login-box" novalidate>
-            <h2>${t("Код с телефона")}</h2>
-            <p class="lead">${t("Откройте приложение для кодов на телефоне и введите 6 цифр для «Адонай».")}</p>
-            <div class="form-error hidden" id="mfaError"></div>
-            <div class="field"><label for="mfaCode">${t("Код")}</label>
-              <input class="input mfa-code" id="mfaCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" required></div>
-            <button class="btn btn-primary" id="mfaBtn" type="submit">${t("Войти")}</button>
-            <button type="button" class="link-btn forgot-link" id="mfaOut">${t("Выйти")}</button>
-            <div class="login-foot">${I.lock}<span>${t("Код меняется каждые 30 секунд. Никому его не говорите.")}</span></div>
+          <${FORM} id="codeForm" class="login-box" novalidate>
+            <h2>${t("Код из письма")}</h2>
+            <p class="lead">${t("Это новое устройство. Мы отправили код на почту")} <b>${esc(email)}</b>. ${t("Введите его здесь, и это устройство сайт запомнит.")}</p>
+            <div class="form-error hidden" id="codeError"></div>
+            <div class="field"><label for="codeIn">${t("Код")}</label>
+              <input class="input mfa-code" id="codeIn" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]*" required></div>
+            <button class="btn btn-primary" id="codeBtn" type="submit">${t("Войти")}</button>
+            <div class="code-links"><button type="button" class="link-btn" id="codeAgain" disabled>${t("Отправить ещё раз")}</button>
+              <button type="button" class="link-btn" id="codeOut">${t("Выйти")}</button></div>
+            <div class="login-foot">${I.lock}<span>${t("Письма нет? Посмотрите в папке «Спам». Код никому не говорите.")}</span></div>
           </${FORM}>
         </div></section></div>`;
-    const inp = $("#mfaCode"), err = $("#mfaError"), btn = $("#mfaBtn");
+    const inp = $("#codeIn"), err = $("#codeError"), btn = $("#codeBtn"), again = $("#codeAgain");
+    const show = (m) => { err.textContent = m; err.classList.remove("hidden"); };
+    let wait = null;
+    const send = async () => {
+      again.disabled = true; clearInterval(wait);
+      try { await Api.emailCode.send(email); err.classList.add("hidden"); }
+      catch (ex) {
+        const m = String(ex.code || "") + " " + String(ex.message || "");
+        if (!/rate|seconds|429/i.test(m)) show(/fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось отправить письмо. Попробуйте ещё раз через минуту."));
+      }
+      let n = 60; again.textContent = t("Отправить ещё раз") + " · " + n;
+      wait = setInterval(() => { n--; if (!again.isConnected) { clearInterval(wait); return; } if (n <= 0) { clearInterval(wait); again.disabled = false; again.textContent = t("Отправить ещё раз"); } else again.textContent = t("Отправить ещё раз") + " · " + n; }, 1000);
+    };
+    again.onclick = send;
+    $("#codeOut").onclick = async () => { clearInterval(wait); await Api.signOut(); renderLogin(); };
     setTimeout(() => inp.focus(), 200);
-    $("#mfaOut").onclick = async () => { await Api.signOut(); renderLogin(); };
+    send();
     const go = async () => {
       if (btn.disabled) return;
       const code = inp.value.replace(/\D/g, "");
-      if (code.length !== 6) { err.textContent = t("Введите 6 цифр."); err.classList.remove("hidden"); return; }
+      if (code.length < 6) { show(t("Введите цифры из письма.")); return; }
       btn.disabled = true; btn.textContent = t("Входим…"); err.classList.add("hidden");
-      try { await Api.mfa.verify(factorId, code); boot(); }
-      catch (ex) {
+      try {
+        await Api.emailCode.verify(email, code);
+        try { const r = await Api.rpc("security_device_trust", { p: {} }); if (r && r.device) Api.device.set(r.device); } catch (_) {}
+        clearInterval(wait); boot();
+      } catch (ex) {
         const m = String(ex.code || "") + " " + String(ex.message || "");
-        err.textContent = /invalid|expired|code/i.test(m) ? t("Код не подошёл. Введите новый код из приложения.") : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось войти. Попробуйте ещё раз.");
-        err.classList.remove("hidden"); inp.value = ""; inp.focus();
-        btn.disabled = false; btn.textContent = t("Войти");
+        show(/expired|invalid|otp|token/i.test(m) ? t("Код не подошёл или устарел. Нажмите «Отправить ещё раз».") : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось войти. Попробуйте ещё раз."));
+        inp.value = ""; inp.focus(); btn.disabled = false; btn.textContent = t("Войти");
       }
     };
     inp.oninput = () => { if (inp.value.replace(/\D/g, "").length === 6) go(); };
-    onSend($("#mfaForm"), btn, go);
+    onSend($("#codeForm"), btn, go);
   }
 
   function registerForm() {
@@ -1464,7 +1470,6 @@
         <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Есть буквы и цифры")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
         <button class="btn btn-primary" id="pwSave" type="submit">${t("Сохранить пароль")}</button>
       </${FORM}>
-      <div class="pw-form" id="mfaBox"><div class="d-section">${t("Код с телефона")}</div><p class="muted pw-note">${t("Проверяю…")}</p></div>
       <div class="prof-out">
         <button type="button" class="btn" data-act="logout">${I.logout}${t("Выйти")}</button>
         <button type="button" class="btn" data-act="logout_all">${I.lock}${t("Выйти на всех устройствах")}</button>
@@ -1484,7 +1489,6 @@
     };
     p1.oninput = check; p2.oninput = check;
     setTimeout(() => p1.focus(), 350);
-    drawMfa();
     onSend($("#pwForm"), btn, async () => {
       err.classList.add("hidden");
       if (!check()) { err.textContent = t("В пароле нужны буквы и цифры, не меньше 6 символов, и оба поля должны совпадать."); err.classList.remove("hidden"); return; }
@@ -1505,76 +1509,6 @@
         err.classList.remove("hidden");
       }
       btn.disabled = false; btn.textContent = t("Сохранить пароль");
-    });
-  }
-
-  // «Код с телефона» (обязателен для всех с v105, Оля 20.12: «Сделать обязательным»).
-  // mfaSetup draws the steps into box: QR for the authenticator app, then the 6 digits. onDone runs after the code is accepted.
-  async function mfaSetup(box, head, onDone, onFail) {
-    let e; try { e = await Api.mfa.enroll(); } catch (ex) { if (onFail) onFail(ex); else toast(t("Не получилось включить. Попробуйте ещё раз.")); return; }
-    const q = (e.totp && e.totp.qr_code) || "", sec = (e.totp && e.totp.secret) || "", uri = (e.totp && e.totp.uri) || "";
-    const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(q.replace(/^data:image\/svg\+xml;[^,]*,/, ""));
-    // Google Authenticator in the stores (Оля, 20.12: «нужна ссылка на скачивание и для iPhone, и для Android»)
-    const ua = navigator.userAgent || "", ios = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1), android = /Android/i.test(ua);
-    const store = [
-      !android ? `<a class="btn btn-sm" href="https://apps.apple.com/app/id388497605" target="_blank" rel="noopener noreferrer">${t("Скачать для iPhone")}</a>` : "",
-      !ios ? `<a class="btn btn-sm" href="https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2" target="_blank" rel="noopener noreferrer">${t("Скачать для Android")}</a>` : ""].join("");
-    const addBtn = /^otpauth:\/\//.test(uri) ? `<a class="btn btn-primary mfa-add" href="${esc(uri)}">${I.lock}${t("Добавить в приложение")}</a>` : "";
-    const keyRow = `<div class="mfa-secret"><span>${esc(sec)}</span><button type="button" class="icon-btn" data-mfa-copy title="${t("Копировать")}">${I.copy}</button></div>`;
-    box.innerHTML = head + `<ol class="mfa-steps">
-      <li><b>${t("Скачайте приложение Google Authenticator")}</b><div class="mfa-store">${store}</div></li>
-      ${MOBILE ? `<li><b>${t("Нажмите кнопку — ключ сам добавится в приложение")}</b>${addBtn}
-          <span class="muted">${t("Если кнопка не сработала: скопируйте ключ, в приложении нажмите «+» → «Ввести ключ настройки» и вставьте его.")}</span>${keyRow}</li>`
-        : `<li><b>${t("В приложении на телефоне нажмите «+» → «Сканировать QR-код» и наведите камеру")}</b><img class="mfa-qr" alt="QR" src="${esc(src)}">
-          <span class="muted">${t("Не сканируется: в приложении «+» → «Ввести ключ настройки», ключ ниже.")}</span>${keyRow}</li>`}
-      <li><b>${t("Вернитесь сюда и введите 6 цифр из приложения")}</b></li></ol>
-      <div class="form-error hidden" data-mfa-err></div>
-      <div class="field"><label for="mfaNew">${t("Код из приложения")}</label><input class="input mfa-code" id="mfaNew" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>
-      <button type="button" class="btn btn-primary" data-mfa-ok>${t("Включить")}</button>`;
-    const back = () => { if (document.visibilityState === "visible" && box.isConnected) { const i = box.querySelector("#mfaNew"); if (i) i.focus(); } else if (!box.isConnected) document.removeEventListener("visibilitychange", back); };
-    document.addEventListener("visibilitychange", back);
-    box.querySelector("[data-mfa-copy]").onclick = () => { try { navigator.clipboard.writeText(sec); toast(t("Скопировано")); } catch (_) {} };
-    const ok = box.querySelector("[data-mfa-ok]"), inp = box.querySelector("#mfaNew"), er = box.querySelector("[data-mfa-err]");
-    ok.onclick = async () => {
-      const c = inp.value.replace(/\D/g, "");
-      if (c.length !== 6) { er.textContent = t("Введите 6 цифр."); er.classList.remove("hidden"); return; }
-      ok.disabled = true;
-      try { await Api.mfa.verify(e.id, c); Api.rpc("app_log_auth", { p_kind: "mfa_on" }).catch(() => {}); toast(t("Код с телефона включён")); onDone(); }
-      catch (_) { er.textContent = t("Код не подошёл. Введите новый код из приложения."); er.classList.remove("hidden"); ok.disabled = false; }
-    };
-  }
-  async function drawMfa() {
-    const box = $("#mfaBox"); if (!box) return;
-    const head = `<div class="d-section">${t("Код с телефона")}</div>`;
-    let fs; try { fs = await Api.mfa.factors(); } catch (_) { box.innerHTML = head + `<p class="muted pw-note">${t("Не получилось проверить. Обновите страницу.")}</p>`; return; }
-    if (fs.find((f) => f.status === "verified")) {
-      box.innerHTML = head + `<div class="mfa-on">${I.check}${t("Включён: при входе, кроме пароля, спрашивается код из приложения")}</div>
-        <p class="muted pw-note">${t("Код обязателен для всех. Новый телефон: владелец нажимает «Сбросить код» в разделе «Безопасность», и при входе сайт попросит настроить код заново.")}</p>`;
-      return;
-    }
-    box.innerHTML = head + `<p class="muted pw-note">${t("Защита, если пароль кто-то узнает: при входе сайт спросит ещё 6 цифр из приложения на вашем телефоне (Google Authenticator или другое).")}</p>
-      <button type="button" class="btn btn-sm btn-primary" id="mfaStart">${I.lock}${t("Включить код")}</button>`;
-    $("#mfaStart").onclick = () => mfaSetup(box, head, drawMfa);
-  }
-  // At sign-in, for someone who has no code yet: the site opens only after it is set up.
-  function renderMfaSetup() {
-    stopForgot();
-    root.innerHTML = `
-      <div class="login"><section class="login-form-wrap">
-        <div class="lang-row">${langSwitch()}</div>
-        <div class="login-card fade-in"><div class="login-box" id="mfaSetupBox">
-          <h2>${t("Код с телефона")}</h2>
-          <p class="lead">${t("Теперь для входа в Адонай, кроме пароля, нужен код с телефона. Настройте его один раз, это займёт пару минут.")}</p>
-          <button type="button" class="btn btn-primary" id="mfaGo">${I.lock}${t("Настроить код")}</button>
-          <button type="button" class="link-btn forgot-link" id="mfaSetupOut">${t("Выйти")}</button>
-        </div></div></section></div>`;
-    const box = $("#mfaSetupBox");
-    $("#mfaSetupOut").onclick = async () => { await Api.signOut(); renderLogin(); };
-    $("#mfaGo").onclick = () => mfaSetup(box, `<h2>${t("Код с телефона")}</h2>`, () => boot(), (ex) => {
-      const m = String(ex && (ex.code || "")) + " " + String(ex && (ex.message || ""));
-      // If the code cannot be turned on at all (a server setting), nobody is locked out: the site opens as before.
-      if (/not_enabled|disabled|not enabled/i.test(m)) { try { sessionStorage.setItem("adonai.mfa.skip", "1"); } catch (_) {} boot(); return; }
-      toast(t("Не получилось включить. Попробуйте ещё раз."));
     });
   }
 
@@ -2949,7 +2883,7 @@
     let rid = 0;
     const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы"), site: t("Сайт"), system: t("Фоновые задачи"), salary: t("Зарплата"), tasks: t("Задания") };
     const ACTS = { seq_start: t("Восстановление последовательности начато"), seq_done: t("Последовательность проводок восстановлена"), insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"), backup: t("Ночная копия базы"), release: t("Обновление сайта"), job_off: t("Задача выключена после 3 сбоев"),
-      logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"), mfa_on: t("Включил(а) код с телефона"), mfa_reset: t("Сбросил(а) код с телефона"), mfa_off: t("Выключил(а) код с телефона"),
+      logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"), mfa_on: t("Включил(а) код с телефона"), mfa_reset: t("Сбросил(а) код с телефона"), device_forget: t("Забыл(а) устройство"), code_on: t("Включил(а) код из письма для всех"), code_off: t("Выключил(а) код из письма"), mfa_off: t("Выключил(а) код с телефона"),
       reset_request: t("Просит сменить пароль"), reset_approved: t("Разрешил(а) сменить пароль"), reset_rejected: t("Отклонил(а) смену пароля"),
       reset_done: t("Задал(а) новый пароль после разрешения"), reset_mailed: t("Письмо владельцу для смены пароля") };
     const KIND = { spend_requests: t("Заявка"), cash_ops: t("Касса"), cash_points: t("Точка"), cash_handovers: t("Сдача выручки"), counterparties: t("Контрагент"), counterparty_accounts: t("Счёт контрагента"), cash_desks: t("Касса"),
