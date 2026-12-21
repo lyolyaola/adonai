@@ -235,6 +235,7 @@
       { id: "sales", name: L.lang==="uk"?"Замовлення":L.lang==="en"?"Orders":"Заказы", icon: "receipt", ready: true, perm: ["sales"] },
     ]},
     { title: t("Склад"), items: [
+      { id: "receipts", name: L.lang==="uk"?"Надходження товарів і послуг":L.lang==="en"?"Goods & services receipts":"Поступление товаров и услуг", icon: "box", ready: true, perm: ["stock", "cash", "bank", "payments", "reports", "production"] },
       { id: "stock", name: t("Остатки товаров"), icon: "warehouse", perm: ["stock"] },
       { id: "transfers", name: t("Перемещения"), icon: "swap", perm: ["stock"] }
     ]},
@@ -1650,6 +1651,8 @@
     addEventListener("resize", onResize);
   }
 
+  // «Поступление товаров и услуг» (assets/receipts.js): что ему нужно от сайта
+  const rcCtx = () => ({ Api, esc, isoToday, toast, openDrawer, pushDrawer, closeDrawer, cpPeek: (id) => Cps.peek(id), coPeek: (id) => Cps.peekCompany(id) });
   let pageTimer = null;
   function route() {
     clearInterval(pageTimer);
@@ -1678,6 +1681,7 @@
     if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:state.role==="owner"||(!state.director&&(!!state.admin||state.sections.includes("production"))),openDrawer,closeDrawer,toast});
     if (id === "crm") return window.adonaiCRM(main,{Api,esc,money,isoToday,lang:L.lang,edit:state.role==="owner",card:Cps.peek,openDrawer,closeDrawer,toast});
     if (id === "counterparties") return Cps.render(main);
+    if (id === "receipts") return window.adonaiReceipts(main, rcCtx());
     if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, view: id === "items" ? "items" : "orders" });
     if (id === "home") return Home.render(main);
     if (id === "audit") return Audit.render(main);
@@ -4581,7 +4585,8 @@
       const pays = (o.pays || []).map((x) => {
         const kind = x.kind ? ONEC_DOC[x.kind] || String(x.kind).replace("Документ.", "") : "";
         const doc = x.no ? `${kind} № ${x.no}${x.at ? " " + t("от") + " " + fmtD(String(x.at).slice(0, 10)) : ""}` : kind ? `${kind} · ${t("ещё не перенесена из один-эс")}` : t("без документа");
-        return `<div class="op-pay"><span>${esc(doc)}${x.item ? `<i>${esc(x.item)}</i>` : ""}</span><b class="num">${money(x.sum)} ${esc(c)}</b></div>`;
+        const rk = { "Документ.ПоступлениеТоваровУслуг": "main", "Документ.ПоступлениеТоваровУслугВНТТ": "ntt", "Документ.ПоступлениеИзПереработки": "proc" }[x.kind];
+        return `<div class="op-pay"><span>${rk && x.no ? `<button type="button" class="link-btn" data-rcno="${esc(x.no)}" data-rck="${rk}">${esc(doc)}</button>` : esc(doc)}${x.item ? `<i>${esc(x.item)}</i>` : ""}</span><b class="num">${money(x.sum)} ${esc(c)}</b></div>`;
       }).join("");
       return `<div class="d-section">${esc(t("Из один-эс"))}</div>
         ${kv(t("Номер в один-эс"), o.onec_no)}
@@ -4627,6 +4632,7 @@
         ${o.cancelled_at ? "" : `<div class="sig-box" id="opSigns">${signSlots(o, null)}</div><div class="ph-box" id="opPhotos"></div>`}
         ${ok ? `<div class="d-actions"><button class="btn" id="opPrint">${t("Печать")}</button>${copyable(o) ? `<button class="btn" id="opCopy" title="${esc(t("Новый ордер с теми же данными, дата сегодня"))}">${t("Копировать")}</button>` : ""}${fromBank(o) ? "" : `<button class="btn btn-primary" id="opEdit">${t("Изменить")}</button>`}${o.spend_request_id ? "" : `<button class="btn btn-danger" id="opCancel">${move ? t("Отменить перемещение") : fromBank(o) ? t("Убрать из кассы") : t("Отменить запись")}</button>`}</div>`
           : copyable(o) ? `<div class="d-actions"><button class="btn" id="opCopy">${t("Копировать")}</button></div>` : ""}`);
+      $$("[data-rcno]", $("#drawerBody")).forEach((b) => b.onclick = () => window.adonaiReceipts && window.adonaiReceipts.openDoc(rcCtx(), b.dataset.rck, null, { push: true, no: b.dataset.rcno }));
       const cpb = $("#opCopy"); if (cpb) cpb.onclick = () => copyOp(o);
       const ab = $("#opAdv"); if (ab) ab.onclick = () => openAdvance(o);
       if (!move) glBlock($("#opGl"), { op: o.id }, ok, () => { refresh(); });
@@ -7020,6 +7026,7 @@
         ${c.note ? row(t("Заметка"), c.note) : ""}
         ${c.kind === "shop" && c.point_id ? `<div id="cpPoint"></div><div id="cpTerms"></div>` : ""}
         ${/^\d{10}$/.test(String(c.code || "")) ? `<div id="cpPerson"></div>` : ""}
+        <div id="cpSettle"></div>
         <div class="d-section">${t("Счета")} · ${accs.length}</div>
         <div class="cp-accs" id="cpAccs">${accRows(accs)}</div>
         ${kids.length ? `<div class="d-section">${t("Дочерние организации")} · ${kids.length}</div>
@@ -7044,6 +7051,7 @@
       drawOps(ops, total, id);
       if (c.kind === "shop" && c.point_id) { drawPoint(c); drawTerms(c); }
       if ($("#cpPerson")) drawPerson(c);
+      if (window.adonaiReceipts) window.adonaiReceipts.settleBox($("#cpSettle"), c.id, rcCtx());
       $$("[data-copy]", $("#drawerBody")).forEach((b) => b.onclick = () => copyText(b.dataset.copy));
       $$("[data-open-cp]", $("#drawerBody")).forEach((b) => b.onclick = () => openCard(Number(b.dataset.openCp), over ? "push" : undefined));
       // Main account: owner, admin or accountant marks it; the mark wins over «last paid».

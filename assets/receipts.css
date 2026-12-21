@@ -1,0 +1,84 @@
+/* Поступление товаров и услуг: компактно, одна узкая строка на документ (Оля). */
+.rc{overflow-wrap:anywhere}
+.rc-muted{color:var(--text-3);font-size:12px}
+.rc-kinds{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.rc-kinds .btn{width:auto;height:34px;padding:0 12px;font-size:13px}
+.rc-flt{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.rc-flt .input{height:34px;font-size:13px;padding:0 8px}
+.rc-flt .btn{width:auto;height:34px;padding:0 12px;font-size:13px}
+.rc-d{width:140px}
+.rc-q{flex:1 1 180px;min-width:0}
+.rc-s{width:auto;max-width:210px}
+.rc-chk{display:inline-flex;gap:4px;align-items:center;font-size:13px;white-space:nowrap}
+.rc-cpf{font-size:13px;margin:0 2px 6px}
+.rc-sum{font-size:13px;color:var(--text-2);margin:4px 2px 6px}
+.rc-sum .out,.rc-debt.out,small.out{color:var(--out)}
+.rc-debt.in,small.in{color:var(--in)}
+.rc-debt.ok{color:var(--text-2)}
+.rc-list{background:var(--bg-elev);border:1px solid var(--line);border-radius:var(--radius-md);overflow:hidden}
+.rc-head,.rc-row{display:grid;grid-template-columns:34px 118px 104px minmax(140px,1.4fr) minmax(70px,.7fr) minmax(110px,1fr) minmax(110px,1.2fr) 112px;gap:8px;align-items:center;padding:5px 10px;font-size:12.5px}
+.rc-head{font-size:11px;color:var(--text-3);font-weight:600;border-bottom:1px solid var(--line);background:var(--bg-soft)}
+.rc-row{width:100%;border:0;background:transparent;text-align:left;font:inherit;font-size:12.5px;color:inherit;cursor:pointer}
+.rc-row+.rc-row{border-top:1px solid var(--line)}
+.rc-row:hover,.rc-row:focus-visible{background:var(--bg-hover)}
+.rc-row>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-row small{display:block;font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-cp b{font-weight:600}
+.rc-amt{text-align:right;font-weight:700}
+.rc-amt small{font-weight:600}
+.rc-amt small.ok{color:var(--in)}
+.rc-amt small.warn{color:var(--warn)}
+.rc-ub{display:flex;gap:2px}
+.rc-ub i{font-style:normal;font-size:10px;width:14px;height:14px;line-height:14px;text-align:center;border-radius:3px;color:var(--text-3);background:var(--bg-soft)}
+.rc-ub i.on{color:var(--in);background:var(--in-soft);font-weight:700}
+.rc-more{margin:8px;width:auto}
+.rc-empty{padding:12px}
+@media (max-width:900px){
+  .rc-head{display:none}
+  .rc-row{grid-template-columns:30px 1fr auto;grid-template-areas:"ub dt amt" "ub cp amt";row-gap:2px}
+  .rc-ub{grid-area:ub;flex-direction:column}
+  .rc-dt{grid-area:dt}.rc-cp{grid-area:cp}.rc-amt{grid-area:amt}
+  .rc-op,.rc-wh,.rc-org,.rc-cm{display:none}
+}
+/* документ */
+.rc-doc{font-size:13px}
+.rc-title{font-size:15px;margin:0 0 10px;line-height:1.35}
+.rc-tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:8px;vertical-align:middle}
+.rc-tag.ok{background:var(--in-soft);color:var(--in)}
+.rc-tag.out{background:var(--out-soft);color:var(--out)}
+.rc-tag.warn{background:var(--warn-soft);color:var(--warn)}
+.rc-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;margin-bottom:6px}
+@media (max-width:640px){.rc-grid{grid-template-columns:1fr}}
+.rc-f{display:flex;gap:8px;align-items:baseline;min-width:0;padding:3px 0;border-bottom:1px dashed var(--line)}
+.rc-f>span{flex:0 0 112px;color:var(--text-3);font-size:12px}
+.rc-f>b{font-weight:500;min-width:0}
+.rc-f i{color:var(--text-3);font-style:normal}
+.rc-link{border:0;background:none;padding:0;font:inherit;color:var(--accent-text);cursor:pointer;text-align:left}
+.rc-link:hover{text-decoration:underline}
+.rc-note{font-size:11.5px;color:var(--text-3);margin:2px 0 8px}
+.rc-tabs{display:flex;gap:2px;flex-wrap:wrap;border-bottom:1px solid var(--line-strong);margin-top:6px}
+.rc-tab{border:1px solid var(--line);border-bottom:0;background:var(--bg-soft);padding:5px 10px;font:inherit;font-size:12px;border-radius:8px 8px 0 0;cursor:pointer;color:var(--text-2)}
+.rc-tab.on{background:var(--bg-elev);color:var(--text);font-weight:700;border-color:var(--line-strong)}
+.rc-pane{padding:6px 0;min-height:60px}
+.rc-tw{overflow:auto;max-height:55vh;border:1px solid var(--line);border-radius:8px}
+.rc-t{border-collapse:collapse;width:100%;font-size:12px}
+.rc-t th{position:sticky;top:0;background:var(--bg-soft);font-weight:600;color:var(--text-2);text-align:left;padding:4px 6px;white-space:nowrap}
+.rc-t td{padding:3px 6px;border-top:1px solid var(--line);white-space:nowrap}
+.rc-t .n{text-align:right;font-variant-numeric:tabular-nums}
+.rc-foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:6px 0;font-size:12.5px}
+.rc-tot b{font-size:14px}
+.rc-src{margin-top:8px}
+.rc-pays{display:flex;flex-direction:column;gap:4px}
+.rc-pay{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:5px 8px;border:1px solid var(--line);border-radius:8px}
+.rc-pay small{display:block;font-size:11px;color:var(--text-3)}
+/* в карточке контрагента */
+.rc-cons{display:flex;flex-direction:column;gap:4px}
+.rc-con{border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:12.5px}
+.rc-con summary{display:flex;justify-content:space-between;gap:8px;cursor:pointer;list-style:none}
+.rc-con summary small{display:block;font-size:11px;color:var(--text-3)}
+.rc-open{display:flex;flex-direction:column;margin:4px 0}
+.rc-orow{display:flex;justify-content:space-between;gap:8px;border:0;border-top:1px solid var(--line);background:none;font:inherit;font-size:12px;padding:4px 0;text-align:left;color:inherit;cursor:pointer}
+.rc-orow[disabled]{cursor:default;opacity:.85}
+.rc-orow small{display:block;font-size:11px;color:var(--text-3);text-align:right}
+.rc-orow>span:first-child small{text-align:left}
+.rc-go{width:auto;margin-top:6px;height:34px;font-size:13px}
