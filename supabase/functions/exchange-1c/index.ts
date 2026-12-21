@@ -147,6 +147,25 @@ Deno.serve(async (req) => {
       await log(kind, mode, "обработка Адонай", raw.length, true, String((fr as Record<string, unknown>)?.note || "Файл"));
       return text("success");
     }
+    // Большая пачка документов (у некоторых видов огромные табличные части): пишем частями по ~2 МБ,
+    // каждая часть — отдельный запрос, чтобы не упереться в ограничение времени базы (21.12: 17 МБ не записались).
+    if (typeof data?.raw === "string" && Array.isArray(data.rows) && raw.length > 3_000_000) {
+      const parts: unknown[][] = []; let cur: unknown[] = []; let size = 0;
+      for (const row of data.rows) {
+        const n = JSON.stringify(row).length;
+        if (cur.length && size + n > 2_000_000) { parts.push(cur); cur = []; size = 0; }
+        cur.push(row); size += n;
+      }
+      if (cur.length) parts.push(cur);
+      let changed = 0, held = 0;
+      for (const rows of parts) {
+        const { data: pr, error: pe } = await db.rpc("exchange_1c_apply", { p: { ...data, rows } });
+        if (pe) { await log(kind, mode, null, raw.length, false, `Ошибка записи (${String(data.raw).slice(0, 80)}, частями): ` + pe.message.slice(0, 200)); return text("failure\nОшибка записи в базу"); }
+        changed += Number((pr as Record<string, number>)?.changed || 0); held += Number((pr as Record<string, number>)?.held || 0);
+      }
+      await log(kind, mode, "обработка Адонай", raw.length, true, `${String(data.raw).slice(0, 80)}: ${data.rows.length}, изменено ${changed}, частей ${parts.length}${held ? `, отложено ${held}` : ""}`);
+      return text("success");
+    }
     const { data: res, error } = await db.rpc("exchange_1c_apply", { p: data });
     if (error) { await log(kind, mode, null, raw.length, false, "Ошибка записи: " + error.message.slice(0, 200)); return text("failure\nОшибка записи в базу"); }
     const r = res as Record<string, number>;
