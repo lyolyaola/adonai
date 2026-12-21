@@ -107,6 +107,13 @@ Deno.serve(async (req) => {
     return text(`zip=no\nfile_limit=${FILE_LIMIT}`);
   }
 
+  // Что брать из один-эс как есть (Оля, 21.12): с какой даты документы, регистры, проводки, какие файлы прислать.
+  if (mode === "config") {
+    const { data: cfg, error } = await db.rpc("exchange_1c_config");
+    if (error) { await log(kind, mode, null, null, false, "Не отдалась настройка: " + error.message.slice(0, 200)); return text("failure\nНет настройки"); }
+    return text(String(cfg || ""));
+  }
+
   if (kind === "sale") {
     // Обратно в один-эс ничего не уходит (Оля, 19.12.2026).
     if (mode === "query") { await log(kind, mode, null, null, true, "Заказы в один-эс не отдаём"); return new Response(EMPTY_ORDERS, { headers: { "Content-Type": "application/xml; charset=utf-8" } }); }
@@ -114,11 +121,32 @@ Deno.serve(async (req) => {
     return text("success");
   }
 
-  // Своя обработка один-эс (Оля, 19.12): присылает товары, цены, организации, контрагентов и договоры сразу в JSON, без файлов и встроенного обмена.
+  // Своя обработка один-эс (Оля, 19.12 и 21.12): присылает товары, цены, организации, контрагентов, договоры и всё остальное как есть сразу в JSON.
   if (mode === "json") {
     const raw = new TextDecoder("utf-8").decode(new Uint8Array(await req.arrayBuffer())).replace(/^\uFEFF/, "");
     let data;
     try { data = JSON.parse(raw); } catch (e) { await log(kind, mode, null, raw.length, false, "Не удалось разобрать данные: " + String(e).slice(0, 200)); return text("failure\nНе удалось разобрать данные"); }
+    // Файл или картинка-документ из один-эс: в закрытое хранилище onec-files, в базу только запись о нём.
+    if (typeof data?.raw_file === "string") {
+      const id = String(data.raw_file).replace(/[^0-9a-fA-F-]/g, "").slice(0, 36);
+      let path = "", size = 0, mime = "";
+      const status = data.b64 ? "ok" : data.too_big ? "too_big" : "empty";
+      if (id && data.b64) {
+        const bytes = Uint8Array.from(atob(String(data.b64).replace(/\s/g, "")), (c) => c.charCodeAt(0));
+        size = bytes.length;
+        const h = Array.from(bytes.slice(0, 4)).map((b) => b.toString(16).padStart(2, "0")).join("");
+        const [ext, mt] = h.startsWith("89504e47") ? ["png", "image/png"] : h.startsWith("ffd8") ? ["jpg", "image/jpeg"] : h.startsWith("25504446") ? ["pdf", "application/pdf"]
+          : h.startsWith("47494638") ? ["gif", "image/gif"] : h.startsWith("424d") ? ["bmp", "image/bmp"] : h.startsWith("504b") ? ["zip", "application/zip"] : ["bin", "application/octet-stream"];
+        path = `${id}.${ext}`; mime = mt;
+        const { error: upErr } = await db.storage.from("onec-files").upload(path, bytes, { contentType: mime, upsert: true });
+        if (upErr) { await log(kind, mode, null, raw.length, false, "Файл не сохранился: " + upErr.message.slice(0, 200)); return text("failure\nФайл не сохранился"); }
+      }
+      if (!id) return text("failure\nНет кода файла");
+      const { data: fr, error: fe } = await db.rpc("exchange_1c_apply", { p: { raw_file_done: { id, path, size, mime, name: String(data.name || "").slice(0, 200), status } } });
+      if (fe) { await log(kind, mode, null, raw.length, false, "Ошибка записи файла: " + fe.message.slice(0, 200)); return text("failure\nОшибка записи в базу"); }
+      await log(kind, mode, "обработка Адонай", raw.length, true, String((fr as Record<string, unknown>)?.note || "Файл"));
+      return text("success");
+    }
     const { data: res, error } = await db.rpc("exchange_1c_apply", { p: data });
     if (error) { await log(kind, mode, null, raw.length, false, "Ошибка записи: " + error.message.slice(0, 200)); return text("failure\nОшибка записи в базу"); }
     const r = res as Record<string, number>;
