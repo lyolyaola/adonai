@@ -19,7 +19,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  const title=(t,j)=>fields[t]?.[j-2]||meta.tabs[t].headers.at(-1)?.[j]||String.fromCharCode(65+j);
  const open=(html)=>{openDrawer('<section class="mk mk-dialog">'+html+'</section>');return document.querySelector('#drawerBody .mk-dialog')};
  const info=()=>open(`<h2>От сырья до остатков</h2>
- <p>Снимок таблицы «Молоко» от 16.12.2026. В архиве сохранены исходные цифры, в сводке к ним добавлены действующие записи Adonai. Данные не попадают в банк, проводки или склад 1С.</p>
+ <p>Архив таблицы «Молоко» по 20.12.2026 включительно. С 21.12.2026 приёмку, выпуск и утренние замеры вносят здесь, на сайте. В сводке архив и записи Adonai складываются. Данные пока не попадают в банк, проводки или склад один-эс.</p>
  <h3>Приёмка и реализация</h3><p>Жироединицы = натуральная масса × жирность в процентах. Базис по жиру = жироединицы / 3,4. Базис по жиру и белку = 40% базиса по жиру + 60% массы × белок / 3. Сумма = выбранный базис или натура × цена. В остаток идёт только натуральная масса. Цена для В.Г. хранится отдельно.</p>
  <h3>Производство</h3><p>Потребность в жироединицах = вес выпуска × жирность продукта. Молоко в кг = потребность / жирность танка. Обрат = молоко − выпуск + наполнитель. Плюс добавляет обрат, минус его расходует. К расходу жира добавляется обрат × 0,05. Формула взята из таблицы.</p>
  <p>Фасовка = сумма количества упаковок × 1, 0,4, 0,5, 0,9, 0,35 и 1. Вес без наполнителей = фасовка − наполнитель. Жир фасовки = фасовка × жирность продукта. Применены коэффициенты листа без дополнительной поправки плотности.</p>
@@ -106,7 +106,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  const milk=t===0||t===2;
  const body=open(`<h2>${esc(meta.tabs[t].name)} · новая запись</h2><p>Сохраняется только в молочном учёте Adonai.</p>
  <form>${input('day','Дата','date',true,'min="2023-01-01" max="'+today+'" value="'+(tab>=0&&from&&from===to&&from<=today?from:today)+'"')}
- ${input('doc','Номер документа или партии','text',true,'maxlength="100"')}
+ ${input('doc','Номер накладной','text',true,'maxlength="100" value="'+esc(new Date().toLocaleString('ru-RU',{timeZone:'Europe/Kyiv',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).replace(',',''))+'"')}
  ${t===1?select('op','Операция',['Оприбуткування','Відвантаження']):''}
  ${t<4?input('who',['Поставщик','Отправитель','Контрагент','Продукт'][t],'text',true,'list="mk-names" maxlength="180"')+`<datalist id="mk-names">${(meta.names[t]||[]).filter(Boolean).map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>`:''}
  ${milk?select('grade','Сорт',['Населення','I сорт','II сорт']):''}

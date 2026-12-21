@@ -315,7 +315,9 @@
     if (state.agent && role !== "owner" && !state.admin && !state.director) return ["sales", "tasks", "feedback", "chat"].includes(id);
     if (id === "security") return role === "owner";
     if (id === "lab") return role==="owner" || !!state.director || !!state.milkLab;
-    if (id === "crm" || id === "milk") return role === "owner" || !!state.director;
+    if (id === "crm") return role === "owner" || !!state.director;
+    // Молочное сырьё: Оля 21.12.2026 «чтобы девочки смогли не с таблицей работать, а уже тут» — всем с «Производство».
+    if (id === "milk") return role === "owner" || !!state.director || !!state.admin || state.sections.includes("production");
     const sec = allSections.find((x) => x.id === id);
     if (sec && sec.perm === "any") return !!role;
     if (role === "owner" || state.admin) return true;
@@ -1634,7 +1636,7 @@
     if (id === "users") return Users.render(main);
     if (id === "spend") return Spend.render(main);
     if (id === "lab") return window.milkCamera(main,{Api,esc,owner:state.role==="owner",viewer:state.role==="owner"||state.director,toast});
-    if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:state.role==="owner",openDrawer,closeDrawer,toast});
+    if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:state.role==="owner"||(!state.director&&(!!state.admin||state.sections.includes("production"))),openDrawer,closeDrawer,toast});
     if (id === "crm") return window.adonaiCRM(main,{Api,esc,money,isoToday,lang:L.lang,edit:state.role==="owner",card:Cps.peek,openDrawer,closeDrawer,toast});
     if (id === "counterparties") return Cps.render(main);
     if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, view: id === "items" ? "items" : "orders" });
