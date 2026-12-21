@@ -4056,7 +4056,7 @@
   const Cash = (() => {
     const PER = [["today", t("Сегодня")], ["7d", t("7 дней")], ["month", t("Этот месяц")], ["prev", t("Прошлый месяц")], ["all", t("Всё время")]];
     const BPER = PER.filter(([k]) => k !== "all");
-    const flt = { period: "today", from: "", to: "", dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [] };
+    const flt = { period: "today", from: "", to: "", dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [] };
     // one chosen desk works as «this desk» (its currency, its new orders); several, or none, is the whole journal
     const syncDesk = () => { desk = flt.desks.length === 1 ? flt.desks[0] : ""; };
     let desks = [], allDesks = [], desk = "", data = null, rid = 0, companies = [], points = [], bank = { accounts: [], pending: [] };
@@ -4074,7 +4074,7 @@
     const toIso = (d, tm) => { const g = Date.parse(d + "T" + tm + ":00Z"); const k = kyiv(g); return new Date(g - (Date.parse(k.d + "T" + k.tm + ":00Z") - g)).toISOString(); };
     const stamp = (ts) => { const k = kyiv(ts); return fmtD(k.d) + " " + k.tm; };
     // an entry made straight from a bank line is the bank's document: it shows the bank's number
-    const noOf = (o) => !o.doc_no && o.bank_tx_id ? t("Банк") + " " + (o.bank_doc || "") : docNo(o.direction === "in" ? "cash_in" : "cash_out", o.doc_no);
+    const noOf = (o) => !o.doc_no && o.onec_no ? o.onec_no : !o.doc_no && o.bank_tx_id ? t("Банк") + " " + (o.bank_doc || "") : docNo(o.direction === "in" ? "cash_in" : "cash_out", o.doc_no);
     const fromBank = (o) => !!(o && o.bank_tx_id && !o.doc_no);
     const accShort = (a) => a ? "…" + String(a).slice(-4) : "";
     const accLink = (a) => a && canSee(state.role, "bank") ? `<a class="lbl-link" href="#/bank/${encodeURIComponent(a)}" title="${esc(t("Открыть счёт"))}">${esc(a)}</a>` : esc(a || "");
@@ -4176,7 +4176,7 @@
     function fltArgs() {
       const p = {};
       ["from", "to", "dir", "kind", "acc", "q", "amin", "amax"].forEach((k) => { if (flt[k]) p[k] = flt[k]; });
-      ["cos", "kinds", "whos"].forEach((k) => { if (flt[k].length) p[k] = flt[k]; });
+      ["cos", "kinds", "whos", "items"].forEach((k) => { if (flt[k].length) p[k] = flt[k]; });
       if (flt.cp) { if (flt.cp.t === "point") p.point = flt.cp.id; else p.cp = flt.cp.t === "cp" ? flt.cp.id : flt.cp.name; }
       if (flt.head) p.head = flt.head.id;
       return p;
@@ -4379,7 +4379,7 @@
       box.innerHTML = `<div class="card journal">${html}</div>${rows.length >= 500 ? `<p class="muted cj-more">${t("Показаны последние 500 записей. Сузьте период, чтобы увидеть остальные.")}</p>` : ""}`;
     }
     const dCur = () => (data && data.desk && data.desk.currency) || (deskOf() || {}).currency || "UAH";
-    const anyFlt = () => !!(flt.desks.length || flt.cos.length || flt.kinds.length || flt.whos.length || flt.dir || flt.kind || flt.acc || flt.q || flt.cp || flt.head || flt.amin || flt.amax);
+    const anyFlt = () => !!(flt.desks.length || flt.cos.length || flt.kinds.length || flt.whos.length || flt.items.length || flt.dir || flt.kind || flt.acc || flt.q || flt.cp || flt.head || flt.amin || flt.amax);
     const kindName = (k) => k === "internal" ? t("Перемещения и банк") : CASH_KIND[k] || k;
     const CPT = { user: t("сотрудник"), point: t("точка"), name: t("из кассы") };
     // Every chosen filter shows as a small chip with ×; «+ Отбор» adds one.
@@ -4391,20 +4391,21 @@
       if (flt.kind) out.push(["kind", t("Вид операции"), kindName(flt.kind)]);
       if (flt.acc) out.push(["acc", t("Учёт"), ACC_N[flt.acc] ? ACC_N[flt.acc]() : flt.acc]);
       flt.kinds.forEach((k) => out.push(["kinds:" + k, t("Вид операции"), kindName(k)]));
+      flt.items.forEach((n) => out.push(["items:" + n, t("Статья"), n]));
       if (flt.cp) out.push(["cp", flt.cp.t === "point" ? t("Точка") : t("Контрагент"), flt.cp.name]);
       if (flt.head) out.push(["head", t("Головной"), flt.head.name]);
       if (flt.amin || flt.amax) out.push(["sum", t("Сумма"), [flt.amin ? t("от") + " " + money(flt.amin) : "", flt.amax ? t("до") + " " + money(flt.amax) : ""].filter(Boolean).join(" ")]);
       return out;
     }
     function dropFlt(k) {
-      const m = k.match(/^(desks|whos|cos|kinds):(.*)$/);
+      const m = k.match(/^(desks|whos|cos|kinds|items):(.*)$/);
       if (m) flt[m[1]] = flt[m[1]].filter((v) => v !== m[2]);
       else if (k === "sum") { flt.amin = ""; flt.amax = ""; } else flt[k] = k === "cp" || k === "head" ? null : "";
       drawFilters(); reload();
     }
     let pickOff = null;
     function closePick() { const p = $("#cPick"); if (p) p.remove(); if (pickOff) { document.removeEventListener("mousedown", pickOff, true); pickOff = null; } }
-    function openPick(btn) {
+    function openPick(btn, step) {
       closePick();
       const pop = document.createElement("div"); pop.className = "fpick"; pop.id = "cPick";
       btn.parentElement.appendChild(pop);
@@ -4445,6 +4446,7 @@
         cp: () => list(t("Контрагент"), who(""), (i) => { flt.cp = { t: i.v.t, id: i.v.id, name: i.v.name }; done(); }),
         head: () => list(t("Головной контрагент"), who("head"), (i) => { flt.head = { id: i.v.id, name: i.v.name }; done(); }),
         acc: () => list(t("Учёт"), local(["both", "mgmt"].map((k) => ({ v: k, name: ACC_N[k]() }))), (i) => { flt.acc = i.v; done(); }),
+        item: () => list(t("Статья"), async (s) => ((await Api.rpc("cash_item_names", { p: { q: s } })) || []).map((n) => ({ v: n, name: n })), (i) => { add("items", i.v); }),
         kind: () => list(t("Вид операции документа"), local([{ v: "internal", name: t("Перемещения и банк") }, ...kinds.map(([k, n]) => ({ v: k, name: n }))]), (i) => { add("kinds", i.v); }),
         sum: () => {
           pop.innerHTML = `<div class="fpick-h"><button type="button" class="fpick-back" aria-label="${esc(t("Назад"))}">‹</button><span>${esc(t("Сумма"))}</span></div>
@@ -4459,14 +4461,16 @@
           };
         }
       };
-      const ITEMS = [["desk", t("Касса")], ["who", t("Ответственный")], ["company", t("Организация")], ["cp", t("Контрагент")], ["sum", t("Сумма")], ["kind", t("Вид операции документа")], ["acc", t("Учёт")]];
+      const ITEMS = [["desk", t("Касса")], ["who", t("Ответственный")], ["company", t("Организация")], ["cp", t("Контрагент")], ["item", t("Статья")], ["sum", t("Сумма")], ["kind", t("Вид операции документа")], ["acc", t("Учёт")]];
       function menu() {
         pop.innerHTML = ITEMS.filter(([k]) => k !== "desk" || desks.length > 1).map(([k, n]) => `<button type="button" class="fpick-it" data-fk="${k}">${esc(n)}</button>`).join("");
         pop.onclick = (e) => { const b = e.target.closest("[data-fk]"); if (b && STEP[b.dataset.fk]) { pop.onclick = null; STEP[b.dataset.fk](); } };
         const f = $("[data-fk]", pop); if (f) f.focus();
       }
-      menu();
+      if (step && STEP[step]) STEP[step](); else menu();
     }
+    // the filters people use most, one tap each, on the same line as the period (as in 1С)
+    const QUICK = [["desk", t("Касса")], ["cp", t("Контрагент")], ["item", t("Статья")], ["kind", t("Вид")]];
     function drawFilters() {
       closePick();
       const opt = (v, l, c) => `<option value="${esc(v)}"${String(c) === String(v) ? " selected" : ""}>${esc(l)}</option>`;
@@ -4475,11 +4479,13 @@
       $("#cFlt").innerHTML = `${per}
         <div class="seg seg-sm" id="cDir">${[["", t("Все")], ["in", t("Приход")], ["out", t("Расход")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${flt.dir === k ? "on" : ""}">${n}</button>`).join("")}</div>
         <input class="input in-sm au-q" id="cQ" type="search" placeholder="${esc(t("Поиск: №, кто, назначение"))}" autocomplete="off">
+        ${QUICK.filter(([k]) => k !== "desk" || desks.length > 1).map(([k, n]) => `<span class="fadd"><button type="button" class="fq-btn" data-fq="${k}" aria-haspopup="true">${esc(n)} ▾</button></span>`).join("")}
         <span class="fadd"><button type="button" class="fadd-btn" id="cAdd" aria-haspopup="true">${I.plus}${t("Отбор")}</button></span>
         ${ch.map(([k, l, v]) => `<span class="fchip" title="${esc(l + ": " + v)}"><i>${esc(l)}:</i><b>${esc(v)}</b><button type="button" data-drop="${k}" aria-label="${esc(t("Убрать отбор"))}">×</button></span>`).join("")}
         <button type="button" class="link-btn ${anyFlt() || flt.period !== "today" ? "" : "hidden"}" id="cReset">${t("Сбросить")}</button>`;
       $("#cDir").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b) return; flt.dir = b.dataset.k; drawFilters(); reload(); };
       $("#cAdd").onclick = (e) => { if ($("#cPick")) closePick(); else openPick(e.currentTarget); };
+      document.querySelectorAll("#cFlt [data-fq]").forEach((b) => { b.onclick = (e) => { if ($("#cPick")) closePick(); else openPick(e.currentTarget, b.dataset.fq); }; });
       $("#cFlt").onclick = (e) => { const b = e.target.closest("[data-drop]"); if (b) dropFlt(b.dataset.drop); };
       const q = $("#cQ"); q.value = flt.q; let qt;
       q.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { const v = q.value.trim(); if (v !== flt.q) { flt.q = v; $("#cReset").classList.remove("hidden"); reload(); } }, 350); };
@@ -4488,7 +4494,7 @@
       wireRange("cDates", (k, v) => { flt[k] = v; flt.period = "custom"; $("#cPer").value = "custom"; const r = $("#cReset"); if (r) r.classList.remove("hidden"); reload(); });
     }
     function reset() {
-      Object.assign(flt, { dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [] }); setPer("today");
+      Object.assign(flt, { dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [] }); setPer("today");
       drawFilters(); reload();
     }
 
@@ -4527,6 +4533,26 @@
     }
     async function refresh() { try { await loadDesks(); } catch (_) { /* keep the old list */ } await reload(); }
 
+    // A document from 1С: its number there, the contract, the item and which invoices it paid (as in 1С «Расшифровка платежа»)
+    const ONEC_DOC = { "Документ.РеализацияТоваровУслуг": t("Реализация"), "Документ.ПоступлениеТоваровУслуг": t("Поступление"), "Документ.ВозвратТоваровОтПокупателя": t("Возврат от покупателя"),
+      "Документ.ВозвратТоваровПоставщику": t("Возврат поставщику"), "Документ.КорректировкаДолга": t("Корректировка долга"), "Документ.СчетНаОплатуПокупателю": t("Счёт"), "Документ.ЗаказПокупателя": t("Заказ покупателя"), "Документ.ЗаказПоставщику": t("Заказ поставщику") };
+    function onecBox(o, c) {
+      if (!o.onec_no) return "";
+      const kv = (k, v) => v ? `<dl class="kv"><dt>${esc(k)}</dt><dd><span>${esc(v)}</span></dd></dl>` : "";
+      const pays = (o.pays || []).map((x) => {
+        const kind = x.kind ? ONEC_DOC[x.kind] || String(x.kind).replace("Документ.", "") : "";
+        const doc = x.no ? `${kind} № ${x.no}${x.at ? " " + t("от") + " " + fmtD(String(x.at).slice(0, 10)) : ""}` : kind ? `${kind} · ${t("ещё не перенесена из один-эс")}` : t("без документа");
+        return `<div class="op-pay"><span>${esc(doc)}${x.item ? `<i>${esc(x.item)}</i>` : ""}</span><b class="num">${money(x.sum)} ${esc(c)}</b></div>`;
+      }).join("");
+      return `<div class="d-section">${esc(t("Из один-эс"))}</div>
+        ${kv(t("Номер в один-эс"), o.onec_no)}
+        ${kv(t("Договор"), o.contract ? [o.contract.code, o.contract.name].filter(Boolean).join(" · ") : "")}
+        ${kv(t("Статья"), o.item_name)}
+        ${kv(t("Подразделение"), o.onec_dept)}
+        ${o.onec_who && o.onec_who !== o.counterparty ? kv(o.direction === "in" ? t("Принято от") : t("Выдать"), o.onec_who) : ""}
+        ${pays ? `<div class="op-pays"><div class="op-pays-h">${esc(t("Расшифровка платежа"))}</div>${pays}</div>` : ""}`;
+    }
+
     /* ---------- one entry ---------- */
     function openOp(id) {
       const o = ((data && data.rows) || []).find((x) => x.id === id); if (!o) return;
@@ -4554,6 +4580,7 @@
         ${o.bank_account ? `<dl class="kv"><dt>${esc(t("Счёт"))}</dt><dd><span>${accLink(o.bank_account)}</span></dd></dl>` : ""}
         ${o.bank_tx_id ? kv(t("Выписка"), t("строка банка {no}", { no: o.bank_doc || "" })) : ["from_bank", "to_bank"].includes(o.kind) && !o.cancelled_at ? kv(t("Выписка"), t("в выписке такой строки пока нет")) : ""}
         ${kv(t("Заявка"), o.spend_request_id ? docNo("spend", o.spend_request_id) : "")}
+        ${onecBox(o, c)}
         ${o.kind === "accountable" ? advView(o, c) : ""}
         ${o.auto ? autoBox(o) : ""}
         ${kv(t("Внесено"), stamp(o.entered_at) + (o.entered_by_name ? ", " + o.entered_by_name : ""))}
