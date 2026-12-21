@@ -1622,7 +1622,7 @@
     const agentFirst = state.agent && canSee(state.role, "sales") && allSections.find((s) => s.id === "sales");
     const first = agentFirst || (seller && allSections.find((s) => s.id === "handover")) || allSections.find((s) => canSee(state.role, s.id) && s.ready) || allSections.find((s) => canSee(state.role, s.id));
     if (!first) { renderNothing($("#main")); return; }
-    const sid = id === "cashbook" ? "cash" : id === "paysheet" ? "payroll" : id;
+    const sid = id === "cashbook" ? "cash" : id === "paysheet" || id === "privpay" ? "payroll" : id;
     if (!id || !allSections.some((s) => s.id === sid) || !canSee(state.role, sid)) { location.replace("#/" + first.id); return; }
     if (id === "feedback" && state.route !== "feedback") state.fromRoute = state.route;
     state.route = id;
@@ -1656,6 +1656,7 @@
     if (id === "staff") return Pay.renderStaff(main);
     if (id === "payroll") return Pay.render(main);
     if (id === "paysheet") return Pay.renderSheet(main);
+    if (id === "privpay") return Pay.renderBank(main);
     renderSoon(main, allSections.find((s) => s.id === id));
   }
 
@@ -6113,7 +6114,7 @@
           <select class="select" id="fbWho" aria-label="${esc(t("Автор"))}"><option value="">${t("Все авторы")}</option></select></div>
         <div id="fbList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
       $("#fbAdd").onclick = () => {
-        if (!nf) { const from = state.fromRoute === "cashbook" ? "cash" : state.fromRoute === "paysheet" ? "payroll" : state.fromRoute; nf = { text: "", photos: [], section: allSections.some((s) => s.id === from && s.id !== "feedback") ? from : "" }; }
+        if (!nf) { const from = state.fromRoute === "cashbook" ? "cash" : state.fromRoute === "paysheet" || state.fromRoute === "privpay" ? "payroll" : state.fromRoute; nf = { text: "", photos: [], section: allSections.some((s) => s.id === from && s.id !== "feedback") ? from : "" }; }
         drawNew(); const i = $("#fbNewText"); if (i) i.focus();
       };
       $("#fbNew").onclick = (e) => {
@@ -6346,7 +6347,7 @@
     async function render(main) {
       main.innerHTML = `<div class="page-head fade-in"><div><h1 class="page-title">${t("Табель")}</h1><div class="page-sub" id="tsSub"></div></div>
           <div class="cash-acts"><div class="ts-mon"><button type="button" class="btn jb" id="tsPrev" aria-label="${esc(t("Прошлый месяц"))}">‹</button><b id="tsMon"></b><button type="button" class="btn jb" id="tsNext" aria-label="${esc(t("Следующий месяц"))}">›</button></div>
-          ${can() ? `<a class="btn jb" href="#/staff">${I.users}${t("Сотрудники")}</a>` : ""}<a class="btn jb jb-wide" href="#/paysheet" aria-pressed="false" title="${esc(t("Ведомость за месяц: начислено, удержано, к выплате"))}">${I.clipboard}${t("Ведомость")}</a></div></div>
+          ${can() ? `<a class="btn jb" href="#/staff">${I.users}${t("Сотрудники")}</a>` : ""}<a class="btn jb jb-wide" href="#/paysheet" aria-pressed="false" title="${esc(t("Ведомость за месяц: начислено, удержано, к выплате"))}">${I.clipboard}${t("Ведомость")}</a>${bankBtn(false)}</div></div>
         <div class="ts-lock" id="tsLock" hidden></div>
         <div class="st-tools fade-in"><label class="search">${I.search}<input class="input" id="tsQ" type="search" autocomplete="off" placeholder="${esc(t("ФИО или должность"))}" value="${esc(tq)}"></label>
           <span class="ts-legend muted">${esc(t("В клетке: часы днём, под ними ночные."))}</span></div>
@@ -6538,7 +6539,7 @@
     async function renderSheet(main) {
       main.innerHTML = `<div class="page-head fade-in"><div><h1 class="page-title">${t("Ведомость")}</h1><div class="page-sub" id="prSub"></div></div>
           <div class="cash-acts"><div class="ts-mon"><button type="button" class="btn jb" id="prPrev" aria-label="${esc(t("Прошлый месяц"))}">‹</button><b id="prMon"></b><button type="button" class="btn jb" id="prNext" aria-label="${esc(t("Следующий месяц"))}">›</button></div>
-          <a class="btn jb jb-wide btn-lit" href="#/payroll" aria-pressed="true" title="${esc(t("Вернуться к табелю"))}">${I.clipboard}${t("Ведомость")}</a></div></div>
+          <a class="btn jb jb-wide btn-lit" href="#/payroll" aria-pressed="true" title="${esc(t("Вернуться к табелю"))}">${I.clipboard}${t("Ведомость")}</a>${bankBtn(false)}</div></div>
         <div class="pr-bar fade-in" id="prBar"></div>
         <div class="st-tools fade-in"><label class="search">${I.search}<input class="input" id="prQ" type="search" autocomplete="off" placeholder="${esc(t("ФИО или должность"))}" value="${esc(pq)}"></label></div>
         <div id="prBox"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
@@ -6641,7 +6642,52 @@
     document.addEventListener("click", (e) => { const p = $("#tsPop"); if (p && !p.contains(e.target) && !e.target.closest("td[data-e]")) closePop(); });
     addEventListener("hashchange", closePop);
 
-    return { render, renderSheet, renderStaff, openCard };
+    /* ---------- Зарплата → «Ведомости Привата»: зарплатный проект ФОП, только чтение (Оля 21.12) ---------- */
+    const bankBtn = (on) => `<a class="btn jb jb-wide${on ? " btn-lit" : ""}" href="#/${on ? "payroll" : "privpay"}" aria-pressed="${on}" title="${esc(on ? t("Вернуться к табелю") : t("Ведомости зарплатного проекта Привата: кому, сколько, дошли ли деньги"))}">${I.bank}${t("Приват")}</a>`;
+    let bank = null, bq = "", bid = 0;
+    async function renderBank(main) {
+      main.innerHTML = `<div class="page-head fade-in"><div><h1 class="page-title">${t("Ведомости Привата")}</h1><div class="page-sub" id="bpSub"></div></div>
+          <div class="cash-acts"><div class="ts-mon"><button type="button" class="btn jb" id="bpPrev" aria-label="${esc(t("Прошлый месяц"))}">‹</button><b id="bpMon"></b><button type="button" class="btn jb" id="bpNext" aria-label="${esc(t("Следующий месяц"))}">›</button></div>
+          ${bankBtn(true)}</div></div>
+        <div class="st-tools fade-in"><label class="search">${I.search}<input class="input" id="bpQ" type="search" autocomplete="off" placeholder="${esc(t("ФИО, ІПН или ФОП"))}" value="${esc(bq)}"></label>
+          <span class="ts-legend muted">${esc(t("Загружается из Привата каждое утро. Только просмотр."))}</span></div>
+        <div id="bpBox"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
+      $("#bpPrev").onclick = () => { month = shiftMonth(month, -1); loadBank(); };
+      $("#bpNext").onclick = () => { month = shiftMonth(month, 1); loadBank(); };
+      $("#bpQ").oninput = (e) => { bq = e.target.value; drawBank(); };
+      loadBank();
+    }
+    async function loadBank() {
+      const my = ++bid;
+      const mon = $("#bpMon"); if (mon) mon.textContent = monthName(month);
+      try { const r = await Api.rpc("payroll_bank", { p_month: month + "-01" }); if (my !== bid) return; bank = r; }
+      catch (e) { const b = $("#bpBox"); if (b) b.innerHTML = `<div class="card empty"><p>${esc(errText(e))}</p></div>`; return; }
+      drawBank();
+    }
+    const bpWhen = (x) => x ? new Date(x).toLocaleString(L.locale, { timeZone: "Europe/Kiev", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+    const bpFlag = (k, r) => r.error ? `<span class="flag bad" title="${esc(t("Код ошибки банка: {c}", { c: r.error }))}">${esc(t("не дошли"))}</span>`
+      : k.status === "F" ? `<span class="flag ok" title="${esc(t("Ведомость в банке закончена, ошибок нет"))}">${esc(t("дошли"))}</span>` : `<span class="flag wait">${esc(t("в обработке"))}</span>`;
+    function drawBank() {
+      const box = $("#bpBox"); if (!box || state.route !== "privpay" || !bank) return;
+      const all = bank.packets || [], w = refNorm(bq).split(" ").filter(Boolean);
+      const hit = (txt) => w.every((x) => refNorm(txt).includes(x));
+      const list = all.map((k) => { const kh = w.length && hit([k.company, k.name].join(" "));
+        return { k, rows: (k.rows || []).filter((r) => !w.length || kh || hit([r.name, r.fio, r.inn, r.comment].join(" "))) }; }).filter((x) => x.rows.length);
+      const rows = list.flatMap((x) => x.rows), sum = rows.reduce((a, r) => a + Number(r.amount || 0), 0), bad = rows.filter((r) => r.error).length;
+      const sub = $("#bpSub"); if (sub) sub.textContent = t("Ведомостей: {n}", { n: list.length }) + " · " + t("выплат: {n}", { n: rows.length }) + " · " + money(sum) + " ₴" + (bad ? " · " + t("не дошли: {n}", { n: bad }) : "");
+      if (!list.length) { box.innerHTML = `<div class="card empty"><p>${esc(all.length ? t("Ничего не нашлось") : t("В этом месяце ведомостей Привата нет."))}</p></div>`; return; }
+      box.innerHTML = `<div class="card bp fade-in">${list.map(({ k, rows: rs }) => `<div class="bp-k"><span class="bp-d num">${esc(bpWhen(k.at))}</span>
+          <a class="bp-co" data-co="${esc(k.company_id || "")}" title="${esc(t("Открыть карточку организации"))}">${esc(k.company || t("Организация не найдена"))}</a>
+          <span class="bp-nm">${esc(k.name || "")}</span><span class="bp-n muted">${esc(t("{n} чел.", { n: k.count != null ? k.count : rs.length }))}</span><b class="bp-s num">${money(Number(k.sum || 0))}</b></div>
+        ${rs.map((r) => `<div class="bp-r"><a class="bp-fio"${r.employee_id ? ` data-card="${r.employee_id}" title="${esc(t("Открыть карточку сотрудника"))}"` : ""}>${esc(r.name || r.fio || "")}</a>
+          <span class="bp-inn num muted">${esc(r.inn || "")}</span><span class="bp-cm muted">${r.comment && r.comment !== k.name ? esc(r.comment) : ""}</span>
+          <span class="bp-card num muted">${esc(r.card || "")}</span><b class="bp-a num">${money(Number(r.amount || 0))}</b>${bpFlag(k, r)}</div>`).join("")}`).join("")}</div>`;
+      box.onclick = (e) => {
+        const a = e.target.closest("[data-card]"); if (a) { openCard(Number(a.dataset.card)); return; }
+        const c = e.target.closest("[data-co]"); if (c && c.dataset.co) Cps.peekCompany(c.dataset.co);
+      };
+    }
+    return { render, renderSheet, renderBank, renderStaff, openCard };
   })();
 
   /* ================= COUNTERPARTIES ================= */
