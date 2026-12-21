@@ -90,11 +90,10 @@ begin
   return jsonb_build_object('note', 'Нечего записывать');
 end $function$;
 
--- Разовая выгрузка: документы с 01.01.2026, только ПКО и РКО; старые — только «касса Киоски» (= Кременчук).
+-- Разовая выгрузка (после перехода на Pro, Оля Dec 21): документы с 01.01.2026, только ПКО и РКО, без ограничения по кассам.
+-- Применено отдельным запросом; после загрузки вернуть raw_skip = '{}' и добавить остальные документы.
 update app_private.exchange_1c_settings set
-  raw_docs_from = date '2026-01-01',
-  raw_hold_before = date '2026-12-01',
-  raw_hold_desks = array['Справочник.Кассы:f37ac918-b70d-11e9-dd8e-92f7859069d6'],
+  raw_docs_from = date '2026-01-01', raw_hold_before = null, raw_hold_desks = null,
   raw_skip = (select array_agg(name order by name) from public.onec_doc_stats
               where name like 'Документ.%' and name not in ('Документ.ПриходныйКассовыйОрдер', 'Документ.РасходныйКассовыйОрдер')),
   updated_at = now()
