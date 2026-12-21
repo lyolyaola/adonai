@@ -1,0 +1,5 @@
+-- Оля 21.12.2026: накладная на молоко как «Поступление товаров и услуг» в один-эс.
+-- Таблица app_private.milk_doc (шапка), строки — app_private.milk_entry (tab 0) с doc_id.
+-- RPC public.milk_doc(p) → app_private.milk_doc_fn: partners | last | list | get | save | void.
+-- Тип цен за молоко: ЗаБасис = «По жиру» (база 3,4), ЗаНатуру = «За натуру», ЗаЖирБелок = «По ж\б» (40 % базис по жиру + 60 % по белку, база 3,0).
+-- Полный текст применён миграцией milk_receipt_doc в Supabase.

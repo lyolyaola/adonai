@@ -6,7 +6,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  const btn=(k,v)=>'<button type="button" class="btn" data-do="'+k+'">'+v+'</button>';
  const root=document.createElement('section');root.className='mk';main.replaceChildren(root);
  const $=s=>root.querySelector(s);const today=isoToday();
- let tab=-1,day,meta,rows=[],seq=0,offset=0,from='',to='',term='',flags=false;
+ let docs=[],tab=-1,day,meta,rows=[],seq=0,offset=0,from='',to='',term='',flags=false;
  const reasons={pair:'Полное совпадение со строкой',ref:'Битая ссылка',shift:'Ссылка на другую строку',missing_sheet:'Нет листа «цена молока»',diff:'Контрольный расчёт',blank:'Нет веса или операции',price:'Цена не указана',tank:'Нет жирности в танке или она равна нулю',fat:'Жирность продукта пуста или равна нулю',manual:'Введено вручную вместо формулы',open:'Нет утреннего замера',close:'Нет замера на следующее утро',next:'Проверьте ссылку на следующий остаток',negative:'Отрицательный остаток',empty:'Нет базы для деления'};
  const fields=[
  ['Поставщик','Сорт','Форма','Натура, кг','Жир, %','Белок, %','Цена для В.Г.','Жироединицы','Базис по жиру','Базис по ж/б','Тип цены','Расчётная масса','Цена','Сумма','Комментарий','Комментарий 2','Комментарий 3'],
@@ -32,13 +32,16 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  root.innerHTML='<p>Загрузка молочного учёта…</p>';
  try{meta=await call('init');day=meta.last||today;if(!root.isConnected)return;
  root.innerHTML=`<div class="page-head"><h1 class="page-title">Молочное сырьё</h1><a class="btn" href="#/lab">Замер жирности</a>${btn('info','Как считается')}</div>
- <div class="mk-tools"><select class="input" aria-label="Журнал" id="mk-tab"><option value="-1">Баланс дня</option>${meta.tabs.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><div id="mk-actions"></div></div>
+ <div class="mk-tools"><select class="input" aria-label="Журнал" id="mk-tab"><option value="-1">Баланс дня</option><option value="-2">Накладные на молоко</option>${meta.tabs.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><div id="mk-actions"></div></div>
  <div id="mk-filters"></div><div id="mk-view" aria-live="polite"></div>`;
  $('#mk-tab').onchange=e=>{tab=Number(e.target.value);offset=0;flags=false;term='';from=to='';render()};render()
  }catch{root.innerHTML='Не удалось загрузить учёт. '+btn('retry','Повторить')}
  }
  function render(){
- $('#mk-actions').innerHTML=(edit&&tab<6?btn('add',tab<0?'+ Приёмка':tab===4||tab===5?'+ Утренний замер':'+ Запись'):'')+btn('reload','Обновить');
+ $('#mk-actions').innerHTML=(edit&&(tab<=0)?btn('doc','+ Накладная'):'')+(edit&&tab>0&&tab<6?btn('add',tab===4||tab===5?'+ Утренний замер':'+ Запись'):'')+btn('reload','Обновить');
+ if(tab===-2){if(!from){from=new Date(Date.parse(today)-10*86400000).toISOString().slice(0,10);to=today}
+ $('#mk-filters').innerHTML=`<form class="mk-tools"><input class="input" type="search" placeholder="Поставщик или номер" value="${esc(term)}" name="q"><label>С <input class="input" type="date" name="a" value="${from}"></label><label>По <input class="input" type="date" name="b" value="${to}"></label><button class="btn btn-primary">Показать</button></form>`;
+ $('#mk-filters form').onsubmit=e=>{e.preventDefault();const x=new FormData(e.target);term=x.get('q').trim();from=x.get('a')||'';to=x.get('b')||'';fetchView()};return fetchView()}
  $('#mk-filters').innerHTML=tab<0?`<div class="mk-tools">${btn('prev','←')}<input class="input" aria-label="День" id="mk-day" type="date" value="${day}">${btn('next','→')}${btn('today','Сегодня')}</div>`:
  `<form class="mk-tools"><input class="input" type="search" placeholder="Поиск в журнале" value="${esc(term)}" name="q">
  ${tab!==7?`<label>С <input class="input" type="date" name="a" value="${from}"></label><label>По <input class="input" type="date" name="b" value="${to}"></label>`:''}
@@ -50,7 +53,9 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  }
  async function fetchView(){
  const target=$('#mk-view'),s=++seq;target.textContent='Загрузка…';
- try{let r=tab<0?await call('day',{day}):await call('page',{tab,a:from||null,b:to||null,q:term,flags:flags?'yes':'',offset});
+ try{if(tab===-2){const r=await Api.rpc('milk_doc',{p:{action:'list',a:from||null,b:to||null,q:term}});if(s!==seq||!root.isConnected)return;docs=r;
+ target.innerHTML=r.length?`<p class="mk-muted">${r.length} накладных · ${fmt(r.filter(x=>!x.void).reduce((a,x)=>a+num(x.kg),0),3)} кг · ${fmt(r.filter(x=>!x.void).reduce((a,x)=>a+num(x.total),0))} ₴</p>`+r.map((x,i)=>`<button class="mk-row" data-doc="${i}"><span>${esc(x.no)}<small>${new Date(x.at).toLocaleString('ru-RU',{timeZone:'Europe/Kyiv',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}</small></span><span>${esc(x.partner)}<small>${x.void?'Аннулировано · '+esc(x.void):esc(x.contract||'')+' · '+esc(x.tariff)}</small></span><b>${fmt(x.kg,3)} кг<small>${fmt(x.total)} ₴</small></b></button>`).join(''):'<p>Накладных за эти дни нет.</p>';return}
+ let r=tab<0?await call('day',{day}):await call('page',{tab,a:from||null,b:to||null,q:term,flags:flags?'yes':'',offset});
  if(s!==seq||!root.isConnected)return;
  if(tab<0){target.innerHTML=balance(r);return}
  rows=r.rows;target.innerHTML=`<p class="mk-muted">${r.total} строк · архив и записи Adonai · до 50 на странице</p>${rows.map((x,i)=>{
@@ -139,12 +144,81 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  }catch(ex){warning.textContent=String(ex.message).includes('milk_duplicate')?'Документ или замер уже есть. Проверьте журнал.':'Сохранение не подтверждено. Проверьте поля и соединение.'}finally{save.disabled=false}
  }
  }
+
+ // Накладная на молоко, как «Поступление товаров и услуг» в один-эс (Оля, 21.12.2026): шапка и вкладка «Молоко».
+ const TAR={ЗаБасис:'по жиру, базис 3,4 %',ЗаНатуру:'по натуральной массе',ЗаЖирБелок:'40 % базис по жиру + 60 % по белку (база 3,0 %)'};
+ const basisOf=(t,kg,fat,pr)=>t==='ЗаНатуру'?kg:t==='ЗаБасис'?kg*fat/3.4:kg*fat/3.4*.4+kg*pr/3*.6;
+ const kyivNow=()=>{const d=new Date(new Date().toLocaleString('en-US',{timeZone:'Europe/Kyiv'}));const z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+'T'+z(d.getHours())+':'+z(d.getMinutes())};
+ const kyivToIso=v=>{const [d,t]=v.split('T');const guess=new Date(v+':00Z');const off=new Date(guess.toLocaleString('en-US',{timeZone:'Europe/Kyiv'}))-new Date(guess.toLocaleString('en-US',{timeZone:'UTC'}));return new Date(guess-off).toISOString()};
+ function docForm(){
+  const body=open(`<h2>Поступление молока · новая накладная</h2>
+  <form class="mk-doc"><div class="mk-head">
+   <label>Дата и время<input class="input" type="datetime-local" name="at" required value="${kyivNow()}" max="${kyivNow()}"></label>
+   <label class="mk-wide">Контрагент<input class="input" name="pq" autocomplete="off" placeholder="Начните вводить название или код" required><span class="mk-drop" hidden></span></label>
+   <label>Договор<select class="input" name="contract" data-native required><option value="">Сначала контрагент</option></select></label>
+   <label>Склад<input class="input" name="warehouse" value="Білики" maxlength="100"></label>
+   <label>Тип цен за молоко<select class="input" name="tariff" data-native required>${Object.keys(TAR).map(k=>`<option>${k}</option>`).join('')}</select></label>
+   <label>Сорт<select class="input" name="grade" data-native required>${['Населення','I сорт','II сорт','Вищий сорт','Екстра'].map(k=>`<option>${k}</option>`).join('')}</select></label>
+   <label>Форма<select class="input" name="mform" data-native required><option>Вторая</option><option>Первая</option></select></label>
+  </div><small class="mk-muted" data-tar></small>
+  <h3>Молоко</h3><div class="mk-lines"><div class="mk-line mk-lh"><span>№</span><span>Масса, натур. кг</span><span>% жирности</span><span>% белков</span><span>Масса, базис кг</span><span>Цена</span><span>Сумма</span><span></span></div></div>
+  <button type="button" class="btn" data-addline>+ Строка</button>
+  <p class="mk-total">Всего: <b>0,00 ₴</b></p>
+  <label>Комментарий<input class="input" name="comment" maxlength="500"></label>
+  <p role="alert"></p><button class="btn btn-primary" type="submit">Провести</button></form>`);
+  const form=body.querySelector('form'),lines=form.querySelector('.mk-lines'),drop=form.querySelector('.mk-drop'),warn=form.querySelector('[role=alert]'),token=crypto.randomUUID();
+  let partner=null,price='',timer;
+  const addLine=()=>{const n=lines.querySelectorAll('.mk-line:not(.mk-lh)').length+1;const d=document.createElement('div');d.className='mk-line';
+   d.innerHTML=`<span>${n}</span>${['kg','fat','protein'].map(k=>`<input class="input" name="${k}" type="number" min="0" step="any" inputmode="decimal" required>`).join('')}<output data-b>—</output><input class="input" name="price" type="number" min="0" step="any" inputmode="decimal" required value="${esc(price)}"><output data-s>—</output><button type="button" class="btn" data-del aria-label="Убрать строку">×</button>`;
+   lines.append(d);d.querySelector('input').focus()};
+  const recalc=()=>{const t=form.tariff.value;let tot=0;form.querySelector('[data-tar]').textContent='Пересчёт: '+TAR[t];
+   lines.querySelectorAll('.mk-line:not(.mk-lh)').forEach((d,i)=>{d.firstElementChild.textContent=i+1;const g=k=>num(d.querySelector(`[name=${k}]`).value);const b=basisOf(t,g('kg'),g('fat'),g('protein'));const sm=Math.round(b*g('price')*100)/100;tot+=sm;
+    d.querySelector('[data-b]').textContent=g('kg')?fmt(b,3):'—';d.querySelector('[data-s]').textContent=g('kg')&&g('price')?fmt(sm):'—'});
+   form.querySelector('.mk-total b').textContent=fmt(tot)+' ₴'};
+  const pick=async x=>{partner=x;form.pq.value=x.name+' · '+x.code;drop.hidden=true;
+   form.contract.innerHTML=x.contracts.map(c=>`<option value="${esc(c.id)}" ${c.id===x.main?'selected':''}>${esc(c.name)} · ${esc(c.kind)}</option>`).join('')||'<option value="">Нет договоров в один-эс</option>';
+   const milk=x.contracts.find(c=>/молок/i.test(c.name));if(milk)form.contract.value=milk.id;
+   try{const l=await Api.rpc('milk_doc',{p:{action:'last',partner:x.code_1c}});if(l){form.tariff.value=l.tariff;form.grade.value=l.grade;form.mform.value=l.form;form.warehouse.value=l.warehouse;if(l.contract_1c)form.contract.value=l.contract_1c;price=l.price??'';lines.querySelectorAll('[name=price]').forEach(i=>{if(!i.value)i.value=price})}}catch{}
+   recalc()};
+  form.pq.oninput=()=>{partner=null;clearTimeout(timer);const q=form.pq.value.trim();if(q.length<2){drop.hidden=true;return}
+   timer=setTimeout(async()=>{try{const r=await Api.rpc('milk_doc',{p:{action:'partners',q}});if(form.pq.value.trim()!==q)return;
+    drop.innerHTML=r.map((x,i)=>`<button type="button" data-p="${i}">${esc(x.name)}<small>${esc(x.code)}</small></button>`).join('')||'<small>Не найдено в справочнике один-эс</small>';drop.hidden=false;
+    drop.onclick=e=>{const b=e.target.closest('[data-p]');if(b)pick(r[Number(b.dataset.p)])}}catch{}},250)};
+  form.querySelector('[data-addline]').onclick=addLine;
+  lines.onclick=e=>{const b=e.target.closest('[data-del]');if(b&&lines.querySelectorAll('.mk-line:not(.mk-lh)').length>1){b.parentElement.remove();recalc()}};
+  form.oninput=e=>{if(e.target.name!=='pq')recalc()};form.onchange=recalc;
+  addLine();recalc();
+  form.onsubmit=async e=>{e.preventDefault();const save=form.querySelector('[type=submit]');if(save.disabled)return;warn.textContent='';
+   if(!partner){warn.textContent='Выберите контрагента из списка.';return}
+   const ls=[...lines.querySelectorAll('.mk-line:not(.mk-lh)')].map(d=>Object.fromEntries(['kg','fat','protein','price'].map(k=>[k,num(d.querySelector(`[name=${k}]`).value)])));
+   if(ls.some(l=>!l.kg||!l.fat||!l.price)){warn.textContent='В каждой строке нужны масса, жирность и цена.';return}
+   save.disabled=true;
+   try{const r=await Api.rpc('milk_doc',{p:{action:'save',token,at:kyivToIso(form.at.value),partner:partner.code_1c,contract:form.contract.value||null,warehouse:form.warehouse.value,tariff:form.tariff.value,grade:form.grade.value,form:form.mform.value,comment:form.comment.value,lines:ls}});
+    if(body.isConnected)closeDrawer();toast('Накладная '+r.no+' проведена · '+fmt(r.total)+' ₴');
+    if(root.isConnected){tab=-2;$('#mk-tab').value='-2';term='';from=to='';render()}
+   }catch(ex){warn.textContent=/milk_partner/.test(ex.message)?'Контрагент не найден в справочнике один-эс.':'Накладная не проведена. Проверьте поля и связь.'}finally{save.disabled=false}};
+ }
+ async function docView(id){
+  const body=open('<p>Загрузка…</p>');
+  try{const d=await Api.rpc('milk_doc',{p:{action:'get',id}});if(!body.isConnected)return;
+   body.innerHTML=`<h2>Поступление молока ${esc(d.no)}</h2>${d.void_at?`<p class="mk-warning">Аннулирована: ${esc(d.void_note)}</p>`:''}
+   <div class="mk-head mk-ro">${[['Дата',new Date(d.at).toLocaleString('ru-RU',{timeZone:'Europe/Kyiv'})],['Контрагент',d.partner_name],['Договор',d.contract_name||'—'],['Склад',d.warehouse],['Тип цен за молоко',d.tariff],['Сорт · форма',d.grade+' · '+d.form],['Внёс',d.author_name||'—']].map(([a,b])=>`<div><small>${a}</small><b>${esc(b)}</b></div>`).join('')}</div>
+   <h3>Молоко</h3><div class="mk-lines"><div class="mk-line mk-lh"><span>№</span><span>Масса, натур. кг</span><span>% жирности</span><span>% белков</span><span>Масса, базис кг</span><span>Цена</span><span>Сумма</span><span></span></div>
+   ${d.lines.map((l,i)=>`<div class="mk-line"><span>${i+1}</span><span>${fmt(l.kg,3)}</span><span>${fmt(l.fat,2)}</span><span>${fmt(l.protein,2)}</span><span>${fmt(l.basis,3)}</span><span>${fmt(l.price,2)}</span><span>${fmt(l.sum)}</span><span></span></div>`).join('')}</div>
+   <p class="mk-total">Всего: <b>${fmt(d.total)} ₴</b></p>${d.comment?`<p>Комментарий: ${esc(d.comment)}</p>`:''}
+   ${edit&&!d.void_at?btn('dvoid','Аннулировать накладную'):''}`;
+   const v=body.querySelector('[data-do=dvoid]');if(v)v.onclick=async()=>{const reason=prompt('Причина аннулирования. Накладная останется в журнале.');if(!reason?.trim())return;v.disabled=true;
+    try{await Api.rpc('milk_doc',{p:{action:'void',id,reason}});closeDrawer();if(root.isConnected)fetchView()}catch{v.disabled=false;toast('Не удалось аннулировать')}}
+  }catch{body.textContent='Не удалось открыть накладную.'}
+ }
  root.onclick=e=>{
  const el=e.target.closest('button');if(!el)return;
  if(el.dataset.line!=null)return detail(rows[Number(el.dataset.line)]);
+ if(el.dataset.doc!=null)return docView(docs[Number(el.dataset.doc)].id);
  const k=el.dataset.do;if(!k)return;
  if(k==='retry')return init();if(k==='info')return info();if(k==='reload')return fetchView();
  if(k==='add')return add(Math.max(0,tab));
+ if(k==='doc')return docForm();
  if(k==='more'||k==='back'){offset+=k==='more'?50:-50;fetchView();root.scrollIntoView();return}
  if(k==='reset'){from=to=term='';offset=0;flags=false}
  if(k==='prev'||k==='next')day=new Date(Date.parse(day)+(k==='next'?1:-1)*86400000).toISOString().slice(0,10);
