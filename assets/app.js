@@ -4304,8 +4304,8 @@
       return `<div class="card al-table cash-sum">${head}${keys.map((k) => (keys.length > 1 ? `<div class="al-group">${esc(k || t("МК"))}</div>` : "") + groups.get(k).map(row).join("")).join("")}${foot}</div>`;
     }
     function who(o) {
-      if (o.kind === "to_desk") return "→ " + (o.peer_desk || t("другая касса"));
-      if (o.kind === "from_desk") return "← " + (o.peer_desk || t("другая касса"));
+      if (o.kind === "to_desk") return "→ " + (o.peer_desk || o.counterparty || t("другая касса"));
+      if (o.kind === "from_desk") return "← " + (o.peer_desk || o.counterparty || t("другая касса"));
       return o.counterparty || CASH_KIND[o.kind] || (o.direction === "in" ? t("Без плательщика") : t("Без получателя"));
     }
     const handedDiff = (o) => o.kind === "retail" && Number(o.handed_n) && Math.abs(Number(o.handed) - Number(o.amount)) > 0.004;
