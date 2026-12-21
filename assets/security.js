@@ -30,6 +30,7 @@
     pay_status: tr("Статус платежа", "Статус платежу", "Payment status"),
     refresh: tr("«Обновить» вручную", "«Оновити» вручну", "Manual refresh"),
     accounts: tr("Поиск счетов", "Пошук рахунків", "Account search"),
+    payroll: tr("Зарплатные ведомости", "Зарплатні відомості", "Payroll sheets"),
     other: tr("Непонятное", "Незрозуміле", "Unknown")
   });
 
