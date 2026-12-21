@@ -3354,6 +3354,12 @@
         $("#amHost").after(panel);
         window.adonaiReview(panel,{Api,esc,money,isoToday,addDays,docNo,lang:L.lang,detail:Bank.detail});
       }
+      // Оля 21.12.2026: анализ молока по годам на «Главной», «чтобы директора видели».
+      if (canSee(state.role, "milk") && window.milkHome) {
+        const mp = document.createElement("div");
+        $("#hmWrap .page-head").after(mp);
+        window.milkHome(mp, { Api, esc });
+      }
       $("#hmWrap").onclick = (e) => {
         const rm = e.target.closest("[data-rm]");
         if (rm) { const id = rm.dataset.rm, c = list.find((x) => x.id === id); save(list.filter((x) => x.id !== id), t("Убрано: {n}", { n: c ? name(c) : "" })); return; }

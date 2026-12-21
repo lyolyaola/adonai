@@ -32,13 +32,14 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  root.innerHTML='<p>Загрузка молочного учёта…</p>';
  try{meta=await call('init');day=meta.last||today;if(!root.isConnected)return;
  root.innerHTML=`<div class="page-head"><h1 class="page-title">Молочное сырьё</h1><a class="btn" href="#/lab">Замер жирности</a>${btn('info','Как считается')}</div>
- <div class="mk-tools"><select class="input" aria-label="Журнал" id="mk-tab"><option value="-1">Баланс дня</option><option value="-2">Накладные на молоко</option>${meta.tabs.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><div id="mk-actions"></div></div>
+ <div class="mk-tools"><select class="input" aria-label="Журнал" id="mk-tab"><option value="-1">Баланс дня</option><option value="-2">Накладные на молоко</option><option value="-3">Анализ по годам</option>${meta.tabs.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><div id="mk-actions"></div></div>
  <div id="mk-filters"></div><div id="mk-view" aria-live="polite"></div>`;
  $('#mk-tab').onchange=e=>{tab=Number(e.target.value);offset=0;flags=false;term='';from=to='';render()};render()
  }catch{root.innerHTML='Не удалось загрузить учёт. '+btn('retry','Повторить')}
  }
  function render(){
  $('#mk-actions').innerHTML=(edit&&(tab<=0)?btn('doc','+ Накладная'):'')+(edit&&tab>0&&tab<6?btn('add',tab===4||tab===5?'+ Утренний замер':'+ Запись'):'')+btn('reload','Обновить');
+ if(tab===-3){$('#mk-filters').innerHTML='';const v=$('#mk-view');v.innerHTML='<div></div>';window.milkHome(v.firstChild,{Api,esc});return}
  if(tab===-2){if(!from){from=new Date(Date.parse(today)-10*86400000).toISOString().slice(0,10);to=today}
  $('#mk-filters').innerHTML=`<form class="mk-tools"><input class="input" type="search" placeholder="Поставщик или номер" value="${esc(term)}" name="q"><label>С <input class="input" type="date" name="a" value="${from}"></label><label>По <input class="input" type="date" name="b" value="${to}"></label><button class="btn btn-primary">Показать</button></form>`;
  $('#mk-filters form').onsubmit=e=>{e.preventDefault();const x=new FormData(e.target);term=x.get('q').trim();from=x.get('a')||'';to=x.get('b')||'';fetchView()};return fetchView()}
@@ -236,4 +237,37 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
    tab=0;$('#mk-tab').value='0';from=to=shot.day;render();add(0,shot)
   }catch{toast('Не удалось получить замер')}
  }
+};
+// Анализ молока по годам и месяцам (Оля, 21.12.2026). Используется на «Главной» и в разделе «Молочное сырьё».
+window.milkHome=async(box,{Api,esc})=>{
+ const t=(x,n=0)=>x==null?'—':Number(x).toLocaleString('ru-RU',{maximumFractionDigits:n,minimumFractionDigits:n});
+ const tn=x=>x==null?'—':t(x/1000,0)+' т';
+ const COL=['#9aa7c7','#6c8ae4','#4943a5','#c8a23a','#2f9e6b','#d1603d'];
+ box.className='card mh fade-in';box.innerHTML='<div class="mh-h"><b>Молоко: анализ по годам</b><small>Загрузка…</small></div>';
+ let r;try{r=await Api.rpc('milk_report',{p:{}})}catch{box.querySelector('small').textContent='Не получилось загрузить';return}
+ if(!box.isConnected)return;
+ const M=r.months||[],years=[...new Set(M.map(x=>+x.m.slice(0,4)))].sort();
+ const Y=years.map(y=>{const L=M.filter(x=>+x.m.slice(0,4)===y),s=k=>L.reduce((a,x)=>a+(Number(x[k])||0),0);
+  const lu=L.reduce((a,x)=>a+(Number(x.loss_units)||0),0);return{y,n:L.length,in:s('in_kg'),sum:s('in_sum'),out:s('out_kg'),used:s('used_kg'),sold:s('sold_kg'),
+  fat:L.reduce((a,x)=>a+(Number(x.fat)||0)*(Number(x.in_kg)||0),0)/(s('in_kg')||1),loss:L.filter(x=>x.loss!=null).reduce((a,x)=>a+Number(x.loss)*(Number(x.used_kg)||0),0)/(L.filter(x=>x.loss!=null).reduce((a,x)=>a+(Number(x.used_kg)||0),0)||1),days:s('days'),meas:s('measured')}});
+ const last=new Date(r.archive_to||Date.now()),part=Y.length&&Y.at(-1).n<12;
+ const ch=(a,b)=>!b?'':`<em class="${a>=b?'up':'down'}">${a>=b?'▲':'▼'} ${t(Math.abs(a/b*100-100))}%</em>`;
+ const views={in_kg:'Принято молока',out_kg:'Выпуск продукции',loss:'Потери жира при фасовке, %',sold_kg:'Продано молоком'};
+ let view='in_kg';
+ const mon=['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
+ const chart=()=>{const val=(y,m)=>{const x=M.find(z=>z.m===`${y}-${String(m+1).padStart(2,'0')}-01`);return x&&x[view]!=null?Number(x[view]):null};
+  const all=years.flatMap(y=>mon.map((_,m)=>val(y,m)||0)),max=Math.max(1e-9,...all);
+  return `<div class="mh-cols">${mon.map((n,m)=>`<div class="mh-g"><div class="mh-b">${years.map((y,i)=>{const v=val(y,m);return `<i data-s="height:${v==null?0:Math.max(1,v/max*100).toFixed(1)}%;background:${COL[(COL.length-years.length+i)%COL.length]}" title="${n} ${y}: ${v==null?'нет данных':view==='loss'?t(v,2)+'%':t(v)+' кг'}"></i>`}).join('')}</div><span>${n}</span></div>`).join('')}</div>
+  <div class="mh-leg">${years.map((y,i)=>`<span><i data-s="background:${COL[(COL.length-years.length+i)%COL.length]}"></i>${y}</span>`).join('')}</div>`};
+ const P=r.products||[],top=[...new Set(P.filter(x=>x.y===years.at(-1)).map(x=>x.p))].slice(0,8);
+ const draw=()=>{box.innerHTML=`<div class="mh-h"><b>Молоко: анализ по годам</b><small>Таблица «Молоко» с 2023 года и накладные сайта${part?` · ${years.at(-1)} — по ${last.toLocaleDateString('ru-RU')}`:''}</small></div>
+  <div class="mh-tw"><table class="mh-t"><thead><tr><th>Год</th><th>Принято</th><th>Средний жир</th><th>Сумма за молоко</th><th>Выпуск продукции</th><th>Продано молоком</th><th>Потери жира при фасовке</th></tr></thead><tbody>
+  ${Y.map((x,i)=>{const p=Y[i-1];return `<tr><td>${x.y}${x.n<12?'*':''}</td><td>${tn(x.in)} ${p&&p.n===12&&x.n===12?ch(x.in,p.in):''}</td><td>${t(x.fat,2)}%</td><td>${t(x.sum/1e6,1)} млн ₴</td><td>${tn(x.out)} ${p&&p.n===12&&x.n===12?ch(x.out,p.out):''}</td><td>${tn(x.sold)}</td><td class="${x.loss>2?'bad':''}">${t(x.loss,2)}%</td></tr>`}).join('')}
+  </tbody></table></div>
+  <div class="mh-tabs">${Object.entries(views).map(([k,v])=>`<button type="button" class="chip${k===view?' on':''}" data-mv="${k}">${v}</button>`).join('')}</div>${chart()}
+  ${top.length?`<div class="mh-tw"><table class="mh-t"><thead><tr><th>Выпуск по продуктам</th>${years.map(y=>`<th>${y}${Y.find(z=>z.y===y).n<12?'*':''}</th>`).join('')}</tr></thead><tbody>${top.map(p=>`<tr><td>${esc(p)}</td>${years.map(y=>{const x=P.find(z=>z.y===y&&z.p===p);return `<td>${x?tn(x.kg):'—'}</td>`}).join('')}</tr>`).join('')}</tbody></table></div>`:''}
+  <p class="mh-n">* год неполный. Потери жира при фасовке = жир, ушедший на выпуск, минус жир в расфасованной продукции. Утренний замер в таблице был не каждый день (${Y.length?t(Y.at(-1).meas):0} из ${Y.length?t(Y.at(-1).days):0} дней в ${years.at(-1)}), поэтому общий баланс остатков пока не показываю. Продажи готовой продукции появятся, когда из один-эс начнут приходить документы.</p>`;
+  box.querySelectorAll('[data-s]').forEach(e=>{e.style.cssText=e.getAttribute('data-s')});
+  box.querySelectorAll('[data-mv]').forEach(b=>b.onclick=()=>{view=b.dataset.mv;draw()})};
+ draw();
 };

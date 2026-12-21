@@ -1,0 +1,5 @@
+-- Оля 21.12.2026: анализ молока по годам и месяцам на «Главной».
+-- RPC public.milk_report(p) → app_private.milk_report_fn: months (in_kg, in_sum, fat, sold_kg, used_kg, out_kg, loss %, loss_units, days, measured), products, suppliers, archive_to.
+-- Источник: app_private.milk_source (таблица «Молоко») + app_private.milk_entry (сайт, не аннулированные).
+-- Потери жира при фасовке: (жир на выпуск L − жир фасовки Q)/L по дням, где оба есть и разница меньше 20 %.
+-- Полный текст применён миграцией milk_report в Supabase.
