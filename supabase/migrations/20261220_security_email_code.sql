@@ -4,8 +4,9 @@
 -- (кнопка в «Безопасность» включает только после того, как сама владелица получила и ввела код — так письмо проверено).
 -- База: без подтверждённого входа (код из письма, письмо смены пароля или знакомое устройство) ничего не отдаёт.
 
--- the app code (TOTP) is not used any more: its keys are removed (two were seen on screenshots)
-delete from auth.mfa_factors;
+-- the app code (TOTP) is not used any more: its keys were removed separately on 21.12.2026
+-- (delete from auth.mfa_factors where status = 'unverified'; there was one, never confirmed).
+-- Applied 21.12.2026 as migration security_email_code.
 
 create table if not exists app_private.sec_trusted_devices (
   id bigserial primary key,
