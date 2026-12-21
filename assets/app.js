@@ -959,6 +959,13 @@
       document.body.appendChild(el);
       document.body.classList.add("ai-open");
       el.addEventListener("click", onClick);
+      // Скриншот из буфера: в замечание. Вставили в вопрос — открываем замечание с этим скриншотом и текстом.
+      el.addEventListener("paste", (e) => {
+        if (!e.target.matches("#fbText, #aiIn")) return;
+        const f = pastedImage(e); if (!f) return;
+        if (!fb) { const q = $("#aiIn"); stopMic(); openFb(); if (q && q.value.trim()) { fb.text = q.value.trim(); q.value = ""; drawFb($("#aiLog")); } }
+        addPhoto(Promise.resolve(f));
+      });
       // Swipe the top edge: up opens it taller, down makes it smaller or closes it.
       let y0 = null;
       const head = $(".ai-head", el), grab = $(".ai-grab", el);
@@ -1016,10 +1023,9 @@
       const h = here();
       log.innerHTML = `<div class="fb-form">
         <div class="fb-tip">${t("Опишите проблему или идею. Сайт сам запомнит, кто, когда и на какой странице.")}${h.name ? ` <b>${esc(h.name)}</b>` : ""}</div>
-        <textarea class="input" id="fbText" rows="4" maxlength="4000" placeholder="${esc(t("Что не так или что улучшить?"))}" aria-label="${esc(t("Текст замечания"))}">${esc(fb.text)}</textarea>
+        <textarea class="input" id="fbText" rows="4" maxlength="4000" placeholder="${esc(t("Что не так или что улучшить? Скриншот можно вставить сюда: {k}", { k: pasteKeys() }))}" aria-label="${esc(t("Текст замечания"))}">${esc(fb.text)}</textarea>
         <div class="fb-acts">
-          <button type="button" class="chip" data-ai="fbcam">${I.camera}<span>${t("Фото")}</span></button>
-          <button type="button" class="chip" data-ai="fbfile">${I.clip}<span>${t("Скриншот")}</span></button>
+          <button type="button" class="chip" data-ai="fbatt" title="${t("Фото, файл или скриншот ({k})", { k: pasteKeys() })}">${I.clip}<span>${t("Прикрепить")}</span></button>
           ${fb.preview ? `<span class="fb-thumb"><img src="${fb.preview}" alt=""><button type="button" data-ai="fbnophoto" aria-label="${t("Убрать фото")}">${I.x}</button></span>` : ""}
         </div>
         <div class="fb-foot"><button type="button" class="btn" data-ai="fbcancel">${t("Отмена")}</button>
@@ -1078,8 +1084,7 @@
       if (a === "mic") { if (rec) rec.stop(); else if (!SR) typeInstead(t("Этот браузер не распознаёт голос.")); else listen(b); }
       if (a === "fb") { stopMic(); status(""); if (fb) { fb = null; draw(); } else openFb(); }
       if (a === "fbcancel") { stopMic(); status(""); fb = null; draw(); }
-      if (a === "fbcam") addPhoto(takePhoto("environment"));
-      if (a === "fbfile") addPhoto(pickFile("image/*"));
+      if (a === "fbatt") addPhoto(attachPick(b));
       if (a === "fbnophoto") { fb.photo = null; fb.preview = ""; drawFb($("#aiLog")); }
       if (a === "fbsend") sendFb();
     }
@@ -1214,6 +1219,40 @@
     inp.onchange = () => { const f = inp.files[0]; inp.parentNode && inp.parentNode.removeChild(inp); resolve(f || null); };
     document.body.appendChild(inp); inp.click();
   });
+  /* Одна кнопка вложения (Оля, 21.12): «Сфотографировать» или «Выбрать файл» в одном меню,
+     а скриншот программы вставляется в поле сообщения через Ctrl+V (⌘+V на Маке). Отдаёт File или null. */
+  const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+  const pasteKeys = () => isMac ? "⌘+V" : "Ctrl+V";
+  function attachPick(btn, accept = "image/*") {
+    document.querySelectorAll(".att-menu").forEach((m) => m.remove());
+    return new Promise((resolve) => {
+      const touch = matchMedia("(pointer: coarse)").matches;
+      const m = document.createElement("div"); m.className = "att-menu"; m.setAttribute("role", "menu");
+      m.innerHTML = `<button type="button" role="menuitem" data-att="cam">${I.camera}<span>${t("Сфотографировать")}</span></button>
+        <button type="button" role="menuitem" data-att="file">${I.clip}<span>${t("Выбрать файл")}</span></button>
+        ${touch ? "" : `<div class="att-tip">${t("Скриншот: скопируйте его и нажмите {k} в поле сообщения", { k: pasteKeys() })}</div>`}`;
+      document.body.appendChild(m);
+      const r = btn.getBoundingClientRect(), h = m.offsetHeight, w = m.offsetWidth;
+      m.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
+      m.style.top = (r.top - h - 6 > 8 ? r.top - h - 6 : Math.min(r.bottom + 6, innerHeight - h - 8)) + "px";
+      let done = false;
+      const end = (v) => { if (done) return; done = true; m.remove(); document.removeEventListener("pointerdown", out, true); document.removeEventListener("keydown", esc_, true); resolve(v); };
+      const out = (e) => { if (!m.contains(e.target)) end(null); };
+      const esc_ = (e) => { if (e.key === "Escape") end(null); };
+      setTimeout(() => { document.addEventListener("pointerdown", out, true); document.addEventListener("keydown", esc_, true); }, 0);
+      m.onclick = (e) => { const b = e.target.closest("[data-att]"); if (!b) return;
+        const pick = b.dataset.att === "cam" ? takePhoto("environment") : pickFile(accept);
+        done = true; m.remove(); document.removeEventListener("pointerdown", out, true); document.removeEventListener("keydown", esc_, true); pick.then(resolve); };
+    });
+  }
+  // Картинка из буфера обмена при вставке (скриншот). File или null; текст вставляется как обычно.
+  function pastedImage(e) {
+    const items = [...((e.clipboardData && e.clipboardData.items) || [])];
+    const it = items.find((x) => x.kind === "file" && /^image\//.test(x.type)); if (!it) return null;
+    const f = it.getAsFile(); if (!f) return null;
+    e.preventDefault();
+    return new File([f], "screenshot-" + Date.now() + "." + ((f.type.split("/")[1] || "png").replace("jpeg", "jpg")), { type: f.type });
+  }
 
   // Безопасность: unseen alerts on the menu item (the owner only).
   async function secCount() {
@@ -1650,7 +1689,7 @@
     if (id === "reports") return Reports.render(main);
     if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
-    if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, route: () => state.route, count: chatCount });
+    if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, attachPick, pastedImage, pasteKeys, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, route: () => state.route, count: chatCount });
     if (id === "tasks") return Tasks.render(main);
     if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, lang: L.lang, route: () => state.route });
     if (id === "staff") return Pay.renderStaff(main);
@@ -5988,8 +6027,7 @@
         <div class="fbc-in">
           <div class="fbc-drafts" id="fbDraft">${pickThumbs(draft.photos, "fbrm")}</div>
           <textarea class="input" id="fbIn" rows="1" maxlength="4000" placeholder="${esc(Ai.on ? t("Сообщение… Начните с «ИИ,», чтобы спросить помощника") : t("Сообщение…"))}" aria-label="${esc(t("Сообщение"))}">${esc(draft.text || "")}</textarea>
-          <button type="button" class="icon-btn" data-fbc="cam" title="${t("Фото")}" aria-label="${t("Фото")}">${I.camera}</button>
-          <button type="button" class="icon-btn" data-fbc="file" title="${t("Скриншот")}" aria-label="${t("Скриншот")}">${I.clip}</button>
+          <button type="button" class="icon-btn" data-fbc="att" title="${t("Фото, файл или скриншот ({k})", { k: pasteKeys() })}" aria-label="${t("Прикрепить")}">${I.clip}</button>
           ${Ai.on ? `<button type="button" class="icon-btn fbc-ai" data-fbc="ai" title="${t("Отправить и спросить ИИ")}" aria-label="${t("Отправить и спросить ИИ")}">${I.sparkle}</button>` : ""}
           <button type="button" class="icon-btn fbc-send" data-fbc="send" title="${t("Отправить")}" aria-label="${t("Отправить")}">${I.send}</button>
         </div>
@@ -6093,9 +6131,8 @@
       box.innerHTML = `<div class="card fb-new fade-in">
         <div class="fb-new-row"><select class="select in-sm" id="fbNewSec" aria-label="${esc(t("Раздел"))}"><option value="">${t("Общее")}</option>${secs.map((s) => `<option value="${esc(s.id)}"${nf.section === s.id ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select>
           <span class="fb-tip">${t("Сайт сам запомнит, кто и когда написал.")}</span></div>
-        <textarea class="input" id="fbNewText" rows="3" maxlength="4000" placeholder="${esc(t("Что не так или что улучшить?"))}" aria-label="${esc(t("Текст замечания"))}">${esc(nf.text || "")}</textarea>
-        <div class="fb-acts"><button type="button" class="chip" data-fbn="cam">${I.camera}<span>${t("Фото")}</span></button>
-          <button type="button" class="chip" data-fbn="file">${I.clip}<span>${t("Скриншот")}</span></button>${pickThumbs(nf.photos, "fbnrm")}
+        <textarea class="input" id="fbNewText" rows="3" maxlength="4000" placeholder="${esc(t("Что не так или что улучшить? Скриншот можно вставить сюда: {k}", { k: pasteKeys() }))}" aria-label="${esc(t("Текст замечания"))}">${esc(nf.text || "")}</textarea>
+        <div class="fb-acts"><button type="button" class="chip" data-fbn="att" title="${t("Фото, файл или скриншот ({k})", { k: pasteKeys() })}">${I.clip}<span>${t("Прикрепить")}</span></button>${pickThumbs(nf.photos, "fbnrm")}
           <span class="fb-foot"><button type="button" class="btn btn-sm" data-fbn="cancel">${t("Отмена")}</button>
           <button type="button" class="btn btn-sm btn-primary" data-fbn="send"${nf.busy ? " disabled" : ""}>${I.send}${nf.busy ? t("Отправляю…") : t("Отправить")}</button></span></div></div>`;
       $("#fbNewSec").onchange = (e) => { nf.section = e.target.value; };
@@ -6149,8 +6186,7 @@
         const b = e.target.closest("[data-fbn]"); if (!b || !nf) return;
         const a = b.dataset.fbn;
         if (a === "cancel") { nf = null; drawNew(); }
-        if (a === "cam") addPhoto(takePhoto("environment"), nf);
-        if (a === "file") addPhoto(pickFile("image/*"), nf);
+        if (a === "att") addPhoto(attachPick(b), nf);
         if (a === "send") sendNew();
       };
       $("#fbSt").onclick = (e) => { const b = e.target.closest("[data-fst]"); if (b) { flt.status = b.dataset.fst; open = null; thread = null; draw(); } };
@@ -6161,13 +6197,16 @@
         const c = e.target.closest("[data-fbc]"); if (c) {
           const a = c.dataset.fbc;
           if (a === "send") send(false); if (a === "ai") send(true);
-          if (a === "cam") addPhoto(takePhoto("environment"), draft); if (a === "file") addPhoto(pickFile("image/*"), draft);
+          if (a === "att") addPhoto(attachPick(c), draft);
           return;
         }
         const s = e.target.closest("[data-fbs]"); if (s) { save(open, { status: s.dataset.fbs }); return; }
         const b = e.target.closest("[data-fb]"); if (b) openThread(Number(b.dataset.fb));
       };
       $("#fbList").addEventListener("input", (e) => { if (e.target.id === "fbIn") sizeIn(); });
+      // Скриншот из буфера (Ctrl+V / ⌘+V) — в черновик сообщения или нового замечания.
+      $("#fbList").addEventListener("paste", (e) => { if (e.target.id !== "fbIn") return; const f = pastedImage(e); if (f) addPhoto(Promise.resolve(f), draft); });
+      $("#fbNew").addEventListener("paste", (e) => { if (e.target.id !== "fbNewText" || !nf) return; const f = pastedImage(e); if (f) addPhoto(Promise.resolve(f), nf); });
       $("#fbList").addEventListener("keydown", (e) => { if (e.target.id === "fbIn" && e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); send(false); } });
       try { await loadList(); }
       catch (_) { $("#fbList").innerHTML = `<div class="card empty"><p>${t("Не получилось загрузить")}</p></div>`; return; }

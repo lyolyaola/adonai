@@ -124,8 +124,7 @@
       ${ctx.ai && thread.can_write ? `<div class="ch-note ch-ainote">${IC.spark}<span>${ctx.esc(tr("Чтобы спросить ИИ-помощника, начните сообщение с «ИИ,» или нажмите звёздочку. Его ответ видят все в этой переписке.", "Щоб запитати ШІ-помічника, почніть повідомлення з «ШІ,» або натисніть зірочку. Його відповідь бачать усі в цьому листуванні.", "To ask the AI assistant, start with «AI,» or tap the star. Everyone in this chat sees its answer.") + " " + ctx.aiExt())}</span></div>` : ""}
       <div class="ch-msgs" id="chMsgs"></div>
       ${thread.can_write ? `<div class="ch-bar" id="chBar">
-        <button class="ch-ic" data-a="file" title="${tr("Файл", "Файл", "File")}">${IC.clip}</button>
-        <button class="ch-ic" data-a="photo" title="${tr("Фото", "Фото", "Photo")}">${IC.cam}</button>
+        <button class="ch-ic" data-a="att" title="${tr("Фото, файл или скриншот", "Фото, файл або скриншот", "Photo, file or screenshot")} (${ctx.pasteKeys()})">${IC.clip}</button>
         <textarea class="ch-in" id="chIn" rows="1" maxlength="4000" placeholder="${tr("Сообщение", "Повідомлення", "Message")}"></textarea>
         <button class="ch-ic" data-a="mic" id="chMic" title="${tr("Голосовое", "Голосове", "Voice")}">${IC.mic}</button>
         ${ctx.ai ? `<button class="ch-ic ch-aib" data-a="ai" title="${tr("Отправить и спросить ИИ", "Надіслати й запитати ШІ", "Send and ask the AI")}">${IC.spark}</button>` : ""}
@@ -135,9 +134,11 @@
     const bar = $("#chBar");
     if (bar) {
       bar.onclick = (e) => { const b = e.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a;
-        if (a === "send") sendText(); if (a === "ai") sendText(true); if (a === "photo") sendPhoto(); if (a === "file") sendFile(); if (a === "mic") toggleRec(); };
+        if (a === "send") sendText(); if (a === "ai") sendText(true); if (a === "att") attach(b); if (a === "mic") toggleRec(); };
       const inp = $("#chIn");
       inp.addEventListener("input", grow);
+      // Скриншот из буфера обмена (Ctrl+V / ⌘+V) уходит картинкой, текст из поля — подписью.
+      inp.addEventListener("paste", (e) => { const f = ctx.pastedImage(e); if (f) sendFile(f, true); });
       inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); sendText(); } });
     }
     $("#chMsgs").onclick = (e) => {
@@ -239,25 +240,17 @@
     return path;
   }
   function wait(on) { const b = $("#chBar"); if (b) b.classList.toggle("busy", on); busy = on; }
-  async function sendPhoto() {
+  // Одна кнопка (Оля, 21.12): «Сфотографировать» или «Выбрать файл»; картинка уходит фото с подписью из поля.
+  async function attach(btn) {
     if (busy) return;
-    const f = await ctx.takePhoto(); if (!f) return;
-    wait(true);
-    try {
-      const blob = await ctx.shrink(f);
-      const path = await upload(blob, "jpg");
-      const i = $("#chIn"), text = i ? i.value.trim() : "";
-      await post({ kind: "photo", path, name: "photo.jpg", text });
-      if (i) { i.value = ""; grow(); }
-    } catch (ex) { fail(ex); }
-    wait(false);
+    const f = await ctx.attachPick(btn, FILE_TYPES.join(",") + ",.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"); if (!f) return;
+    sendFile(f, true);
   }
-  async function sendFile() {
-    if (busy) return;
-    const f = await ctx.pickFile(FILE_TYPES.join(",") + ",.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"); if (!f) return;
+  async function sendFile(f, caption) {
+    if (busy || !f) return;
     let type = (f.type || "").toLowerCase();
     if (!type) { const e = (f.name.split(".").pop() || "").toLowerCase(); type = Object.keys(EXT).find((k) => EXT[k] === e) || ""; }
-    if (!FILE_TYPES.includes(type)) { fail("bad_type"); return; }
+    if (!FILE_TYPES.includes(type) && !/^image\//.test(type)) { fail("bad_type"); return; } // любое фото (и HEIC с телефона) ужмём в JPEG
     wait(true);
     try {
       let blob = f, kind = "file";
@@ -265,7 +258,9 @@
       if (blob.size > MAX_FILE) throw new Error("too_big");
       const typed = blob.type === type ? blob : new Blob([blob], { type });
       const path = await upload(typed, EXT[type]);
-      await post({ kind, path, name: f.name.slice(0, 120) });
+      const i = $("#chIn"), text = caption && kind === "photo" && i ? i.value.trim() : "";
+      await post({ kind, path, name: f.name.slice(0, 120), ...(text ? { text } : {}) });
+      if (text) { i.value = ""; grow(); }
     } catch (ex) { fail(ex); }
     wait(false);
   }

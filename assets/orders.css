@@ -74,3 +74,12 @@
 .so-g{grid-template-columns:1fr 70px 64px;padding:4px 8px}
 .so-new{width:100%}
 }
+/* Карточка номенклатуры как в один-эс (21.12) */
+.so-gc h3{font-size:13px;margin:10px 0 4px}
+.so-tbl{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:6px}
+.so-tbl th{font-size:11px;font-weight:600;color:var(--text-3);text-align:left;padding:3px 6px;border-bottom:1px solid var(--line)}
+.so-tbl td{padding:3px 6px;border-bottom:1px solid var(--line)}
+.so-tbl td small{font-size:10px;color:var(--text-3);background:var(--bg-soft);border-radius:4px;padding:0 4px}
+.so-tbl th:not(:first-child),.so-tbl td:not(:first-child){text-align:right;white-space:nowrap}
+.so-gc .so-pq{margin:0 0 4px;height:32px}
+.so-gc .so-tbl:has(.so-pl){display:block;max-height:260px;overflow:auto}

@@ -12,6 +12,7 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
     bad_goods: t("Товар больше не продаётся, обновите страницу", "Товар більше не продається, оновіть сторінку", "An item is no longer sold, reload the page"),
     bad_name: t("Название слишком короткое", "Назва закоротка", "Name is too short"),
     weak_password: t("Нужны латинские буквы и цифры, от 10 символов", "Потрібні латинські літери й цифри, від 10 символів", "Use Latin letters and digits, 10+"),
+    from_1c: t("Этот товар меняется в один-эс", "Цей товар змінюється в 1С", "Edit this item in 1C"),
     read_only: t("Директор только смотрит", "Директор лише переглядає", "Director can only view"),
     not_allowed: t("Нет прав", "Немає прав", "Not allowed")
   };
@@ -226,21 +227,55 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
       // По группам, как в один-эс: заголовок группы с её кодом, у товара — код один-эс первым.
       let grp;
       list.innerHTML = rows.slice(0, 500).map((x) => { const head = (x.gid || 0) !== grp ? `<div class="so-grp">${esc(x.group ? [x.gno ? "№ " + x.gno : "", x.group].filter(Boolean).join(" · ") : t("Без группы", "Без групи", "No group"))}</div>` : ""; grp = x.gid || 0;
-        return `${head}<button class="so-row so-r2${x.active ? "" : " off"}" data-gid="${x.id}"><span><b>${esc(x.name)}</b><small>${esc([x.no ? "№ " + x.no : "", x.article, x.unit].filter(Boolean).join(" · "))}</small></span><span class="so-amt">${money(x.price)} ₴</span></button>`; }).join("")
+        return `${head}<button class="so-row so-r2${x.active ? "" : " off"}" data-gid="${x.id}"><span><b>${esc(x.name)}</b><small>${esc([x.no ? "№ " + x.no : "", x.article, x.unit].filter(Boolean).join(" · "))}</small></span></button>`; }).join("")
         || `<p class="so-empty">${t("Товаров пока нет: перенесём их из один-эс.", "Товарів поки немає: перенесемо їх з 1С.", "No items yet: they will come from 1C.")}</p>`; };
     q.oninput = draw; draw();
-    r.onclick = (e) => { const b = e.target.closest("button"); if (b && b.hasAttribute("data-x1c")) return exchangeForm(); if (!b || !manage) return; if (b.hasAttribute("data-gnew")) goodsForm(null); if (b.dataset.gid) goodsForm(g.find((x) => x.id === +b.dataset.gid)); };
+    // Карточку видят все, у кого есть «Номенклатура»; товар из один-эс меняется только в один-эс (обмен всё равно перепишет).
+    r.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; if (b.hasAttribute("data-x1c")) return exchangeForm();
+      if (b.dataset.gid) return goodsCard(+b.dataset.gid); if (manage && b.hasAttribute("data-gnew")) goodsForm(null); };
+    // Карточка как в один-эс (Оля, 21.12): реквизиты, единицы измерения с коэффициентами, цены по типам цен. Своей цены у товара нет.
+    async function goodsCard(id) {
+      openDrawer(`<div class="so-card so-gc">…</div>`);
+      const box = document.querySelector("#drawerBody .so-gc");
+      let c; try { c = await Api.rpc("goods_card", { p: { id } }); } catch (e) { box.textContent = t("Не удалось открыть", "Не вдалося відкрити", "Could not open"); return; }
+      if (!box.isConnected || !c) return;
+      const VAT = { НДС20: "20 %", НДС7: "7 %", НДС14: "14 %", НДС0: "0 %", БезНДС: t("Без НДС", "Без ПДВ", "No VAT"), НеНДС: t("Не НДС", "Не ПДВ", "Not VAT") };
+      const kv = (k, v) => v ? `<span>${k}</span><b>${esc(v)}</b>` : "";
+      const flags = [c.weighed ? t("весовой", "ваговий", "weighed") : "", c.service ? t("услуга", "послуга", "service") : "", c.active ? "" : t("помечен на удаление", "позначено на вилучення", "marked for deletion")].filter(Boolean).join(", ");
+      const n3 = (v) => v == null ? "" : qtyF(v);
+      box.innerHTML = `<h2>${esc(c.name)}</h2>
+        <p class="so-meta">${c.from_1c ? t("Из один-эс. Меняется в один-эс, сюда приходит раз в сутки.", "З 1С. Змінюється в 1С, сюди надходить раз на добу.", "From 1C. Edit it in 1C; it syncs daily.") : t("Заведён на сайте", "Створено на сайті", "Created on the site")}</p>
+        <div class="so-kv">${kv(t("Код", "Код", "Code"), c.no)}${kv(t("Артикул", "Артикул", "Article"), c.article)}
+          ${c.full_name && c.full_name !== c.name ? kv(t("Полное наименование", "Повне найменування", "Full name"), c.full_name) : ""}
+          ${kv(t("Группа", "Група", "Group"), c.group)}${kv(t("Вид номенклатуры", "Вид номенклатури", "Item type"), c.kind)}
+          ${kv(t("Номенклатурная группа", "Номенклатурна група", "Item group"), c.nom_group)}${kv(t("Категория", "Категорія", "Category"), c.category)}
+          ${kv(t("Базовая единица", "Базова одиниця", "Base unit"), c.base_unit)}${kv(t("Ставка НДС", "Ставка ПДВ", "VAT"), c.vat && (VAT[c.vat] || c.vat))}
+          ${kv(t("Признаки", "Ознаки", "Flags"), flags)}${kv(t("Комментарий", "Коментар", "Comment"), c.comment)}</div>
+        ${c.units.length ? `<h3>${t("Единицы измерения", "Одиниці виміру", "Units")}</h3>
+          <table class="so-tbl"><thead><tr><th>${t("Единица", "Одиниця", "Unit")}</th><th>${t("Коэф.", "Коеф.", "Coef.")}</th><th>${t("Вес", "Вага", "Weight")}</th><th>${t("Объём", "Об’єм", "Volume")}</th></tr></thead>
+          <tbody>${c.units.map((u) => `<tr><td><b>${esc(u.name)}</b>${u.stock ? ` <small>${t("остатки", "залишки", "stock")}</small>` : ""}${u.report ? ` <small>${t("отчёты", "звіти", "reports")}</small>` : ""}</td><td>${n3(u.coef)}</td><td>${n3(u.weight)}</td><td>${n3(u.volume)}</td></tr>`).join("")}</tbody></table>` : ""}
+        <h3>${t("Цены по типам цен", "Ціни за типами цін", "Prices by price type")} · ${c.prices.length}</h3>
+        ${c.prices.length ? `<input class="input so-pq" type="search" placeholder="${t("Тип цен: часть названия", "Тип цін: частина назви", "Price type: part of name")}">
+          <table class="so-tbl"><tbody class="so-pl"></tbody></table>` : `<p class="so-empty">${t("Цен из один-эс пока нет", "Цін з 1С поки немає", "No prices from 1C yet")}</p>`}
+        ${!c.from_1c && manage ? `<button class="btn" data-gedit>${t("Изменить", "Змінити", "Edit")}</button>` : ""}`;
+      const pl = box.querySelector(".so-pl"), pq = box.querySelector(".so-pq");
+      const drawP = () => { const ws = words(pq.value); pl.innerHTML = c.prices.filter((p) => hit(p.type, ws)).map((p) => `<tr><td>${esc(p.type.trim())}</td><td class="so-amt">${money(p.price)} ₴</td></tr>`).join(""); };
+      if (pl) { pq.oninput = drawP; drawP(); }
+      const ed = box.querySelector("[data-gedit]"); if (ed) ed.onclick = () => goodsForm(g.find((x) => x.id === id));
+    }
+    // Новый товар заводится без цены: цены задаются по типам цен (в один-эс — документом «Установка цен»).
     function goodsForm(x) {
+      const groups = [...new Map(g.filter((y) => y.gid).map((y) => [y.gid, y.group])).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1])));
       openDrawer(`<form class="so-card so-form"><h2>${x ? esc(x.name) : t("Новый товар", "Новий товар", "New item")}</h2>
-        <label>${t("Название", "Назва", "Name")}<input class="input" name="name" required maxlength="200" value="${esc(x ? x.name : "")}"></label>
-        <div class="so-two"><label>${t("Артикул", "Артикул", "Code")}<input class="input" name="article" maxlength="60" value="${esc(x && x.article || "")}"></label>
-        <label>${t("Единица", "Одиниця", "Unit")}<input class="input" name="unit" maxlength="20" value="${esc(x ? x.unit : "шт")}"></label></div>
-        <label>${t("Цена, ₴", "Ціна, ₴", "Price, ₴")}<input class="input" name="price" type="number" inputmode="decimal" min="0" step="0.01" value="${x ? x.price : ""}"></label>
+        <label>${t("Наименование", "Найменування", "Name")}<input class="input" name="name" required maxlength="200" value="${esc(x ? x.name : "")}"></label>
+        <label>${t("Группа", "Група", "Group")}<select class="input" name="group"><option value="">—</option>${groups.map(([id, n]) => `<option value="${id}"${x && x.gid === id ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+        <div class="so-two"><label>${t("Артикул", "Артикул", "Article")}<input class="input" name="article" maxlength="60" value="${esc(x && x.article || "")}"></label>
+        <label>${t("Базовая единица", "Базова одиниця", "Base unit")}<input class="input" name="unit" maxlength="20" value="${esc(x ? x.unit : "шт")}"></label></div>
         <label class="so-only"><input type="checkbox" name="active" ${!x || x.active ? "checked" : ""}> ${t("Продаётся", "Продається", "On sale")}</label>
         <div role="alert"></div><button class="btn btn-primary" type="submit">${t("Сохранить", "Зберегти", "Save")}</button></form>`);
       const form = document.querySelector("#drawerBody .so-card");
       form.onsubmit = async (e) => { e.preventDefault(); const b = form.querySelector("[type=submit]"); if (b.disabled) return; b.disabled = true; const el = form.elements;
-        try { await Api.rpc("sales_setup", { p: { action: "goods", id: x ? x.id : null, name: el.name.value, article: el.article.value, unit: el.unit.value, price: el.price.value, active: el.active.checked } }); g = await loadCatalog(true); catalog = null; }
+        try { await Api.rpc("sales_setup", { p: { action: "goods", id: x ? x.id : null, name: el.name.value, article: el.article.value, unit: el.unit.value, group_id: el.group.value || null, active: el.active.checked } }); g = await loadCatalog(true); catalog = null; }
         catch (ex) { form.querySelector("[role=alert]").textContent = errText(ex); b.disabled = false; return; }
         closeDrawer(); toast(t("Сохранено", "Збережено", "Saved")); draw(); };
     }
