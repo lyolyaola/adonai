@@ -293,7 +293,11 @@
   ];
   const permList = (arr) => (arr || []).filter((x) => PERM_NAME[x]).map((x) => PERM_NAME[x]);
   const isBoss = () => state.role === "owner" || !!state.admin;
-  const seesJournal = () => isBoss() || !!state.journal;
+  // владелец: всё; остальные — только по строкам карточки прав (администратор не видит данные без своих строк)
+  const isOwnerRole = () => state.role === "owner";
+  const accView = (code) => isOwnerRole() || !!(state.areas && state.areas[code]);
+  const accEdit = (code) => isOwnerRole() || !!(state.areas && state.areas[code] === "e");
+  const seesJournal = () => isOwnerRole() || !!state.journal;
   const accessLabel = () => state.role === "owner" ? t("Владелец") : state.admin ? t("Администратор") : state.director ? t("Директор") : (permList(state.sections).join(", ") || t("Разделы не открыты"));
 
   const SOON = {
@@ -313,16 +317,17 @@
   const allSections = NAV.flatMap((g) => g.items);
   const canSee = (role, id) => {
     // A sales agent (торговый) sees only his orders (Оля, 19.12.2026: «вход только для торговых»).
-    if (state.agent && role !== "owner" && !state.admin && !state.director) return ["sales", "tasks", "feedback", "chat"].includes(id);
+    if (state.agent && role !== "owner" && !state.director) return ["sales", "tasks", "feedback", "chat"].includes(id);
     if (id === "security") return role === "owner";
-    if (id === "lab") return role==="owner" || !!state.director || !!state.milkLab;
-    if (id === "crm") return role === "owner" || !!state.director;
+    if (id === "lab") return role==="owner" || accView("milk.lab") || !!state.milkLab;
+    if (id === "crm") return role === "owner" || accView("sales.crm");
+    if (id === "users") return role === "owner" || accView("sys.users");
     // Молочное сырьё: Оля 21.12.2026 «чтобы девочки смогли не с таблицей работать, а уже тут» — всем с «Производство».
-    if (id === "milk") return role === "owner" || !!state.director || !!state.admin || state.sections.includes("production");
+    if (id === "milk") return role === "owner" || (state.view || []).includes("production");
     const sec = allSections.find((x) => x.id === id);
     if (sec && sec.perm === "any") return !!role;
-    if (role === "owner" || state.admin) return true;
-    // A director sees every section (state.view) but may change nothing (state.sections is empty).
+    if (role === "owner") return true;
+    // Разделы — по строкам «смотрит» (state.view); директор только смотрит (state.sections пуст).
     return !!(role && sec && sec.perm && sec.perm.some((x) => (state.view || state.sections).includes(x)));
   };
 
@@ -467,7 +472,10 @@
       state.director = !!(acc && acc.director);
       state.agent = acc && acc.agent ? acc.agent : null;
       state.view = acc && Array.isArray(acc.sections) ? acc.sections : [];
-      state.sections = state.director ? [] : state.view;
+      // Права по журналам (22.12.2026, Оля: «смотрит / меняет»): sections = разделы, где хоть что-то «меняет»
+      state.areas = acc && acc.areas && typeof acc.areas === "object" ? acc.areas : {};
+      state.scopes = acc && acc.scopes ? acc.scopes : {};
+      state.sections = state.director ? [] : (acc && Array.isArray(acc.edit_sections) ? acc.edit_sections : state.view);
       state.title = acc && typeof acc.title === "string" ? acc.title : "";
     } catch (e) {
       await Api.signOut(); renderLogin(); hideSplash(); return;
@@ -1331,7 +1339,7 @@
     lastSync(); setInterval(lastSync, 60000);
     Activity.start();
     if (isBoss()) Users.count();
-    if (isBoss() || state.director || state.sections.includes("payments")) Spend.count();
+    if (accView("spend.all") || accView("spend.own")) Spend.count();
     Fb.count();
     Tasks.count();
     chatCount(); setInterval(() => { if (document.visibilityState === "visible") chatCount(); }, 30000);
@@ -1660,7 +1668,7 @@
     closeDrawer();
     let id = (location.hash.match(/^#\/([a-z]+)/) || [])[1];
     // a seller of a point opens straight on «Сдача выручки»: that is their whole job here
-    const seller = !isBoss() && state.sections.includes("shops") && !state.sections.includes("cash") && canSee(state.role, "handover");
+    const seller = !isOwnerRole() && state.sections.includes("shops") && !state.sections.includes("cash") && canSee(state.role, "handover");
     const agentFirst = state.agent && canSee(state.role, "sales") && allSections.find((s) => s.id === "sales");
     const first = agentFirst || (seller && allSections.find((s) => s.id === "handover")) || allSections.find((s) => canSee(state.role, s.id) && s.ready) || allSections.find((s) => canSee(state.role, s.id));
     if (!first) { renderNothing($("#main")); return; }
@@ -1678,7 +1686,7 @@
     if (id === "users") return Users.render(main);
     if (id === "spend") return Spend.render(main);
     if (id === "lab") return window.milkCamera(main,{Api,esc,owner:state.role==="owner",viewer:state.role==="owner"||state.director,toast});
-    if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:state.role==="owner"||(!state.director&&(!!state.admin||state.sections.includes("production"))),openDrawer,closeDrawer,toast});
+    if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:accEdit("milk.docs")&&!state.director,openDrawer,closeDrawer,toast});
     if (id === "crm") return window.adonaiCRM(main,{Api,esc,money,isoToday,lang:L.lang,edit:state.role==="owner",card:Cps.peek,openDrawer,closeDrawer,toast});
     if (id === "counterparties") return Cps.render(main);
     if (id === "receipts") return window.adonaiReceipts(main, rcCtx());
@@ -2033,7 +2041,7 @@
           o.direction === "D" ? Api.rpc("bank_tx_item", { p: { tx: o.id } }) : null,
           o.direction === "D" ? bankItems() : null]);
         a = (Array.isArray(ai) && ai.find((x) => x.id === o.id)) || null; ti = it;
-        if (a && (isBoss() || (state.view || state.sections).includes("cash"))) await bankPoints();
+        if (a && (isOwnerRole() || (state.view || state.sections).includes("cash"))) await bankPoints();
       } catch (_) { return; }
       if (!box.isConnected) return;
       if (a) acq.set(o.id, a);
@@ -2143,7 +2151,7 @@
 
     function updateBankPostings(o) {
       if (!$("#dGl")) return;
-      glBlock($("#dGl"), { tx: o.id }, isBoss() || state.accountant, (acc) => { const x = ops.find((y) => String(y.id) === String(o.id)); if (x) { x.acc = acc; renderOps(); } });
+      glBlock($("#dGl"), { tx: o.id }, isOwnerRole() || accEdit("bank.journal"), (acc) => { const x = ops.find((y) => String(y.id) === String(o.id)); if (x) { x.acc = acc; renderOps(); } });
     }
     async function detail(id) {
       openDrawer(`<div class="d-hero"><div class="sk op-ava"></div><div class="sk sk-line"></div></div>`);
@@ -2453,7 +2461,7 @@
     const cls = (s) => s === "работает" ? "ok" : s === "не проверен" ? "wait" : "bad";
     const stText = (s) => s === "работает" ? t("Банк подключён") : s === "не проверен" ? t("Проверяем токен") : s === "нет токена" ? t("Нет токена") : t("Нужен новый токен");
     const grp = (c) => c.tax_group ? t("{n} гр.", { n: c.tax_group }) : t("общая");
-    const canEdit = () => isBoss() || state.accountant;
+    const canEdit = () => accEdit("ref.companies");
     const accsOf = (c) => bal.filter((b) => b.company_code === c.code);
     const sumBy = (rows) => { const m = {}; rows.forEach((b) => { const k = b.currency || "UAH"; m[k] = (m[k] || 0) + (Number(b.balance) || 0); }); return Object.entries(m).sort((x, y) => (x[0] === "UAH" ? -1 : y[0] === "UAH" ? 1 : x[0].localeCompare(y[0]))); };
     const sumTxt = (rows) => sumBy(rows).map(([k, v]) => `${money(v)} ${cur(k)}`).join(" · ");
@@ -2589,27 +2597,81 @@
     const same = (a, b) => (a || []).slice().sort().join(",") === (b || []).slice().sort().join(",");
 
     const grp = (title, html) => html ? `<div class="u-grp-h">${esc(title)}</div>${html}` : "";
-    // one short block: what this person sees and may do, in plain words
-    function sees(u) {
-      if (u.is_director) return `<div class="u-sees"><div class="u-sees-h">${t("Что видит и может")}</div><div class="u-sees-r"><span>${t("Разделы")}</span><b>${t("все, только просмотр")}</b></div><div class="u-sees-r"><span>${t("Может")}</span><b>${t("свою «Главную», задания сотрудникам, видит весь журнал и кто как работает; ничего не меняет")}</b></div></div>`;
-      const secs = u.sections || [], rows = [];
-      rows.push([t("Разделы"), permList(secs).join(", ") || t("никакие")]);
-      if (secs.includes("cash") || u.is_admin) {
-        const ds = !u.cash_desks || u.is_admin ? t("все") : u.cash_desks.length ? uDesks.filter((d) => u.cash_desks.includes(d.id)).map((d) => d.name).join(", ") || t("все") : t("ни одной");
-        rows.push([t("Кассы"), ds]);
+    // Карточка прав (Оля, 22.12.2026: «журнал … и может человек просто смотреть или менять»; без ролей).
+    // Строки журналов с «смотрит / меняет», организации, кассы, склады. Права проверяет сервер (access_set).
+    const ACC_ERR = { owner_only_area: t("Эту строку отмечает только владелец"), more_than_mine: t("Нельзя дать больше, чем есть у вас"),
+      owner_only_all: t("«Все» отмечает только владелец"), not_allowed: t("Права этого человека меняет только владелец"),
+      bad_company: t("Выберите организацию из списка"), bad_desk: t("Выберите кассу из списка"), bad_warehouse: t("Выберите склад из списка") };
+    const accErr = (e) => ACC_ERR[String((e && e.message) || "")] || t("Не получилось сохранить. Обновите страницу.");
+    const SCOPES = [["company", t("Организации"), "companies"], ["desk", t("Кассы"), "desks"], ["warehouse", t("Склады"), "warehouses"]];
+    const Access = (() => {
+      let cat = null;
+      const summary = (cur) => {
+        const a = Object.values(cur.areas || {}), v = a.length, e = a.filter((x) => x.edit).length;
+        return v ? t("{v} смотрит, из них {e} меняет", { v, e }) : t("прав нет");
+      };
+      function html(cur) {
+        const can = !!cur.can_change, own = !!cat.owner, groups = [];
+        (cat.areas || []).forEach((a) => { let g = groups.find((x) => x.name === a.grp); if (!g) groups.push(g = { name: a.grp, rows: [] }); g.rows.push(a); });
+        const row = (a) => {
+          const c = (cur.areas || {})[a.code] || {}, lock = !can || (a.critical && !own);
+          return `<div class="acc-r${a.critical ? " crit" : ""}"><span class="acc-n">${esc(a.name)}${a.critical ? `<i>${t("только владелец")}</i>` : ""}</span>
+            <label><input type="checkbox" data-av="${esc(a.code)}"${c.view ? " checked" : ""}${lock ? " disabled" : ""}>${t("смотрит")}</label>
+            ${a.editable ? `<label><input type="checkbox" data-ae="${esc(a.code)}"${c.edit ? " checked" : ""}${lock || cur.director ? " disabled" : ""}>${t("меняет")}</label>` : `<span></span>`}</div>`;
+        };
+        const scope = ([k, name, ck]) => {
+          const have = ((cur.scopes || {})[k] || []).map(String), list = cat[ck] || [], all = have.includes("*");
+          const known = new Set(list.map((x) => String(x.id)));
+          const other = have.filter((x) => x !== "*" && !known.has(x));
+          return `<div class="acc-s"><b>${esc(name)}</b><span class="acc-sl">
+            <label class="acc-all"><input type="checkbox" data-sk="${k}" value="*"${all ? " checked" : ""}${!can || !own ? " disabled" : ""}>${t("все, и новые")}</label>
+            ${list.map((x) => `<label><input type="checkbox" data-sk="${k}" value="${esc(String(x.id))}"${have.includes(String(x.id)) ? " checked" : ""}${!can || all ? " disabled" : ""}>${esc(x.name)}</label>`).join("")}
+            ${other.map((x) => `<label class="muted"><input type="checkbox" data-sk="${k}" value="${esc(x)}" checked disabled>${t("другая, выдал владелец")}</label>`).join("")}</span></div>`;
+        };
+        return `${cur.director ? `<div class="u-self">${t("Директор: только «смотрит», «меняет» не действует.")}</div>` : ""}
+          ${groups.map((g) => `<div class="acc-g"><div class="acc-gh">${esc(g.name)}</div>${g.rows.map(row).join("")}</div>`).join("")}
+          <div class="acc-g"><div class="acc-gh">${t("Где именно")}</div>${SCOPES.map(scope).join("")}</div>
+          ${can ? `<div class="u-actions"><button type="button" class="btn btn-primary" data-acc-save disabled>${t("Сохранить права")}</button></div>`
+                : `<div class="u-self">${t("Изменить может только владелец.")}</div>`}`;
       }
-      if (u.point_id || secs.includes("shops")) {
-        const pt = points.find((x) => x.id === u.point_id);
-        rows.push([t("Точка"), pt ? pt.name : t("не выбрана")]);
+      function collect(box) {
+        const areas = {}, scopes = {};
+        $$("[data-av]", box).forEach((v) => { const e = $(`[data-ae="${CSS.escape(v.dataset.av)}"]`, box); if (v.checked) areas[v.dataset.av] = { view: true, edit: !!(e && e.checked) }; });
+        SCOPES.forEach(([k]) => { const v = $$(`[data-sk="${k}"]`, box).filter((c) => c.checked).map((c) => c.value); scopes[k] = v.includes("*") ? ["*"] : v; });
+        return { areas, scopes };
       }
-      const can = [];
-      if (u.is_admin) can.push(t("одобряет новых пользователей"), t("открывает разделы"), t("видит весь журнал и замечания"));
-      else if (u.journal_all) can.push(t("видит весь журнал"));
-      else can.push(t("в журнале только свои действия"));
-      if (u.is_accountant) can.push(t("видит оборот ФОП против лимита"));
-      rows.push([t("Может"), can.join(", ")]);
-      return `<div class="u-sees"><div class="u-sees-h">${t("Что видит и может")}</div>${rows.map((r) => `<div class="u-sees-r"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join("")}</div>`;
-    }
+      function wire(d, cur) {
+        const box = $(".u-acc-b", d), save = $("[data-acc-save]", box), was = JSON.stringify(collect(box));
+        box.onchange = (e) => {
+          touched = Date.now();
+          const v = e.target.closest("[data-av]"), ed = e.target.closest("[data-ae]"), sk = e.target.closest("[data-sk]");
+          if (v && !v.checked) { const x = $(`[data-ae="${CSS.escape(v.dataset.av)}"]`, box); if (x) x.checked = false; }
+          if (ed && ed.checked) { const x = $(`[data-av="${CSS.escape(ed.dataset.ae)}"]`, box); if (x) x.checked = true; }
+          if (sk && sk.value === "*") $$(`[data-sk="${sk.dataset.sk}"]`, box).forEach((c) => { if (c.value !== "*" && !c.closest(".muted")) c.disabled = sk.checked; });
+          if (save) save.disabled = JSON.stringify(collect(box)) === was;
+        };
+        if (save) save.onclick = async () => {
+          save.disabled = true;
+          try {
+            const res = await Api.rpc("access_set", { p: Object.assign({ user: cur.user }, collect(box)) });
+            toast(t("Права сохранены: {who}", { who: cur.name || "" }));
+            show(d, res);
+          } catch (e) { toast(accErr(e)); save.disabled = false; }
+        };
+      }
+      function show(d, cur) {
+        $(".u-acc-b", d).innerHTML = html(cur);
+        const s = $("[data-acc-sum]", d); if (s) s.textContent = summary(cur);
+        wire(d, cur);
+      }
+      async function open(d) {
+        try {
+          if (!cat) cat = await Api.rpc("access_catalog");
+          show(d, await Api.rpc("access_get", { p: { user: d.dataset.acc } }));
+        } catch (e) { $(".u-acc-b", d).innerHTML = `<div class="muted">${esc(accErr(e))}</div>`; }
+      }
+      return { open };
+    })();
 
     // Физлицо пользователя одной строкой: ФИО, ІПН, его ФОП, контрагенты, сотрудник; из каждого — в карточку
     // «Похоже»: сайт нашёл карточку с той же фамилией и именем и спрашивает, связать ли
@@ -2697,39 +2759,30 @@
       const owner = u.role === "owner";
       const st = { pending: ["wait", t("Ждёт решения")], active: ["ok", t("Доступ открыт")], rejected: ["bad", t("Отклонена")], disabled: ["bad", t("Отключён")] }[u.status] || ["wait", u.status];
       const uid = esc(u.user_id);
-      const start = u.status === "active" ? u.sections : (u.sections && u.sections.length ? u.sections : u.requested_sections);
       let body = "";
-      const adminBox = meOwner() && u.status === "active" && !self && !u.is_director
-        ? `<label class="u-admin"><input type="checkbox" data-admin="${uid}"${u.is_admin ? " checked" : ""}><span><b>${t("Администратор")}</b><small>${t("одобряет новых пользователей, открывает им разделы, видит весь журнал и замечания")}</small></span></label>` : "";
       const dirBox = meOwner() && u.status === "active" && !self && !owner
-        ? `<label class="u-admin"><input type="checkbox" data-director="${uid}"${u.is_director ? " checked" : ""}><span><b>${t("Директор")}</b><small>${t("видит все разделы и графики, даёт задания, видит, кто как работает; ничего не меняет")}</small></span></label>` : "";
-      const jBox = isBoss() && u.status === "active" && !self && !owner && !u.is_admin && !u.is_director
-        ? `<label class="u-admin"><input type="checkbox" data-journal="${uid}"${u.journal_all ? " checked" : ""}><span><b>${t("Видит весь журнал")}</b><small>${t("на главной видит действия всех сотрудников, а не только свои")}</small></span></label>` : "";
-      const aBox = isBoss() && u.status === "active" && !self && !owner && !u.is_director
-        ? `<label class="u-admin"><input type="checkbox" data-accountant="${uid}"${u.is_accountant ? " checked" : ""}><span><b>${t("Бухгалтер")}</b><small>${t("на главной видит оборот с начала года по всем организациям против лимита")}</small></span></label>` : "";
+        ? `<label class="u-admin"><input type="checkbox" data-director="${uid}"${u.is_director ? " checked" : ""}><span><b>${t("Директор")}</b><small>${t("только смотрит то, что отмечено в его правах, даёт задания, видит, кто как работает; ничего не меняет")}</small></span></label>` : "";
+      // «Администратор», «Весь журнал», «Бухгалтер», «Кассы кассира» и галочки разделов теперь строки карточки прав (accBox)
       // the shop a seller works at: they enter only its handovers
-      const pBox = isBoss() && u.status === "active" && !self && !owner && (points.length || u.point_id) && ((u.sections || []).includes("shops") || u.point_id)
+      const pBox = meOwner() && u.status === "active" && !self && !owner && (points.length || u.point_id)
         ? `<label class="u-admin u-point"><span><b>${t("Точка продавца")}</b><small>${t("магазин, где работает продавец: «Сдачу выручки» он вносит только по нему")}</small></span><select class="sel-sm" data-point="${uid}"><option value="">${t("Не выбрана")}</option>${ptOpts(points, u.point_id)}</select></label>` : "";
-      // which cash desks a cashier sees: all ticked = all desks (also new ones)
-      const dBox = isBoss() && u.status === "active" && !self && !owner && !u.is_admin && (u.sections || []).includes("cash") && uDesks.length > 1
-        ? `<div class="u-admin u-desks"><span><b>${t("Кассы кассира")}</b><small>${t("какие кассы видит в разделе «Касса»; отмечены все — видит все")}</small></span><span class="u-desk-list">${uDesks.map((d) => `<label><input type="checkbox" data-udesk="${uid}" value="${esc(d.id)}"${!u.cash_desks || u.cash_desks.includes(d.id) ? " checked" : ""}>${esc(d.name)}</label>`).join("")}</span></div>` : "";
+      const accBox = u.status === "active" && !owner ? `<details class="u-acc" data-acc="${uid}"><summary>${t("Права доступа")}<span class="u-acc-sum" data-acc-sum="${uid}"></span></summary><div class="u-acc-b"><div class="card sk sk-line"></div></div></details>` : "";
       if (owner) body = `<div class="u-self">${I.sparkle} ${self ? t("Это вы. ") : ""}${t("Владелец, полный доступ ко всему")}</div>`;
-      else if (self) body = `<div class="u-self">${I.sparkle} ${t("Это вы. ")}${u.is_admin ? t("Администратор. Свой доступ меняет владелец.") : u.is_director ? t("Директор. Свой доступ меняет владелец.") : ""}</div>`;
-      else if (u.is_admin && !meOwner()) body = `<div class="u-self">${I.sparkle} ${t("Администратор. Изменить может только владелец.")}</div>`;
+      else if (self) body = `<div class="u-self">${I.sparkle} ${t("Это вы. Свои права меняет владелец.")}</div>${accBox}`;
       else {
         const btns = u.status === "pending"
           ? `<button class="btn btn-primary" data-do="approve" data-id="${uid}">${I.check}${t("Одобрить")}</button><button class="btn" data-do="reject" data-id="${uid}">${t("Отклонить")}</button>`
           : u.status === "active"
-            ? `<button class="btn btn-primary" data-do="save" data-id="${uid}" disabled>${t("Сохранить доступ")}</button><button class="btn btn-danger" data-do="disable" data-id="${uid}">${t("Отключить")}</button>`
+            ? `<button class="btn btn-danger" data-do="disable" data-id="${uid}">${t("Отключить")}</button>`
             : `<button class="btn btn-primary" data-do="enable" data-id="${uid}">${I.check}${t("Открыть доступ")}</button>`;
         body = `${u.status === "pending" && (u.requested_sections || []).length ? `<div class="u-asked"><span>${t("Просит")}</span><div class="ptags">${tags(u.requested_sections)}</div></div>` : ""}
-          ${u.status === "active" ? `<div class="u-grp-h">${t("Доступ к разделам")}</div>` : ""}<details class="u-edit"${u.status === "pending" && !u.is_director ? " open" : ""}><summary>${u.status === "active" ? t("Изменить разделы") : t("Какие разделы открыть")}</summary>${picker(u.user_id, start, true)}</details>
-          ${grp(t("Права"), dirBox + adminBox + jBox + aBox)}${grp(t("Касса и точка"), pBox + dBox)}<div class="u-actions">${btns}</div>`;
+          ${u.status === "pending" ? `<div class="u-self">${t("После одобрения у человека нет ни одного права. Отметьте их в «Права доступа».")}</div>` : ""}
+          ${accBox}${grp(t("Роль"), dirBox)}${grp(t("Точка продавца"), pBox)}<div class="u-actions">${btns}</div>`;
       }
       return `<div class="card u-card" data-card="${uid}">
         <div class="u-top">
           ${Photos.ava(u.user_id, u.full_name || u.email, "u-ava")}
-          <div class="u-id"><div class="u-name">${esc(u.full_name || t("Без имени"))}${u.is_admin ? ` <span class="ptag adm">${t("Администратор")}</span>` : ""}${u.is_director ? ` <span class="ptag adm">${t("Директор")}</span>` : ""}${u.is_accountant ? ` <span class="ptag adm">${t("Бухгалтер")}</span>` : ""}</div><div class="u-mail">${plainEmail(u.email)}</div></div>
+          <div class="u-id"><div class="u-name">${esc(u.full_name || t("Без имени"))}${u.is_director ? ` <span class="ptag adm">${t("Директор")}</span>` : ""}</div><div class="u-mail">${plainEmail(u.email)}</div></div>
           <span class="status ${st[0]}">${esc(st[1])}</span>
         </div>
         <div class="u-facts">
@@ -2738,7 +2791,6 @@
         </div>
         ${personRow(u)}
         ${u.comment ? `<div class="u-comment">${esc(u.comment)}</div>` : ""}
-        ${u.status === "active" && !owner ? sees(u) : ""}
         ${body}
       </div>`;
     }
@@ -2763,31 +2815,6 @@
       } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
       await load().catch(() => {}); draw();
     }
-    async function setJournal(box) {
-      const u = list.find((x) => x.user_id === box.dataset.journal);
-      if (!u) return;
-      const on = box.checked, who = u.full_name || u.email;
-      box.disabled = true;
-      try {
-        const saved = await Api.patch("app_users", [["user_id", "eq." + u.user_id]], { journal_all: on });
-        if (!saved || !saved.length) throw new Error("not_allowed");
-        toast(on ? t("{who} теперь видит весь журнал", { who }) : t("{who} видит только свои действия", { who }));
-      } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
-      await load().catch(() => {}); draw();
-    }
-    async function setDesks(box) {
-      const u = list.find((x) => x.user_id === box.dataset.udesk); if (!u) return;
-      const all = [...document.querySelectorAll(`[data-udesk="${u.user_id}"]`)], on = all.filter((b) => b.checked).map((b) => b.value);
-      const val = on.length === all.length ? null : on, who = u.full_name || u.email;
-      all.forEach((b) => { b.disabled = true; });
-      try {
-        const saved = await Api.patch("app_users", [["user_id", "eq." + u.user_id]], { cash_desks: val });
-        if (!saved || !saved.length) throw new Error("not_allowed");
-        toast(!val ? t("{who}: видит все кассы", { who }) : !val.length ? t("{who}: не видит ни одной кассы", { who })
-          : t("{who}: кассы {d}", { who, d: uDesks.filter((d) => val.includes(d.id)).map((d) => d.name).join(", ") }));
-      } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
-      await load().catch(() => {}); draw();
-    }
     async function setPoint(sel) {
       const u = list.find((x) => x.user_id === sel.dataset.point);
       if (!u) return;
@@ -2800,41 +2827,16 @@
       } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
       await load().catch(() => {}); draw();
     }
-    async function setAccountant(box) {
-      const u = list.find((x) => x.user_id === box.dataset.accountant);
-      if (!u) return;
-      const on = box.checked, who = u.full_name || u.email;
-      box.disabled = true;
-      try {
-        const saved = await Api.patch("app_users", [["user_id", "eq." + u.user_id]], { is_accountant: on });
-        if (!saved || !saved.length) throw new Error("not_allowed");
-        toast(on ? t("{who} теперь бухгалтер", { who }) : t("{who} больше не бухгалтер", { who }));
-      } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
-      await load().catch(() => {}); draw();
-    }
     async function setDirector(box) {
       const u = list.find((x) => x.user_id === box.dataset.director);
       if (!u) return;
       const on = box.checked, who = u.full_name || u.email;
-      if (on && !confirm(t("Сделать {who} директором? Директор видит все разделы, графики и кто как работает, даёт задания, но ничего не меняет.", { who }))) { box.checked = false; return; }
+      if (on && !confirm(t("Сделать {who} директором? Директор только смотрит то, что отмечено в его правах, даёт задания, но ничего не меняет.", { who }))) { box.checked = false; return; }
       box.disabled = true;
       try {
         const saved = await Api.patch("app_users", [["user_id", "eq." + u.user_id]], { is_director: on });
         if (!saved || !saved.length) throw new Error("not_allowed");
         toast(on ? t("{who} теперь директор", { who }) : t("{who} больше не директор", { who }));
-      } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
-      await load().catch(() => {}); draw();
-    }
-    async function setAdmin(box) {
-      const u = list.find((x) => x.user_id === box.dataset.admin);
-      if (!u) return;
-      const on = box.checked, who = u.full_name || u.email;
-      if (on && !confirm(t("Сделать {who} администратором? Администратор одобряет заявки и смену паролей, открывает разделы и видит журнал, но не меняет владельца и других администраторов.", { who }))) { box.checked = false; return; }
-      box.disabled = true;
-      try {
-        const saved = await Api.patch("app_users", [["user_id", "eq." + u.user_id]], { is_admin: on });
-        if (!saved || !saved.length) throw new Error("not_allowed");
-        toast(on ? t("{who} теперь администратор", { who }) : t("{who} больше не администратор", { who }));
       } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
       await load().catch(() => {}); draw();
     }
@@ -2846,24 +2848,17 @@
       const empty = { pending: [t("Новых заявок нет"), t("Отправьте человеку ссылку выше. Его заявка появится здесь.")], active: [t("Пока никого"), t("Одобренные пользователи появятся здесь.")], off: [t("Пусто"), t("Здесь будут отклонённые заявки и отключённые пользователи.")] }[tab];
       $("#uList").innerHTML = shown.map(card).join("") || `<div class="card empty"><div class="big">${I.users}</div><h3>${esc(empty[0])}</h3><p>${esc(empty[1])}</p></div>`;
       if (isBoss()) wirePersons($("#uList"));
-      $$("[data-picker]", $("#uList")).forEach((el) => {
-        const u = list.find((x) => x.user_id === el.dataset.picker);
-        const save = $(`[data-do="save"][data-id="${CSS.escape(el.dataset.picker)}"]`);
-        wirePicker(el, (v) => { if (save && u) save.disabled = same(v, u.sections); });
-      });
+      $$("[data-acc]", $("#uList")).forEach((d) => d.addEventListener("toggle", () => { if (d.open) Access.open(d); }));
     }
     async function act(btn) {
       const id = btn.dataset.id, what = btn.dataset.do;
       const u = list.find((x) => x.user_id === id);
       if (!u) return;
-      const el = $(`[data-picker="${CSS.escape(id)}"]`);
-      const secs = el ? pickerValue(el) : u.sections;
       const who = u.full_name || u.email;
       let body = null, done = "";
-      if (what === "approve" || what === "enable" || what === "save") {
-        if (!secs.length && !u.is_director) { toast(t("Отметьте хотя бы один раздел")); return; }
-        body = { status: "active", sections: secs };
-        done = what === "save" ? t("Доступ сохранён") : t("Доступ открыт: {who}", { who });
+      if (what === "approve" || what === "enable") {
+        body = { status: "active" };
+        done = t("Вход открыт: {who}. Прав пока нет, отметьте их в «Права доступа».", { who });
       }
       if (what === "reject") { if (!confirm(t("Отклонить заявку: {who}?", { who }))) return; body = { status: "rejected" }; done = t("Заявка отклонена"); }
       if (what === "disable") { if (!confirm(t("Отключить доступ: {who}? Человек сразу перестанет видеть данные.", { who }))) return; body = { status: "disabled" }; done = t("Доступ отключён"); }
@@ -2893,7 +2888,7 @@
       $("#copyLink").onclick = () => copyText(signupLink());
       $("#uTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; draw(); } };
       $("#uList").onclick = (e) => { touched = Date.now(); const b = e.target.closest("[data-do]"); if (b) act(b); };
-      $("#uList").onchange = (e) => { const dr = e.target.closest("[data-director]"); if (dr) { touched = Date.now(); setDirector(dr); } const c = e.target.closest("[data-admin]"); if (c) { touched = Date.now(); setAdmin(c); } const j = e.target.closest("[data-journal]"); if (j) { touched = Date.now(); setJournal(j); } const a = e.target.closest("[data-accountant]"); if (a) { touched = Date.now(); setAccountant(a); } const pt = e.target.closest("[data-point]"); if (pt) { touched = Date.now(); setPoint(pt); } const ud = e.target.closest("[data-udesk]"); if (ud) { touched = Date.now(); setDesks(ud); } };
+      $("#uList").onchange = (e) => { touched = Date.now(); const dr = e.target.closest("[data-director]"); if (dr) setDirector(dr); const pt = e.target.closest("[data-point]"); if (pt) setPoint(pt); };
       $("#uResets").onclick = (e) => { const b = e.target.closest("[data-rs]"); if (b) decideReset(b); };
       try { await load(); draw(); }
       catch (_) { $("#uList").innerHTML = `<div class="card empty"><div class="big">${I.users}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; }
@@ -3431,10 +3426,10 @@
   const Spend = (() => {
     let src = null, list = [], over = [], tab = "", busy = false, touched = 0;
     const flt = { kind: "", co: "", acc: "", cp: "", from: isoToday(), to: isoToday(), who: "" };
-    const canPay = () => isBoss() || state.sections.includes("payments");
+    const canPay = () => accEdit("spend.all");
     // A director sees all requests, like the one who pays, but has no buttons.
     const seeAll = () => canPay() || !!state.director;
-    const isOwner = () => isBoss();
+    const isOwner = () => accEdit("spend.approve");
     const myId = () => Api.user && Api.user.id;
     const ST = {
       draft: ["idle", t("Черновик")], pending: ["wait", t("На согласовании")], approved: ["idle", t("Одобрена")],
@@ -3472,6 +3467,8 @@
       : [coName(r.company_id), tail(r.source_account)].filter(Boolean).join(" · ");
     const overOf = (r) => over.find((s) => r.source_kind === "cash" ? s.kind === "cash" && s.id === r.cash_desk_id : s.kind === "bank" && s.id === r.source_account);
     const ibanOk = (v) => {
+      // счёт из справочника без права «все реквизиты» приходит маской UA…1234; сервер находит его по коду и 4 цифрам
+      if (/^UA…\d{4}$/.test(v)) return true;
       if (!/^UA\d{27}$/.test(v)) return false;
       const s = (v.slice(4) + v.slice(0, 4)).replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));
       let m = 0; for (const ch of s) m = (m * 10 + Number(ch)) % 97;
@@ -3499,7 +3496,7 @@
       : t("Банк вернул ошибку: {code}", { code });
 
     async function loadAll() {
-      const jobs = [Api.rpc("spend_sources"), Api.select("spend_requests", [["select", "*"], ["order", "created_at.desc"], ["limit", "500"]])];
+      const jobs = [Api.rpc("spend_sources"), Api.select("site_spend_requests", [["select", "*"], ["order", "created_at.desc"], ["limit", "500"]])];
       if (seeAll()) jobs.push(Api.rpc("spend_overview"));
       const [s, l, o] = await Promise.all(jobs);
       src = s; list = (l && l.data) || []; over = o || [];
@@ -3511,7 +3508,7 @@
     }
     async function count() {
       try {
-        const { total } = await Api.select("spend_requests", [["select", "id"], ["status", "eq.pending"]], { count: true, range: [0, 0] });
+        const { total } = await Api.select("site_spend_requests", [["select", "id"], ["status", "eq.pending"]], { count: true, range: [0, 0] });
         $$("[data-spend-badge]").forEach((b) => { b.textContent = total || 0; b.classList.toggle("hidden", !total); });
       } catch (_) { /* badge stays hidden */ }
     }
@@ -3658,7 +3655,7 @@
       touched = Date.now();
       let r = list.find((x) => x.id === id);
       if (!r) {
-        try { const { data } = await Api.select("spend_requests", [["select", "*"], ["id", "eq." + id]]); r = data && data[0]; } catch (_) { r = null; }
+        try { const { data } = await Api.select("site_spend_requests", [["select", "*"], ["id", "eq." + id]]); r = data && data[0]; } catch (_) { r = null; }
         if (!r) { toast(t("Заявка не найдена")); return; }
       }
       const st = stOf(r);
@@ -4124,7 +4121,7 @@
     const accShort = (a) => a ? "…" + String(a).slice(-4) : "";
     const accLink = (a) => a && canSee(state.role, "bank") ? `<a class="lbl-link" href="#/bank/${encodeURIComponent(a)}" title="${esc(t("Открыть счёт"))}">${esc(a)}</a>` : esc(a || "");
     const deskOf = (id) => desks.find((d) => d.id === (id || desk)) || null;
-    const can = () => isBoss() || state.sections.includes("cash");
+    const can = () => accEdit("cash.journal");
     const ERR = {
       not_allowed: t("Нет прав на это действие."), bad_amount: t("Укажите сумму больше нуля."), bad_time: t("Проверьте дату и время."),
       too_many_photos: t("В ордере уже 5 фото. Удалите лишнее, чтобы добавить новое."), bad_image: t("Фото слишком большое. Попробуйте другое."),
@@ -4891,7 +4888,7 @@
       // src: the order being copied; its fields fill the new one (date and number are new)
       const f = o || src || null;
       const d0 = o ? deskOf(o.desk_id) || allDesks.find((x) => x.id === o.desk_id) || data.desk : (src && desks.find((x) => x.id === src.desk_id && x.active)) || deskOf() || desks.find((x) => x.active);
-      if (!d0) { if (isBoss()) location.hash = "#/desks"; else toast(t("Нет доступной кассы.")); return; }
+      if (!d0) { if (accView("ref.desks")) location.hash = "#/desks"; else toast(t("Нет доступной кассы.")); return; }
       const now = kyiv(o ? o.op_at : Date.now());
       const act = desks.filter((x) => x.active);
       const coSel = f ? f.company_id || "" : d0.company_id || "";
@@ -6307,7 +6304,7 @@
       no_rules: t("Нет ставок налогов на этот месяц."), no_rate: t("Не у всех, кто работал, есть ставка."), locked: t("Ведомость уже не черновик."),
       bad_tax_id: t("РНОКПП — 10 цифр."), bad_iban: t("IBAN: UA и 27 цифр.") };
     const errText = (e) => { const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
-    const can = () => isBoss() || state.sections.includes("salary");
+    const can = () => accEdit("salary.sheet") || accEdit("ref.staff");
     const num = (v) => { const x = String(v || "").replace(/\s/g, "").replace(",", "."); return x === "" ? null : Number(x); };
     const ym = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
     let staff = [], companies = [], minHour = 0, q = "", showFired = false;
@@ -6772,9 +6769,9 @@
   // A directory that fills itself from bank statements: one card per ЄДРПОУ / ІПН, all its accounts and operations.
   const Cps = (() => {
     let all = [], q = "", kind = "", sort = "last", loaded = false;
-    const canEdit = () => isBoss() || state.sections.includes("bank");
+    const canEdit = () => accEdit("ref.cps");
     const canSpend = () => !state.director && canSee(state.role, "spend");
-    const canCash = () => isBoss() || state.sections.includes("cash");
+    const canCash = () => accEdit("ref.desks");
     const KINDS = {
       supplier: ["idle", t("Поставщик")], buyer: ["idle", t("Покупатель")], external: ["idle", t("Поставщик и покупатель")], own: ["info", t("Собственная организация")],
       bank: ["idle", t("Банк")], budget: ["wait", t("Бюджет и налоги")], nocode: ["idle", t("Без кода")], person: ["info", t("Физлицо")],
@@ -6795,7 +6792,7 @@
     // Main first (the one marked by hand, else the last paid to or from), then by last payment.
     const sortAccs = (list) => list.slice().sort((a, b) => (b.main_manual ? 1 : 0) - (a.main_manual ? 1 : 0)
       || String(b.last_op || "").localeCompare(String(a.last_op || "")) || (Number(b.ops) || 0) - (Number(a.ops) || 0) || String(a.iban).localeCompare(String(b.iban)));
-    const canMain = () => isBoss() || !!state.accountant;
+    const canMain = () => accEdit("ref.cps");
     const yearAgo = () => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.toISOString().slice(0, 10); };
     function accRows(accs) {
       if (!accs.length) return `<div class="hint">${t("Счетов в выписках не было.")}</div>`;
@@ -6935,7 +6932,7 @@
     }
     async function drawTerms(c) {
       const box = $("#cpTerms"); if (!box) return;
-      const can = isBoss() || state.sections.includes("cash");
+      const can = accEdit("ref.desks");
       let list;
       try { const l = await Api.rpc("pos_terminals_list"); list = (l && l.terminals) || []; } catch (_) { box.innerHTML = ""; return; }
       if (!box.isConnected) return;
@@ -6993,7 +6990,7 @@
       let accs = [], ops = [], total = 0;
       try {
         const [a, o] = await Promise.all([
-          Api.select("counterparty_accounts", [["select", "*"], ["counterparty_id", "eq." + id]]),
+          Api.select("site_cp_accounts", [["select", "*"], ["counterparty_id", "eq." + id]]),
           Api.select("site_operations", [["select", "*"], ["counterparty_id", "eq." + id], ["order", "op_at.desc.nullslast,id.desc"]], { count: true, range: [0, 29] })
         ]);
         accs = sortAccs(a.data || []); ops = o.data || []; total = o.total || ops.length;

@@ -1,0 +1,147 @@
+-- Вспомогательные проверки, которые раньше смотрели на разделы и флаги, — теперь на строки карточки.
+
+create or replace function app_private.abank_can_read() returns boolean language sql stable set search_path to '' as $$
+  select coalesce(app_private.acc_view('bank.journal'), false) or session_user = 'postgres'
+      or coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'role', '') = 'service_role' $$;
+
+create or replace function app_private.can_tax_group() returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.acc_edit('ref.companies') $$;
+
+create or replace function app_private.contract_writer() returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.acc_edit('ref.cps') $$;
+
+create or replace function app_private.person_can_edit() returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.acc_edit('ref.persons') or app_private.acc_edit('ref.staff') $$;
+
+create or replace function app_private.milk_can_edit() returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.acc_edit('milk.docs') $$;
+
+create or replace function app_private.milk_can_shoot() returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.acc_edit('milk.lab') $$;
+
+create or replace function app_private.fleet_manage() returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.acc_edit('fleet') and not exists (select 1 from public.fleet_drivers d where d.user_id = auth.uid()) $$;
+
+create or replace function app_private.sales_all() returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.acc_view('sales.orders') and app_private.my_agent() is null $$;
+
+create or replace function app_private.sales_manage() returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.acc_edit('sales.orders') and app_private.my_agent() is null $$;
+
+-- задания: владелец, «Задания: давать другим → меняет» и директор (Оля 13.12.2026: директор даёт задания)
+create or replace function app_private.task_can_give() returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.is_owner() or coalesce(app_private.is_director(), false)
+      or (app_private.me_active() and exists (select 1 from public.user_access a where a.user_id = auth.uid() and a.area = 'sys.tasks' and a.can_edit)) $$;
+
+create or replace function app_private.can_handover(p_point uuid) returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.acc_edit('sales.handover') and (app_private.acc_edit('cash.journal') or app_private.my_point() = p_point) $$;
+
+create or replace function app_private.can_see_spend(p_folder text) returns boolean language sql stable security definer set search_path to '' as $$
+  select p_folder ~ '^[0-9]{1,15}$' and exists (select 1 from public.spend_requests r where r.id = p_folder::bigint
+    and ((app_private.acc_view('spend.all') and app_private.co_ok(r.company_id)) or (r.created_by = auth.uid() and app_private.acc_view('spend.own')))) $$;
+
+create or replace function app_private.can_edit_spend_file(p_folder text) returns boolean language sql stable security definer set search_path to '' as $$
+  select p_folder ~ '^[0-9]{1,15}$' and exists (select 1 from public.spend_requests r where r.id = p_folder::bigint and r.status not in ('paid', 'cancelled')
+    and ((app_private.acc_edit('spend.all') and app_private.co_ok(r.company_id)) or (r.created_by = auth.uid() and app_private.acc_edit('spend.own')))) $$;
+
+-- журнал документов один-эс открыт, если есть хоть один вид документа (каждый документ проверяется отдельно)
+create or replace function app_private.receipts_ok() returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.acc_view_any(array['doc.receipt','doc.receipt_ntt','doc.receipt_proc','doc.sale','doc.ret','doc.retsup','doc.retntt']) $$;
+
+-- что видит сайт: строки карточки и ограничения. Старые поля (sections, admin…) отдаются, вычисленные из строк.
+create or replace function app_private.my_access() returns json language sql stable security definer set search_path to '' as $$
+  select case when u.status = 'active' and app_private.aal_ok() then json_build_object('role', u.role,
+    'admin', app_private.acc_edit('sys.users') and u.role <> 'owner',
+    'accountant', app_private.acc_edit('acc.rules'),
+    'director', (u.is_director and u.role is distinct from 'owner'),
+    'journal', app_private.acc_view('sys.journal'),
+    'sections', s.secs,
+    'edit_sections', case when u.is_director and u.role is distinct from 'owner' then '{}'::text[] when u.role = 'owner' then s.secs else coalesce((
+      select array_agg(distinct r.section) from public.user_access x join public.access_areas r on r.code = x.area
+       where x.user_id = u.user_id and r.section is not null and x.can_edit and r.editable), '{}') end,
+    'areas', a.areas,
+    'scopes', sc.scopes,
+    'see_cost', app_private.see_cost(), 'see_iban', app_private.see_iban(),
+    'title', u.site_title,
+    'home', h.blocks,
+    'charts', coalesce(h.charts, app_private.home_default_charts(s.secs, app_private.acc_view('bank.journal'))),
+    'charts_default', h.charts is null,
+    'agent', app_private.my_agent()) end
+  from public.app_users u
+  cross join lateral (select case when u.role = 'owner' then app_private.all_sections() else coalesce((
+      select array_agg(distinct r.section) from public.user_access x join public.access_areas r on r.code = x.area
+       where x.user_id = u.user_id and r.section is not null and (x.can_view or x.can_edit)), '{}') end secs) s
+  cross join lateral (select case when u.role = 'owner' then (select json_object_agg(r.code, case when r.editable then 'e' else 'v' end) from public.access_areas r)
+      else coalesce((select json_object_agg(x.area, case when x.can_edit and r.editable and not u.is_director then 'e' else 'v' end)
+       from public.user_access x join public.access_areas r on r.code = x.area where x.user_id = u.user_id and (x.can_view or x.can_edit)), '{}'::json) end areas) a
+  cross join lateral (select case when u.role = 'owner' then json_build_object('company', json_build_array('*'), 'desk', json_build_array('*'), 'warehouse', json_build_array('*'))
+      else json_build_object(
+        'company', coalesce((select json_agg(ref order by ref) from public.user_scope where user_id = u.user_id and kind = 'company'), '[]'::json),
+        'desk', coalesce((select json_agg(ref order by ref) from public.user_scope where user_id = u.user_id and kind = 'desk'), '[]'::json),
+        'warehouse', coalesce((select json_agg(ref order by ref) from public.user_scope where user_id = u.user_id and kind = 'warehouse'), '[]'::json)) end scopes) sc
+  left join public.user_home h on h.user_id = u.user_id
+  where u.user_id = auth.uid() $$;
+
+-- одобрение нового человека больше ничего не открывает: права только строками карточки
+create or replace function app_private.stamp_decision() returns trigger language plpgsql set search_path to '' as $$
+begin
+  if new.status = 'active' and new.role is null then new.role := 'member'; end if;
+  if new.role is distinct from old.role and not (old.role is null and new.role = 'member') then
+    raise exception 'role change not allowed';
+  end if;
+  if new.status is distinct from old.status or new.sections is distinct from old.sections then
+    new.decided_at := now(); new.decided_by := auth.uid();
+  end if;
+  return new;
+end $$;
+
+-- старые поля прав больше не меняются с сайта: их правит только откат (сужая до нынешних прав)
+create or replace function app_private.users_guard() returns trigger language plpgsql security definer set search_path to '' as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then return new; end if;
+  if new.role is distinct from old.role and (new.role = 'owner' or old.role = 'owner') then
+    raise exception using errcode = '42501', message = 'owner_locked'; end if;
+  if new.user_id is distinct from old.user_id or new.email is distinct from old.email then
+    raise exception using errcode = '42501', message = 'not_allowed'; end if;
+  if (new.sections, new.is_admin, new.is_accountant, new.journal_all, new.cash_desks, new.point_id)
+     is distinct from (old.sections, old.is_admin, old.is_accountant, old.journal_all, old.cash_desks, old.point_id)
+     and not app_private.is_owner() then
+    raise exception using errcode = '42501', message = 'use_access_card'; end if;
+  if not app_private.is_owner() then
+    if old.role = 'owner' then raise exception using errcode = '42501', message = 'owner_only'; end if;
+    -- нельзя трогать того, у кого есть «Пользователи → меняет» (другого администратора)
+    if exists (select 1 from public.user_access a where a.user_id = old.user_id and a.area = 'sys.users' and a.can_edit) then
+      raise exception using errcode = '42501', message = 'owner_only'; end if;
+    if new.is_director is distinct from old.is_director then raise exception using errcode = '42501', message = 'owner_only'; end if;
+  end if;
+  if new.role = 'owner' then new.is_director := false; end if;
+  if new.status <> 'active' then new.is_admin := false; new.journal_all := false; new.is_accountant := false; new.is_director := false; end if;
+  return new;
+end $$;
+
+-- банковская операция своей организации
+create or replace function app_private.tx_ok(p_tx uuid) returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.is_owner() or exists (select 1 from public.bank_transactions t where t.id = p_tx and t.owner_tax_id = any (app_private.my_tax_ids())) $$;
+create or replace function app_private.tx_filter(p_ids uuid[]) returns uuid[] language sql stable security definer set search_path to '' as $$
+  select case when app_private.is_owner() then p_ids else
+    coalesce((select array_agg(t.id) from public.bank_transactions t where t.id = any (p_ids) and t.owner_tax_id = any (app_private.my_tax_ids())), '{}') end $$;
+-- кассовый документ: своя касса и (организация не указана или своя)
+create or replace function app_private.cash_ok(p_desk uuid, p_company uuid) returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.desk_ok(p_desk) and (p_company is null or app_private.co_ok(p_company)) $$;
+-- коды организаций один-эс, открытые пользователю
+create or replace function app_private.my_orgs_1c() returns text[] language sql stable security definer set search_path to '' as $$
+  select coalesce(array_agg(o.code_1c), '{}') from public.onec_orgs o where app_private.co_ok(o.company_id) $$;
+revoke all on function app_private.tx_ok(uuid), app_private.tx_filter(uuid[]), app_private.cash_ok(uuid, uuid), app_private.my_orgs_1c() from public, anon, authenticated;
+
+-- Документ один-эс по ID (форма, связанный документ): что можно показать этому человеку.
+-- 'full' — открыть целиком; 'row' — своя организация, но нет права на вид документа или склад: только строка без открытия
+-- (вид, номер, дата, без сумм); 'none' — чужая организация: ничего, даже суммы.
+create or replace function app_private.onec_raw_access(p_meta text, p_data jsonb) returns text language sql stable security definer set search_path to '' as $$
+  select case
+    when not app_private.co_ok_1c(split_part(p_data->>'Организация', ':', 2)) then 'none'
+    when app_private.acc_view(coalesce(app_private.onec_doc_area(p_meta), '-'))
+         and app_private.wh_ok(split_part(coalesce(p_data->>'Склад', p_data->'ТЧ.Товары'->0->>'Склад', ''), ':', 2)) then 'full'
+    else 'row' end $$;
+revoke all on function app_private.onec_raw_access(text, jsonb) from public, anon;
+grant execute on function app_private.onec_raw_access(text, jsonb) to authenticated;

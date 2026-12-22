@@ -116,7 +116,7 @@
     const byId = new Map();
     let start = 0;
     for (;;) {
-      const {data,total} = await request("counterparty_accounts", {
+      const {data,total} = await request("site_cp_accounts", {
         query: [["select","counterparty_id,iban"],["order","counterparty_id.asc,iban.asc"]],
         range: [start,start+999], count:true
       });

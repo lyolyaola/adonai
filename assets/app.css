@@ -2260,3 +2260,24 @@ html, body { max-width: 100%; overscroll-behavior-x: none; }
 .att-menu button:hover, .att-menu button:focus-visible { background: var(--bg-hover); }
 .att-menu svg.i { width: 16px; height: 16px; }
 .att-tip { font-size: 11px; color: var(--text-3); padding: 4px 10px 6px; border-top: 1px solid var(--line); margin-top: 2px; }
+/* Карточка прав: строки журналов «смотрит / меняет» (22.12.2026) */
+.u-acc { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 6px; }
+.u-acc summary { cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--text-2); list-style: none; display: flex; align-items: center; gap: 8px; }
+.u-acc summary::-webkit-details-marker { display: none; }
+.u-acc summary::after { content: "Открыть"; margin-left: auto; color: var(--accent-text); font-weight: 700; font-size: 13px; }
+.u-acc[open] summary::after { content: "Свернуть"; }
+.u-acc-sum { font-weight: 400; color: var(--text-3); font-size: 12.5px; }
+.u-acc-b { margin-top: 6px; }
+.acc-g { margin: 6px 0; }
+.acc-gh { font-size: 11.5px; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: .03em; margin: 8px 0 2px; }
+.acc-r { display: grid; grid-template-columns: 1fr auto auto; gap: 2px 12px; align-items: center; padding: 3px 6px; border-radius: 6px; font-size: 13px; }
+.acc-r:nth-child(even) { background: var(--bg-soft); }
+.acc-r label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-2); white-space: nowrap; cursor: pointer; }
+.acc-r input, .acc-s input { accent-color: var(--accent); }
+.acc-n i { font-style: normal; margin-left: 6px; font-size: 11px; color: var(--text-3); }
+.acc-r.crit .acc-n { font-weight: 600; }
+.acc-s { display: grid; grid-template-columns: 110px 1fr; gap: 4px 10px; padding: 4px 6px; font-size: 13px; }
+.acc-sl { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.acc-sl label { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; cursor: pointer; }
+.acc-all { font-weight: 600; }
+@media (max-width: 560px) { .acc-s { grid-template-columns: 1fr; } }
