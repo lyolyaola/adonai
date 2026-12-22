@@ -104,7 +104,6 @@ export function addDays(d: string, n: number): string {
 }
 
 // ---------- загрузка ----------
-// Итог честный: complete=true только если все счета и все дни окна загружены без карантина и обрыва.
 // Итог честный: complete=true только если на этапе 2 окно пилота загружено полностью (все дни, без карантина и обрыва).
 // state по организации: token_ok / no_accounts / no_own_accounts / foreign_accounts (этап 1 — только проверка токена),
 // no_pilot / pilot_done / loading (этап 2). Если базу выключили посреди запуска — остановка без записи (disabled).
