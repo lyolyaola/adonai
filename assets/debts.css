@@ -1,0 +1,35 @@
+/* «Задолженность контрагентов» (assets/debts.js): компактно, одна строка на контрагента */
+.rd-flt { margin: 0; display: contents; }
+.rd-at { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--text-3); }
+.rd-at input { width: 140px; padding: 0 8px; }
+.rd-q { width: 210px; padding: 0 10px; }
+.rd-hide { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+.rd { padding: 4px 0; overflow-x: auto; }
+.rd-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 8px 14px 10px; font-size: 13px; }
+.rd-sum b { font-size: 15px; }
+.rd .in { color: var(--in); } .rd .out { color: var(--out); }
+.rd-mut { color: var(--text-3); font-size: 12px; font-style: normal; }
+.rd-chk { font-size: 12px; color: var(--text-3); }
+.rd-chk.ok { color: var(--in); } .rd-chk.bad { color: var(--out); font-weight: 600; }
+.rd-tab { min-width: 560px; }
+.rd-row { display: grid; grid-template-columns: minmax(220px, 3fr) repeat(2, minmax(96px, 1fr)); gap: 8px; align-items: center; padding: 6px 14px; border: 0; border-top: 1px solid var(--line); background: none; width: 100%; text-align: right; font-size: 13px; color: inherit; }
+.rd-x .rd-row { grid-template-columns: minmax(220px, 3fr) repeat(3, minmax(96px, 1fr)); }
+.rd-row .rd-n { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.rd-row { cursor: pointer; } button.rd-row:hover { background: var(--line); }
+.rd-hd { border-top: 0; color: var(--text-3); font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }
+.rd-tot { font-weight: 700; }
+.rd-c { font-size: 12.5px; padding-top: 4px; padding-bottom: 4px; background: var(--bg-soft); }
+.rd-c .rd-n { padding-left: 18px; }
+.rd-tg { display: inline-block; width: 14px; color: var(--text-3); font-weight: 400; }
+.rd-code { color: var(--text-3); font-style: normal; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.rd-k { color: var(--text-3); font-style: normal; font-size: 11px; border: 1px solid var(--line); border-radius: 6px; padding: 0 4px; }
+.rd-bad .rd-n { color: var(--out); }
+.rd-cp { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0 4px; font-size: 13px; }
+.rd-more { margin: 8px 14px; }
+.rd-note { padding: 4px 14px 8px; font-size: 12px; }
+@media (max-width: 640px) {
+  .rd-q { width: 100%; flex: 1 1 100%; }
+  .rd-row, .rd-x .rd-row { grid-template-columns: minmax(150px, 2fr) repeat(2, minmax(80px, 1fr)); padding: 6px 10px; font-size: 12.5px; }
+  .rd-x .rd-row { grid-template-columns: minmax(150px, 2fr) repeat(3, minmax(80px, 1fr)); }
+  .rd-tab { min-width: 0; }
+}

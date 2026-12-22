@@ -3,6 +3,7 @@
 // so row-level security limits the answer to the sections that person may see.
 // One write: a remark the person asks to record goes into their own feedback, with their login.
 // Second write: charts on this person's own home page (Главная), added, changed or removed when their message asks.
+// v12 (22.12.2026): tool debts (дебиторка/кредиторка по договорам из один-эс, public.report_debts).
 // v9 (20.12.2026, Оля «Да, включаем»): back on after the pause of 16.12; mode "chat" answers in the staff chat
 // with only the data that every reader of that room may see; own companies go to the model by name, without tax codes.
 // v8: limits dataset, charts checked for speed and emptiness. v7: chat on a stronger model, streamed to the browser; a generic read-only query tool (public.app_chart_query, run with the caller's login).
@@ -314,6 +315,62 @@ const TOOLS: { section: string[]; tool: Anthropic.Tool; run: (c: Ctx, i: Record<
     },
   },
   {
+    // v12 (22.12.2026): директор просил дебиторку и кредиторку, а у помощника не было данных о долгах. Читает public.report_debts с логином человека.
+    section: ["stock", "cash", "bank", "payments", "reports", "production"],
+    tool: {
+      name: "debts",
+      description:
+        "Debts with counterparties (дебиторка / кредиторка, задолженность, кто нам должен, кому мы должны) on a date, by contract, as in 1C: " +
+        "the debt on 1 January 2026 from 1C's register plus the 1C documents of 2026. receivable = they owe us, payable = we owe them. " +
+        "Returns totals, totals by own organization, and the top counterparties (each with its 1C code and its contracts). " +
+        "hide_own leaves out own companies and shops, the bank and the budget. The full report is on the site: Отчёты → Задолженность контрагентов.",
+      input_schema: {
+        type: "object",
+        properties: {
+          at: { type: "string", description: "Date YYYY-MM-DD (end of that day, Kyiv); default today; not before 2025-12-31" },
+          side: { type: "string", enum: ["all", "receivable", "payable"], description: "receivable = they owe us, payable = we owe them" },
+          q: { type: "string", description: "Part of the counterparty's or contract's name, or its 1C code" },
+          org: { type: "string", description: "Part of the own organization's name" },
+          hide_own: { type: "boolean" },
+          top: { type: "integer", description: "How many counterparties to list (default 15, max 50)" },
+        },
+      },
+    },
+    run: async (c, i) => {
+      const p: Record<string, unknown> = { at: isDate(i.at) ? i.at : undefined, side: i.side === "receivable" ? "deb" : i.side === "payable" ? "cred" : "all", hide_own: i.hide_own === true };
+      const q = clean(i.q); if (q) p.q = q;
+      const top = lim(i.top, 15, 50);
+      const { data, error } = await c.db.rpc("report_debts", { p });
+      if (error) throw error;
+      const d = (data || {}) as { at?: string; snapshot?: boolean; totals?: Record<string, number>; orgs?: { o: string; name: string; deb: number; cred: number }[];
+        rows?: { o: string; p: string; pc: string; pn: string; cn: string; cc: string; b: number; x: number | null }[]; org_list?: { o: string; name: string }[] };
+      let rows = d.rows || [];
+      const on = new Map((d.org_list || []).map((o) => [o.o, o.name]));
+      const of = clean(i.org).toLowerCase();
+      if (of) rows = rows.filter((r) => String(on.get(r.o) || "").toLowerCase().includes(of));
+      const by = new Map<string, { counterparty: string; code: string; receivable: number; payable: number; contracts: { org: string; contract: string; code: string; debt: number; onec?: number }[] }>();
+      let deb = 0, cred = 0;
+      for (const r of rows) {
+        const b = Number(r.b) || 0;
+        if (b > 0) deb += b; else cred -= b;
+        let g = by.get(r.p);
+        if (!g) { g = { counterparty: txt(r.pn, 80), code: r.pc, receivable: 0, payable: 0, contracts: [] }; by.set(r.p, g); }
+        if (b > 0) g.receivable += b; else g.payable -= b;
+        if (g.contracts.length < 5) g.contracts.push({ org: txt(on.get(r.o) || "без организации", 60), contract: txt(r.cn, 60), code: r.cc, debt: Math.round(b * 100) / 100, ...(r.x != null ? { onec: r.x } : {}) });
+      }
+      const list = [...by.values()].sort((a, b) => (b.receivable + b.payable) - (a.receivable + a.payable));
+      const orgs = of ? (d.orgs || []).filter((o) => String(o.name || "").toLowerCase().includes(of)) : (d.orgs || []);
+      return {
+        at: d.at, sign: "debt > 0: they owe us; debt < 0: we owe them",
+        receivable: Math.round(deb * 100) / 100, payable: Math.round(cred * 100) / 100, counterparties: list.length,
+        checked_with_1c: d.snapshot ? { differing_contracts: d.totals?.diff ?? 0 } : "no 1C balances for this date",
+        by_organization: orgs.map((o) => ({ org: txt(o.name, 60), receivable: o.deb, payable: o.cred })).sort((a, b) => (b.receivable + b.payable) - (a.receivable + a.payable)).slice(0, 15),
+        top: list.slice(0, top), more: Math.max(0, list.length - top),
+        page: "#/reports/debts",
+      };
+    },
+  },
+  {
     section: ["requests", "payments"],
     tool: {
       name: "spend_requests",
@@ -508,6 +565,7 @@ The data
 - Cash desks (cash): cash in and cash out entries of each till.
 - Expense requests (requests): requests to pay a supplier. Statuses: draft, pending (waiting for the owner's approval), approved, rejected, sent (payment created in the bank, waiting for signature), paid, cancelled. Only the owner approves.
 - Counterparties: customers and suppliers, filled in automatically from the statements.
+- Debts (debts): what each counterparty owes us (receivable, дебиторка) and what we owe (payable, кредиторка) on a date, by contract, from 1C: the debt on 1 January 2026 from 1C's own register plus the 1C documents of 2026. The same figures as the report Отчёты → Задолженность контрагентов.
 
 The owner's rule on turnover, in her words: «перевод между счетами и взнос наличными в банк, и перемещение товаров между складами — это никакой не оборот. Не считай это. Это внутренние перемещения, они не считаются в оборот.»
 So internal moves are never income, expense or turnover: transfers between own accounts and between own ФОП/ТОВ, cash put into the bank, cash taken from the bank to the till, and (later) goods moved between warehouses. query_data leaves them out by default. When it matters, add once «без внутренних перемещений». Show internal moves only when the person asks about them (filters.internal = only, or include). One exception, the single-tax limit (dataset limits): there the law counts money from the other own ФОП/ТОВ as income, so that dataset counts it; say so if asked why the figures differ.
@@ -523,6 +581,7 @@ Tools
   «на каком ФОП больше всего денег» → {"dataset":"balances","x":"company","measures":["balance"],"top":5}
   If a query returns an error, read it, fix the spec and try again.
 - operations: single operations (who, when, how much, what for), newest first.
+- debts: for every question about debts, дебиторка, кредиторка, задолженность, who owes us or whom we owe, «акт сверки» totals. Give the two totals first, then the biggest counterparties with their 1C code. hide_own: true when they ask about real customers and suppliers. Say once where the full report is: Отчёты → Задолженность контрагентов.
 - companies, accounts, counterparties, spend_requests, cash_desks: lists and details.
 - Charts on the home page (Главная). When their own message asks for a chart, graph, diagram or to show something on the home page, call add_chart with a fitting type and query, then say in one line what you added. Choose the type yourself if they don't say: bar for time (days, weeks, months), line for a trend or several measures over time, hbar for rankings (top-10), pie for shares of up to about 8 parts, stack for columns split by company or another grouping (needs split), table for a list of figures, number for one big figure. kpi, waterfall and forecast are ready-made widgets. The title is short, in their language, and says what and for when, for example «Приход по ФОП по неделям, 3 мес.».
 - Which charts to build or suggest. Use what finance teams and managers rely on in practice, never decoration:
@@ -669,7 +728,7 @@ Deno.serve(async (req) => {
       if (!cm.length) return reply(req, { error: "no_question" });
       const common = scope.all_sections ? ctx.sections : ctx.sections.filter((x) => (scope.sections || []).includes(x));
       const cctx: Ctx = { ...ctx, sections: common };
-      const READ = ["companies", "accounts", "operations_totals", "operations", "counterparties", "spend_requests", "cash_desks", "query_data"];
+      const READ = ["companies", "accounts", "operations_totals", "operations", "counterparties", "debts", "spend_requests", "cash_desks", "query_data"];
       const allowedC = TOOLS.filter((t) => READ.includes(t.tool.name) && t.section.every((x) => x !== "*") && has(cctx, ...t.section));
       const toolsC = allowedC.map((t) => t.tool);
       const sys = `You are «ИИ-помощник» of «Адонай», the accounting site of a Ukrainian food business (shops, warehouses, production, a vehicle fleet, many sole proprietors ФОП and companies ТОВ; the owner is Оля). You take part in the staff chat. Someone in this conversation has just addressed you; answer the last message.

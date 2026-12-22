@@ -5462,6 +5462,7 @@
 
     async function render(m) {
       main = m;
+      if (/^#\/reports\/debts/.test(location.hash)) st.tab = "debts";
       main.innerHTML = `<div class="page-head fade-in"><div><h1 class="page-title">${t("Отчёты")}</h1></div></div>
         <div class="r-flt fade-in" id="rFlt"></div>
         <div id="rBody"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
@@ -5470,7 +5471,14 @@
     function drawFlt() {
       const opt = (v, l, c) => `<option value="${esc(v)}"${String(c) === String(v) ? " selected" : ""}>${esc(l)}</option>`;
       const comps = (cost && cost.companies) || [], dks = (cost && cost.desks) || [], gcomps = (gl && gl.companies) || comps;
-      $("#rFlt").innerHTML = `<div class="seg seg-sm" id="rTab">${[["acc", t("Подотчётные лица")], ["cost", t("Затраты")], ["gl", t("Оборотно-сальдовая ведомость")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${st.tab === k ? "on" : ""}">${esc(n)}</button>`).join("")}</div>
+      const tabs = `<div class="seg seg-sm" id="rTab">${[["acc", t("Подотчётные лица")], ["cost", t("Затраты")], ["gl", t("Оборотно-сальдовая ведомость")], ["debts", t("Задолженность контрагентов")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${st.tab === k ? "on" : ""}">${esc(n)}</button>`).join("")}</div>`;
+      // «Задолженность контрагентов» (assets/debts.js, Оля 22.12.2026): на дату, свои отборы
+      if (st.tab === "debts") {
+        $("#rFlt").innerHTML = tabs + `<span class="r-flt rd-flt" id="rdFlt"></span>`;
+        $("#rTab").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b || b.dataset.k === st.tab) return; st.tab = b.dataset.k; drawFlt(); reload(); };
+        return;
+      }
+      $("#rFlt").innerHTML = tabs + `
         <select class="sel-sm" id="rPer">${PER.map(([k, n]) => opt(k, n, st.per)).join("")}${opt("custom", t("Свои даты"), st.per)}</select>${dateRange("rDates", st.from, st.to)}
         ${st.tab === "cost" ? `<select class="sel-sm" id="rCo">${opt("", t("Все организации"), st.company)}${comps.map((c) => opt(c.id, c.name, st.company)).join("")}</select>
           <select class="sel-sm" id="rDesk">${opt("", t("Банк и все кассы"), st.desk)}${dks.map((d) => opt(d.id, t("Касса") + " " + d.name, st.desk)).join("")}</select>
@@ -5487,6 +5495,11 @@
     const args = () => { const p = { from: st.from, to: st.to }; if (st.tab === "cost") { if (st.company) p.company = st.company; if (st.desk) p.desk = st.desk; if (st.acc) p.acc = st.acc; } if (st.tab === "gl" && st.gco) p.company = st.gco; return p; };
     async function reload() {
       const my = ++rid, box = $("#rBody");
+      if (st.tab === "debts") {
+        if (window.adonaiDebts) window.adonaiDebts($("#rdFlt"), box, { Api, esc, isoToday, cpPeek: (id) => Cps.peek(id) });
+        else box.innerHTML = `<div class="card empty"><p>${esc(t("Обновите страницу."))}</p></div>`;
+        return;
+      }
       try {
         if (st.tab === "acc") { const r = await Api.rpc("report_accountable", { p: args() }); if (my !== rid) return; acc = r; drawAcc(); }
         else if (st.tab === "gl") { $("#rBody").innerHTML = `<div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`; const had = !!gl; const [r, sq] = await Promise.all([Api.rpc("report_gl", { p: args() }), Api.rpc("gl_seq_status").catch(() => null)]); if (my !== rid) return; gl = r; seq = sq; if (!had) drawFlt(); drawGl(); }
