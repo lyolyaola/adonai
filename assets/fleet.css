@@ -1,0 +1,56 @@
+/* Автопарк: одна узкая строка на маршрут, машину и водителя (Оля: «максимум информации в узкой строке»). */
+.fl{overflow-wrap:anywhere}
+.fl-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.fl-tabs b{font-weight:700;opacity:.7;margin-left:2px}
+.fl-q{flex:1 1 220px;min-width:0;height:40px;font-size:14px}
+.fl-all{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
+.fl-list{background:var(--bg-elev);border:1px solid var(--line);border-radius:var(--radius-md);overflow:hidden}
+.fl-grp{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-3);padding:8px 12px 3px;background:var(--bg-soft)}
+.fl-row{display:grid;gap:10px;align-items:center;width:100%;padding:7px 12px;border:0;border-top:1px solid var(--line);background:transparent;text-align:left;font:inherit;font-size:13px;color:inherit;cursor:pointer}
+.fl-list>.fl-row:first-child{border-top:0}
+.fl-row:hover,.fl-row:focus-visible{background:var(--bg-hover)}
+.fl-row.off{opacity:.5}
+.fl-r{grid-template-columns:40px 1fr 56px 70px 80px}
+.fl-v{grid-template-columns:40px 96px 1fr auto 70px}
+.fl-dr{grid-template-columns:40px 1fr 1fr}
+.fl-row>span{min-width:0}
+.fl-row small{display:block;font-size:11px;color:var(--text-3);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fl-main b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fl-main b i{font-style:normal;font-weight:500;color:var(--text-3)}
+.fl-code{font-size:12px;font-weight:700;color:var(--text-3);font-variant-numeric:tabular-nums}
+.fl-num{text-align:right;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.fl-plate{font-weight:700;letter-spacing:.02em;white-space:nowrap}
+.fl-due{text-align:right}
+.fl-due small.soon{color:var(--warn)}
+.fl-due small.late{color:var(--out);font-weight:700}
+.fl-badge{display:inline-block;font-size:11px;font-weight:700;padding:3px 8px;border-radius:8px;background:var(--bg-soft);color:var(--text-3);text-align:center;white-space:nowrap}
+.fl-badge.own{background:var(--in-soft);color:var(--in)}
+.fl-badge.hire{background:var(--warn-soft);color:var(--warn)}
+.fl-who small{white-space:normal}
+.fl-empty{padding:14px;margin:0;font-size:13px;color:var(--text-2)}
+.fl-card{display:grid;gap:10px}
+.fl-card h2{margin:0;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.fl-card h3{margin:10px 0 0;font-size:14px}
+.fl-card h3 small{display:block;font-size:11px;font-weight:500;color:var(--text-3)}
+.fl-meta{font-size:12px;color:var(--text-2);margin:0}
+.fl-f{display:grid;gap:4px;font-size:12px;font-weight:600;min-width:0}
+.fl-f .input{height:40px;font-size:14px;min-width:0}
+.fl-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fl-info{display:grid;gap:2px;font-size:13px}
+.fl-i{display:grid;grid-template-columns:110px 1fr;gap:8px}
+.fl-i span{color:var(--text-3)}
+.fl-foot{position:sticky;bottom:0;background:var(--bg-elev);padding:6px 0}
+.fl-pts{border:1px solid var(--line);border-radius:var(--radius-sm);overflow:hidden}
+.fl-pt{display:grid;grid-template-columns:28px 1fr 30px;gap:6px;align-items:center;padding:4px 8px;font-size:13px}
+.fl-pt+.fl-pt{border-top:1px solid var(--line)}
+.fl-pt.off{opacity:.45}
+.fl-ptn{border:0;background:none;text-align:left;font:inherit;color:inherit;padding:2px 0;cursor:pointer;min-width:0}
+.fl-ptn b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fl-ptn small{display:block;font-size:11px;color:var(--text-3)}
+.fl-hide{border:0;background:none;font-size:16px;color:var(--text-3);cursor:pointer;padding:2px}
+@media (max-width:640px){
+  .fl-r{grid-template-columns:30px 1fr 48px 62px}.fl-r>span:last-child{display:none}
+  .fl-v{grid-template-columns:30px 84px 1fr 62px}.fl-v .fl-due{display:none}
+  .fl-dr{grid-template-columns:30px 1fr}.fl-dr .fl-who{display:none}
+  .fl-two{grid-template-columns:1fr}
+}

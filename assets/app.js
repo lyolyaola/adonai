@@ -245,7 +245,7 @@
       { id: "production", name: t("Производство"), icon: "factory", perm: ["production"] }
     ]},
     { title: t("Транспорт"), items: [
-      { id: "fleet", name: t("Автопарк"), icon: "truck", perm: ["fleet"] },
+      { id: "fleet", name: t("Автопарк"), icon: "truck", ready: true, perm: ["fleet"] },
       { id: "trips", name: t("Путевые листы"), icon: "route", perm: ["fleet"] }
     ]},
     { title: t("Справочники"), items: [
@@ -1692,6 +1692,7 @@
     if (id === "crm") return window.adonaiCRM(main,{Api,esc,money,isoToday,lang:L.lang,edit:state.role==="owner",card:Cps.peek,openDrawer,closeDrawer,toast});
     if (id === "counterparties") return Cps.render(main);
     if (id === "receipts") return window.adonaiReceipts(main, rcCtx());
+    if (id === "fleet") return window.adonaiFleet(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast, card: (cid) => Cps.peek(cid) });
     if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, view: id === "items" ? "items" : "orders" });
     if (id === "home") return Home.render(main);
     if (id === "audit") return Audit.render(main);
