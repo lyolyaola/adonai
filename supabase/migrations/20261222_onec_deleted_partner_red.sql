@@ -19,8 +19,8 @@ returns text language sql stable security definer set search_path to '' as $$
     case when v like 'Справочник.Контрагенты:%' then (select op.name from public.onec_partners op where op.code_1c = split_part(v, ':', 2)) end)
 $$;
 
-revoke all on function app_private.onec_cp_del(text) from public;
-revoke all on function app_private.onec_cp_name(text) from public;
+revoke all on function app_private.onec_cp_del(text) from public, anon, authenticated;
+revoke all on function app_private.onec_cp_name(text) from public, anon, authenticated;
 
 -- Повторный запуск безопасен: уже исправленная функция не меняется.
 do $do$
