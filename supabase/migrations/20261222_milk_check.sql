@@ -1,0 +1,4 @@
+-- v126 (Dec 22, Оля): сверка поступлений молока с один-эс, красная отметка до проверки ответственным.
+-- Применено через apply_migration «milk_check»: app_private.milk_name_map, app_private.milk_check,
+-- app_private.milk_check_refresh() (cron adonai-milk-check, 17 * * * *), app_private.milk_check_fn(p), public.milk_check(p).
+-- Ответственный = app_private.recon_eff.resp по договору (тот же, что в ежемесячной сверке).
