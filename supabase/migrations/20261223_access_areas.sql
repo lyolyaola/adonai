@@ -1,6 +1,6 @@
 -- Права доступа по журналам «смотрит / меняет» (Оля, 22.12.2026), план одобрен Дотом с 6 условиями.
--- Собрано из частей в supabase/tests/access_areas/mig (10_core … 70_mask_out). Перед ней: миграция ветки claude/onec-doc-form (маска счетов).
--- 40_patches собран из текста функций рабочей базы 22.12.2026; перед переносом сверить, что функции в рабочей базе не менялись.
+-- Собрано из частей в supabase/tests/access_areas/mig (10_core … 70_mask_out). Перед ней: миграция ветки claude/onec-doc-form (маска счетов, 43db6d3), после неё — 20261223_onec_doc_access.sql той же ветки.
+-- 40_patches и 70_mask_out собраны из текста функций рабочей базы 22.12.2026; перед переносом сверить, что функции в рабочей базе не менялись.
 -- Применять только после «да» Оли. Откат: supabase/ops/access_areas/rollback.sql (сужает, отозванное не возвращает).
 
 -- ===== 10_core =====
@@ -3356,7 +3356,7 @@ create or replace function app_private.onec_raw_access(p_meta text, p_data jsonb
   select case
     when not app_private.co_ok_1c(split_part(p_data->>'Организация', ':', 2)) then 'none'
     when app_private.acc_view(coalesce(app_private.onec_doc_area(p_meta), '-'))
-         and app_private.wh_ok(split_part(coalesce(p_data->>'Склад', p_data->'ТЧ.Товары'->0->>'Склад', ''), ':', 2)) then 'full'
+         and app_private.wh_ok(split_part(coalesce(nullif(p_data->>'Склад', ''), nullif(p_data->>'СкладОрдер', ''), p_data->'ТЧ.Товары'->0->>'Склад', ''), ':', 2)) then 'full'
     else 'row' end $$;
 revoke all on function app_private.onec_raw_access(text, jsonb) from public, anon;
 grant execute on function app_private.onec_raw_access(text, jsonb) to authenticated;
@@ -4597,7 +4597,7 @@ begin
      and (op is null or split_part(r.data->>'ВидОперации', ':', 2) = op)
      and (org is null or split_part(r.data->>'Организация', ':', 2) = org)
      and split_part(r.data->>'Организация', ':', 2) = any (app_private.my_orgs_1c())
-     and app_private.wh_ok(split_part(coalesce(r.data->>'Склад', r.data->'ТЧ.Товары'->0->>'Склад', ''), ':', 2))
+     and app_private.wh_ok(split_part(coalesce(nullif(r.data->>'Склад', ''), nullif(r.data->>'СкладОрдер', ''), r.data->'ТЧ.Товары'->0->>'Склад', ''), ':', 2))
      and (q is null or r.data->>'Номер' ilike '%' || q || '%' or r.data->>'Комментарий' ilike '%' || q || '%'
           or r.data->>'НомерВходящегоДокумента' ilike '%' || q || '%' or split_part(r.data->>'Контрагент', ':', 2) = any(cpq));
   if unpaid then delete from _rj where coalesce(sopen, 0) = 0; end if;
@@ -7531,7 +7531,7 @@ begin
      and (op is null or split_part(r.data->>'ВидОперации', ':', 2) = op)
      and (org is null or split_part(r.data->>'Организация', ':', 2) = org)
      and split_part(r.data->>'Организация', ':', 2) = any (app_private.my_orgs_1c())
-     and app_private.wh_ok(split_part(coalesce(r.data->>'Склад', r.data->'ТЧ.Товары'->0->>'Склад', ''), ':', 2))
+     and app_private.wh_ok(split_part(coalesce(nullif(r.data->>'Склад', ''), nullif(r.data->>'СкладОрдер', ''), r.data->'ТЧ.Товары'->0->>'Склад', ''), ':', 2))
      and (q is null or r.data->>'Номер' ilike '%' || q || '%' or r.data->>'Комментарий' ilike '%' || q || '%'
           or r.data->>'НомерВходящегоДокумента' ilike '%' || q || '%' or split_part(r.data->>'Контрагент', ':', 2) = any(cpq));
   if unpaid then delete from _rj where coalesce(sopen, 0) = 0; end if;

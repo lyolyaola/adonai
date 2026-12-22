@@ -141,7 +141,7 @@ create or replace function app_private.onec_raw_access(p_meta text, p_data jsonb
   select case
     when not app_private.co_ok_1c(split_part(p_data->>'Организация', ':', 2)) then 'none'
     when app_private.acc_view(coalesce(app_private.onec_doc_area(p_meta), '-'))
-         and app_private.wh_ok(split_part(coalesce(p_data->>'Склад', p_data->'ТЧ.Товары'->0->>'Склад', ''), ':', 2)) then 'full'
+         and app_private.wh_ok(split_part(coalesce(nullif(p_data->>'Склад', ''), nullif(p_data->>'СкладОрдер', ''), p_data->'ТЧ.Товары'->0->>'Склад', ''), ':', 2)) then 'full'
     else 'row' end $$;
 revoke all on function app_private.onec_raw_access(text, jsonb) from public, anon;
 grant execute on function app_private.onec_raw_access(text, jsonb) to authenticated;

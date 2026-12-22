@@ -1,10 +1,10 @@
+база adeq_new
+база adeq_old
+база adeq_new
 база adeq_old
 база adeq_old
 база adeq_new
 база adeq_new
-база adeq_new
-база adeq_new
-база adeq_old
 база adeq_old
 Стало шире (не должно быть):
 Стало уже:
@@ -25,7 +25,7 @@
   - администратор: cash_ops было 3, стало -1
   - администратор: counterparty_accounts было 1, стало -1
   - администратор: onec_orgs было 2, стало 0
-  - администратор: onec_raw было 4, стало 0
+  - администратор: onec_raw было 5, стало 0
   - администратор: onec_warehouses было 2, стало 0
   - администратор: spend_requests было 2, стало -1
   - директор: timesheet_set было ok, стало denied
