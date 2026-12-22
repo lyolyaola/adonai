@@ -4362,10 +4362,11 @@
       const unchk = o.auto && !o.checked_at && !x;
       const auto = o.auto ? `<em class="cj-auto-t">${esc(t("Из банка, автоматически"))}${unchk ? ` · <span class="cj-unchk">${esc(t("Не проверено"))}</span>${can() ? ` <span class="cj-chk" role="button" tabindex="0" data-chk="${o.id}">${esc(t("Проверено"))}</span>` : ""}` : ""}</em>` : "";
       const nosign = !x && !(o.signs && o.signs.length) ? `<em class="cj-nosign">${esc(t("без подписи"))}</em>` : "";
-      return `<button type="button" class="cj ${x ? "cj-x" : ""}${o.auto ? " cj-auto" : ""}${unchk ? " cj-new" : ""}" data-op="${o.id}">
+      const cpDel = o.cp_del ? `<em class="cj-del">${esc(t("контрагент помечен на удаление в один-эс"))}</em>` : "";
+      return `<button type="button" class="cj ${x ? "cj-x" : ""}${o.auto ? " cj-auto" : ""}${unchk ? " cj-new" : ""}${o.cp_del ? " cj-cpdel" : ""}" data-op="${o.id}">
         <span class="cj-tm num" data-cf="tm">${esc(kyiv(o.op_at).tm)}</span>
         <span class="cj-no num ${inc ? "in" : "out"}" data-cf="no">${esc(noOf(o))}</span>
-        <span class="cj-who"><b data-cf="who">${esc(who(o))}</b><i data-cf="kind">${esc([kindTxt, o.purpose || ""].filter(Boolean).join(" · "))}</i>${diff ? `<em class="cj-cn">${esc(t("сдано точками {a}, расхождение {d}", { a: money(o.handed), d: (Number(o.amount) > Number(o.handed) ? "+" : "−") + money(Math.abs(Number(o.amount) - Number(o.handed))) }))}</em>` : ""}${late ? `<em class="cj-late">${esc(t("внесено позже: {at}, {who}", { at: stamp(o.entered_at), who: o.entered_by_name || "—" }))}</em>` : ""}${x ? `<em class="cj-cn">${t("отменена")}</em>` : ""}${auto}${nosign}</span>
+        <span class="cj-who"><b data-cf="who">${esc(who(o))}</b><i data-cf="kind">${esc([kindTxt, o.purpose || ""].filter(Boolean).join(" · "))}</i>${diff ? `<em class="cj-cn">${esc(t("сдано точками {a}, расхождение {d}", { a: money(o.handed), d: (Number(o.amount) > Number(o.handed) ? "+" : "−") + money(Math.abs(Number(o.amount) - Number(o.handed))) }))}</em>` : ""}${late ? `<em class="cj-late">${esc(t("внесено позже: {at}, {who}", { at: stamp(o.entered_at), who: o.entered_by_name || "—" }))}</em>` : ""}${x ? `<em class="cj-cn">${t("отменена")}</em>` : ""}${cpDel}${auto}${nosign}</span>
         <span class="cj-co" data-cf="co">${o.acc === "both" ? `<span class="acc-tag on" data-cf="acc" title="${esc(t("Бухгалтерский и управленческий учёт"))}">${esc(t("Бух"))}</span>` : ""}${desk ? "" : `<b data-cf="desk">${esc(o.desk_name || "")}</b> · `}${esc(o.internal ? t("не оборот") : o.company || t("МК"))}</span>
         <span class="cj-sum num ${inc ? "in" : ""}" data-cf="sum">${inc ? "+" : "−"}${money(o.amount)}</span>
         <span class="cj-bal num" title="${esc(t("Остаток после"))}">${x ? "" : money(o.balance_after)}</span>
@@ -4621,6 +4622,7 @@
         ${kv(t("Касса"), o.desk_name || od.name)}
         ${move ? kv(inc ? t("Из кассы") : t("В кассу"), (o.peer_desk || "") + (o.peer_doc_no ? " · " + docNo(inc ? "cash_out" : "cash_in", o.peer_doc_no) : "")) : kv(inc ? t("От кого") : t("Кому"), o.counterparty)}
         ${kv(t("Код ЕДРПОУ / ИНН"), o.counterparty_code)}
+        ${o.cp_del ? `<div class="cj-cbox cj-del">${esc(t("Контрагент этого документа помечен на удаление в один-эс."))}</div>` : ""}
         ${o.kind === "retail" && Number(o.handed_n) ? kv(t("Сдано точками"), money(o.handed) + " " + c + " · " + o.handed_n + " " + pl("сдача|сдачи|сдач", Number(o.handed_n))) : ""}
         ${o.internal ? kv(t("Оборот"), t("не считается: это перемещение денег")) : kv(t("Организация"), o.company || t("МК"))}
         ${o.cancelled_at ? "" : kv(t("Остаток после"), money(o.balance_after) + " " + c)}
