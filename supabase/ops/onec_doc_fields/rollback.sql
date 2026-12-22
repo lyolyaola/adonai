@@ -66,3 +66,6 @@ begin
       'links', app_private.settle_doc_info(doc), 'balance', bal, 'opening', op.amt, 'opening_act', op.act_no, 'opening_from', op.act_from));
 end $function$
 ;
+drop function if exists app_private.mask_acc_json(jsonb);
+drop function if exists app_private.mask_acc_label(text);
+drop function if exists app_private.mask_acc_text(text);

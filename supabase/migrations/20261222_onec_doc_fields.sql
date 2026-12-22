@@ -2,7 +2,58 @@
 -- public.receipt_doc: + deleted (пометка удаления самого документа), склад и из «СкладОрдер», route (маршрут),
 -- extra — реквизиты шапки ТОЛЬКО из явного списка (банковские счета — владельцу и разделу «Банк», номер скрыт),
 -- в строках товаров ngroup (номенклатурная группа) и x — колонки ТОЛЬКО из явного списка; себестоимость не выдаётся нигде (и на прочих вкладках).
+-- Номера счетов и карт маскируются в комментарии, адресе, «Получил», входящем номере, строках табличных частей и реквизитах шапки.
 -- Права на вызов и проверка receipts_ok() не меняются. Откат: supabase/ops/onec_doc_fields/rollback.sql (прежний текст, md5 53aff51e…).
+-- v132: маска номеров счетов и карт (ревью Дота 22.12: маска с дефисами оставляла цифры).
+-- В тексте ищутся цепочки цифр, разделённых одним знаком (пробел, неразрывный пробел, точка, дефис, тире, косая, подчёркивание).
+-- Внутри цепочки маскируется: любая группа из 13+ цифр подряд и любой ряд групп по 1–4 цифры, где всего 13+ цифр
+-- (карта 4149-4999-1234-5678, IBAN UA21 3052 …, «4-1-4-9-…»). Вместо них «…» и последние 4 цифры; остальной текст не меняется.
+-- Точка и косая соединяют только группы ровно по 4 цифры. Короче 13 цифр (телефоны, ЄДРПОУ, номера документов, даты, суммы) не трогается.
+create or replace function app_private.mask_acc_text(t text) returns text
+  language plpgsql immutable set search_path to '' as $f$
+declare r text := t; mm text; outp text; run text; rundig text; dgs text[]; sps text[]; i int; n int;
+begin
+  if t is null or t !~ '[0-9]' then return t; end if;
+  for mm in select distinct x[1] from regexp_matches(t, '([0-9]+(?:[[:space:]\u00a0./_\u2013\u2014-][0-9]+)*)', 'g') x loop
+    continue when length(regexp_replace(mm, '[^0-9]', '', 'g')) < 13;
+    select array_agg(y.m[1] order by y.o), array_agg(y.m[2] order by y.o) into dgs, sps
+      from regexp_matches(mm, '([0-9]+)([^0-9]?)', 'g') with ordinality y(m, o);
+    n := coalesce(array_length(dgs, 1), 0); outp := ''; run := ''; rundig := '';
+    for i in 1 .. n loop
+      if length(dgs[i]) <= 4 then
+        run := run || dgs[i] || sps[i]; rundig := rundig || dgs[i];
+        -- точка и косая связывают только группы по 4 цифры (4149.4999…), иначе это дата или сумма — ряд обрывается
+        continue when not (sps[i] in ('.', '/') and not (length(dgs[i]) = 4 and i < n and length(dgs[i + 1]) = 4));
+      else
+        outp := outp || case when length(rundig) >= 13 then '…' || right(rundig, 4) || coalesce(substring(run from '[^0-9]$'), '') else run end;
+        run := ''; rundig := '';
+        outp := outp || case when length(dgs[i]) >= 13 then '…' || right(dgs[i], 4) else dgs[i] end || sps[i];
+        continue;
+      end if;
+      outp := outp || case when length(rundig) >= 13 then '…' || right(rundig, 4) || coalesce(substring(run from '[^0-9]$'), '') else run end;
+      run := ''; rundig := '';
+    end loop;
+    outp := outp || case when length(rundig) >= 13 then '…' || right(rundig, 4) || coalesce(substring(run from '[^0-9]$'), '') else run end;
+    r := replace(r, mm, outp);
+  end loop;
+  return r;
+end $f$;
+-- Название банковского счёта: если в нём 6+ цифр — только буквенная подпись и последние 4 цифры, исходные цифры не остаются.
+create or replace function app_private.mask_acc_label(t text) returns text
+  language sql immutable set search_path to '' as $f$
+  select case when t is null then null
+    when length(regexp_replace(t, '[^0-9]', '', 'g')) >= 6
+      then concat_ws(' ', nullif(btrim(regexp_replace(regexp_replace(t, '[0-9]', '', 'g'), '[^[:alpha:]]+', ' ', 'g')), ''), '…' || right(regexp_replace(t, '[^0-9]', '', 'g'), 4))
+    else app_private.mask_acc_text(t) end
+$f$;
+-- Строковые значения объекта (строка табличной части) — через mask_acc_text.
+create or replace function app_private.mask_acc_json(j jsonb) returns jsonb
+  language sql immutable set search_path to '' as $f$
+  select coalesce(jsonb_object_agg(k, case when jsonb_typeof(v) = 'string' then to_jsonb(app_private.mask_acc_text(v #>> '{}')) else v end), '{}')
+  from jsonb_each(j) x(k, v)
+$f$;
+revoke all on function app_private.mask_acc_text(text), app_private.mask_acc_label(text), app_private.mask_acc_json(jsonb) from public, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.receipt_doc(p jsonb DEFAULT '{}'::jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -30,7 +81,7 @@ begin
   -- Товары: артикул и код из номенклатуры, единица мест и обычная единица
   select coalesce(jsonb_agg(jsonb_build_object('n', (e->>'НомерСтроки')::int,
       'article', coalesce(nullif(g.article, ''), nullif(gr.data->>'Артикул', '')), 'code', coalesce(g.no_1c, gr.data->>'Код'), 'goods_id', g.id,
-      'name', coalesce(gr.data->>'Наименование', g.name), 'supplier_name', nullif(e->>'НаименованиеПоставщика', ''),
+      'name', app_private.mask_acc_text(coalesce(gr.data->>'Наименование', g.name)), 'supplier_name', app_private.mask_acc_text(nullif(e->>'НаименованиеПоставщика', '')),
       'unit_pl', app_private.onec_ref_name(e->>'ЕдиницаИзмеренияМест'), 'places', nullif((e->>'КоличествоМест')::numeric, 0),
       'qty', (e->>'Количество')::numeric, 'unit', app_private.onec_ref_name(e->>'ЕдиницаИзмерения'), 'coef', (e->>'Коэффициент')::numeric,
       'price', (e->>'Цена')::numeric, 'retail', nullif((e->>'ЦенаВРознице')::numeric, 0), 'sum', (e->>'Сумма')::numeric,
@@ -40,13 +91,13 @@ begin
       'char', app_private.onec_ref_name(e->>'ХарактеристикаНоменклатуры'),
       -- v132: номенклатурная группа из карточки товара и заполненные колонки строки — только из списка
       'ngroup', app_private.onec_ref_name(gr.data->>'НоменклатурнаяГруппа'),
-      'x', app_private.onec_row((select coalesce(jsonb_object_agg(rk, e->rk), '{}') from unnest(array['Качество', 'ЗаказПокупателя', 'ЗаказПоставщику', 'Заказ', 'ДокументПартии', 'ПроцентРозничнойНаценки', 'СуммаВРознице', 'ПроцентАвтоматическихСкидок', 'УсловиеАвтоматическойСкидки', 'СпособСписанияОстаткаТоваров', 'СхемаРеализации']::text[]) rk where e ? rk))) order by (e->>'НомерСтроки')::int), '[]')
+      'x', app_private.mask_acc_json(app_private.onec_row((select coalesce(jsonb_object_agg(rk, e->rk), '{}') from unnest(array['Качество', 'ЗаказПокупателя', 'ЗаказПоставщику', 'Заказ', 'ДокументПартии', 'ПроцентРозничнойНаценки', 'СуммаВРознице', 'ПроцентАвтоматическихСкидок', 'УсловиеАвтоматическойСкидки', 'СпособСписанияОстаткаТоваров', 'СхемаРеализации']::text[]) rk where e ? rk)))) order by (e->>'НомерСтроки')::int), '[]')
     into goods
     from jsonb_array_elements(coalesce(d->'ТЧ.Товары', '[]')) e
     left join public.onec_raw gr on gr.meta = 'Справочник.Номенклатура' and gr.id = split_part(e->>'Номенклатура', ':', 2)
     left join public.goods g on g.code_1c = split_part(e->>'Номенклатура', ':', 2);
   for k in select key from jsonb_each(d) where key like 'ТЧ.%' and key not in ('ТЧ.Товары') loop
-    tabs := tabs || jsonb_build_object(substr(k, 4), (select coalesce(jsonb_agg(app_private.onec_row(e - array['Себестоимость', 'СебестоимостьНУ']::text[]) order by (e->>'НомерСтроки')::int), '[]') from jsonb_array_elements(d->k) e));
+    tabs := tabs || jsonb_build_object(substr(k, 4), (select coalesce(jsonb_agg(app_private.mask_acc_json(app_private.onec_row(e - array['Себестоимость', 'СебестоимостьНУ']::text[])) order by (e->>'НомерСтроки')::int), '[]') from jsonb_array_elements(d->k) e));
   end loop;
   select coalesce(sum(amt), 0) into bal from app_private.settle_mov where contract = con;
   select * into op from app_private.settle_opening where contract = con;
@@ -54,16 +105,16 @@ begin
     'deleted', coalesce((d->>'ПометкаУдаления')::boolean, false),
     'u', coalesce((d->>'ОтражатьВУправленческомУчете')::boolean, false), 'b', coalesce((d->>'ОтражатьВБухгалтерскомУчете')::boolean, false),
     'op', app_private.onec_enum_ru(d->>'ВидОперации'), 'vp', app_private.onec_enum_ru(d->>'ВидПоступления'),
-    'org', app_private.onec_ref_name(d->>'Организация'), 'org_id', (select o.company_id from public.onec_orgs o where o.code_1c = split_part(d->>'Организация', ':', 2)),
-    'cp', app_private.onec_cp_name(d->>'Контрагент'), 'cp_del', app_private.onec_cp_del(d->>'Контрагент'), 'cp_id', (select o.counterparty_id from public.onec_partners o where o.code_1c = split_part(d->>'Контрагент', ':', 2)),
+    'org', app_private.mask_acc_text(app_private.onec_ref_name(d->>'Организация')), 'org_id', (select o.company_id from public.onec_orgs o where o.code_1c = split_part(d->>'Организация', ':', 2)),
+    'cp', app_private.mask_acc_text(app_private.onec_cp_name(d->>'Контрагент')), 'cp_del', app_private.onec_cp_del(d->>'Контрагент'), 'cp_id', (select o.counterparty_id from public.onec_partners o where o.code_1c = split_part(d->>'Контрагент', ':', 2)),
     'cp_code', (select o.code from public.onec_partners o where o.code_1c = split_part(d->>'Контрагент', ':', 2)),
-    'contract', app_private.onec_ref_name(d->>'ДоговорКонтрагента'), 'contract_code', (select c.code from public.onec_contracts c where c.code_1c = con), 'contract_1c', con,
+    'contract', app_private.mask_acc_text(app_private.onec_ref_name(d->>'ДоговорКонтрагента')), 'contract_code', (select c.code from public.onec_contracts c where c.code_1c = con), 'contract_1c', con,
     'wh', coalesce(app_private.onec_ref_name(d->>'Склад'), app_private.onec_ref_name(d->>'СкладОрдер'), app_private.onec_ref_name(d->'ТЧ.Товары'->0->>'Склад')),
     -- v132: маршрут (у реализаций PRO1C_Регион, у возвратов от покупателя Регион); пустая ссылка не мешает второму
     'route', coalesce(app_private.onec_ref_name(d->>'PRO1C_Регион'), app_private.onec_ref_name(d->>'Регион')),
     -- v132: прочие реквизиты шапки — только из списка, по порядку; банковские счета только владельцу и разделу «Банк», номер скрыт
-    'extra', (select coalesce(jsonb_agg(jsonb_build_object('k', w.fk, 'v', case when w.fk like 'БанковскийСчет%' and length(regexp_replace(w.fv, '\D', '', 'g')) >= 8
-                 then btrim(regexp_replace(regexp_replace(w.fv, '[0-9][0-9 ]*[0-9]', '', 'g'), '\s+', ' ', 'g')) || ' …' || right(regexp_replace(w.fv, '\D', '', 'g'), 4) else w.fv end) order by w.fn), '[]')
+    'extra', (select coalesce(jsonb_agg(jsonb_build_object('k', w.fk, 'v', case when w.fk like 'БанковскийСчет%' then app_private.mask_acc_label(w.fv)
+                 else app_private.mask_acc_text(w.fv) end) order by w.fn), '[]')
       from (select u.fn, u.fk, app_private.onec_row(jsonb_build_object(u.fk, d->u.fk))->>u.fk fv
             from unnest(array['ВидПередачи', 'PRO1C_ВидВзаиморасчетов', 'УсловиеПродаж', 'МестоСоставленияДокумента', 'ПредставительОрганизации', 'Проект', 'ТипЦенЗаМолоко', 'БанковскийСчетОрганизации', 'БанковскийСчетКонтрагента']::text[]) with ordinality u(fk, fn)
             where d ? u.fk and (u.fk not like 'БанковскийСчет%' or app_private.is_owner() or app_private.has_section('bank'))
@@ -74,11 +125,11 @@ begin
     'vat_on', coalesce((d->>'УчитыватьНДС')::boolean, false), 'vat_in', coalesce((d->>'СуммаВключаетНДС')::boolean, false),
     'vat', (select sum((e->>'СуммаНДС')::numeric) from jsonb_each(d) t(k, v), jsonb_array_elements(case when t.k like 'ТЧ.%' and jsonb_typeof(t.v) = 'array' then t.v else '[]' end) e),
     'price_type', app_private.onec_ref_name(coalesce(d->>'ТипЦен', d->>'ТипЦенЗаМолоко')),
-    'in_no', nullif(d->>'НомерВходящегоДокумента', ''), 'in_at', d->>'ДатаВходящегоДокумента',
+    'in_no', app_private.mask_acc_text(nullif(d->>'НомерВходящегоДокумента', '')), 'in_at', d->>'ДатаВходящегоДокумента',
     'dept', app_private.onec_ref_name(d->>'Подразделение'), 'resp', app_private.onec_ref_name(d->>'Ответственный'),
-    'shipper', app_private.onec_ref_name(d->>'Грузоотправитель'), 'consignee', app_private.onec_ref_name(d->>'Грузополучатель'),
-    'got', nullif(d->>'Получил', ''), 'addr', nullif(d->>'АдресДоставки', ''), 'agent', app_private.onec_ref_name(d->>'PRO1C_Агент'),
-    'comment', nullif(d->>'Комментарий', ''),
+    'shipper', app_private.mask_acc_text(app_private.onec_ref_name(d->>'Грузоотправитель')), 'consignee', app_private.mask_acc_text(app_private.onec_ref_name(d->>'Грузополучатель')),
+    'got', app_private.mask_acc_text(nullif(d->>'Получил', '')), 'addr', app_private.mask_acc_text(nullif(d->>'АдресДоставки', '')), 'agent', app_private.onec_ref_name(d->>'PRO1C_Агент'),
+    'comment', app_private.mask_acc_text(nullif(d->>'Комментарий', '')),
     'goods', goods, 'tabs', tabs,
     'settle', jsonb_build_object('doc', (select jsonb_build_object('amt', sum(sd.amt), 'open', sum(sd.open)) from app_private.settle_doc sd where sd.doc = doc),
       'links', app_private.settle_doc_info(doc), 'balance', bal, 'opening', op.amt, 'opening_act', op.act_no, 'opening_from', op.act_from));

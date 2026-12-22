@@ -29,7 +29,10 @@ for key,doc in M['docs'].items():
     notcost=lambda tb: {t:[{a:b for a,b in r.items() if not a.startswith('Себестоим')} for r in rows] for t,rows in tb.items()}
     diff=[f for f in old if f not in ('wh','goods','tabs') and old[f]!=new.get(f)] + (['goods'] if strip(new['goods'])!=old['goods'] else []) + (['tabs'] if notcost(old['tabs'])!=new['tabs'] else [])
     if 'Себестоим' in json.dumps(old['tabs'],ensure_ascii=False): ok('Себестоим' not in json.dumps(new['tabs'],ensure_ascii=False), f'{key}: прежняя функция показывала себестоимость на вкладке, новая — нет')
-    ok(not diff, f'{key}: все прежние поля (суммы, строки, вкладки, оплаты, долг) совпадают с прежней функцией', ', '.join(diff))
+    if key=='masks':
+        ok(set(diff)=={'got','addr','in_no','comment','tabs'} and '5168-7573' in json.dumps(old,ensure_ascii=False), 'masks: прежняя функция отдавала номера карт полностью, новая — только маской (отличаются только эти поля)', ', '.join(diff))
+    else:
+        ok(not diff, f'{key}: все прежние поля (суммы, строки, вкладки, оплаты, долг) совпадают с прежней функцией', ', '.join(diff))
     if old['wh']!=new['wh']: ok(old['wh'] is None and new['wh'], f'{key}: склад теперь виден (раньше пусто)', f"{old['wh']} → {new['wh']}")
     for u in ['owner','bank','stock','director']:
         t=json.dumps(call('public.receipt_doc',u,k,doc['id'])[1],ensure_ascii=False)
@@ -68,7 +71,32 @@ st,o=call('public.receipt_doc','stock','sale','00000000-0000-0000-0000-000000000
 ok(st=='OK' and o is None, 'несуществующий ID: пустой ответ, без ошибки')
 st,o=call('public.receipt_doc','stock','main',sale['id'])
 ok(st=='OK' and o is None, 'ID реализации, запрошенный как поступление: не открывается (вид проверяется)')
+# маска номеров счетов и карт (ревью Дота: дефисы, точки, тире, одиночные цифры)
+SECRET=['516875730000','5168-7573','322313000002600723356600','3223 1300','41494999123487','4149.4999','537541410000','5375 4141','444111445566','4441–1144',
+  '305299000002600603500','4149/4999/1234','4149499912349901','4-1-4-9-4-9','4149499912345678','4149-4999-1234-5678','3052990000026006']
+digits=lambda t: ''.join(ch for ch in t if ch.isdigit())
+for u in ['owner','bank','stock','director']:
+    _,o=call('public.receipt_doc',u,'sale',M['docs']['masks']['id']); t=json.dumps(o,ensure_ascii=False)
+    leak=[x for x in SECRET if x in t or (digits(x) and len(digits(x))>=12 and digits(x) in digits(t))]
+    ok(not leak, f'маска: у «{u}» в ответе нет полных номеров карт и счетов (комментарий, адрес, «Получил», входящий номер, услуги, банковский счёт)', ', '.join(leak))
+_,o=call('public.receipt_doc','owner','sale',M['docs']['masks']['id'])
+ok(o['comment']=='Оплата на …4321, інший р/р UA…6001 та …8765; тел 0671234567', 'маска в комментарии: последние 4 цифры, остальной текст и телефон на месте', o['comment'])
+ok([e['v'] for e in o['extra'] if e['k']=='БанковскийСчетОрганизации']==['Картка Моно …9901'], 'банковский счёт с цифрами через дефис: подпись и последние 4', str([e['v'] for e in o['extra'] if e['k']=='БанковскийСчетОрганизации']))
+ok(o['tabs']['Услуги'][0]['Содержание']=='оплата на картку …1357', 'маска в строках услуг', o['tabs']['Услуги'][0]['Содержание'])
+ok(o['in_no']=='UA…7777' and o['addr']=='вул. Миру 1, картка …2468' and o['got']=='Іванов, картка …7788', 'маска во входящем номере, адресе, «Получил»', f"{o['in_no']} | {o['addr']} | {o['got']}")
+# маска — отдельные случаи (функция app_private.mask_acc_text)
+CASES=[('Карта 4149-4999-1234-5678','Карта …5678'),('4-1-4-9-4-9-9-9-1-2-3-4-5-6-7-8','…5678'),('4149.4999.1234.5678','…5678'),('4149/4999/1234/5678','…5678'),
+ ('4149\u00a04999\u00a01234\u00a05678','…5678'),('4149–4999–1234–5678','…5678'),('UA21 3052 9900 0002 6006 0350 0123 4','UA…1234'),('UA21-3052-9900-0002-6006-0350-0123-4','UA…1234'),
+ ('№123456 4149 4999 1234 5678','№123456 …5678'),('частина накл від 12.12.2026 123 456,78 приход','частина накл від 12.12.2026 123 456,78 приход'),
+ ('електроенергія № 123456 12.12.2026','електроенергія № 123456 12.12.2026'),('Рахунок №12345 від 01/12/2026','Рахунок №12345 від 01/12/2026'),
+ ('тел 067 123 45 67, ЄДРПОУ 45672673','тел 067 123 45 67, ЄДРПОУ 45672673')]
+for src,exp in CASES:
+    r=subprocess.run(['su','postgres','-c',"psql -At -q -d adt"],input="select app_private.mask_acc_text(E'"+src.replace("'","''")+"');",capture_output=True,text=True)
+    got=r.stdout.strip()
+    ok(got==exp.replace('\\u00a0','\u00a0'), f'маска: «{src}»', got)
 json.dump(outs,open('./new_outputs.json','w'),ensure_ascii=False)
 bad=[r for r in res if r[0]=='✗']
 print(f'Всего проверок: {len(res)}, не прошло: {len(bad)}')
 for r in res: print(r[0], r[1], ('— '+r[2]) if r[2] else '')
+import sys
+sys.exit(1 if bad else 0)
