@@ -1,3 +1,5 @@
+-- Порядок отката вместе с правами доступа: сначала supabase/ops/access_areas/rollback.sql (их функции acc_text/acc_free вызывают маску),
+-- потом этот файл: возвращает public.receipt_doc как в рабочей базе (md5 53aff51e…) и убирает функции v132–v133.
 -- откат v132: прежний текст public.receipt_doc (как в рабочей базе 22.12.2026, md5 pg_get_functiondef 53aff51eecd3074f41190c67018dae84)
 CREATE OR REPLACE FUNCTION public.receipt_doc(p jsonb DEFAULT '{}'::jsonb)
  RETURNS jsonb
@@ -66,6 +68,10 @@ begin
       'links', app_private.settle_doc_info(doc), 'balance', bal, 'opening', op.amt, 'opening_act', op.act_no, 'opening_from', op.act_from));
 end $function$
 ;
+-- v133 (20261223_onec_doc_access.sql): помощники receipt_doc с правами
+drop function if exists app_private.settle_doc_links(text, boolean);
+drop function if exists app_private.onec_link_access(text);
+drop function if exists app_private.acc_json(jsonb);
 drop function if exists app_private.mask_acc_json(jsonb);
 drop function if exists app_private.mask_acc_label(text);
 drop function if exists app_private.mask_acc_text(text);
