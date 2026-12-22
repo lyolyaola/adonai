@@ -27,6 +27,15 @@
     return d.toLocaleString("ru-RU", Object.assign({ timeZone: "Europe/Kyiv", day: "2-digit", month: "2-digit", year: "numeric" }, time ? { hour: "2-digit", minute: "2-digit", second: "2-digit" } : {})).replace(",", "");
   };
   const dateOnly = (s) => s ? String(s).slice(0, 10).split("-").reverse().join(".") : "";
+  /* подписи реквизитов один-эс по-человечески; остальные — имя реквизита с пробелами */
+  const LABELS = { "УсловиеПродаж": "Условие продаж", "ВидПередачи": "Вид передачи", "PRO1C_ВидВзаиморасчетов": "Вид взаиморасчётов",
+    "ПредставительОрганизации": "Представитель организации", "БанковскийСчетОрганизации": "Банковский счёт организации",
+    "БанковскийСчетКонтрагента": "Банковский счёт контрагента", "МестоСоставленияДокумента": "Место составления", "ТипЦенЗаМолоко": "Тип цен за молоко",
+    "СпособСписанияОстаткаТоваров": "Способ списания остатка", "ЗаказПокупателя": "Заказ покупателя", "ЗаказПоставщику": "Заказ поставщику",
+    "ПроцентРозничнойНаценки": "% наценки", "СуммаВРознице": "Сумма в рознице", "СхемаРеализации": "Схема реализации",
+    "ПроцентАвтоматическихСкидок": "% автоскидки", "УсловиеАвтоматическойСкидки": "Условие автоскидки", "ДокументПартии": "Документ партии",
+    "НоменклатурнаяГруппа": "Номенклатурная группа", "ПодразделениеОрганизации": "Подразделение организации", "СтатьяЗатрат": "Статья затрат" };
+  const label = (k) => LABELS[k] || String(k).replace(/^PRO1C_/, "").replace(/([а-яё])([А-ЯЁ])/g, "$1 $2").replace(/(\S) (\S)/g, (m, a, b) => a + " " + b.toLowerCase());
   const docName = (k) => DOCS[k] || DOCS[String(k).split(":")[0]] || String(k || "").replace("Документ.", "");
 
   /* Долг по договору словами: + контрагент должен нам, − мы должны ему */
@@ -89,7 +98,9 @@
         field("Контрагент", cpVal),
         field(d.vp === "На склад" || !d.vp ? "Склад" : d.vp, esc(d.wh || "")),
         field("Договор", esc(d.contract || "") + code(d.contract_code)),
-        field(SALE[d.kind] ? "Заказ покупателя" : "Заказ поставщику", esc(d.order || ""))
+        field(SALE[d.kind] ? "Заказ покупателя" : "Заказ поставщику", esc(d.order || "")),
+        field("Подразделение", esc(d.dept || "")),
+        (SALE[d.kind] || d.route) && field("Маршрут", esc(d.route || ""))
       ])}
       <div class="od-debt"><b class="od-debt-v ${debt.c}">Расчёты по договору: ${esc(debt.t)}</b>${openingNote(s, esc)}</div>
       <div class="od-tabs" role="tablist">${tabs.map(([k, n], i) => `<button type="button" role="tab" class="od-tab${i ? "" : " on"}" data-tab="${esc(k)}">${esc(n)}</button>`).join("")}</div>
@@ -117,14 +128,19 @@
     const draw = (k) => {
       if (k === "goods") {
         const ntt = d.kind === "ntt";
+        // все остальные заполненные колонки строки из один-эс (качество, заказ, наценка…)
+        const xKeys = [], xNum = {};
+        (d.goods || []).forEach((r) => Object.keys(r.x || {}).forEach((x) => { if (!xKeys.includes(x)) xKeys.push(x); if (typeof r.x[x] === "number") xNum[x] = 1; }));
         pane.innerHTML = table([
           ["№", (r) => r.n, "n"], ["Артикул", (r) => esc(r.article || "")], ["Код", (r) => `<span class="num">${esc(r.code || "")}</span>`],
-          ["Номенклатура", (r) => r.goods_id && ctx.openGoods ? `<button type="button" class="od-link" data-goods="${r.goods_id}">${esc(r.name || "")}</button>` : esc(r.name || "")],
+          ["Номенклатура", (r) => r.goods_id && ctx.openGoods ? `<button type="button" class="od-link" data-goods="${r.goods_id}">${esc(r.name || "")}</button>` : esc(r.name || "")]]
+          .concat((d.goods || []).some((r) => r.ngroup) ? [["Номенклатурная группа", (r) => esc(r.ngroup || "")]] : []).concat([
           ["Ед. мест", (r) => esc(r.unit_pl || "")], ["Мест", (r) => q3(r.places), "n"], ["Количество", (r) => q3(r.qty), "n"], ["Ед.", (r) => esc(r.unit || "") + (r.coef && Number(r.coef) !== 1 ? ` <span class="od-muted">×${q3(r.coef)}</span>` : "")],
-          ["Цена", (r) => m2(r.price), "n"]
-        ].concat((d.goods || []).some((r) => r.disc) ? [["% скидки", (r) => r.disc ? q3(r.disc) : "", "n"]] : []).concat([["Сумма", (r) => m2(r.sum), "n"]]).concat(ntt ? [["Цена в рознице", (r) => m2(r.retail), "n"]] : [])
+          ["Цена", (r) => m2(r.price), "n"]])
+        .concat((d.goods || []).some((r) => r.disc) ? [["% скидки", (r) => r.disc ? q3(r.disc) : "", "n"]] : []).concat([["Сумма", (r) => m2(r.sum), "n"]]).concat(ntt ? [["Цена в рознице", (r) => m2(r.retail), "n"]] : [])
          .concat((d.goods || []).some((r) => r.vat) ? [["% НДС", (r) => esc(r.vat_rate || "")], ["НДС", (r) => m2(r.vat), "n"]] : [])
-         .concat((d.goods || []).some((r) => r.wh && r.wh !== d.wh) ? [["Склад", (r) => esc(r.wh || "")]] : []), d.goods || []);
+         .concat((d.goods || []).some((r) => r.wh && r.wh !== d.wh) ? [["Склад", (r) => esc(r.wh || "")]] : [])
+         .concat(xKeys.map((k) => [label(k), (r) => { const v = (r.x || {})[k]; return typeof v === "number" ? q3(v) : esc(v == null ? "" : v === true ? "да" : v); }, xNum[k] ? "n" : ""])), d.goods || []);
       } else if (k === "milk") pane.innerHTML = gen(pick(tabsData["Молоко"] || [], ["НомерСтроки", "Сорт", "НатКГ", "Жирность", "Белок", "БазКГ", "Цена", "СуммаМолоко"]));
       else if (k === "serv") pane.innerHTML = gen(pick(tabsData["Услуги"] || [], ["НомерСтроки", "Номенклатура", "Содержание", "Количество", "Цена", "Сумма", "СтатьяЗатрат", "Подразделение"]));
       else if (k === "tara") pane.innerHTML = gen(tabsData["ВозвратнаяТара"] || []);
@@ -132,10 +148,10 @@
       else if (k === "pre") pane.innerHTML = (tabsData["ДокументыРасчетовСКонтрагентом"] || []).length ? gen(tabsData["ДокументыРасчетовСКонтрагентом"]) : `<p class="od-muted">Предоплата не зачитывалась.</p>`;
       else if (k === "more") pane.innerHTML = pairs([
           field("Входящий номер", esc(d.in_no || "")), field("Входящая дата", esc(dateOnly(d.in_at))),
-          field("Подразделение", esc(d.dept || "")),
           field("Грузоотправитель", esc(d.shipper || "")), field("Грузополучатель", esc(d.consignee || "")),
           SALE[d.kind] && field("Торговый агент", esc(d.agent || "")), SALE[d.kind] && field("Получил", esc(d.got || "")),
-          SALE[d.kind] && field("Адрес доставки", esc(d.addr || ""))]);
+          SALE[d.kind] && field("Адрес доставки", esc(d.addr || ""))]
+          .concat(Object.keys(d.extra || {}).map((k) => field(label(k), esc(d.extra[k] === true ? "да" : d.extra[k])))));
       else if (k === "pay") pane.innerHTML = pays.length ? table([
           ["Документ", (x) => esc(docName(x.kind))], ["Номер", (x) => `<span class="num">${esc(x.no || "")}</span>`], ["Дата", (x) => `<span class="num">${esc(kyiv(x.at))}</span>`],
           ["Касса / счёт", (x) => esc(x.desk || "")], ["Как зачтено", (x) => esc(x.how === "doc" ? "в один-эс указан этот документ" : "по очереди: самый старый долг")],
