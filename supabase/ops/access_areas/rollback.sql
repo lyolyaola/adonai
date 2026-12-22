@@ -5776,6 +5776,7 @@ drop function if exists app_private.my_tax_ids();
 drop function if exists app_private.onec_doc_area(text);
 drop function if exists app_private.onec_doc_ok(text,uuid,text);
 drop function if exists app_private.onec_raw_access(text,jsonb);
+drop function if exists app_private.onec_wh_all_ok(jsonb);
 drop function if exists app_private.out_mask(jsonb);
 drop function if exists app_private.out_mask_keys(text);
 drop function if exists app_private.out_mask_walk(jsonb,boolean,boolean);

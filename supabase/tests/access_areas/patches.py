@@ -61,7 +61,7 @@ add('public.receipt_journal', "if not app_private.receipts_ok() then", "if not a
 add('public.receipt_journal', "and (org is null or split_part(r.data->>'Организация', ':', 2) = org)",
     "and (org is null or split_part(r.data->>'Организация', ':', 2) = org)\n"
     "     and split_part(r.data->>'Организация', ':', 2) = any (app_private.my_orgs_1c())\n"
-    "     and app_private.wh_ok(split_part(coalesce(nullif(r.data->>'Склад', ''), nullif(r.data->>'СкладОрдер', ''), r.data->'ТЧ.Товары'->0->>'Склад', ''), ':', 2))")
+    "     and app_private.onec_wh_all_ok(r.data)")
 add('public.receipt_filters', "if not app_private.receipts_ok() then", "if not app_private.acc_view(coalesce(app_private.onec_doc_area(m), '-')) then")
 add('public.receipt_filters', "from public.onec_orgs o where not o.deleted", "from public.onec_orgs o where not o.deleted and app_private.co_ok(o.company_id)")
 add('public.cp_settle', "if not app_private.receipts_ok() then", "if not app_private.acc_view('ref.cps') then")

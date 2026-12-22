@@ -281,14 +281,15 @@ r, e = rpc(DOCS, 'receipt_journal', dict(PERIOD, kind='main'))
 s = txt(r)
 ok(G, 'склад видит поступление своей организации и склада', not e and 'П-1' in s, e or s[:300])
 ok(G, 'склад указан только в «СкладОрдер»: документ своего склада виден', 'П-4' in s, s[:300])
+ok(G, 'вторая строка документа на чужом складе: документ не открывается в журнале', 'П-5' not in s and '98765' not in s and '98865' not in s, s[:300])
 ok(G, 'не видит поступление чужой организации', 'П-2' not in s, s[:300])
 ok(G, 'не видит поступление чужого склада', 'П-3' not in s, s[:300])
 r, e = rpc(DOCS, 'receipt_journal', dict(PERIOD, kind='sale'))
 ok(G, 'без права на реализации журнал реализаций закрыт', denied(e) or 'Р-1' not in txt(r), txt(r)[:300])
-for doc, label in (('D2', 'чужой организации'), ('D3', 'чужого склада')):
+for doc, label in (('D2', 'чужой организации'), ('D3', 'чужого склада'), ('D5', 'со строкой на чужом складе (ревью Дота)')):
     r, e = rpc(DOCS, 'receipt_doc', {'kind': 'main', 'id': doc})
-    ok(G, f'прямой запрос по ID документа {label}: отказ или без сумм', denied(e) or not re.search(r'"(sum|total|amount)[^"]*":\s*[1-9]', txt(r)), txt(r)[:300])
-for doc, want in (('D1', 'full'), ('D2', 'none'), ('D3', 'row'), ('D4', 'full')):
+    ok(G, f'прямой запрос по ID документа {label}: отказ или без сумм', denied(e) or not re.search(r'"(sum|total|amount|price)[^"]*":\s*[1-9]', txt(r)) and '98765' not in txt(r), txt(r)[:300])
+for doc, want in (('D1', 'full'), ('D2', 'none'), ('D3', 'row'), ('D4', 'full'), ('D5', 'row')):
     cur.execute("select meta, data::text from public.onec_raw where id = %s", (doc,))
     meta, data = cur.fetchone()
     rows, e = as_user(DOCS, "select app_private.onec_raw_access(%s, %s::jsonb)", (meta, data))

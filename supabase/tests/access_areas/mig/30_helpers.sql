@@ -137,11 +137,22 @@ revoke all on function app_private.tx_ok(uuid), app_private.tx_filter(uuid[]), a
 -- Документ один-эс по ID (форма, связанный документ): что можно показать этому человеку.
 -- 'full' — открыть целиком; 'row' — своя организация, но нет права на вид документа или склад: только строка без открытия
 -- (вид, номер, дата, без сумм); 'none' — чужая организация: ничего, даже суммы.
+-- Все склады документа: склад шапки («Склад», иначе «СкладОрдер») и склад КАЖДОЙ строки товаров (Дот 22.12: товар на втором складе).
+-- Документ без единого склада — только тем, у кого «все склады».
+create or replace function app_private.onec_wh_all_ok(p_data jsonb) returns boolean language sql stable security definer set search_path to '' as $$
+  with w as (
+    select split_part(x, ':', 2) wh from unnest(array[coalesce(nullif(p_data->>'Склад', ''), nullif(p_data->>'СкладОрдер', ''))]) x where x is not null
+    union select split_part(e->>'Склад', ':', 2) from jsonb_array_elements(case when jsonb_typeof(p_data->'ТЧ.Товары') = 'array' then p_data->'ТЧ.Товары' else '[]' end) e
+     where nullif(e->>'Склад', '') is not null)
+  select case when exists (select 1 from w) then not exists (select 1 from w where not app_private.wh_ok(w.wh)) else app_private.wh_ok('') end $$;
+revoke all on function app_private.onec_wh_all_ok(jsonb) from public, anon;
+grant execute on function app_private.onec_wh_all_ok(jsonb) to authenticated;
+
 create or replace function app_private.onec_raw_access(p_meta text, p_data jsonb) returns text language sql stable security definer set search_path to '' as $$
   select case
     when not app_private.co_ok_1c(split_part(p_data->>'Организация', ':', 2)) then 'none'
     when app_private.acc_view(coalesce(app_private.onec_doc_area(p_meta), '-'))
-         and app_private.wh_ok(split_part(coalesce(nullif(p_data->>'Склад', ''), nullif(p_data->>'СкладОрдер', ''), p_data->'ТЧ.Товары'->0->>'Склад', ''), ':', 2)) then 'full'
+         and app_private.onec_wh_all_ok(p_data) then 'full'
     else 'row' end $$;
 revoke all on function app_private.onec_raw_access(text, jsonb) from public, anon;
 grant execute on function app_private.onec_raw_access(text, jsonb) to authenticated;

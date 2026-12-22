@@ -1466,7 +1466,7 @@ begin
      and (op is null or split_part(r.data->>'ВидОперации', ':', 2) = op)
      and (org is null or split_part(r.data->>'Организация', ':', 2) = org)
      and split_part(r.data->>'Организация', ':', 2) = any (app_private.my_orgs_1c())
-     and app_private.wh_ok(split_part(coalesce(nullif(r.data->>'Склад', ''), nullif(r.data->>'СкладОрдер', ''), r.data->'ТЧ.Товары'->0->>'Склад', ''), ':', 2))
+     and app_private.onec_wh_all_ok(r.data)
      and (q is null or r.data->>'Номер' ilike '%' || q || '%' or r.data->>'Комментарий' ilike '%' || q || '%'
           or r.data->>'НомерВходящегоДокумента' ilike '%' || q || '%' or split_part(r.data->>'Контрагент', ':', 2) = any(cpq));
   if unpaid then delete from _rj where coalesce(sopen, 0) = 0; end if;
