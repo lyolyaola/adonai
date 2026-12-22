@@ -2518,14 +2518,62 @@
         ${c.active === false ? kv(t("Загрузка"), esc(t("выключена"))) : ""}
         <div class="d-section">${t("Счета")} · ${esc(c.accounts)}${accs.length ? ` · ${esc(sumTxt(accs))}` : ""}</div>
         <div class="co-accs">${accRows || `<div class="muted">${t("Счетов пока нет")}</div>`}</div>
+        ${state.role === "owner" ? `<div class="co-ab" data-ab="${esc(c.code)}"></div>` : ""}
         <div class="co-card-acts"><a class="btn" href="#/bank/co/${encodeURIComponent(c.code)}">${I.bank}${t("Открыть в банке")}</a></div>
       </div>`;
+    }
+
+    // А-Банк (только просмотр выписок). Видит и нажимает только владелец; функция abank сама проверяет владельца.
+    const AB_TEXT = { "нет токена": "нет токена", "ждёт активации": "ждёт активации банком", "работает": "работает", "ошибка": "ошибка" };
+    const abCls = (s) => s === "работает" ? "ok" : s === "ошибка" ? "bad" : "warn";
+    async function abankFill(box, c) {
+      const el = box.querySelector(".co-ab"); if (!el) return;
+      let st = null;
+      try { const d = await Api.rpc("abank_status", {}); st = ((d && d.companies) || []).find((x) => x.tax_id === c.code) || null; } catch (_) { return; }
+      if (!st) return; // организации нет в списке А-Банка
+      const when = (ts) => ts ? new Date(ts).toLocaleString(L.locale, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: KYIV }) : "—";
+      el.innerHTML = `<div class="d-section">${t("А-Банк")} · ${t("только выписки")}</div>
+        <dl class="kv"><dt>${t("Состояние")}</dt><dd><div class="co-v"><span class="status ${abCls(st.status)}">${esc(t(AB_TEXT[st.status] || st.status))}</span>${st.last_error ? ` <span class="muted num">${esc(st.last_error)}</span>` : ""}</div></dd></dl>
+        <dl class="kv"><dt>${t("Счета")}</dt><dd><div class="co-v num">${esc(st.accounts)} · ${t("последняя загрузка")} ${esc(when(st.last_payments_at))}</div></dd></dl>
+        <div class="co-ab-acts">
+          <button type="button" class="btn" data-ab-link>${I.key}${st.status === "нет токена" ? t("Получить токен А-Банка") : t("Получить новый токен")}</button>
+          ${st.status !== "нет токена" ? `<button type="button" class="btn" data-ab-sync>${t("Обновить выписки")}</button>` : ""}
+        </div>
+        <div class="co-ab-out"></div>`;
+      const out = el.querySelector(".co-ab-out");
+      el.querySelector("[data-ab-link]").onclick = async (e) => {
+        const msg = t("Отправить в А-Банк запрос на токен для «{n}»? Банк пришлёт ссылку для подтверждения в приложении A-Business. Токен только на просмотр выписок.", { n: c.name });
+        if (!confirm(msg)) return;
+        e.currentTarget.disabled = true;
+        const d = await Api.fn("abank", { action: "link", tax_id: c.code });
+        if (!d || !d.ok) { out.innerHTML = `<div class="hint">${t("Не получилось получить токен")}: <span class="num">${esc((d && d.error) || "—")}</span></div>`; e.currentTarget.disabled = false; return; }
+        out.innerHTML = `<div class="co-ab-steps">
+          <div><b>1.</b> ${t("На телефоне откройте ссылку в приложении A-Business и подтвердите.")}</div>
+          ${d.link ? `<div class="co-ab-row"><a class="btn btn-primary" href="${esc(d.link)}" target="_blank" rel="noopener">${t("Открыть в A-Business")}</a><button type="button" class="btn" data-ab-copy-link>${I.copy}${t("Скопировать ссылку")}</button></div>` : `<div class="muted">${t("Банк не прислал ссылку")}</div>`}
+          <div><b>2.</b> ${t("Ответьте на письмо А-Банка и вставьте этот токен, чтобы банк его включил.")}</div>
+          <div class="co-ab-row"><code class="co-ab-tok num">${esc(d.token)}</code><button type="button" class="btn" data-ab-copy-tok>${I.copy}${t("Скопировать токен")}</button></div>
+          <div class="muted">${t("Токен показан один раз. Он уже сохранён в Адонае, выписки пойдут сами после включения банком.")}</div>
+        </div>`;
+        const tok = d.token, link = d.link;
+        const cl = out.querySelector("[data-ab-copy-link]"); if (cl) cl.onclick = () => copyText(link);
+        out.querySelector("[data-ab-copy-tok]").onclick = () => copyText(tok);
+      };
+      const sb = el.querySelector("[data-ab-sync]");
+      if (sb) sb.onclick = async () => {
+        sb.disabled = true;
+        const d = await Api.fn("abank", { action: "sync", tax_id: c.code });
+        const r = d && d.companies && d.companies[0];
+        toast(d && d.ok && r && !r.errors.length ? t("Загружено новых операций: {n}", { n: r.saved }) : t("Банк не отдал выписку") + (r && r.errors[0] ? ": " + r.errors[0] : ""));
+        sb.disabled = false;
+        abankFill(box, c);
+      };
     }
 
     function open(id) {
       const c = state.companies.find((x) => x.id === id); if (!c) return;
       openDrawer(card(c));
       const box = $("#drawerBody");
+      abankFill(box, c);
       $$("[data-copy]", box).forEach((b) => b.onclick = (e) => { e.preventDefault(); copyText(b.dataset.copy); });
       $$(".co-acc", box).forEach((a) => a.addEventListener("click", () => closeDrawer()));
       $$("[data-g],[data-vat]", box).forEach((b) => b.onclick = async () => {

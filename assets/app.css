@@ -2084,6 +2084,10 @@ table.ts { border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-
 .co-acc i { display: block; font-style: normal; font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .co-acc > b { white-space: nowrap; }
 .co-card-acts { margin-top: 14px; }
+.co-ab-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.co-ab-steps { display: grid; gap: 6px; margin-top: 8px; font-size: 13px; }
+.co-ab-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.co-ab-tok { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; padding: 4px 6px; border: 1px solid var(--line, #ddd); border-radius: 6px; font-size: 12px; }
 
 /* ---------- Phone, narrower than 768px: companies in one row, AI helper floating, top bar fits ---------- */
 .ai-float { display: none; }
