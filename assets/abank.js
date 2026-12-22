@@ -9,19 +9,19 @@
   async function fill(box, c, x) {
     const { Api, t, esc, toast, copyText, I, locale, tz } = x;
     const el = box.querySelector(".co-ab"); if (!el) return;
-    let st = null;
-    try { const d = await Api.rpc("abank_status", {}); st = ((d && d.companies) || []).find((r) => r.tax_id === c.code) || null; } catch (_) { return; }
+    let st = null, stage = 0;
+    try { const d = await Api.rpc("abank_status", {}); stage = Number((d && d.stage) || 0); st = ((d && d.companies) || []).find((r) => r.tax_id === c.code) || null; } catch (_) { return; }
     if (!st) return;
     const when = (ts) => ts ? new Date(ts).toLocaleString(locale, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: tz }) : "—";
     const day = (d) => d ? new Date(d + "T12:00:00Z").toLocaleDateString(locale, { day: "numeric", month: "long", timeZone: "UTC" }) : "";
-    const off = st.status === "выключено";
+    const off = st.status === "выключено" || st.enabled === false;   // общий выключатель или организация не включена на этом этапе
     el.innerHTML = `<div class="d-section">${t("А-Банк")} · ${t("только выписки")}</div>
       <dl class="kv"><dt>${t("Состояние")}</dt><dd><div class="co-v"><span class="status ${cls(st.status)}" data-ab-st>${esc(t(TEXT[st.status] || st.status))}</span>${st.last_error ? ` <span class="muted num">${esc(st.last_error)}</span>` : ""}${st.new_token_waiting ? ` <span class="muted">· ${t("новый токен ждёт включения")}</span>` : ""}</div></dd></dl>
-      <dl class="kv"><dt>${t("Загрузка")}</dt><dd><div class="co-v">${st.pilot_tail ? `${t("счёт")} ··${esc(st.pilot_tail)} · ${esc(day(st.load_from))}${st.load_to && st.load_to !== st.load_from ? "–" + esc(day(st.load_to)) : ""}` : t("пилот не задан, выписки не загружаются")} · ${t("последняя")} ${esc(when(st.last_payments_at))}</div></dd></dl>
+      ${stage < 2 ? `<dl class="kv"><dt>${t("Загрузка")}</dt><dd><div class="co-v muted">${t("этап 1: только токен, выписки не загружаются")}</div></dd></dl>` : `<dl class="kv"><dt>${t("Загрузка")}</dt><dd><div class="co-v">${st.pilot_tail ? `${t("счёт")} ··${esc(st.pilot_tail)} · ${esc(day(st.load_from))}${st.load_to && st.load_to !== st.load_from ? "–" + esc(day(st.load_to)) : ""}` : t("пилот не задан, выписки не загружаются")} · ${t("последняя")} ${esc(when(st.last_payments_at))}</div></dd></dl>`}
       ${st.rejects ? `<dl class="kv"><dt>${t("На проверке")}</dt><dd><div class="co-v"><span class="status warn">${esc(st.rejects)}</span> ${t("строк не пошли в учёт")}</div></dd></dl>` : ""}
       ${off ? "" : `<div class="co-ab-acts">
         <button type="button" class="btn" data-ab-link>${I.key}${st.status === "нет токена" ? t("Получить токен А-Банка") : t("Получить новый токен")}</button>
-        ${st.status !== "нет токена" ? `<button type="button" class="btn" data-ab-sync>${t("Обновить выписки")}</button>` : ""}
+        ${st.status !== "нет токена" ? `<button type="button" class="btn" data-ab-sync>${stage < 2 ? t("Проверить токен") : t("Обновить выписки")}</button>` : ""}
       </div>`}
       <div class="co-ab-out"></div>`;
     const out = el.querySelector(".co-ab-out");
@@ -56,7 +56,12 @@
       let d; try { d = await Api.fn("abank", { action: "sync", tax_id: c.code }); } catch (_) { d = { ok: false, error: "network" }; }
       const r = d && d.companies && d.companies[0];
       if (!d || !d.ok) toast(t("Не загружено") + ": " + ((d && d.error) || "—"));
-      else if (!r || r.window === false) toast(t("Пилот не задан или уже загружен"));
+      else if (!r) toast(t("Нет ответа по организации"));
+      else if (r.state === "token_ok") toast(t("Токен работает"));
+      else if (r.state === "no_accounts" || r.state === "no_own_accounts") toast(t("Банк ещё не включил токен или не показал счета этой организации"));
+      else if (r.state === "foreign_accounts") toast(t("В ответе банка есть чужие счета — проверьте"));
+      else if (r.state === "no_pilot") toast(t("Пилот не задан, выписки не загружаются"));
+      else if (r.state === "pilot_done") toast(t("Пилот уже загружен"));
       else if (d.complete) toast(t("Загружено полностью, новых операций: {n}", { n: r.saved }));
       else toast(t("Загружено не всё: новых {n}, на проверке {r}", { n: r.saved, r: r.rejected }) + (r.errors.length ? " · " + r.errors.join(", ") : ""));
       sb.disabled = false;

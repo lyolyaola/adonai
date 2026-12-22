@@ -13,7 +13,7 @@ const TRUNCATE_SIZES = new Set([50, 100, 200, 250, 500, 1000, 2000, 5000]); // �
 // Коды, которые можно показывать и хранить. Всё прочее — bank_other (текст и статус банка не храним).
 const KNOWN = new Set(["network", "internal", "time_limit", "path_not_allowed", "bad_token_from_bank", "no_payments_list",
   "no_accounts_list", "no_own_accounts", "foreign_accounts", "incomplete_rows", "maybe_truncated", "new_token_not_active",
-  "busy", "disabled", "bank_other", "system_error", "token_not_active"]);
+  "busy", "disabled", "bank_other", "system_error", "token_not_active", "no_accounts", "new_token_check_failed"]);
 export const safeCode = (s: unknown) => typeof s === "string" && (KNOWN.has(s) || /^http_[0-9]{3}(_not_json)?$/.test(s)) ? s : "bank_other";
 
 function cors(req: Request): Record<string, string> {
@@ -58,6 +58,7 @@ export async function signHex(key: CryptoKey, body: string): Promise<string> {
 
 // ---------- вызов банка ----------
 class BankError extends Error { code: string; constructor(c: string) { super(c); this.code = c; } }
+export class OffError extends Error { constructor() { super("abank_off"); } }
 let lastCall = 0;
 export async function bankCall(base: string, systemId: string, key: CryptoKey, path: string, payload: Record<string, unknown>) {
   if (!ALLOWED_PATHS.has(path)) throw new BankError("path_not_allowed");
@@ -86,7 +87,11 @@ const rpc: Rpc = async (fn, args, userAuth) => {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(30000),
     headers: { "content-type": "application/json", apikey: userAuth ? anon : sk, authorization: userAuth ?? `Bearer ${sk}` }, body: JSON.stringify(args),
   });
-  if (!r.ok) throw new Error(`db_${fn}_${r.status}`);
+  if (!r.ok) {
+    let m = ""; try { m = String((await r.json())?.message ?? ""); } catch { /* */ }
+    if (m === "abank_off") throw new OffError();   // общий выключатель: дальше ничего не пишем
+    throw new Error(`db_${fn}_${r.status}`);
+  }
   const t = await r.text(); return t ? JSON.parse(t) : null;
 };
 
@@ -100,46 +105,63 @@ export function addDays(d: string, n: number): string {
 
 // ---------- загрузка ----------
 // Итог честный: complete=true только если все счета и все дни окна загружены без карантина и обрыва.
+// Итог честный: complete=true только если на этапе 2 окно пилота загружено полностью (все дни, без карантина и обрыва).
+// state по организации: token_ok / no_accounts / no_own_accounts / foreign_accounts (этап 1 — только проверка токена),
+// no_pilot / pilot_done / loading (этап 2). Если базу выключили посреди запуска — остановка без записи (disabled).
 export async function sync(deps: { rpc: Rpc; base: string }, maxMs = 110000, onlyTax?: string) {
   const t0 = Date.now(), holder = crypto.randomUUID();
-  if (!await deps.rpc("abank_lease_take", { p_holder: holder, p_seconds: Math.ceil(maxMs / 1000) + 30 })) return { ok: false, error: "busy" };
+  try {
+    if (!await deps.rpc("abank_lease_take", { p_holder: holder, p_seconds: Math.ceil(maxMs / 1000) + 30 })) return { ok: false, error: "busy" };
+  } catch (e) { if (e instanceof OffError) return { ok: false, error: "disabled" }; throw e; }
   try {
     const job = await deps.rpc("abank_job", { p_tax_id: onlyTax ?? null });
     if (!job?.system_id || !job?.key) return { ok: false, error: "not_configured" };
-    if (!job.tokens?.length) return { ok: false, error: "disabled" };
+    const stage = Number(job.stage ?? 0);
+    if (stage < 1 || !job.tokens?.length) return { ok: false, error: "disabled" };
     const key = await importKey(job.key);
     const out: any[] = [];
-    let complete = true;
-    for (const t of job.tokens as { tax_id: string; token: string; new_token?: string }[]) {
-      const rep: any = { tax_id: t.tax_id, accounts: 0, days: 0, received: 0, saved: 0, rejected: 0, complete: true, errors: [] as string[] };
+    let complete = stage >= 2;
+    for (const t of job.tokens as { tax_id: string; token: string; new_token?: string; new_token_ver?: string }[]) {
+      const rep: any = { tax_id: t.tax_id, state: "", accounts: 0, days: 0, received: 0, saved: 0, rejected: 0, complete: stage >= 2, errors: [] as string[] };
       out.push(rep);
       let token = t.token;
-      // двухшаговая замена: новый токен становится рабочим, только когда банк его принял
+      // замена: новый токен включается, только если банк с ним отдал свои счета этой организации и версия та же
       if (t.new_token) {
         try {
-          await bankCall(deps.base, job.system_id, key, "/legal-entity/accounts-list", { token: t.new_token });
-          await deps.rpc("abank_promote_token", { p_tax_id: t.tax_id });
-          token = t.new_token;
+          const d = await bankCall(deps.base, job.system_id, key, "/legal-entity/accounts-list", { token: t.new_token });
+          const list = Array.isArray(d.companies) ? d.companies.flatMap((c: any) => Array.isArray(c?.accounts) ? c.accounts : []) : null;
+          const p = await deps.rpc("abank_promote_token", { p_tax_id: t.tax_id, p_ver: t.new_token_ver ?? null, p_accounts: list });
+          if (p?.ok) token = t.new_token; else rep.errors.push("new_token_check_failed");
         } catch (e) {
+          if (e instanceof OffError) throw e;
           const c = e instanceof BankError ? e.code : "internal";
           rep.errors.push("new_token_not_active");
           await deps.rpc("abank_log_error", { p_tax_id: t.tax_id, p_connection: null, p_kind: "promote", p_code: c === "token_not_active" ? "new_token_not_active" : c }).catch(() => {});
         }
       }
-      let accs: any[];
+      let accs: any[] = [];
       try {
         const d = await bankCall(deps.base, job.system_id, key, "/legal-entity/accounts-list", { token });
         if (!Array.isArray(d.companies)) throw new BankError("no_accounts_list");
         const list = d.companies.flatMap((c: any) => Array.isArray(c?.accounts) ? c.accounts : []);
-        accs = await deps.rpc("abank_save_accounts", { p_tax_id: t.tax_id, p_accounts: list });
         rep.accounts = list.length;
+        if (stage === 1) {
+          const st = String(await deps.rpc("abank_token_check", { p_tax_id: t.tax_id, p_accounts: list }));
+          rep.state = st === "ok" ? "token_ok" : (st === "no_own_accounts" && list.length === 0 ? "no_accounts" : st);
+          rep.complete = false;
+          continue;   // этап 1: счета, остатки и операции не пишутся
+        }
+        const r = await deps.rpc("abank_save_accounts", { p_tax_id: t.tax_id, p_accounts: list });
+        rep.state = String(r?.state ?? "");
+        accs = Array.isArray(r?.accounts) ? r.accounts : [];
+        if (rep.state !== "loading" && rep.state !== "pilot_done") { rep.complete = false; complete = false; }
       } catch (e) {
+        if (e instanceof OffError) throw e;
         const c = e instanceof BankError ? e.code : "internal";
         rep.errors.push(c); rep.complete = false; complete = false;
         await deps.rpc("abank_log_error", { p_tax_id: t.tax_id, p_connection: null, p_kind: "accounts", p_code: c }).catch(() => {});
         continue;
       }
-      rep.window = accs.length > 0; // false: окно пилота не задано или уже загружено — выписки не запрашивались
       for (const a of accs) {
         let day = a.from as string, n = 0;
         while (day <= a.to) {
@@ -153,6 +175,7 @@ export async function sync(deps: { rpc: Rpc; base: string }, maxMs = 110000, onl
             rep.days++; rep.received += s.received; rep.saved += s.saved; rep.rejected += s.rejected;
             if (!s.complete) { rep.complete = false; complete = false; const c = s.rejected ? "incomplete_rows" : "maybe_truncated"; if (!rep.errors.includes(c)) rep.errors.push(c); }
           } catch (e) {
+            if (e instanceof OffError) throw e;
             const c = e instanceof BankError ? e.code : "internal";
             rep.errors.push(c); rep.complete = false; complete = false;
             await deps.rpc("abank_log_error", { p_tax_id: t.tax_id, p_connection: a.connection_id, p_kind: "payments", p_code: c, p_from: day, p_to: day }).catch(() => {});
@@ -162,7 +185,10 @@ export async function sync(deps: { rpc: Rpc; base: string }, maxMs = 110000, onl
         }
       }
     }
-    return { ok: true, complete, companies: out };
+    return { ok: true, stage, complete, companies: out };
+  } catch (e) {
+    if (e instanceof OffError) return { ok: false, error: "disabled" };
+    throw e;
   } finally {
     await deps.rpc("abank_lease_free", { p_holder: holder }).catch(() => {});
   }
@@ -186,7 +212,9 @@ export async function link(deps: { rpc: Rpc; base: string }, taxId: string) {
   const token = String(d.token ?? ""), deeplink = String(d.link ?? "");
   if (!/^[A-Za-z0-9._~+/=-]{8,4096}$/.test(token)) return { ok: false, error: "bad_token_from_bank" };
   const linkOk = (() => { try { const u = new URL(deeplink); return u.protocol === "https:" && (u.hostname === "a-bank.com.ua" || u.hostname.endsWith(".a-bank.com.ua")); } catch { return false; } })();
-  const st = await deps.rpc("abank_store_token", { p_tax_id: taxId, p_token: token });
+  let st: any;
+  try { st = await deps.rpc("abank_store_token", { p_tax_id: taxId, p_token: token }); }
+  catch (e) { if (e instanceof OffError) return { ok: false, error: "disabled" }; throw e; }  // выключили, пока ждали банк: токен не сохраняем и не показываем
   return { ok: true, company: cfg.company, link: linkOk ? deeplink : null, token, stored: st?.stored };
 }
 

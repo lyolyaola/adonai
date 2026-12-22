@@ -6,7 +6,7 @@ const SB = "https://vfsjrwdxrcvdwgfvktla.supabase.co";
 const TOKEN = "tokUI1234567890ABCD";
 const fails = []; const check = (c, n) => { if (!c) fails.push(n); console.log((c ? "ok   " : "FAIL ") + n); };
 
-async function run(role) {
+async function run(role, status = { stage: 1, companies: [{ tax_id: "45672673", name: "ТОВ АДОНАЙ 2026", status: "нет токена", enabled: true, accounts: 0, rejects: 0 }] }) {
   const browser = await chromium.launch({ executablePath: "/tmp/chromium", args: ["--no-sandbox", "--disable-gpu", "--single-process", "--no-zygote", "--disable-dev-shm-usage"] });
   const page = await browser.newPage();
   await page.clock.install();
@@ -20,12 +20,12 @@ async function run(role) {
     if (p === "/rest/v1/rpc/security_device_state") return json({ required: false });
     if (p === "/rest/v1/rpc/app_my_access") return json({ role, sections: ["bank"], admin: false, charts: [] });
     if (p === "/rest/v1/site_companies") return json([{ id: "c1", code: "45672673", name: "ТОВ АДОНАЙ 2026", token_status: "работает", accounts: 3, active: true, kind: "tov" }]);
-    if (p === "/rest/v1/rpc/abank_status") return json({ companies: [{ tax_id: "45672673", name: "ТОВ АДОНАЙ 2026", status: "нет токена", accounts: 0, rejects: 0 }] });
+    if (p === "/rest/v1/rpc/abank_status") return json(status);
     if (p === "/functions/v1/abank") {
       const b = JSON.parse(route.request().postData() || "{}"); fnCalls.push(b);
       if (role !== "owner") return json({ ok: false }, 403);
       if (b.action === "link") return json({ ok: true, company: "ТОВ АДОНАЙ 2026", link: "https://a-business.a-bank.com.ua/x", token: TOKEN, stored: "main" });
-      return json({ ok: true, complete: false, companies: [{ saved: 0, rejected: 1, window: true, errors: ["incomplete_rows"] }] });
+      return json({ ok: true, stage: 1, complete: false, companies: [{ state: "token_ok", saved: 0, rejected: 0, errors: [] }] });
     }
     if (p.startsWith("/rest/v1/rpc/")) return json(null);
     if (p.startsWith("/rest/v1/")) return json([]);
@@ -68,6 +68,20 @@ async function run(role) {
   // даже если вызвать функцию из консоли — сервер откажет (403), токен не выдаётся
   const r = await page.evaluate(() => Api.fn("abank", { action: "link", tax_id: "45672673" }));
   check(r.ok === false && r.error === "http_403" && fnCalls.length === 1, "U10 вызов в обход кнопки — 403");
+  await browser.close();
+}
+// этап 1, токен есть: «Проверить токен», выписки не загружаются
+{
+  const { browser, page, fnCalls } = await run("owner", { stage: 1, companies: [{ tax_id: "45672673", name: "ТОВ АДОНАЙ 2026", status: "работает", enabled: true, accounts: 0, rejects: 0 }] });
+  check((await page.textContent("[data-ab-sync]")).includes("Проверить токен") && (await page.textContent(".co-ab")).includes("этап 1"), "U11 этап 1: «Проверить токен», выписки не загружаются");
+  await page.click("[data-ab-sync]"); await page.waitForTimeout(300);
+  check(fnCalls.length === 1 && fnCalls[0].action === "sync" && (await page.content()).includes("Токен работает"), "U12 проверка токена — «Токен работает»");
+  await browser.close();
+}
+// выключено (этап 0 или организация не включена): ни одной кнопки
+{
+  const { browser, page } = await run("owner", { stage: 0, companies: [{ tax_id: "45672673", name: "ТОВ АДОНАЙ 2026", status: "выключено", enabled: false, accounts: 0, rejects: 0 }] });
+  check(await page.locator("[data-ab-link]").count() === 0 && await page.locator("[data-ab-sync]").count() === 0, "U13 выключено — кнопок нет");
   await browser.close();
 }
 console.log(fails.length ? `ПРОВАЛЕНО: ${fails.length}` : "ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ");
