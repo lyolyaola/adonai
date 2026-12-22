@@ -5,6 +5,8 @@
 --  * комментарий, «Получил», адрес доставки, «Содержание» в строках — только с правом «Видит комментарии» (иначе пусто), номера в них скрыты;
 --  * названия, номера, реквизиты — маска, полный номер только с правом «полный номер счёта»;
 --  * банковские счета в шапке — только с журналом «Банк»; себестоимость на вкладках — только с правом «себестоимость».
+--  * ревью Дота 23.12: проверяются все склады документа (onec_doc_whs_ok); оплаты и зачёты — каждый связанный документ по своим правам
+--    (onec_link_access: чужая организация — ничего, своя без прав — строка без суммы и ссылки); долг по договору и «оплачено» — только с «Контрагенты».
 -- Откат к v132: функция из 20261222_onec_doc_fields.sql; к рабочей: supabase/ops/onec_doc_fields/rollback.sql.
 
 -- строки табличных частей: маска номеров (полностью — с правом), «Содержание» — свободный текст
@@ -17,6 +19,54 @@ create or replace function app_private.acc_json(j jsonb) returns jsonb
 $f$;
 revoke all on function app_private.acc_json(jsonb) from public, anon, authenticated;
 
+-- v133, ревью Дота 23.12 (блокер 1): все склады документа — шапка «Склад», «Склад (ордер)» и склад каждой строки всех табличных частей.
+-- Документ открывается целиком, только если открыт каждый из них; документ без склада — только тому, у кого «все склады».
+create or replace function app_private.onec_doc_whs_ok(p_data jsonb) returns boolean
+  language sql stable security definer set search_path to '' as $f$
+  with w as (
+    select distinct split_part(v, ':', 2) c from (
+      select p_data->>'Склад' v union all select p_data->>'СкладОрдер'
+      union all select e->>'Склад' from jsonb_each(p_data) t(k, tv), jsonb_array_elements(case when t.k like 'ТЧ.%' and jsonb_typeof(t.tv) = 'array' then t.tv else '[]' end) e) x
+    where nullif(split_part(v, ':', 2), '') is not null and split_part(v, ':', 2) <> '00000000-0000-0000-0000-000000000000')
+  select case when not exists (select 1 from w) then app_private.wh_ok('') else not exists (select 1 from w where not app_private.wh_ok(w.c)) end
+$f$;
+revoke all on function app_private.onec_doc_whs_ok(jsonb) from public, anon, authenticated;
+
+-- v133, ревью Дота 23.12 (блокер 2): связанный документ взаиморасчётов — что можно показать этому человеку.
+-- 'none' — чужая или неизвестная организация (ничего); 'row' — своя, но нет права на журнал, кассу или склад (вид, номер, дата — без суммы и ссылки);
+-- 'full' — касса: «Касса» + своя касса и организация; банк: «Банк»; документы один-эс: вид документа и все склады; корректировки: «Контрагенты».
+create or replace function app_private.onec_link_access(p_doc text) returns text
+  language plpgsql stable security definer set search_path to '' as $f$
+declare r public.onec_raw; mt text := split_part(p_doc, ':', 1);
+begin
+  select * into r from public.onec_raw where meta = mt and id = split_part(p_doc, ':', 2);
+  if r.id is null or not app_private.co_ok_1c(split_part(r.data->>'Организация', ':', 2)) then return 'none'; end if;
+  if mt in ('Документ.ПриходныйКассовыйОрдер', 'Документ.РасходныйКассовыйОрдер') then
+    return case when app_private.acc_view('cash.journal') and exists (select 1 from public.cash_ops c where c.onec_id = r.id and app_private.cash_ok(c.desk_id, c.company_id))
+      then 'full' else 'row' end;
+  elsif mt like 'Документ.ПлатежноеПоручение%' or mt like 'Документ.ПлатежныйОрдер%' then
+    return case when app_private.acc_view('bank.journal') then 'full' else 'row' end;
+  elsif app_private.onec_doc_area(mt) is not null then
+    return case when app_private.onec_raw_access(r.meta, r.data) = 'full' and app_private.onec_doc_whs_ok(r.data) then 'full' else 'row' end;
+  else
+    return case when app_private.acc_view('ref.cps') then 'full' else 'row' end;
+  end if;
+end $f$;
+revoke all on function app_private.onec_link_access(text) from public, anon, authenticated;
+
+-- Оплаты и зачёты документа по правам: чужое — не показывается, без прав — строка без суммы и ссылки.
+-- «Долг на 01.01.2026» (Остаток) — только тому, кому видны взаиморасчёты договора (p_settle).
+create or replace function app_private.settle_doc_links(p_doc text, p_settle boolean) returns jsonb
+  language sql stable security definer set search_path to '' as $f$
+  select coalesce(jsonb_agg(case when a.acc = 'full' then l.e else jsonb_build_object('kind', l.e->>'kind', 'no', l.e->'no', 'at', l.e->'at', 'locked', true) end
+           order by l.o), '[]')
+  from jsonb_array_elements(app_private.settle_doc_info(p_doc)) with ordinality l(e, o)
+  cross join lateral (select case when l.e->>'kind' = 'Остаток' then case when p_settle then 'full' else 'none' end
+                                  else app_private.onec_link_access(l.e->>'doc') end acc) a
+  where a.acc <> 'none'
+$f$;
+revoke all on function app_private.settle_doc_links(text, boolean) from public, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.receipt_doc(p jsonb DEFAULT '{}'::jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -24,7 +74,7 @@ CREATE OR REPLACE FUNCTION public.receipt_doc(p jsonb DEFAULT '{}'::jsonb)
  SET search_path TO ''
 AS $function$
 #variable_conflict use_variable
-declare m text := app_private.receipt_meta(p->>'kind'); r public.onec_raw; d jsonb; goods jsonb; tabs jsonb := '{}'; k text; doc text; con text; bal numeric; op record;
+declare m text := app_private.receipt_meta(p->>'kind'); r public.onec_raw; acc text; sok boolean; d jsonb; goods jsonb; tabs jsonb := '{}'; k text; doc text; con text; bal numeric; op record;
   day date := nullif(left(p->>'at', 10), '')::date;
 begin
   if not app_private.receipts_ok() then raise exception using errcode = '42501', message = 'not_allowed'; end if;
@@ -41,7 +91,10 @@ begin
   end if;
   if r.id is null then return null; end if;
   -- v133: права по документу (задача «Права доступа»): чужая организация — отказ; своя, но нет вида документа или склада — только строка без сумм
-  case app_private.onec_raw_access(r.meta, r.data)
+  acc := app_private.onec_raw_access(r.meta, r.data);
+  -- все склады документа, не только шапки и первой строки (ревью Дота 23.12)
+  if acc = 'full' and not app_private.onec_doc_whs_ok(r.data) then acc := 'row'; end if;
+  case acc
     when 'none' then raise exception using errcode = '42501', message = 'not_allowed';
     when 'row' then return jsonb_build_object('id', r.id, 'kind', coalesce(p->>'kind', 'main'), 'no', r.data->>'Номер', 'at', r.doc_at, 'locked', true);
     else null;
@@ -68,6 +121,8 @@ begin
   for k in select key from jsonb_each(d) where key like 'ТЧ.%' and key not in ('ТЧ.Товары') loop
     tabs := tabs || jsonb_build_object(substr(k, 4), (select coalesce(jsonb_agg(app_private.acc_json(app_private.onec_row(e - case when app_private.see_cost() then '{}'::text[] else array['Себестоимость', 'СебестоимостьНУ']::text[] end)) order by (e->>'НомерСтроки')::int), '[]') from jsonb_array_elements(d->k) e));
   end loop;
+  -- взаиморасчёты договора (долг, оплачено ли) — как в карточке контрагента: «Контрагенты» и своя организация договора
+  sok := app_private.acc_view('ref.cps') and app_private.co_ok_1c(coalesce((select c.org_1c from public.onec_contracts c where c.code_1c = con), split_part(d->>'Организация', ':', 2)));
   select coalesce(sum(amt), 0) into bal from app_private.settle_mov where contract = con;
   select * into op from app_private.settle_opening where contract = con;
   return jsonb_build_object('id', r.id, 'kind', coalesce(p->>'kind', 'main'), 'no', d->>'Номер', 'at', r.doc_at, 'posted', coalesce((d->>'Проведен')::boolean, false),
@@ -100,7 +155,8 @@ begin
     'got', app_private.acc_free(nullif(d->>'Получил', '')), 'addr', app_private.acc_free(nullif(d->>'АдресДоставки', '')), 'agent', app_private.onec_ref_name(d->>'PRO1C_Агент'),
     'comment', app_private.acc_free(nullif(d->>'Комментарий', '')),
     'goods', goods, 'tabs', tabs,
-    'settle', jsonb_build_object('doc', (select jsonb_build_object('amt', sum(sd.amt), 'open', sum(sd.open)) from app_private.settle_doc sd where sd.doc = doc),
-      'links', app_private.settle_doc_info(doc), 'balance', bal, 'opening', op.amt, 'opening_act', op.act_no, 'opening_from', op.act_from));
+    'settle', case when sok then jsonb_build_object('doc', (select jsonb_build_object('amt', sum(sd.amt), 'open', sum(sd.open)) from app_private.settle_doc sd where sd.doc = doc),
+        'links', app_private.settle_doc_links(doc, true), 'balance', bal, 'opening', op.amt, 'opening_act', op.act_no, 'opening_from', op.act_from)
+      else jsonb_build_object('locked', true, 'doc', jsonb_build_object('amt', null, 'open', null), 'links', app_private.settle_doc_links(doc, false)) end);
 end $function$
 ;

@@ -69,8 +69,12 @@
     show(`<div class="od-doc"><p class="od-muted">Открываю документ…</p></div>`);
     let d;
     try { d = await Api.rpc("receipt_doc", { p: id ? { kind, id } : { kind, no: opts.no, at: opts.at || null } }); }
-    catch (e) { document.querySelector("#drawerBody").innerHTML = `<div class="od-doc"><p>Не получилось открыть документ. Проверьте интернет и попробуйте ещё раз.</p></div>`; return; }
+    catch (e) {
+      const denied = /not_allowed/.test(String((e && (e.message || e.code)) || e));
+      document.querySelector("#drawerBody").innerHTML = `<div class="od-doc"><p>${denied ? "Нет доступа к этому документу." : "Не получилось открыть документ. Проверьте интернет и попробуйте ещё раз."}</p></div>`; return; }
     if (!d) { document.querySelector("#drawerBody").innerHTML = `<div class="od-doc"><p>Документ не найден: возможно, его ещё не прислал один-эс.</p></div>`; return; }
+    // своя организация, но нет права на этот вид документа или склад: только вид, номер и дата (v133)
+    if (d.locked) { document.querySelector("#drawerBody").innerHTML = `<div class="od-doc"><h2 class="od-title">${esc(TITLES[d.kind] || "Документ")} <span class="num">${esc(d.no || "")}</span> от <span class="num">${esc(kyiv(d.at, true))}</span></h2><p class="od-muted">Нет доступа к этому документу.</p></div>`; return; }
     const s = d.settle || {}, debt = debtText(s.balance), pays = s.links || [];
     const tabs = [];
     const tabsData = d.tabs || {};
@@ -109,7 +113,7 @@
         field("Подразделение", esc(d.dept || "")),
         (SALE[d.kind] || d.route) && field("Маршрут", esc(d.route || ""))
       ])}
-      <div class="od-debt"><b class="od-debt-v ${debt.c}">Расчёты по договору: ${esc(debt.t)}</b>${openingNote(s, esc)}</div>
+      ${s.locked ? "" : `<div class="od-debt"><b class="od-debt-v ${debt.c}">Расчёты по договору: ${esc(debt.t)}</b>${openingNote(s, esc)}</div>`}
       <div class="od-tabs" role="tablist">${tabs.map(([k, n], i) => `<button type="button" role="tab" class="od-tab${i ? "" : " on"}" data-tab="${esc(k)}">${esc(n)}</button>`).join("")}</div>
       <div class="od-pane" id="rcPane"></div>
       <div class="od-foot">
@@ -162,9 +166,9 @@
           .concat(extraList(d.extra).map((e) => field(label(e.k), esc(e.v === true ? "да" : e.v)))));
       else if (k === "pay") pane.innerHTML = pays.length ? table([
           ["Документ", (x) => esc(docName(x.kind))], ["Номер", (x) => `<span class="num">${esc(x.no || "")}</span>`], ["Дата", (x) => `<span class="num">${esc(kyiv(x.at))}</span>`],
-          ["Касса / счёт", (x) => esc(x.desk || "")], ["Как зачтено", (x) => esc(x.how === "doc" ? "в один-эс указан этот документ" : "по очереди: самый старый долг")],
-          ["Сумма", (x) => m2(x.amt), "n"],
-          ["", (x) => { const rk = DOC_KIND[x.kind]; return rk ? `<button type="button" class="od-link" data-open="${esc(rk)}" data-id="${esc(String(x.doc).split(":")[1])}">открыть</button>` : ""; }]
+          ["Касса / счёт", (x) => esc(x.desk || "")], ["Как зачтено", (x) => x.locked ? `<span class="od-muted">нет доступа</span>` : esc(x.how === "doc" ? "в один-эс указан этот документ" : "по очереди: самый старый долг")],
+          ["Сумма", (x) => x.locked ? "" : m2(x.amt), "n"],
+          ["", (x) => { const rk = !x.locked && DOC_KIND[x.kind]; return rk ? `<button type="button" class="od-link" data-open="${esc(rk)}" data-id="${esc(String(x.doc).split(":")[1])}">открыть</button>` : ""; }]
         ], pays) : `<p class="od-muted">Оплат по этому документу ещё нет.</p>`;
       pane.querySelectorAll("[data-goods]").forEach((b) => b.onclick = () => ctx.openGoods && ctx.openGoods(Number(b.dataset.goods)));
       pane.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => openDoc(ctx, b.dataset.open, b.dataset.id, { push: true }));

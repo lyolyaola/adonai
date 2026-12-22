@@ -108,3 +108,10 @@ create or replace function app_private.onec_raw_access(p_meta text, p_data jsonb
     when app_private.acc_view(coalesce(app_private.onec_doc_area(p_meta), '-'))
          and app_private.wh_ok(split_part(coalesce(nullif(p_data->>'Склад', ''), nullif(p_data->>'СкладОрдер', ''), p_data->'ТЧ.Товары'->0->>'Склад', ''), ':', 2)) then 'full'
     else 'row' end $$;
+create or replace function app_private.desk_ok(p_desk uuid) returns boolean language sql stable security definer set search_path to '' as $$
+  select p_desk is null and app_private.me_active() or app_private.me_active() and (
+    exists (select 1 from public.app_users u where u.user_id = auth.uid() and u.role = 'owner')
+    or exists (select 1 from public.user_scope s where s.user_id = auth.uid() and s.kind = 'desk'
+               and (s.ref = '*' or s.ref = p_desk::text))) $$;
+create or replace function app_private.cash_ok(p_desk uuid, p_company uuid) returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.desk_ok(p_desk) and (p_company is null or app_private.co_ok(p_company)) $$;

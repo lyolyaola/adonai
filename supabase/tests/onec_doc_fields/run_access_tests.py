@@ -3,7 +3,7 @@ import json, subprocess, sys
 M=json.load(open('./seed_meta.json')); A=json.load(open('./access_meta.json'))
 KIND={'Документ.ПоступлениеТоваровУслуг':'main','Документ.ПоступлениеТоваровУслугВНТТ':'ntt','Документ.ПоступлениеИзПереработки':'proc','Документ.РеализацияТоваровУслуг':'sale',
  'Документ.ВозвратТоваровОтПокупателя':'ret','Документ.ВозвратТоваровПоставщику':'retsup','Документ.ВозвратТоваровПоставщикуИзНТТ':'retntt'}
-DOCS={k:v for k,v in M['docs'].items() if v['meta'] in KIND}; DOCS.update(A['extra'])
+DOCS={k:v for k,v in list(M['docs'].items())+list(A['extra'].items()) if v['meta'] in KIND}
 def call(fn, user, kind, id):
     sql=f"""set role authenticated; select set_config('request.jwt.claims', '{{"sub":"{A['users'][user]}","role":"authenticated"}}', false);
 select coalesce({fn}('{{"kind":"{kind}","id":"{id}"}}'::jsonb)::text, 'NULL');"""
@@ -68,16 +68,35 @@ for key,u in [('ntt','wh1'),('main','saleonly')]:
     ok(set(o)=={'id','kind','no','at','locked'}, f'строка без доступа ({key}, {u}): только вид, номер, дата — без сумм, контрагента, строк', ', '.join(sorted(o)))
 s,o=call('public.receipt_doc','full','sale','00000000-0000-0000-0000-000000000000'); ok(s=='OK' and o is None, 'несуществующий ID: пустой ответ')
 s,o=call('public.receipt_doc','full','main',DOCS['sale']['id']); ok(s=='OK' and o is None, 'ID реализации как поступление: не открывается')
+# 7. Регрессия по ревью Дота 23.12
+# 7.1 вторая строка на запрещённом складе: целиком не открывается, суммы 98765 нет
+for u,exp in [('wh1','row'),('full','full'),('owner','full')]:
+    g=st('sale_wh2',u); ok(g==exp, f'регрессия 1: реализация со второй строкой на чужом складе у «{u}» — {exp}', g)
+_,o=doc('sale_wh2','wh1'); t=json.dumps(o,ensure_ascii=False)
+ok('98765' not in t and set(o)=={'id','kind','no','at','locked'}, 'регрессия 1: у «wh1» нет ни строки, ни цены, ни суммы 98765', ', '.join(sorted(o)))
+# 7.2 связанный РКО: без доступа к кассе — строка без суммы, кассы и ссылки; РКО чужой организации — нет совсем
+def links(u): _,o=doc('main',u); return o['settle']['links']
+L=links('full'); ok(sorted(x.get('no') for x in L)==['ДО000000077','МК000012385'] and all('amt' in x for x in L), 'полные права: оба РКО со суммой', json.dumps(L,ensure_ascii=False))
+L=links('nodesk'); r=[x for x in L if x.get('no')=='МК000012385']
+ok(len(r)==1 and set(r[0])=={'kind','no','at','locked'}, 'регрессия 2: РКО чужой кассы — только вид, номер, дата', json.dumps(r,ensure_ascii=False))
+t=json.dumps(r,ensure_ascii=False)
+ok('6969.9' not in json.dumps(links('nodesk')) and 'касса Миргород' not in t and 'касса Миргород' not in t and '78087' not in t and 'РасходныйКассовыйОрдер:' not in t, 'регрессия 2: у этого РКО нет суммы 6969,90, названия кассы, номера в кассе и ссылки', t)
+L=links('org1m'); ok(all(x.get('no')!='ДО000000077' for x in L) and '1234.56' not in json.dumps(L), 'регрессия 2: РКО чужой организации не показывается совсем', json.dumps(L,ensure_ascii=False))
+ok(any(x.get('no')=='МК000012385' and x.get('amt')==6969.9 for x in L), 'РКО своей организации и своей кассы — со суммой', json.dumps(L,ensure_ascii=False))
+# 7.3 долг по договору и «оплачено»: без «Контрагенты» — нет
+_,o=doc('main','nocps'); t=json.dumps(o['settle'],ensure_ascii=False)
+ok(o['settle'].get('locked') is True and not any(x in t for x in ['-10030.1','1020','-17000','один-эс']), 'регрессия 3: без «Контрагенты» нет долга, начального долга и «оплачено»', t)
+_,o=doc('main','full'); ok(o['settle'].get('balance')==-10030.1 and o['settle'].get('opening')==1020, 'с «Контрагенты» долг по договору виден', json.dumps(o['settle'],ensure_ascii=False)[:200])
 # 6. Нигде без права «полный номер» не остаётся полного номера карты или счёта
 SECRET=['516875730000','5168-7573','322313000002600723356600','4149499912345678','4149-4999-1234-5678','3052990000026006','305299000002600603500']
 dig=lambda t: ''.join(c for c in t if c.isdigit())
-for u in ['full','nofree','nobank','cost','director','org1','wh1','saleonly']:
+for u in ['full','nofree','nobank','cost','director','org1','wh1','saleonly','nodesk','nocps','org1m']:
     for key in DOCS:
         s,o=doc(key,u)
         if s!='OK' or not o: continue
         t=json.dumps(o,ensure_ascii=False); leak=[x for x in SECRET if x in t or dig(x) in dig(t)]
         if leak: ok(False, f'{key}/{u}: полный номер в ответе', ', '.join(leak))
-ok(True,'полных номеров карт и счетов нет ни у одного человека без права «полный номер» (8 наборов прав × все документы)')
+ok(True,'полных номеров карт и счетов нет ни у одного человека без права «полный номер» (11 наборов прав × все документы)')
 bad=[r for r in res if r[0]=='✗']
 print(f'Всего проверок: {len(res)}, не прошло: {len(bad)}')
 for r in res: print(r[0], r[1], ('— '+r[2]) if r[2] else '')
