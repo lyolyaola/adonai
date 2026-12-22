@@ -1,4 +1,4 @@
--- Права из ветки claude/access-areas (коммит 06efaf2): точные тексты функций, нужных receipt_doc; таблицы — без внешних ключей, политик и журнала.
+-- Права из ветки claude/access-areas (коммит d57cd34): точные тексты функций, нужных receipt_doc; таблицы — без внешних ключей, политик и журнала.
 create table public.bank_companies(id uuid primary key, tax_id text);
 create table public.access_areas (
   code text primary key,
@@ -102,11 +102,17 @@ create or replace function app_private.onec_doc_area(p_kind text) returns text l
     when 'retntt' then 'doc.retntt' when 'Документ.ВозвратТоваровПоставщикуИзНТТ' then 'doc.retntt' end $$;
 create or replace function app_private.receipts_ok() returns boolean language sql stable security definer set search_path to '' as $$
   select app_private.acc_view_any(array['doc.receipt','doc.receipt_ntt','doc.receipt_proc','doc.sale','doc.ret','doc.retsup','doc.retntt']) $$;
+create or replace function app_private.onec_wh_all_ok(p_data jsonb) returns boolean language sql stable security definer set search_path to '' as $$
+  with w as (
+    select split_part(x, ':', 2) wh from unnest(array[coalesce(nullif(p_data->>'Склад', ''), nullif(p_data->>'СкладОрдер', ''))]) x where x is not null
+    union select split_part(e->>'Склад', ':', 2) from jsonb_array_elements(case when jsonb_typeof(p_data->'ТЧ.Товары') = 'array' then p_data->'ТЧ.Товары' else '[]' end) e
+     where nullif(e->>'Склад', '') is not null)
+  select case when exists (select 1 from w) then not exists (select 1 from w where not app_private.wh_ok(w.wh)) else app_private.wh_ok('') end $$;
 create or replace function app_private.onec_raw_access(p_meta text, p_data jsonb) returns text language sql stable security definer set search_path to '' as $$
   select case
     when not app_private.co_ok_1c(split_part(p_data->>'Организация', ':', 2)) then 'none'
     when app_private.acc_view(coalesce(app_private.onec_doc_area(p_meta), '-'))
-         and app_private.wh_ok(split_part(coalesce(nullif(p_data->>'Склад', ''), nullif(p_data->>'СкладОрдер', ''), p_data->'ТЧ.Товары'->0->>'Склад', ''), ':', 2)) then 'full'
+         and app_private.onec_wh_all_ok(p_data) then 'full'
     else 'row' end $$;
 create or replace function app_private.desk_ok(p_desk uuid) returns boolean language sql stable security definer set search_path to '' as $$
   select p_desk is null and app_private.me_active() or app_private.me_active() and (

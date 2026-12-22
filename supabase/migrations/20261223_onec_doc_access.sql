@@ -5,7 +5,7 @@
 --  * комментарий, «Получил», адрес доставки, «Содержание» в строках — только с правом «Видит комментарии» (иначе пусто), номера в них скрыты;
 --  * названия, номера, реквизиты — маска, полный номер только с правом «полный номер счёта»;
 --  * банковские счета в шапке — только с журналом «Банк»; себестоимость на вкладках — только с правом «себестоимость».
---  * ревью Дота 23.12: проверяются все склады документа (onec_doc_whs_ok); оплаты и зачёты — каждый связанный документ по своим правам
+--  * ревью Дота 23.12: все склады документа проверяет onec_raw_access (onec_wh_all_ok из миграции прав); оплаты и зачёты — каждый связанный документ по своим правам
 --    (onec_link_access: чужая организация — ничего, своя без прав — строка без суммы и ссылки); долг по договору и «оплачено» — только с «Контрагенты».
 -- Откат к v132: функция из 20261222_onec_doc_fields.sql; к рабочей: supabase/ops/onec_doc_fields/rollback.sql.
 
@@ -19,22 +19,9 @@ create or replace function app_private.acc_json(j jsonb) returns jsonb
 $f$;
 revoke all on function app_private.acc_json(jsonb) from public, anon, authenticated;
 
--- v133, ревью Дота 23.12 (блокер 1): все склады документа — шапка «Склад», «Склад (ордер)» и склад каждой строки всех табличных частей.
--- Документ открывается целиком, только если открыт каждый из них; документ без склада — только тому, у кого «все склады».
-create or replace function app_private.onec_doc_whs_ok(p_data jsonb) returns boolean
-  language sql stable security definer set search_path to '' as $f$
-  with w as (
-    select distinct split_part(v, ':', 2) c from (
-      select p_data->>'Склад' v union all select p_data->>'СкладОрдер'
-      union all select e->>'Склад' from jsonb_each(p_data) t(k, tv), jsonb_array_elements(case when t.k like 'ТЧ.%' and jsonb_typeof(t.tv) = 'array' then t.tv else '[]' end) e) x
-    where nullif(split_part(v, ':', 2), '') is not null and split_part(v, ':', 2) <> '00000000-0000-0000-0000-000000000000')
-  select case when not exists (select 1 from w) then app_private.wh_ok('') else not exists (select 1 from w where not app_private.wh_ok(w.c)) end
-$f$;
-revoke all on function app_private.onec_doc_whs_ok(jsonb) from public, anon, authenticated;
-
 -- v133, ревью Дота 23.12 (блокер 2): связанный документ взаиморасчётов — что можно показать этому человеку.
 -- 'none' — чужая или неизвестная организация (ничего); 'row' — своя, но нет права на журнал, кассу или склад (вид, номер, дата — без суммы и ссылки);
--- 'full' — касса: «Касса» + своя касса и организация; банк: «Банк»; документы один-эс: вид документа и все склады; корректировки: «Контрагенты».
+-- 'full' — касса: «Касса» + своя касса и организация; банк: «Банк»; документы один-эс: onec_raw_access (вид документа и все склады); корректировки: «Контрагенты».
 create or replace function app_private.onec_link_access(p_doc text) returns text
   language plpgsql stable security definer set search_path to '' as $f$
 declare r public.onec_raw; mt text := split_part(p_doc, ':', 1);
@@ -47,7 +34,7 @@ begin
   elsif mt like 'Документ.ПлатежноеПоручение%' or mt like 'Документ.ПлатежныйОрдер%' then
     return case when app_private.acc_view('bank.journal') then 'full' else 'row' end;
   elsif app_private.onec_doc_area(mt) is not null then
-    return case when app_private.onec_raw_access(r.meta, r.data) = 'full' and app_private.onec_doc_whs_ok(r.data) then 'full' else 'row' end;
+    return case when app_private.onec_raw_access(r.meta, r.data) = 'full' then 'full' else 'row' end;
   else
     return case when app_private.acc_view('ref.cps') then 'full' else 'row' end;
   end if;
@@ -91,9 +78,8 @@ begin
   end if;
   if r.id is null then return null; end if;
   -- v133: права по документу (задача «Права доступа»): чужая организация — отказ; своя, но нет вида документа или склада — только строка без сумм
+  -- все склады документа проверяет onec_raw_access (onec_wh_all_ok, задача «Права доступа», ревью Дота 23.12)
   acc := app_private.onec_raw_access(r.meta, r.data);
-  -- все склады документа, не только шапки и первой строки (ревью Дота 23.12)
-  if acc = 'full' and not app_private.onec_doc_whs_ok(r.data) then acc := 'row'; end if;
   case acc
     when 'none' then raise exception using errcode = '42501', message = 'not_allowed';
     when 'row' then return jsonb_build_object('id', r.id, 'kind', coalesce(p->>'kind', 'main'), 'no', r.data->>'Номер', 'at', r.doc_at, 'locked', true);
