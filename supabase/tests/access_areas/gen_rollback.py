@@ -66,12 +66,26 @@ for (t, n) in sorted(k for k in op if k not in np_ or op[k] != np_[k]):
 TA = f"""select c.oid::regclass::text, coalesce(c.relacl::text,'') from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where c.relkind in ('r','v','m') and n.nspname in {SCH}"""
 ot = dict(q('adbase', TA)); nt = dict(q('adnew', TA))
+# права на таблицы берём из рабочей базы (prod_acl.txt, PostgreSQL 17): в копии PostgreSQL 16 нет права MAINTAIN (буква m)
+LET = {'a': 'insert', 'r': 'select', 'w': 'update', 'd': 'delete', 'D': 'truncate', 'x': 'references', 't': 'trigger'}
+PACL = {}
+for l in open('/home/claude/acc/tests/prod_acl.txt'):
+    l = l.rstrip('\n')
+    if l.startswith('g '):
+        k, _, acl = l[2:].rpartition(' ') if not l.endswith(' ') else (l[2:-1], '', '')
+        PACL[k] = acl
 for k in sorted(ot):
     if k in nt and ot[k] != nt[k]:
+        key = k if '.' in k else 'public.' + k
         out.append(f"revoke all on {k} from anon, authenticated;")
-        for who, priv in q('adbase', f"""select quote_ident(r.rolname), string_agg(a.privilege_type, ', ') from pg_class c, aclexplode(c.relacl) a
-              join pg_roles r on r.oid = a.grantee where c.oid = '{k}'::regclass and r.rolname in ('anon', 'authenticated') group by 1"""):
-            out.append(f"grant {priv} on {k} to {who};")
+        for item in PACL.get(key, '').split(','):
+            who, _, rest = item.partition('=')
+            if who not in ('anon', 'authenticated'): continue
+            letters = rest.split('/')[0]
+            privs = [LET[c] for c in letters if c in LET]
+            if privs: out.append(f"grant {', '.join(privs)} on {k} to {who};")
+            if 'm' in letters:
+                out.append(f"do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on {k} to {who}'; end if; end $m$;")
 
 # триггеры, добавленные миграцией на старые таблицы
 TR = f"""select c.oid::regclass::text, t.tgname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace

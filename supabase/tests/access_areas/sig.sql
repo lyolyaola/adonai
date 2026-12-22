@@ -1,0 +1,6 @@
+select 'f '||p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce((select string_agg(x::text, ',' order by x::text) from unnest(p.proacl) x),'') from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private','storage','bank_private')
+union all select 'v '||c.oid::regclass::text||' '||md5(pg_get_viewdef(c.oid))||' '||coalesce(c.reloptions::text,'') from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind='v' and n.nspname in ('public','app_private','storage')
+union all select 'p '||schemaname||'.'||tablename||' '||policyname||' '||md5(coalesce(permissive,'')||coalesce(roles::text,'')||coalesce(cmd,'')||coalesce(qual,'')||coalesce(with_check,'')) from pg_policies where schemaname in ('public','app_private','storage')
+union all select 'g '||c.oid::regclass::text||' '||coalesce((select string_agg(x::text, ',' order by x::text) from unnest(c.relacl) x),'') from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','v','m') and n.nspname in ('public','app_private','storage')
+union all select 't '||c.oid::regclass::text||' '||t.tgname from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where not t.tgisinternal and n.nspname in ('public','app_private','storage','auth')
+order by 1;

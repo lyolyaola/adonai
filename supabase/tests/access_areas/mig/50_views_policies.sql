@@ -209,3 +209,15 @@ create policy "fleet photos read" on storage.objects for select to authenticated
          or split_part(name, '/', 1) = ((select app_private.fleet_me()))::text)));
 
 -- 8. Графики «Главной» читают заявки через представление
+
+-- Виды с правами владельца (security_invoker = false) обходят RLS, поэтому только чтение и только после входа.
+-- У Supabase новые объекты по умолчанию получают все права для anon и authenticated — снимаем явно (проверено на стенде с настоящим входом).
+do $$ declare v text; begin
+  foreach v in array array['site_operations', 'site_operations_x', 'site_account_stats', 'site_monthly_accounts', 'site_monthly',
+                            'site_counterparties', 'site_cp_accounts', 'site_spend_requests'] loop
+    if to_regclass('public.' || v) is not null then
+      execute format('revoke all on public.%I from anon, authenticated', v);
+      execute format('grant select on public.%I to authenticated', v);
+    end if;
+  end loop;
+end $$;

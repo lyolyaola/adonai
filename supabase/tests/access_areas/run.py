@@ -5,7 +5,8 @@
 import json, sys, re, psycopg2, psycopg2.extras
 
 DB = sys.argv[1] if len(sys.argv) > 1 else 'adcopy'
-cx = psycopg2.connect(host='localhost', user='postgres', password='test', dbname=DB)
+import os
+cx = psycopg2.connect(host=os.environ.get('PGHOST', 'localhost'), port=int(os.environ.get('PGPORT', 5432)), user=os.environ.get('PGUSER', 'postgres'), password=os.environ.get('PGPASSWORD', 'test'), dbname=DB)
 cx.autocommit = False
 cur = cx.cursor()
 

@@ -1,0 +1,820 @@
+f app_private.aal_ok() =X/postgres,authenticated=X/postgres,postgres=X/postgres
+f app_private.abank_can_read() postgres=X/postgres
+f app_private.account_balance(p_account text) authenticated=X/postgres,postgres=X/postgres
+f app_private.acq_bank_name(p_osnd text) 
+f app_private.acq_key(p_name text) 
+f app_private.acq_terminal_text(p_osnd text) 
+f app_private.activity_ping() authenticated=X/postgres,postgres=X/postgres
+f app_private.activity_ping_at(p jsonb) postgres=X/postgres
+f app_private.activity_summary(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.all_sections() authenticated=X/postgres,postgres=X/postgres
+f app_private.audit_auth(p_kind text) authenticated=X/postgres,postgres=X/postgres
+f app_private.audit_frozen() postgres=X/postgres
+f app_private.audit_import_digest() postgres=X/postgres
+f app_private.audit_list(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.audit_login() authenticated=X/postgres,postgres=X/postgres
+f app_private.audit_row() postgres=X/postgres
+f app_private.audit_who() authenticated=X/postgres,postgres=X/postgres
+f app_private.backup_morning_check() postgres=X/postgres
+f app_private.backup_report(p jsonb) postgres=X/postgres,service_role=X/postgres
+f app_private.bank_acq_bind(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.bank_acq_info(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.bank_acq_rows(p_ids uuid[]) postgres=X/postgres
+f app_private.bank_cash_kind(t bank_transactions) 
+f app_private.bank_companies_default_group() 
+f app_private.bank_daily_flush() postgres=X/postgres
+f app_private.bank_daily_on_companies() 
+f app_private.bank_daily_on_delete() 
+f app_private.bank_daily_on_insert() 
+f app_private.bank_daily_on_update() 
+f app_private.bank_daily_rebuild() postgres=X/postgres
+f app_private.bank_daily_redo(p_owner text[], p_day date[]) postgres=X/postgres
+f app_private.bank_doc_no() postgres=X/postgres
+f app_private.bank_item_rule(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.bank_journal(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.bank_journal_cps(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.bank_refresh_now() authenticated=X/postgres,postgres=X/postgres
+f app_private.bank_sync_state() authenticated=X/postgres,postgres=X/postgres
+f app_private.bank_tx_at(t bank_transactions) 
+f app_private.bank_tx_item(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.bank_tx_item_set(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.bank_tx_items_of(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.bench(specs jsonb) postgres=X/postgres
+f app_private.bills_clean(p jsonb) =X/postgres,authenticated=X/postgres,postgres=X/postgres
+f app_private.bills_sum(p jsonb) =X/postgres,authenticated=X/postgres,postgres=X/postgres
+f app_private.bpr_person() 
+f app_private.can_edit_spend_file(p_folder text) authenticated=X/postgres,postgres=X/postgres
+f app_private.can_handover(p_point uuid) authenticated=X/postgres,postgres=X/postgres
+f app_private.can_see_spend(p_folder text) authenticated=X/postgres,postgres=X/postgres
+f app_private.can_tax_group() =X/postgres,authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_acc_fix() postgres=X/postgres
+f app_private.cash_advance_save(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_advance_set(p_op bigint, p_lines jsonb, p_at timestamp with time zone) postgres=X/postgres
+f app_private.cash_auto_from_bank(t bank_transactions) postgres=X/postgres
+f app_private.cash_auto_move(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_auto_rule_drop(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_auto_tx() postgres=X/postgres
+f app_private.cash_balance(p_desk uuid, p_at timestamp with time zone) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_bank_from() 
+f app_private.cash_bank_info() authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_bank_link(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_bank_match(p_op bigint) postgres=X/postgres
+f app_private.cash_book(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_card(osnd text) 
+f app_private.cash_count_save(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_counts_list(p_desk uuid) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_desk_save(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_desks_list() authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_doc_no() postgres=X/postgres
+f app_private.cash_free_handovers() postgres=X/postgres
+f app_private.cash_item_set(p_id bigint, p_kind text, p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_journal(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_kind_fill() 
+f app_private.cash_kind_internal(k text) =X/postgres,authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_link_handovers(p_op bigint, p_ids jsonb) postgres=X/postgres
+f app_private.cash_op_cancel(p_id bigint, p_reason text) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_op_cancel_gl(p_id bigint, p_reason text) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_op_check(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_op_match(p_id bigint, p jsonb) postgres=X/postgres
+f app_private.cash_op_photo(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_op_photos(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_op_save(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_op_save_gl(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_op_save_ho(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_op_sign(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_op_signs(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_people(q text) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_period(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_person_add(p_name text) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_point_save(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_points_list() authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_sign_reset() postgres=X/postgres
+f app_private.cash_transfer_save(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cash_who(p jsonb) postgres=X/postgres
+f app_private.chart_ok(c jsonb) 
+f app_private.chat_can_see(p_room bigint) 
+f app_private.chat_can_write(p_room bigint) 
+f app_private.chat_direct(p jsonb) 
+f app_private.chat_group(p jsonb) 
+f app_private.chat_list(p jsonb) 
+f app_private.chat_people(p jsonb) 
+f app_private.chat_push_drop(p jsonb) 
+f app_private.chat_push_save(p jsonb) 
+f app_private.chat_send(p jsonb) 
+f app_private.chat_thread(p jsonb) 
+f app_private.chat_title(r chat_rooms) 
+f app_private.chat_unread() 
+f app_private.client_price_type(p_cp bigint) 
+f app_private.contact_norm(p_kind text, p_value text) 
+f app_private.contract_writer() authenticated=X/postgres,postgres=X/postgres
+f app_private.cost_assign(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.counterparty_save(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cp_count_tx() 
+f app_private.cp_flow_kind(p_id bigint) postgres=X/postgres
+f app_private.cp_flow_kind_trg() postgres=X/postgres
+f app_private.cp_iban_norm(p text) 
+f app_private.cp_link_tx() postgres=X/postgres
+f app_private.cp_name_key(p text) 
+f app_private.cp_resolve(p_code text, p_name text, p_iban text, p_mfo text, p_bank text, p_date date) postgres=X/postgres
+f app_private.cp_set_main(p_cp bigint, p_iban text) authenticated=X/postgres,postgres=X/postgres
+f app_private.crm_clients(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.cron_guard() 
+f app_private.d1c(t text) 
+f app_private.desk_all() postgres=X/postgres
+f app_private.desk_ok(p_desk uuid) postgres=X/postgres
+f app_private.director_ro() postgres=X/postgres
+f app_private.dmy(s text) =X/postgres,authenticated=X/postgres,postgres=X/postgres
+f app_private.doc_acc_set(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.doc_num(q text) authenticated=X/postgres,postgres=X/postgres
+f app_private.doc_postings(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.emp_rate(p_emp bigint, p_month date) 
+f app_private.exchange_1c_apply_bank_accounts(p jsonb) postgres=X/postgres
+f app_private.exchange_1c_apply_docs(p jsonb) postgres=X/postgres
+f app_private.exchange_1c_apply_partners(p jsonb) postgres=X/postgres
+f app_private.exchange_1c_apply_persons(p jsonb) postgres=X/postgres
+f app_private.exchange_1c_apply_raw(p jsonb) postgres=X/postgres
+f app_private.exchange_1c_file_done(p jsonb) postgres=X/postgres
+f app_private.exchange_1c_match_orgs() 
+f app_private.exchange_1c_partners_link() postgres=X/postgres
+f app_private.expense_item_add(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.feedback_add(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.feedback_ai_msg(p jsonb) 
+f app_private.feedback_list(p jsonb) 
+f app_private.feedback_msg_add(p jsonb) 
+f app_private.feedback_photos(p jsonb) 
+f app_private.feedback_set(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.feedback_thread(p jsonb) 
+f app_private.feedback_unread() 
+f app_private.fleet_manage() 
+f app_private.fleet_me() 
+f app_private.fleet_pay_trip(p_id bigint) 
+f app_private.fleet_shift_json(p_id bigint) 
+f app_private.fleet_sync() postgres=X/postgres
+f app_private.gl_bank_min(p_acc text) postgres=X/postgres
+f app_private.gl_cash_min(p_co uuid) postgres=X/postgres
+f app_private.gl_cp_trg() postgres=X/postgres
+f app_private.gl_desk_guard(p_desk uuid, p_before numeric) postgres=X/postgres
+f app_private.gl_desk_min(p_desk uuid) postgres=X/postgres
+f app_private.gl_dirty_trg() postgres=X/postgres
+f app_private.gl_guard_after(p_before jsonb) postgres=X/postgres
+f app_private.gl_guard_before(p_cos uuid[]) postgres=X/postgres
+f app_private.gl_item_trg() postgres=X/postgres
+f app_private.gl_lines_cron() postgres=X/postgres
+f app_private.gl_lines_fill(p_from date, p_to date, p_ops boolean) postgres=X/postgres
+f app_private.gl_lines_op(p_ids bigint[]) postgres=X/postgres
+f app_private.gl_lines_rebuild() postgres=X/postgres
+f app_private.gl_lines_tx(p_ids uuid[]) postgres=X/postgres
+f app_private.gl_lines_tx_diff(p_ids uuid[], p_from date) 
+f app_private.gl_names(p_codes text[]) postgres=X/postgres
+f app_private.gl_op_lines(o cash_ops) postgres=X/postgres
+f app_private.gl_op_trg() postgres=X/postgres
+f app_private.gl_r() postgres=X/postgres
+f app_private.gl_rule_item_trg() postgres=X/postgres
+f app_private.gl_rule_set(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.gl_rules_get() authenticated=X/postgres,postgres=X/postgres
+f app_private.gl_seq_restore(p jsonb) 
+f app_private.gl_seq_status() 
+f app_private.gl_tx_lines(t bank_transactions) postgres=X/postgres
+f app_private.gl_tx_trg() postgres=X/postgres
+f app_private.handover_cancel(p_id bigint, p_reason text) authenticated=X/postgres,postgres=X/postgres
+f app_private.handover_list(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.handover_save(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.has_section(p text) authenticated=X/postgres,postgres=X/postgres
+f app_private.home_charts_save(p jsonb) postgres=X/postgres
+f app_private.home_default_charts(p_sections text[], p_accountant boolean) 
+f app_private.home_save(p jsonb) postgres=X/postgres
+f app_private.home_usage() postgres=X/postgres
+f app_private.iban_ok(p text) authenticated=X/postgres,postgres=X/postgres
+f app_private.is_boss() authenticated=X/postgres,postgres=X/postgres
+f app_private.is_director() authenticated=X/postgres,postgres=X/postgres
+f app_private.is_owner() authenticated=X/postgres,postgres=X/postgres
+f app_private.item_key_others(p_key text, p_tx uuid, p_item smallint) authenticated=X/postgres,postgres=X/postgres
+f app_private.item_ok(p_id smallint) authenticated=X/postgres,postgres=X/postgres
+f app_private.item_rule_put(p_key text, p_item smallint, p_past boolean) authenticated=X/postgres,postgres=X/postgres
+f app_private.last_sync() authenticated=X/postgres,postgres=X/postgres
+f app_private.ledger_capture() postgres=X/postgres
+f app_private.ledger_review(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.milk_calc(t integer, p jsonb) postgres=X/postgres
+f app_private.milk_camera(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.milk_can_edit() =X/postgres,authenticated=X/postgres,postgres=X/postgres
+f app_private.milk_can_shoot() authenticated=X/postgres,postgres=X/postgres
+f app_private.milk_check_fn(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.milk_check_refresh() postgres=X/postgres
+f app_private.milk_doc_fn(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.milk_open_path(path text) authenticated=X/postgres,postgres=X/postgres
+f app_private.milk_register(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.milk_report_fn(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.morning_brief() authenticated=X/postgres,postgres=X/postgres
+f app_private.my_access() authenticated=X/postgres,postgres=X/postgres
+f app_private.my_agent() 
+f app_private.my_name() authenticated=X/postgres,postgres=X/postgres
+f app_private.my_point() authenticated=X/postgres,postgres=X/postgres
+f app_private.my_role() authenticated=X/postgres,postgres=X/postgres
+f app_private.name_case(t text) 
+f app_private.name_key(s text) 
+f app_private.nm_ini(p text) 
+f app_private.nm_key(p text) 
+f app_private.nm_match(p text[], c text[]) 
+f app_private.nm_tokens(p text) 
+f app_private.no_delete() postgres=X/postgres
+f app_private.num1c(p text) 
+f app_private.on_auth_user_created() postgres=X/postgres
+f app_private.onec_cash_row(r onec_raw, d uuid) 
+f app_private.onec_cash_row(r onec_raw, d uuid, side text, k text) 
+f app_private.onec_cash_sync(p_limit integer) postgres=X/postgres
+f app_private.onec_cp_del(v text) postgres=X/postgres
+f app_private.onec_cp_name(v text) postgres=X/postgres
+f app_private.onec_enum_ru(v text) 
+f app_private.onec_name(t text) 
+f app_private.onec_ref(t text) 
+f app_private.onec_ref_name(v text) postgres=X/postgres
+f app_private.onec_row(e jsonb) 
+f app_private.op_bux_block(p_desk uuid, p_co uuid) postgres=X/postgres
+f app_private.org_name_key(p text) 
+f app_private.payroll_calc_of(m0 date) postgres=X/postgres
+f app_private.payroll_rows(m0 date) postgres=X/postgres
+f app_private.payroll_rows_file(m0 date) postgres=X/postgres
+f app_private.payroll_rows_law(m0 date) postgres=X/postgres
+f app_private.payroll_rules_of(m0 date) postgres=X/postgres
+f app_private.person_can_edit() 
+f app_private.person_key(t text) 
+f app_private.person_links(p_id bigint) postgres=X/postgres
+f app_private.person_similar(p_id bigint) postgres=X/postgres
+f app_private.persons_like(p_name text, p_subject text) postgres=X/postgres
+f app_private.persons_link() postgres=X/postgres
+f app_private.point_set_desk(p_point uuid, p_desk uuid) authenticated=X/postgres,postgres=X/postgres
+f app_private.pos_name_set(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.pos_terminal_save(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.pos_terminals_list() authenticated=X/postgres,postgres=X/postgres
+f app_private.pw_reset_decide(p_id bigint, p_ok boolean) authenticated=X/postgres,postgres=X/postgres
+f app_private.receipt_journal_old(p jsonb) postgres=X/postgres,service_role=X/postgres
+f app_private.receipt_meta(k text) 
+f app_private.receipts_ok() 
+f app_private.recon_bal(p_contract text, p_before timestamp with time zone) 
+f app_private.recon_build(p_month date) 
+f app_private.recon_build_1c() 
+f app_private.recon_daily() 
+f app_private.recon_doc_name(meta text) 
+f app_private.recon_month_ru(d date) 
+f app_private.recon_ours_now(r recon_items) 
+f app_private.recon_resp_refresh() 
+f app_private.recon_snap(p_id bigint) 
+f app_private.recon_task_sync() 
+f app_private.recon_te(r recon_items) 
+f app_private.recon_verify(r recon_items) 
+f app_private.reconciliation_acts_stamp() 
+f app_private.report_accountable(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.report_costs(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.report_gl(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.report_gl_docs(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.ro_guard_all() postgres=X/postgres
+f app_private.role_sections(r text) authenticated=X/postgres,postgres=X/postgres
+f app_private.sales_all() 
+f app_private.sales_manage() 
+f app_private.sec_alert(p_kind text, p_ref text, p_level text, p_title text, p_body text) postgres=X/postgres
+f app_private.sec_badge() authenticated=X/postgres,postgres=X/postgres
+f app_private.sec_bank_watch() postgres=X/postgres
+f app_private.sec_check_now() authenticated=X/postgres,postgres=X/postgres
+f app_private.sec_code_require(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.sec_code_required() authenticated=X/postgres,postgres=X/postgres
+f app_private.sec_country_name(c text) 
+f app_private.sec_device_cleanup() 
+f app_private.sec_device_forget(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.sec_device_state(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.sec_device_trust(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.sec_devices_list() authenticated=X/postgres,postgres=X/postgres
+f app_private.sec_eval_login(p_id bigint) postgres=X/postgres
+f app_private.sec_github_scan() postgres=X/postgres
+f app_private.sec_hello(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.sec_kyiv(ts timestamp with time zone) 
+f app_private.sec_mfa_list() authenticated=X/postgres,postgres=X/postgres
+f app_private.sec_mfa_reset(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.sec_nightly(p_github boolean) postgres=X/postgres
+f app_private.sec_overview(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.sec_push() postgres=X/postgres
+f app_private.sec_scan_logins() postgres=X/postgres
+f app_private.sec_seen(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.sec_session_mailed() authenticated=X/postgres,postgres=X/postgres
+f app_private.sec_tick() postgres=X/postgres
+f app_private.sec_ua(p_ua text) 
+f app_private.sec_user_name(p_uid uuid) postgres=X/postgres
+f app_private.sees_journal() authenticated=X/postgres,postgres=X/postgres
+f app_private.set_my_lang(p text) authenticated=X/postgres,postgres=X/postgres
+f app_private.set_my_photo(p_img text) authenticated=X/postgres,postgres=X/postgres
+f app_private.set_my_title(p text) authenticated=X/postgres,postgres=X/postgres
+f app_private.settle_acts(cps text[]) 
+f app_private.settle_contract(c text) 
+f app_private.settle_doc_info(d text) 
+f app_private.settle_metas() 
+f app_private.settle_openings() 
+f app_private.settle_pull(lim integer) 
+f app_private.settle_rows(m text, d jsonb) 
+f app_private.settle_run(lim_docs integer, lim_contracts integer) 
+f app_private.site_releases_sync() postgres=X/postgres
+f app_private.spend_bank_body(r spend_requests) postgres=X/postgres
+f app_private.spend_bank_status(p_id bigint) authenticated=X/postgres,postgres=X/postgres
+f app_private.spend_cancel(p_id bigint, p_note text) authenticated=X/postgres,postgres=X/postgres
+f app_private.spend_decide(p_id bigint, p_approve boolean, p_note text) authenticated=X/postgres,postgres=X/postgres
+f app_private.spend_doc_number(p_id bigint) 
+f app_private.spend_link_cp() postgres=X/postgres
+f app_private.spend_log(p_id bigint, p_action text, p_note text) authenticated=X/postgres,postgres=X/postgres
+f app_private.spend_mark_paid(p_id bigint, p_note text) authenticated=X/postgres,postgres=X/postgres
+f app_private.spend_match_tx() postgres=X/postgres
+f app_private.spend_overview() authenticated=X/postgres,postgres=X/postgres
+f app_private.spend_recipients(q text) authenticated=X/postgres,postgres=X/postgres
+f app_private.spend_save(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.spend_send_to_bank(p_id bigint) authenticated=X/postgres,postgres=X/postgres
+f app_private.spend_set_file(p_id bigint, p_path text, p_name text) authenticated=X/postgres,postgres=X/postgres
+f app_private.spend_sources() authenticated=X/postgres,postgres=X/postgres
+f app_private.staff_save_card(v_id bigint, p jsonb) 
+f app_private.stamp_decision() postgres=X/postgres
+f app_private.task_can_give() authenticated=X/postgres,postgres=X/postgres
+f app_private.task_list(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.task_my_open() authenticated=X/postgres,postgres=X/postgres
+f app_private.task_save(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.task_set_status(p jsonb) authenticated=X/postgres,postgres=X/postgres
+f app_private.tax_key(p_edrpou text, p_inn text) 
+f app_private.ts1c(t text) 
+f app_private.tx_at(t bank_transactions) postgres=X/postgres
+f app_private.tx_item_key(p_osnd text, p_cp bigint) authenticated=X/postgres,postgres=X/postgres
+f app_private.users_guard() postgres=X/postgres
+f backup_private.table_rows(p_schema text, p_table text) backup_reader=X/postgres,postgres=X/postgres
+f bank_private.abank_accounts_state(p_tax_id text, p_accounts jsonb) 
+f bank_private.abank_code(p text) postgres=X/postgres
+f bank_private.abank_code_keep(p text) postgres=X/postgres
+f bank_private.abank_day_status(p_conn uuid, p_day date) 
+f bank_private.abank_last_run(p_conn uuid, p_day date) 
+f bank_private.abank_need(p_stage integer, p_tax_id text) 
+f bank_private.abank_tx_at(p text) 
+f bank_private.bank_get(p_url text, p_token text) postgres=X/postgres
+f bank_private.card_mask(p text) 
+f bank_private.coverage_check() postgres=X/postgres
+f bank_private.discover_accounts(p_company uuid) postgres=X/postgres
+f bank_private.discover_due(c bank_companies, p_at timestamp with time zone) postgres=X/postgres
+f bank_private.error_text(p_code text) postgres=X/postgres
+f bank_private.has_backlog(p_at timestamp with time zone) postgres=X/postgres
+f bank_private.import_page(p_run_id uuid) postgres=X/postgres
+f bank_private.is_token_error(p_status integer, p_content text) postgres=X/postgres
+f bank_private.mark_token_ok(p_company uuid) postgres=X/postgres
+f bank_private.mark_token_problem(p_company uuid, p_status text, p_code text) postgres=X/postgres
+f bank_private.payroll_get(p_secret text, p_url text) postgres=X/postgres
+f bank_private.payroll_sync(p_company uuid, p_from date, p_to date) postgres=X/postgres
+f bank_private.payroll_sync_all(p_max_seconds integer) postgres=X/postgres
+f bank_private.plan_company(p_company uuid) postgres=X/postgres
+f bank_private.recheck_balance() postgres=X/postgres
+f bank_private.refresh_run() postgres=X/postgres
+f bank_private.response_json(p http_response) postgres=X/postgres
+f bank_private.retry_delay(p_attempts integer) postgres=X/postgres
+f bank_private.retry_exhausted(p_company uuid, p_connection uuid) postgres=X/postgres
+f bank_private.run_due(r bank_import_runs, p_at timestamp with time zone) postgres=X/postgres
+f bank_private.run_sync(p_reason text) postgres=X/postgres
+f bank_private.scheduled_sync() postgres=X/postgres
+f bank_private.sync_companies() postgres=X/postgres
+f bank_private.sync_reason(p_kyiv timestamp without time zone, p_backlog boolean) postgres=X/postgres
+f bank_private.sync_worker(p_max_seconds integer) postgres=X/postgres
+f bank_private.throttle(p_company uuid, p_connection uuid) postgres=X/postgres
+f bank_private.token_check(p_company uuid) postgres=X/postgres
+f public.abank_coverage() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.abank_cron_ok(p_secret text) postgres=X/postgres,service_role=X/postgres
+f public.abank_job(p_tax_id text) postgres=X/postgres,service_role=X/postgres
+f public.abank_lease_free(p_holder uuid) postgres=X/postgres,service_role=X/postgres
+f public.abank_lease_take(p_holder uuid, p_seconds integer) postgres=X/postgres,service_role=X/postgres
+f public.abank_link_config(p_tax_id text) postgres=X/postgres,service_role=X/postgres
+f public.abank_log_error(p_tax_id text, p_connection uuid, p_kind text, p_code text, p_from date, p_to date) postgres=X/postgres,service_role=X/postgres
+f public.abank_owner_ok() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.abank_period_status(p_from date, p_to date) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.abank_promote_token(p_tax_id text, p_ver uuid, p_accounts jsonb) postgres=X/postgres,service_role=X/postgres
+f public.abank_save_accounts(p_tax_id text, p_accounts jsonb) postgres=X/postgres,service_role=X/postgres
+f public.abank_save_payments(p_connection uuid, p_from date, p_to date, p_items jsonb, p_truncated boolean) postgres=X/postgres,service_role=X/postgres
+f public.abank_scope_set(p_tax_id text, p_iban text, p_from date, p_to date) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.abank_status() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.abank_store_token(p_tax_id text, p_token text) postgres=X/postgres,service_role=X/postgres
+f public.abank_token_check(p_tax_id text, p_accounts jsonb) postgres=X/postgres,service_role=X/postgres
+f public.app_activity_ping() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_activity_ping(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_activity_summary(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_audit_list(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_chart_data(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_chart_query(q jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_company_tax_group_set(p_company uuid, p_group integer) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_company_vat_set(p_company uuid, p_vat boolean) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_home_charts_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_home_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_home_usage() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_last_sync() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_log_auth(p_kind text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_log_login() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_morning_brief() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_my_access() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_my_role() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_set_lang(p text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_set_title(p text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.app_tax_limits(p_year integer) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.backup_report(p jsonb) postgres=X/postgres,service_role=X/postgres
+f public.bank_acq_bind(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.bank_acq_info(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.bank_item_rule(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.bank_journal(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.bank_journal_cps(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.bank_refresh_now() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.bank_sync_state() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.bank_tx_item(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.bank_tx_item_set(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.bank_tx_items_of(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_advance_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_auto_move(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_auto_rule_drop(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_bank_info() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_bank_link(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_book(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_count_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_counts_list(p_desk uuid) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_desk_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_desks_list() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_item_names(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_journal(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_op_cancel(p_id bigint, p_reason text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_op_check(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_op_photo(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_op_photos(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_op_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_op_sign(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_op_signs(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_people(q text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_period(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_person_add(p_name text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_point_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_points_list() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_transfer_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cash_who(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.chat_ai_msg(p jsonb) postgres=X/postgres,service_role=X/postgres
+f public.chat_ai_scope(p_room bigint, p_caller uuid) postgres=X/postgres,service_role=X/postgres
+f public.chat_direct(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.chat_group(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.chat_list(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.chat_people(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.chat_push_drop(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.chat_push_gone(p_endpoint text) postgres=X/postgres,service_role=X/postgres
+f public.chat_push_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.chat_push_targets(p_msg bigint, p_caller uuid) postgres=X/postgres,service_role=X/postgres
+f public.chat_send(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.chat_thread(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.chat_unread() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.chat_vapid_get() postgres=X/postgres,service_role=X/postgres
+f public.chat_vapid_key() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.chat_vapid_set(p_public text, p_private text) postgres=X/postgres,service_role=X/postgres
+f public.contract_write_allowed() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cost_assign(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.counterparty_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cp_set_main(p_cp bigint, p_iban text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.cp_settle(p jsonb) =X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.crm_clients(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.doc_acc_set(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.doc_postings(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.exchange_1c_apply(p jsonb) postgres=X/postgres,service_role=X/postgres
+f public.exchange_1c_auth(p_login text, p_password text) postgres=X/postgres,service_role=X/postgres
+f public.exchange_1c_config() postgres=X/postgres,service_role=X/postgres
+f public.exchange_1c_file_get(p_token text, p_name text) postgres=X/postgres,service_role=X/postgres
+f public.exchange_1c_file_put(p_token text, p_name text, p_data text) postgres=X/postgres,service_role=X/postgres
+f public.exchange_1c_init(p_token text) postgres=X/postgres,service_role=X/postgres
+f public.exchange_1c_log_add(p_kind text, p_mode text, p_file text, p_bytes integer, p_ok boolean, p_note text) postgres=X/postgres,service_role=X/postgres
+f public.exchange_1c_match() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.exchange_1c_session_ok(p_token text) postgres=X/postgres,service_role=X/postgres
+f public.exchange_1c_set(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.exchange_1c_status() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.expense_item_add(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.feedback_add(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.feedback_ai_msg(p jsonb) postgres=X/postgres,service_role=X/postgres
+f public.feedback_list(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.feedback_msg_add(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.feedback_set(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.feedback_thread(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.feedback_unread() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.fleet_cost_save(p jsonb) =X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.fleet_my_day() =X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.fleet_ref(p jsonb) =X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.fleet_route_points(p_route bigint) =X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.fleet_save(p jsonb) =X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.fleet_shift_end(p jsonb) =X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.fleet_shift_get(p_id bigint) =X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.fleet_shift_start(p jsonb) =X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.fleet_shifts_list(p jsonb) =X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.fleet_stop_save(p jsonb) =X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.gl_rule_set(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.gl_rules_get() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.gl_seq_restore(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.gl_seq_status() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.goods_card(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.handover_cancel(p_id bigint, p_reason text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.handover_list(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.handover_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.ledger_review(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.milk_camera(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.milk_check(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.milk_doc(p jsonb) =X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.milk_register(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.milk_report(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.payroll_acts(p_month date) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.payroll_acts_setup(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.payroll_bank(p_month date) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.payroll_get(p_month date) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.payroll_set(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.payroll_set_calc(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.payroll_status(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.person_card(p_cp bigint, p_id bigint) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.person_contact_add(p_person bigint, p_kind text, p_value text, p_source text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.person_contact_del(p_id bigint) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.person_find(p_q text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.person_link(p_person bigint, p_user uuid, p_employee bigint) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.person_link_cp(p_person bigint, p_cp bigint, p_on boolean) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.person_link_emp(p_person bigint, p_emp bigint, p_on boolean) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.person_link_user(p_user uuid, p_person bigint, p_tax text, p_name text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.person_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.person_skip(p_subject text, p_target text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.person_suggest_cp(p_cp bigint) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.person_suggest_users() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.person_users() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.point_set_desk(p_point uuid, p_desk uuid) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.pos_name_set(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.pos_terminal_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.pos_terminals_list() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.pw_reset_decide(p_id bigint, p_ok boolean) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.receipt_doc(p jsonb) =X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.receipt_filters(p jsonb) =X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.receipt_journal(p jsonb) =X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.report_accountable(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.report_costs(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.report_gl(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.report_gl_docs(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.sales_catalog(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.sales_clients(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.sales_order_get(p_id bigint) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.sales_order_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.sales_order_status(p_id bigint, p_status text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.sales_orders_list(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.sales_setup(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.security_badge() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.security_check_now() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.security_code_require(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.security_device_forget(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.security_device_state(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.security_device_trust(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.security_devices_list() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.security_hello(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.security_mfa_list() postgres=X/postgres,service_role=X/postgres
+f public.security_mfa_reset(p jsonb) postgres=X/postgres,service_role=X/postgres
+f public.security_overview(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.security_push_take(p_key text) postgres=X/postgres,service_role=X/postgres
+f public.security_seen(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.set_my_photo(p_img text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.site_account_period(p_from date, p_to date) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.site_operations_summary(p_from date, p_to date, p_company text, p_account text, p_direction text, p_q text, p_acc text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.spend_bank_status(p_id bigint) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.spend_cancel(p_id bigint, p_note text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.spend_decide(p_id bigint, p_approve boolean, p_note text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.spend_mark_paid(p_id bigint, p_note text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.spend_overview() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.spend_recipients(q text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.spend_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.spend_send_to_bank(p_id bigint) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.spend_set_file(p_id bigint, p_path text, p_name text) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.spend_sources() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.staff_list() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.staff_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.task_list(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.task_my_open() authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.task_save(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.task_set_status(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.timesheet_month(p_month date) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+f public.timesheet_set(p jsonb) authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres
+g adonai_dev.dev_agents postgres=arwdDxtm/postgres
+g adonai_dev.dev_audit postgres=arwdDxtm/postgres
+g adonai_dev.dev_changelog postgres=arwdDxtm/postgres
+g adonai_dev.dev_decisions postgres=arwdDxtm/postgres
+g adonai_dev.dev_locks postgres=arwdDxtm/postgres
+g adonai_dev.dev_tasks postgres=arwdDxtm/postgres
+g app_private.abank_keys backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.abank_privat_backup backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.audit_state backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.bank_daily_dirty backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.bank_fix_backup backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.bank_fix_backup_constraint backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.bank_fix_backup_trigger backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.crm_events backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.crm_events_id_seq backup_reader=r/postgres,postgres=rwU/postgres
+g app_private.exchange_1c_files backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.exchange_1c_files_id_seq backup_reader=r/postgres,postgres=rwU/postgres
+g app_private.exchange_1c_sessions backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.exchange_1c_settings backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.gl_lines backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.gl_lines_id_seq backup_reader=r/postgres,postgres=rwU/postgres
+g app_private.gl_state backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.ledger_checks backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.milk_check backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.milk_doc backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.milk_doc_id_seq backup_reader=r/postgres,postgres=rwU/postgres
+g app_private.milk_entry backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.milk_entry_id_seq backup_reader=r/postgres,postgres=rwU/postgres
+g app_private.milk_flags backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.milk_labs backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.milk_name_map backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.milk_sheet backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.milk_shot backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.milk_source backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.onec_cash_desks backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.onec_user_map backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.person_dups_backup_20261222 backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.recon_cfg backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.recon_cp_email backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.recon_eff backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.recon_resp_auto backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.recon_resp_cp backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.sec_alerts backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.sec_alerts_id_seq backup_reader=r/postgres,postgres=rwU/postgres
+g app_private.sec_bank_calls backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.sec_bank_calls_id_seq backup_reader=r/postgres,postgres=rwU/postgres
+g app_private.sec_checks backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.sec_checks_id_seq backup_reader=r/postgres,postgres=rwU/postgres
+g app_private.sec_devices backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.sec_logins backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.sec_logins_id_seq backup_reader=r/postgres,postgres=rwU/postgres
+g app_private.sec_state backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.sec_trusted_devices backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.sec_trusted_devices_id_seq backup_reader=r/postgres,postgres=rwU/postgres
+g app_private.sec_trusted_sessions backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.settle_dirty backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.settle_doc backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.settle_link backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.settle_mov backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.settle_opening backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g app_private.settle_state backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g bank_private.abank_allowed backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g bank_private.abank_balances backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g bank_private.abank_balances_id_seq backup_reader=r/postgres,postgres=rwU/postgres
+g bank_private.abank_codes backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g bank_private.abank_flags backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g bank_private.abank_lease backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g bank_private.abank_rejects backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g bank_private.abank_rejects_id_seq backup_reader=r/postgres,postgres=rwU/postgres
+g bank_private.abank_runs backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g bank_private.abank_runs_id_seq backup_reader=r/postgres,postgres=rwU/postgres
+g bank_private.abank_switch backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g bank_private.abank_tokens backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g bank_private.balance_rechecks backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g bank_private.sync_state backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g bank_private.token_bad_messages backup_reader=r/postgres,postgres=arwdDxtm/postgres
+g public.app_users authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.audit_log authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.audit_log_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.bank_api_pages backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.bank_balances authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.bank_companies authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.bank_company_status backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.bank_connections authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.bank_daily authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.bank_doc_no_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.bank_import_runs backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.bank_payroll_packets authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.bank_payroll_records authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.bank_statement backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.bank_transaction_fields backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.bank_transactions authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.bank_tx_items backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.bank_tx_points backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.cash_advance_lines backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.cash_advance_lines_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.cash_auto_rules backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.cash_auto_rules_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.cash_counts authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.cash_counts_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.cash_desk_people backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.cash_desks authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.cash_handovers authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.cash_handovers_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.cash_in_no_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.cash_op_photos backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.cash_op_photos_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.cash_op_signatures backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.cash_op_signatures_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.cash_ops authenticated=rxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.cash_ops_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.cash_out_no_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.cash_points authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.chat_members backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.chat_msgs backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.chat_msgs_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.chat_push_subs backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.chat_reads backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.chat_rooms backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.chat_rooms_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.counterparties authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.counterparties_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.counterparty_accounts authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.counterparty_shop_no_seq backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.employee_rates authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.employees authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.employees_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.exchange_1c_log authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.exchange_1c_log_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.expense_items authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.expense_items_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.feedback authenticated=rxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.feedback_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.feedback_msgs authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.feedback_msgs_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.feedback_no_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.feedback_reads backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.fleet_drivers authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.fleet_drivers_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.fleet_route_points authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.fleet_routes authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.fleet_routes_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.fleet_shift_costs authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.fleet_shift_costs_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.fleet_shift_no anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.fleet_shift_stops authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.fleet_shift_stops_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.fleet_shifts authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.fleet_shifts_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.fleet_vehicles authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.fleet_vehicles_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.gl_accounts backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.gl_rules backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.goods authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.goods_groups authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.goods_groups_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.goods_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.goods_prices authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.item_rules backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.onec_bank_accounts authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.onec_bank_accounts_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.onec_contracts authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.onec_contracts_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.onec_doc_lines authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.onec_doc_stats authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.onec_docs authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.onec_docs_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.onec_files authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.onec_orgs authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.onec_orgs_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.onec_partners authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.onec_partners_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.onec_persons authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.onec_raw authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.onec_raw_buh authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.onec_staff authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.onec_warehouses authenticated=rDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.onec_warehouses_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.partner_contracts authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.password_reset_requests backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.password_reset_requests_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.payroll_lines authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.payroll_rules authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.payroll_settings backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.payroll_sheets authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.payroll_sheets_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.person_contacts authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.person_contacts_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.person_link_skips authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.persons authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.persons_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.pos_bank_names backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.pos_bank_names_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.pos_terminals backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.price_types authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.price_types_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.recon_contract authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.recon_items authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.recon_items_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.reconciliation_acts authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.reconciliation_acts_seq authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.route_clients authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.sales_agents authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.sales_agents_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.sales_order_lines authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.sales_order_lines_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.sales_order_no anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.sales_orders authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.sales_orders_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.sales_routes authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.sales_routes_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.site_account_stats authenticated=rxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.site_balances authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.site_companies authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.site_counterparties authenticated=rxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.site_daily authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.site_monthly authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.site_monthly_accounts authenticated=rxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.site_operations authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.site_operations_x authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.spend_request_events authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.spend_request_events_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.spend_requests authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.spend_requests_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.tasks authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.tasks_id_seq anon=rwU/postgres,authenticated=rwU/postgres,backup_reader=r/postgres,postgres=rwU/postgres,service_role=rwU/postgres
+g public.tax_limits authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.timesheet authenticated=arwdDxtm/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.user_activity backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.user_home backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
+g public.user_photos authenticated=r/postgres,backup_reader=r/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres
