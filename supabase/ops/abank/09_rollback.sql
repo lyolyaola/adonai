@@ -1,21 +1,15 @@
--- Откат загрузки А-Банка одной транзакцией. Операции А-Банка удаляются из журнала банка.
+-- Откат А-Банка в рабочей базе: ВЫКЛЮЧИТЬ, НИЧЕГО НЕ УДАЛЯЯ.
+-- Загруженные операции, проводки, карантин, журнал и токены остаются. Приват не затрагивается.
 begin;
-delete from public.bank_transactions t using public.bank_connections c where c.id = t.connection_id and c.provider = 'abank';
-delete from bank_private.abank_runs;
-delete from public.bank_connections where provider = 'abank';
-drop function if exists public.abank_status(), public.abank_job(text), public.abank_link_config(text), public.abank_store_token(text,text),
-  public.abank_save_accounts(text,jsonb), public.abank_save_payments(uuid,date,date,jsonb),
-  public.abank_log_error(text,uuid,text,text,date,date), public.abank_cron_ok(text), bank_private.abank_code(text);
-drop table if exists bank_private.abank_runs, bank_private.abank_tokens;
-alter table public.bank_connections drop constraint bank_connections_provider_check;
-alter table public.bank_connections add constraint bank_connections_provider_check check (provider = 'privatbank');
-do $$ declare d text; begin
-  d := pg_get_functiondef('bank_private.plan_company(uuid)'::regprocedure);
-  execute replace(d, 'where company_id = p_company and provider = ''privatbank'' loop', 'where company_id = p_company loop');
-  d := pg_get_functiondef('bank_private.sync_worker(integer)'::regprocedure);
-  execute replace(d, 'where bc.company_id = comp.id and bc.provider = ''privatbank'')', 'where bc.company_id = comp.id)');
-  d := pg_get_functiondef('bank_private.coverage_check()'::regprocedure);
-  execute replace(d, E'where co.active and bc.provider = ''privatbank''),', E'where co.active),');
+-- 1. расписание
+do $$ begin
+  perform cron.unschedule(jobname) from cron.job where jobname in ('adonai-abank-sync','adonai-abank-night');
 end $$;
--- Токены А-Банка в Vault (abank_token_*) не удаляются: это решает Оля.
+-- 2. ручные вызовы и расписание: функция abank видит disabled и ничего не грузит (abank_job не отдаёт выключенные токены)
+update bank_private.abank_tokens set disabled = true;
+-- 3. кнопка «Получить токен»: закрыть список разрешённых организаций нельзя без удаления — функция link тоже смотрит disabled
 commit;
+-- Проверка после отката:
+select (select count(*) from cron.job where jobname like 'adonai-abank%') cron_left,
+       (select count(*) from bank_private.abank_tokens where not disabled) enabled_left,
+       (select count(*) from public.bank_transactions t join public.bank_connections c on c.id = t.connection_id where c.provider = 'abank') abank_rows_kept;

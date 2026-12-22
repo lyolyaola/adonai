@@ -111,3 +111,8 @@ insert into public.bank_companies(id, tax_id, name, token_secret_name, history_f
  ('fb82d1ac-5a6c-42be-98a6-10115609769a','45446849','ОПТОМОЛ','Пріват_45446849','2026-01-01');
 update public.bank_companies set active = false, token_status = 'нет токена' where tax_id = '45446849';
 insert into public.bank_connections(name, owner_tax_id, account, company_id) values ('Приват счёт','45672673','UA'||repeat('1',27),'c5b23b69-eb35-4126-aad0-6cb3fdb2141f');
+create schema if not exists cron; create table if not exists cron.job(jobid serial, jobname text, schedule text, command text);
+create or replace function cron.unschedule(n text) returns boolean language sql as $$ delete from cron.job where jobname = n returning true $$;
+create or replace function cron.schedule(n text, s text, c text) returns bigint language sql as $$ insert into cron.job(jobname, schedule, command) values (n, s, c) returning jobid::bigint $$;
+insert into public.bank_companies(tax_id, name, token_secret_name) values ('12345678','Чужая ТОВ','Пріват_12345678');
+create table if not exists public.audit_log (id bigserial primary key, new_data jsonb, old_data jsonb);
