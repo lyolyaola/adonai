@@ -89,3 +89,7 @@
 .rc-act.bad{border-color:var(--out-soft);background:var(--out-soft)}
 .rc-act.bad .rc-actsum small{color:var(--out)}
 .rc-more-acts summary{cursor:pointer;font-size:12px;color:var(--accent-text);margin:4px 0}
+/* документ на контрагента, помеченного на удаление в один-эс */
+.rc-row.rc-del{background:var(--out-soft);box-shadow:inset 3px 0 0 var(--out)}
+.rc-row.rc-del .rc-cp b{color:var(--out)}
+.rc-deltag{font-style:normal;font-weight:700;color:var(--out)}

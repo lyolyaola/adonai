@@ -80,7 +80,7 @@
         ${field("Отразить в", `<label class="rc-chk"><input type="checkbox" disabled ${d.u ? "checked" : ""}> упр. учёте</label> <label class="rc-chk"><input type="checkbox" disabled ${d.b ? "checked" : ""}> бух. учёте</label>`)}
         ${field("Организация", d.org_id ? link(d.org, `data-co="${esc(d.org_id)}"`) : esc(d.org))}
         ${field(d.vp || "Склад", esc(d.wh || ""))}
-        ${field("Контрагент", (d.cp_id ? link(d.cp, `data-cp="${d.cp_id}"`) : esc(d.cp)) + (d.cp_code ? ` <span class="rc-muted num">${esc(d.cp_code)}</span>` : ""))}
+        ${field("Контрагент", (d.cp_id ? link(d.cp, `data-cp="${d.cp_id}"`) : esc(d.cp)) + (d.cp_code ? ` <span class="rc-muted num">${esc(d.cp_code)}</span>` : "") + (d.cp_del ? ` <span class="rc-tag out" title="Контрагент помечен на удаление в один-эс">удалён в один-эс</span>` : ""))}
         ${field("Договор", esc(d.contract || "") + (d.contract_code ? ` <span class="rc-muted num">${esc(d.contract_code)}</span>` : ""))}
         ${field(SALE[d.kind] ? "Заказ покупателя" : "Заказ поставщику", esc(d.order || ""))}
         ${field("По договору", `<span class="rc-debt ${debt.c}">${esc(debt.t)}</span>`)}
@@ -222,11 +222,11 @@
     };
     const row = (r, i) => {
       const ps = payState(r);
-      return `<button type="button" class="rc-row" data-i="${i}">
+      return `<button type="button" class="rc-row${r.cp_del ? " rc-del" : ""}" data-i="${i}"${r.cp_del ? ` title="Контрагент помечен на удаление в один-эс"` : ""}>
         <span class="rc-ub"><i class="${r.u ? "on" : ""}" title="Упр. учёт">У</i><i class="${r.b ? "on" : ""}" title="Бух. учёт">Б</i></span>
         <span class="rc-dt">${esc(kyiv(r.at, true))}<small class="num">${esc(r.no)}</small></span>
         <span class="rc-op">${esc(r.op || "")}<small>${esc(r.vp || "")}</small></span>
-        <span class="rc-cp"><b>${esc(r.cp || "")}</b><small>${esc([r.cp_code, r.contract].filter(Boolean).join(" · "))}</small></span>
+        <span class="rc-cp"><b>${esc(r.cp || "")}</b><small>${r.cp_del ? `<em class="rc-deltag">удалён в один-эс</em> ` : ""}${esc([r.cp_code, r.contract].filter(Boolean).join(" · "))}</small></span>
         <span class="rc-wh">${esc(r.wh || "")}<small>${esc(r.in_no ? "вх. " + r.in_no + (r.in_at ? " от " + dateOnly(r.in_at) : "") : "")}</small></span>
         <span class="rc-org">${esc(r.org || "")}<small>${esc([r.dept, r.resp].filter(Boolean).join(" · "))}</small></span>
         <span class="rc-cm">${esc(r.comment || "")}<small>${esc(r.items || "")}</small></span>

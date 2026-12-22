@@ -1150,6 +1150,10 @@ body.ai-open .fab { display: none; }
 .cj-who em { flex-basis: 100%; font-style: normal; font-size: 11px; }
 .cj-late { color: var(--warn, #b7791f); }
 .cj-cn { color: var(--out); }
+/* документ один-эс на контрагента, помеченного на удаление в один-эс */
+.cj.cj-cpdel { background: var(--out-soft); box-shadow: inset 3px 0 0 var(--out); }
+.cj.cj-cpdel .cj-who b { color: var(--out); }
+.cj-del { color: var(--out); font-weight: 600; }
 .cj-co { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .cj-sum { font-weight: 800; font-size: 14px; text-align: right; white-space: nowrap; }
 .cj-sum.in { color: var(--in); }
