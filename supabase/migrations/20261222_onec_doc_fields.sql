@@ -4,39 +4,88 @@
 -- в строках товаров ngroup (номенклатурная группа) и x — колонки ТОЛЬКО из явного списка; себестоимость не выдаётся нигде (и на прочих вкладках).
 -- Номера счетов и карт маскируются в комментарии, адресе, «Получил», входящем номере, строках табличных частей и реквизитах шапки.
 -- Права на вызов и проверка receipts_ok() не меняются. Откат: supabase/ops/onec_doc_fields/rollback.sql (прежний текст, md5 53aff51e…).
--- v132: маска номеров счетов и карт (ревью Дота 22.12: маска с дефисами оставляла цифры).
--- В тексте ищутся цепочки цифр, разделённых одним знаком (пробел, неразрывный пробел, точка, дефис, тире, косая, подчёркивание).
--- Внутри цепочки маскируется: любая группа из 13+ цифр подряд и любой ряд групп по 1–4 цифры, где всего 13+ цифр
--- (карта 4149-4999-1234-5678, IBAN UA21 3052 …, «4-1-4-9-…»). Вместо них «…» и последние 4 цифры; остальной текст не меняется.
--- Точка и косая соединяют только группы ровно по 4 цифры. Короче 13 цифр (телефоны, ЄДРПОУ, номера документов, даты, суммы) не трогается.
+-- v132: маска номеров счетов и карт (ревью Дота 22.12, третья проверка).
+-- 1) IBAN: две латинские буквы, две цифры и дальше цифры/буквы с пробелами или дефисами (у UA ровно 25 знаков после контрольных цифр,
+--    сумма или номер после IBAN не захватываются). Вместо номера — код страны, «…» и последние 4 цифры: UA…4567.
+-- 2) Цепочки цифр через пробелы (до 3 подряд), неразрывный пробел, табуляцию, дефис, тире, подчёркивание; точка и косая — только между группами по 4.
+--    Если в куске 13+ цифр и в нём есть группа из 13+ цифр или все группы не длиннее 4 (карта, IBAN без кода) — скрывается весь кусок.
+--    Иначе скрываются только ряды коротких групп, где всего 13+ цифр. Короче 13 цифр (телефоны, ЄДРПОУ, даты, суммы) не трогается.
+-- 3) Слитный код с латинскими буквами без разделителей (ABC1234567890123456, артикул, серийный номер) — не номер счёта, не трогается.
 create or replace function app_private.mask_acc_text(t text) returns text
   language plpgsql immutable set search_path to '' as $f$
-declare r text := t; mm text; outp text; run text; rundig text; dgs text[]; sps text[]; i int; n int;
+declare
+  ire constant text := '[A-Za-z]{2}[0-9]{2}(?:[ \t\u00a0-]{0,3}[0-9A-Za-z]){11,34}';
+  cre constant text := '[0-9]+(?:(?:[ \t\u00a0]{1,3}|[./_\u2013\u2014-])[0-9]+)*';
+  r text; gaps text[]; ch text[]; outp text; m text; tail text; dig text;
+  i int; j int; k int; cut int; n int;
+  dgs text[]; sps text[]; s0 int; s1 int; sd text; mx int; run text; rundig text; segout text; q int;
 begin
   if t is null or t !~ '[0-9]' then return t; end if;
-  for mm in select distinct x[1] from regexp_matches(t, '([0-9]+(?:[[:space:]\u00a0./_\u2013\u2014-][0-9]+)*)', 'g') x loop
-    continue when length(regexp_replace(mm, '[^0-9]', '', 'g')) < 13;
-    select array_agg(y.m[1] order by y.o), array_agg(y.m[2] order by y.o) into dgs, sps
-      from regexp_matches(mm, '([0-9]+)([^0-9]?)', 'g') with ordinality y(m, o);
-    n := coalesce(array_length(dgs, 1), 0); outp := ''; run := ''; rundig := '';
-    for i in 1 .. n loop
-      if length(dgs[i]) <= 4 then
-        run := run || dgs[i] || sps[i]; rundig := rundig || dgs[i];
-        -- точка и косая связывают только группы по 4 цифры (4149.4999…), иначе это дата или сумма — ряд обрывается
-        continue when not (sps[i] in ('.', '/') and not (length(dgs[i]) = 4 and i < n and length(dgs[i + 1]) = 4));
+  r := t;
+  -- 1. IBAN
+  if r ~ ire then
+    gaps := regexp_split_to_array(r, ire);
+    select array_agg(y.x[1] order by y.o) into ch from regexp_matches(r, '(' || ire || ')', 'g') with ordinality y(x, o);
+    outp := gaps[1];
+    for i in 1 .. coalesce(array_length(ch, 1), 0) loop
+      m := ch[i]; tail := '';
+      if upper(left(m, 2)) = 'UA' then
+        k := 0; cut := length(m);
+        for j in 5 .. length(m) loop
+          if substr(m, j, 1) ~ '[0-9A-Za-z]' then k := k + 1; if k = 25 then cut := j; exit; end if; end if;
+        end loop;
+        tail := substr(m, cut + 1); m := left(m, cut);
       else
-        outp := outp || case when length(rundig) >= 13 then '…' || right(rundig, 4) || coalesce(substring(run from '[^0-9]$'), '') else run end;
-        run := ''; rundig := '';
-        outp := outp || case when length(dgs[i]) >= 13 then '…' || right(dgs[i], 4) else dgs[i] end || sps[i];
-        continue;
+        tail := coalesce(substring(m from '((?:[ \t\u00a0-]+[A-Za-z]+)+)$'), '');
+        m := left(m, length(m) - length(tail));
       end if;
-      outp := outp || case when length(rundig) >= 13 then '…' || right(rundig, 4) || coalesce(substring(run from '[^0-9]$'), '') else run end;
-      run := ''; rundig := '';
+      dig := regexp_replace(m, '[^0-9]', '', 'g');
+      if right(gaps[i], 1) ~ '[0-9A-Za-z]' or length(dig) < 12 then outp := outp || ch[i];
+      else outp := outp || upper(left(m, 2)) || '…' || right(dig, 4) || tail; end if;
+      outp := outp || gaps[i + 1];
     end loop;
-    outp := outp || case when length(rundig) >= 13 then '…' || right(rundig, 4) || coalesce(substring(run from '[^0-9]$'), '') else run end;
-    r := replace(r, mm, outp);
+    r := outp;
+  end if;
+  -- 2. Цепочки цифр
+  gaps := regexp_split_to_array(r, cre);
+  select array_agg(y.x[1] order by y.o) into ch from regexp_matches(r, '(' || cre || ')', 'g') with ordinality y(x, o);
+  outp := gaps[1];
+  for i in 1 .. coalesce(array_length(ch, 1), 0) loop
+    m := ch[i];
+    if length(regexp_replace(m, '[^0-9]', '', 'g')) < 13
+       or (m ~ '^[0-9]+$' and (right(gaps[i], 1) ~ '[A-Za-z]' or left(gaps[i + 1], 1) ~ '[A-Za-z]')) then
+      outp := outp || m;
+    else
+      select array_agg(y.x[1] order by y.o), array_agg(y.x[2] order by y.o) into dgs, sps
+        from regexp_matches(m, '([0-9]+)([^0-9]*)', 'g') with ordinality y(x, o);
+      n := array_length(dgs, 1); s0 := 1;
+      for s1 in 1 .. n loop
+        -- конец куска: последняя группа или точка/косая не между двумя группами по 4
+        continue when s1 < n and not (sps[s1] in ('.', '/') and not (length(dgs[s1]) = 4 and length(dgs[s1 + 1]) = 4));
+        sd := ''; mx := 0;
+        for q in s0 .. s1 loop sd := sd || dgs[q]; mx := greatest(mx, length(dgs[q])); end loop;
+        if length(sd) >= 13 and (mx >= 13 or mx <= 4) then
+          outp := outp || '…' || right(sd, 4) || sps[s1];
+        else
+          segout := ''; run := ''; rundig := '';
+          for q in s0 .. s1 loop
+            if length(dgs[q]) <= 4 then
+              run := run || dgs[q] || sps[q]; rundig := rundig || dgs[q];
+            else
+              segout := segout || case when length(rundig) >= 13 then '…' || right(rundig, 4) || coalesce(substring(run from '[^0-9]+$'), '') else run end;
+              run := ''; rundig := '';
+              segout := segout || dgs[q] || sps[q];
+            end if;
+          end loop;
+          segout := segout || case when length(rundig) >= 13 then '…' || right(rundig, 4) || coalesce(substring(run from '[^0-9]+$'), '') else run end;
+          outp := outp || segout;
+        end if;
+        s0 := s1 + 1;
+      end loop;
+    end if;
+    outp := outp || gaps[i + 1];
   end loop;
-  return r;
+  return outp;
 end $f$;
 -- Название банковского счёта: если в нём 6+ цифр — только буквенная подпись и последние 4 цифры, исходные цифры не остаются.
 create or replace function app_private.mask_acc_label(t text) returns text
