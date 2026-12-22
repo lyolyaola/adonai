@@ -97,6 +97,8 @@ create or replace function public.abank_job(p_tax_id text default null)
   select jsonb_build_object(
     'system_id', (select btrim(decrypted_secret) from vault.decrypted_secrets where name = 'abank_system_id'),
     'key',       (select decrypted_secret from vault.decrypted_secrets where name = 'abank_private_key'),
+    -- только на тестовой копии: адрес мок-банка (в рабочей базе такого секрета нет; функция пускает лишь *.supabase.co/functions/v1/abank-mock)
+    'mock_base', (select btrim(decrypted_secret) from vault.decrypted_secrets where name = 'abank_mock_base'),
     'tokens', coalesce((select jsonb_agg(jsonb_build_object('tax_id', t.tax_id, 'token', btrim(v.decrypted_secret)) order by t.tax_id)
                   from bank_private.abank_tokens t join vault.decrypted_secrets v on v.name = t.secret_name
                  where p_tax_id is null or t.tax_id = p_tax_id), '[]'::jsonb)) $$;
@@ -108,6 +110,7 @@ create or replace function public.abank_link_config(p_tax_id text)
     'system_id', (select btrim(decrypted_secret) from vault.decrypted_secrets where name = 'abank_system_id'),
     'key',       (select decrypted_secret from vault.decrypted_secrets where name = 'abank_private_key'),
     'phone',     (select btrim(decrypted_secret) from vault.decrypted_secrets where name = 'abank_adonai_phone'),
+    'mock_base', (select btrim(decrypted_secret) from vault.decrypted_secrets where name = 'abank_mock_base'),
     'company',   (select c.name from public.bank_companies c where c.tax_id = p_tax_id),
     'has_token', exists (select 1 from bank_private.abank_tokens t where t.tax_id = p_tax_id)) $$;
 

@@ -95,10 +95,11 @@ export function chunks(from: string, to: string, size = 10): [string, string][] 
 }
 
 // ---------- загрузка ----------
-export async function sync(deps: { rpc: typeof rpc; base: string }, maxMs = 120000, onlyTax?: string) {
+export async function sync(deps: { rpc: typeof rpc; base?: string }, maxMs = 120000, onlyTax?: string) {
   const t0 = Date.now();
   const job = await deps.rpc("abank_job", { p_tax_id: onlyTax ?? null });
   if (!job?.system_id || !job?.key) return { ok: false, error: "not_configured" };
+  const base = deps.base ?? bankBase(job.mock_base ?? undefined);
   const key = await importKey(job.key);
   const today = kyivToday();
   const out: any[] = [];
@@ -107,7 +108,7 @@ export async function sync(deps: { rpc: typeof rpc; base: string }, maxMs = 1200
     out.push(rep);
     let accs: any[];
     try {
-      const d = await bankCall(deps.base, job.system_id, key, "/legal-entity/accounts-list", { token: t.token });
+      const d = await bankCall(base, job.system_id, key, "/legal-entity/accounts-list", { token: t.token });
       const list = (d.companies ?? []).flatMap((c: any) => c.accounts ?? []);
       accs = await deps.rpc("abank_save_accounts", { p_tax_id: t.tax_id, p_accounts: list });
       rep.accounts = accs.length;
@@ -121,7 +122,7 @@ export async function sync(deps: { rpc: typeof rpc; base: string }, maxMs = 1200
       for (const [f, to] of chunks(a.from, today)) {
         if (Date.now() - t0 > maxMs) { rep.errors.push("time_limit"); return { ok: true, partial: true, companies: out }; }
         try {
-          const d = await bankCall(deps.base, job.system_id, key, "/legal-entity/payments-list",
+          const d = await bankCall(base, job.system_id, key, "/legal-entity/payments-list",
             { token: t.token, iban: a.iban, date_from: `${f} 00:00:00`, date_to: `${addDays(to, 1)} 00:00:00` });
           if (!Array.isArray(d.payments)) throw new BankError("no_payments_list");
           const s = await deps.rpc("abank_save_payments", { p_connection: a.connection_id, p_from: f, p_to: to, p_items: d.payments });
@@ -139,15 +140,16 @@ export async function sync(deps: { rpc: typeof rpc; base: string }, maxMs = 1200
 }
 
 // токен (EXAPI0001): только владелец, только для организации из bank_companies
-export async function link(deps: { rpc: typeof rpc; base: string }, taxId: string) {
+export async function link(deps: { rpc: typeof rpc; base?: string }, taxId: string) {
   if (!/^[0-9]{8,10}$/.test(taxId)) return { ok: false, error: "bad_tax_id" };
   const cfg = await deps.rpc("abank_link_config", { p_tax_id: taxId });
   if (!cfg?.company) return { ok: false, error: "no_company" };
   if (!cfg.system_id || !cfg.key || !/^\+380[0-9]{9}$/.test(cfg.phone ?? "")) return { ok: false, error: "not_configured" };
+  const base = deps.base ?? bankBase(cfg.mock_base ?? undefined);
   const key = await importKey(cfg.key);
   let d: any;
   try {
-    d = await bankCall(deps.base, cfg.system_id, key, "/legal-entity/link/get",
+    d = await bankCall(base, cfg.system_id, key, "/legal-entity/link/get",
       { phone: cfg.phone, client_id: taxId, callback_url: CALLBACK_URL });
   } catch (e) {
     const c = e instanceof BankError ? e.code : "internal";
@@ -177,8 +179,8 @@ if (import.meta.main) Deno.serve(async (req) => {
   if (req.method !== "POST") return reply(405, { ok: false });
   let body: any = {};
   try { body = await req.json(); } catch { return reply(400, { ok: false }); }
-  let base: string;
-  try { base = bankBase(Deno.env.get("ABANK_BASE")); } catch { return reply(503, { ok: false, error: "bad_bank_base" }); }
+  let base: string | undefined;
+  try { base = Deno.env.get("ABANK_BASE") ? bankBase(Deno.env.get("ABANK_BASE")) : undefined; } catch { return reply(503, { ok: false, error: "bad_bank_base" }); }
   const deps = { rpc, base };
   const cron = req.headers.get("x-abank-cron") ?? "";
   const owner = await isOwner(req.headers.get("authorization") ?? "");
