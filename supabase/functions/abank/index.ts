@@ -175,7 +175,7 @@ async function isOwner(auth: string): Promise<boolean> {
   } catch { return false; }
 }
 
-if (import.meta.main) Deno.serve(async (req) => {
+if (typeof Deno.serve === "function") Deno.serve(async (req) => {
   if (req.method !== "POST") return reply(405, { ok: false });
   let body: any = {};
   try { body = await req.json(); } catch { return reply(400, { ok: false }); }
