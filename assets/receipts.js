@@ -36,6 +36,11 @@
     "ПроцентАвтоматическихСкидок": "% автоскидки", "УсловиеАвтоматическойСкидки": "Условие автоскидки", "ДокументПартии": "Документ партии",
     "НоменклатурнаяГруппа": "Номенклатурная группа", "ПодразделениеОрганизации": "Подразделение организации", "СтатьяЗатрат": "Статья затрат" };
   const label = (k) => LABELS[k] || String(k).replace(/^PRO1C_/, "").replace(/([а-яё])([А-ЯЁ])/g, "$1 $2").replace(/(\S) (\S)/g, (m, a, b) => a + " " + b.toLowerCase());
+  /* прочие реквизиты шапки: сервер отдаёт список {k, v} по порядку и только разрешённые (банк — по правам) */
+  const extraList = (x) => Array.isArray(x) ? x.filter((e) => e && e.k && e.v != null && e.v !== "") : Object.keys(x || {}).map((k) => ({ k, v: x[k] }));
+  /* колонки строк товаров из один-эс — в постоянном порядке */
+  const XCOLS = ["Качество", "ЗаказПокупателя", "ЗаказПоставщику", "Заказ", "ДокументПартии", "ПроцентРозничнойНаценки", "СуммаВРознице",
+    "ПроцентАвтоматическихСкидок", "УсловиеАвтоматическойСкидки", "СпособСписанияОстаткаТоваров", "СхемаРеализации"];
   const docName = (k) => DOCS[k] || DOCS[String(k).split(":")[0]] || String(k || "").replace("Документ.", "");
 
   /* Долг по договору словами: + контрагент должен нам, − мы должны ему */
@@ -86,11 +91,13 @@
     const link = (txt, attr) => txt ? `<button type="button" class="od-link" ${attr}>${esc(txt)}</button>` : "";
     const code = (c) => c ? ` <span class="od-code num">${esc(c)}</span>` : "";
     const sd = s.doc;
-    const status = !sd ? "" : Math.abs(Number(sd.open)) < 0.005 ? `<span class="od-tag ok">Оплачено</span>` : `<span class="od-tag ${Math.abs(Number(sd.open)) >= Math.abs(Number(sd.amt)) - 0.005 ? "out" : "warn"}">Не оплачено ${m2(Math.abs(sd.open))}</span>`;
+    const status = !sd || sd.amt == null ? "" : Math.abs(Number(sd.open)) < 0.005 ? `<span class="od-tag ok">Оплачено</span>` : `<span class="od-tag ${Math.abs(Number(sd.open)) >= Math.abs(Number(sd.amt)) - 0.005 ? "out" : "warn"}">Не оплачено ${m2(Math.abs(sd.open))}</span>`;
     const cpVal = (d.cp_id ? link(d.cp, `data-cp="${d.cp_id}"`) : esc(d.cp)) + code(d.cp_code)
       + (d.cp_del ? ` <span class="od-tag out" title="Контрагент помечен на удаление в один-эс">удалён в один-эс</span>` : "");
-    document.querySelector("#drawerBody").innerHTML = `<div class="od-doc${d.cp_del ? " od-doc-del" : ""}">
-      <div class="od-top"><h2 class="od-title">${esc(TITLES[d.kind] || "Документ")}: ${esc([d.op, d.vp].filter(Boolean).join(". "))}. ${d.posted ? "Проведен" : "Не проведен"}</h2>${status}</div>
+    // пометка удаления самого документа — отдельно от пометки контрагента
+    const delTag = d.deleted ? `<span class="od-tag out" title="Документ помечен на удаление в один-эс">Помечен на удаление</span>` : "";
+    document.querySelector("#drawerBody").innerHTML = `<div class="od-doc${d.cp_del || d.deleted ? " od-doc-del" : ""}">
+      <div class="od-top"><h2 class="od-title">${esc(TITLES[d.kind] || "Документ")}: ${esc([d.op, d.vp].filter(Boolean).join(". "))}. ${d.posted ? "Проведен" : "Не проведен"}</h2>${delTag}${status}</div>
       ${pairs([
         field("Номер", `<span class="num od-b">${esc(d.no)}</span><span class="od-code">от</span><span class="num">${esc(kyiv(d.at, true))}</span>`),
         `<span class="od-l">Отразить в:</span><div class="od-v od-chks"><label class="od-chk"><input type="checkbox" disabled ${d.u ? "checked" : ""}> упр. учёте</label><label class="od-chk"><input type="checkbox" disabled ${d.b ? "checked" : ""}> бух. учёте</label></div>`,
@@ -131,6 +138,7 @@
         // все остальные заполненные колонки строки из один-эс (качество, заказ, наценка…)
         const xKeys = [], xNum = {};
         (d.goods || []).forEach((r) => Object.keys(r.x || {}).forEach((x) => { if (!xKeys.includes(x)) xKeys.push(x); if (typeof r.x[x] === "number") xNum[x] = 1; }));
+        xKeys.sort((a, b) => (XCOLS.indexOf(a) + 1 || 99) - (XCOLS.indexOf(b) + 1 || 99));
         pane.innerHTML = table([
           ["№", (r) => r.n, "n"], ["Артикул", (r) => esc(r.article || "")], ["Код", (r) => `<span class="num">${esc(r.code || "")}</span>`],
           ["Номенклатура", (r) => r.goods_id && ctx.openGoods ? `<button type="button" class="od-link" data-goods="${r.goods_id}">${esc(r.name || "")}</button>` : esc(r.name || "")]]
@@ -151,7 +159,7 @@
           field("Грузоотправитель", esc(d.shipper || "")), field("Грузополучатель", esc(d.consignee || "")),
           SALE[d.kind] && field("Торговый агент", esc(d.agent || "")), SALE[d.kind] && field("Получил", esc(d.got || "")),
           SALE[d.kind] && field("Адрес доставки", esc(d.addr || ""))]
-          .concat(Object.keys(d.extra || {}).map((k) => field(label(k), esc(d.extra[k] === true ? "да" : d.extra[k])))));
+          .concat(extraList(d.extra).map((e) => field(label(e.k), esc(e.v === true ? "да" : e.v)))));
       else if (k === "pay") pane.innerHTML = pays.length ? table([
           ["Документ", (x) => esc(docName(x.kind))], ["Номер", (x) => `<span class="num">${esc(x.no || "")}</span>`], ["Дата", (x) => `<span class="num">${esc(kyiv(x.at))}</span>`],
           ["Касса / счёт", (x) => esc(x.desk || "")], ["Как зачтено", (x) => esc(x.how === "doc" ? "в один-эс указан этот документ" : "по очереди: самый старый долг")],
