@@ -149,11 +149,11 @@
     // последний сверенный акт по договору (или по всем договорам организации)
     const lastAgreed = (c) => acts.find((a) => a.agreed && (a.contract === c.contract || (!a.contract && a.org === c.org)));
     const actRow = (a) => {
-      const ok = same(a.end, a.ours);
-      return `<div class="rc-act${ok ? "" : " bad"}"><span><b>Акт ${esc(a.no || "")}</b> на ${esc(dateOnly(a.to))}
+      const old = a.ours == null, ok = !old && same(a.end, a.ours);
+      return `<div class="rc-act${ok || old ? "" : " bad"}"><span><b>Акт ${esc(a.no || "")}</b> на ${esc(dateOnly(a.to))}
           <small>${esc(a.contract_name || "все договоры") + (a.org ? " · " + esc(a.org) : "") + (a.upr ? "" : " · по бух. учёту")}</small></span>
         <span class="rc-tag ${a.agreed ? "ok" : "warn"}">${a.agreed ? "Сверен с контрагентом" : "Не сверен"}</span>
-        <span class="rc-actsum">По акту: ${esc(debtText(a.end).t)}<small>${ok ? "У нас столько же" : "У нас: " + esc(debtText(a.ours).t) + " · разница " + m2(Math.abs(Number(a.end) - Number(a.ours)))}</small></span></div>`;
+        <span class="rc-actsum">По акту: ${esc(debtText(a.end).t)}<small>${old ? "Акт за 2025 год: документов до 2026 года на сайте нет, сравнить не с чем" : ok ? "У нас столько же" : "У нас: " + esc(debtText(a.ours).t) + " · разница " + m2(Math.abs(Number(a.end) - Number(a.ours)))}</small></span></div>`;
     };
     const total = list.reduce((a, c) => a + Number(c.balance || 0), 0), dt = debtText(total);
     if (!list.length) { el.innerHTML = `<div class="d-section">Акты сверки из один-эс · ${acts.length}</div><div class="rc-acts">${acts.slice(0, 6).map(actRow).join("")}</div>`; return; }
