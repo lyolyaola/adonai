@@ -11,6 +11,12 @@
     "Документ.КорректировкаДолга": "Корректировка долга", "Остаток": "Долг на 1 января"
   };
   const RECEIPT_KIND = { "Документ.ПоступлениеТоваровУслуг": "main", "Документ.ПоступлениеТоваровУслугВНТТ": "ntt", "Документ.ПоступлениеИзПереработки": "proc" };
+  /* документы, которые открываются из ордера кассы, из оплат и из долгов контрагента (Оля, 22.12.2026: «проваливаться», как в один-эс) */
+  const DOC_KIND = Object.assign({ "Документ.РеализацияТоваровУслуг": "sale", "Документ.ВозвратТоваровОтПокупателя": "ret",
+    "Документ.ВозвратТоваровПоставщику": "retsup", "Документ.ВозвратТоваровПоставщикуИзНТТ": "retntt" }, RECEIPT_KIND);
+  const TITLES = Object.assign(Object.fromEntries(KINDS), { sale: "Реализация товаров и услуг", ret: "Возврат товаров от покупателя",
+    retsup: "Возврат товаров поставщику", retntt: "Возврат товаров поставщику из НТТ" });
+  const SALE = { sale: 1, ret: 1 };
   const nf = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const nq = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
   const m2 = (x) => x == null || x === "" ? "" : nf.format(Number(x));
@@ -48,7 +54,7 @@
     const show = (html) => (opts.push && pushDrawer ? pushDrawer : openDrawer)(html);
     show(`<div class="rc-doc"><p class="rc-muted">Открываю документ…</p></div>`);
     let d;
-    try { d = await Api.rpc("receipt_doc", { p: id ? { kind, id } : { kind, no: opts.no } }); }
+    try { d = await Api.rpc("receipt_doc", { p: id ? { kind, id } : { kind, no: opts.no, at: opts.at || null } }); }
     catch (e) { document.querySelector("#drawerBody").innerHTML = `<div class="rc-doc"><p>Не получилось открыть документ. Проверьте интернет и попробуйте ещё раз.</p></div>`; return; }
     if (!d) { document.querySelector("#drawerBody").innerHTML = `<div class="rc-doc"><p>Документ не найден: возможно, его ещё не прислал один-эс.</p></div>`; return; }
     const s = d.settle || {}, debt = debtText(s.balance), pays = s.links || [];
@@ -57,7 +63,7 @@
     tabs.push(["goods", `Товары (${(d.goods || []).length} поз.)`]);
     if (d.kind === "main") tabs.push(["milk", `Молоко (${(tabsData["Молоко"] || []).length} поз.)`]);
     tabs.push(["serv", `Услуги (${(tabsData["Услуги"] || []).length} поз.)`]);
-    if (d.kind === "main") tabs.push(["tara", `Тара (${(tabsData["ВозвратнаяТара"] || []).length} поз.)`]);
+    if (d.kind === "main" || (tabsData["ВозвратнаяТара"] || []).length) tabs.push(["tara", `Тара (${(tabsData["ВозвратнаяТара"] || []).length} поз.)`]);
     Object.keys(tabsData).filter((k) => !["Молоко", "Услуги", "ВозвратнаяТара", "ДокументыРасчетовСКонтрагентом"].includes(k) && (tabsData[k] || []).length)
       .forEach((k) => tabs.push(["x:" + k, k.replace(/([а-яё])([А-ЯЁ])/g, "$1 $2") + ` (${tabsData[k].length})`]));
     tabs.push(["more", "Дополнительно"]);
@@ -68,7 +74,7 @@
     const sd = s.doc;
     const status = !sd ? "" : Math.abs(Number(sd.open)) < 0.005 ? `<span class="rc-tag ok">Оплачено</span>` : `<span class="rc-tag ${Math.abs(Number(sd.open)) >= Math.abs(Number(sd.amt)) - 0.005 ? "out" : "warn"}">Не оплачено ${m2(Math.abs(sd.open))}</span>`;
     document.querySelector("#drawerBody").innerHTML = `<div class="rc-doc">
-      <h2 class="rc-title">${esc(KINDS.find((x) => x[0] === d.kind)[1])}: ${esc([d.op, d.vp].filter(Boolean).join(". "))}. ${d.posted ? "Проведен" : "Не проведен"} ${status}</h2>
+      <h2 class="rc-title">${esc(TITLES[d.kind] || "Документ")}: ${esc([d.op, d.vp].filter(Boolean).join(". "))}. ${d.posted ? "Проведен" : "Не проведен"} ${status}</h2>
       <div class="rc-grid">
         ${field("Номер", `<span class="num">${esc(d.no)}</span> <span class="rc-muted">от ${esc(kyiv(d.at, true))}</span>`)}
         ${field("Отразить в", `<label class="rc-chk"><input type="checkbox" disabled ${d.u ? "checked" : ""}> упр. учёте</label> <label class="rc-chk"><input type="checkbox" disabled ${d.b ? "checked" : ""}> бух. учёте</label>`)}
@@ -76,7 +82,7 @@
         ${field(d.vp || "Склад", esc(d.wh || ""))}
         ${field("Контрагент", (d.cp_id ? link(d.cp, `data-cp="${d.cp_id}"`) : esc(d.cp)) + (d.cp_code ? ` <span class="rc-muted num">${esc(d.cp_code)}</span>` : ""))}
         ${field("Договор", esc(d.contract || "") + (d.contract_code ? ` <span class="rc-muted num">${esc(d.contract_code)}</span>` : ""))}
-        ${field("Заказ поставщику", esc(d.order || ""))}
+        ${field(SALE[d.kind] ? "Заказ покупателя" : "Заказ поставщику", esc(d.order || ""))}
         ${field("По договору", `<span class="rc-debt ${debt.c}">${esc(debt.t)}</span>`)}
       </div>
       ${openingNote(s, esc)}
@@ -106,8 +112,8 @@
           ["№", (r) => r.n, "n"], ["Артикул", (r) => esc(r.article || "")], ["Код", (r) => `<span class="num">${esc(r.code || "")}</span>`],
           ["Номенклатура", (r) => r.goods_id && ctx.openGoods ? `<button type="button" class="rc-link" data-goods="${r.goods_id}">${esc(r.name || "")}</button>` : esc(r.name || "")],
           ["Ед. мест", (r) => esc(r.unit_pl || "")], ["Мест", (r) => q3(r.places), "n"], ["Количество", (r) => q3(r.qty), "n"], ["Ед.", (r) => esc(r.unit || "") + (r.coef && Number(r.coef) !== 1 ? ` <span class="rc-muted">×${q3(r.coef)}</span>` : "")],
-          ["Цена", (r) => m2(r.price), "n"], ["Сумма", (r) => m2(r.sum), "n"]
-        ].concat(ntt ? [["Цена в рознице", (r) => m2(r.retail), "n"]] : [])
+          ["Цена", (r) => m2(r.price), "n"]
+        ].concat((d.goods || []).some((r) => r.disc) ? [["% скидки", (r) => r.disc ? q3(r.disc) : "", "n"]] : []).concat([["Сумма", (r) => m2(r.sum), "n"]]).concat(ntt ? [["Цена в рознице", (r) => m2(r.retail), "n"]] : [])
          .concat((d.goods || []).some((r) => r.vat) ? [["% НДС", (r) => esc(r.vat_rate || "")], ["НДС", (r) => m2(r.vat), "n"]] : [])
          .concat((d.goods || []).some((r) => r.wh && r.wh !== d.wh) ? [["Склад", (r) => esc(r.wh || "")]] : []), d.goods || []);
       } else if (k === "milk") pane.innerHTML = gen(pick(tabsData["Молоко"] || [], ["НомерСтроки", "Сорт", "НатКГ", "Жирность", "Белок", "БазКГ", "Цена", "СуммаМолоко"]));
@@ -118,9 +124,10 @@
       else if (k === "more") pane.innerHTML = `<div class="rc-grid">
           ${field("Входящий номер", esc(d.in_no || ""))}${field("Входящая дата", esc(dateOnly(d.in_at)))}
           ${field("Подразделение", esc(d.dept || ""))}${field("Ответственный", esc(d.resp || ""))}
-          ${field("Грузоотправитель", esc(d.shipper || ""))}${field("Грузополучатель", esc(d.consignee || ""))}</div>`;
+          ${field("Грузоотправитель", esc(d.shipper || ""))}${field("Грузополучатель", esc(d.consignee || ""))}
+          ${SALE[d.kind] ? field("Торговый агент", esc(d.agent || "")) + field("Получил", esc(d.got || "")) + field("Адрес доставки", esc(d.addr || "")) : ""}</div>`;
       else if (k === "pay") pane.innerHTML = pays.length ? `<div class="rc-pays">${pays.map((x) => {
-          const rk = RECEIPT_KIND[x.kind];
+          const rk = DOC_KIND[x.kind];
           return `<div class="rc-pay"><span>${esc(docName(x.kind))} <b class="num">${esc(x.no || "")}</b> <span class="rc-muted">от ${esc(kyiv(x.at))}${x.desk ? " · " + esc(x.desk) : ""}</span>
             <small>${x.how === "doc" ? "в один-эс указано, что закрывает этот документ" : "закрыто по очереди: самый старый долг по договору"}</small></span>
             <b class="num">${m2(x.amt)}</b>${rk ? `<button type="button" class="rc-link" data-open="${esc(rk)}" data-id="${esc(String(x.doc).split(":")[1])}">открыть</button>` : ""}</div>`;
@@ -164,7 +171,7 @@
         return `<details class="rc-con"${i === 0 && open.length ? " open" : ""}><summary><span><b>${esc(c.name || "Договор")}</b> <span class="rc-muted num">${esc(c.code || "")}</span><small>${esc([c.kind, c.org].filter(Boolean).join(" · "))}${la ? " · сверен актом " + esc(la.no || "") + " на " + esc(dateOnly(la.to)) : ""}</small></span>
           <span class="rc-debt ${b.c}">${esc(b.t)}</span></summary>
           ${open.length ? `<div class="rc-open">${open.map((x) => {
-            const rk = RECEIPT_KIND[x.kind];
+            const rk = DOC_KIND[x.kind];
             return `<button type="button" class="rc-orow"${rk ? ` data-open="${rk}" data-id="${esc(x.id)}"` : " disabled"}><span>${esc(docName(x.kind))} <b class="num">${esc(x.no || "")}</b><small>${esc(kyiv(x.at))}${x.comment ? " · " + esc(x.comment) : ""}</small></span>
               <span class="num">${m2(Math.abs(x.amt))}<small class="${Number(x.open) < 0 ? "out" : "in"}">${Number(x.open) < 0 ? "не оплачено" : "не закрыто"} ${m2(Math.abs(x.open))}</small></span></button>`;
           }).join("")}</div>` : `<p class="rc-muted">Все документы по договору закрыты.</p>`}
@@ -268,5 +275,6 @@
 
   window.adonaiReceipts = page;
   window.adonaiReceipts.openDoc = openDoc;
+  window.adonaiReceipts.DOC_KIND = DOC_KIND;
   window.adonaiReceipts.settleBox = settleBox;
 })();

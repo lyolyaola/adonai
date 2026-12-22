@@ -4577,7 +4577,7 @@
     async function refresh() { try { await loadDesks(); } catch (_) { /* keep the old list */ } await reload(); }
 
     // A document from 1С: its number there, the contract, the item and which invoices it paid (as in 1С «Расшифровка платежа»)
-    const ONEC_DOC = { "Документ.РеализацияТоваровУслуг": t("Реализация"), "Документ.ПоступлениеТоваровУслуг": t("Поступление"), "Документ.ВозвратТоваровОтПокупателя": t("Возврат от покупателя"),
+    const ONEC_DOC = { "Документ.РеализацияТоваровУслуг": t("Реализация"), "Документ.ПоступлениеТоваровУслуг": t("Поступление"), "Документ.ПоступлениеТоваровУслугВНТТ": t("Поступление в НТТ"), "Документ.ВозвратТоваровПоставщикуИзНТТ": t("Возврат поставщику из НТТ"), "Документ.ВозвратТоваровОтПокупателя": t("Возврат от покупателя"),
       "Документ.ВозвратТоваровПоставщику": t("Возврат поставщику"), "Документ.КорректировкаДолга": t("Корректировка долга"), "Документ.СчетНаОплатуПокупателю": t("Счёт"), "Документ.ЗаказПокупателя": t("Заказ покупателя"), "Документ.ЗаказПоставщику": t("Заказ поставщику") };
     function onecBox(o, c) {
       if (!o.onec_no) return "";
@@ -4585,8 +4585,10 @@
       const pays = (o.pays || []).map((x) => {
         const kind = x.kind ? ONEC_DOC[x.kind] || String(x.kind).replace("Документ.", "") : "";
         const doc = x.no ? `${kind} № ${x.no}${x.at ? " " + t("от") + " " + fmtD(String(x.at).slice(0, 10)) : ""}` : kind ? `${kind} · ${t("ещё не перенесена из один-эс")}` : t("без документа");
-        const rk = { "Документ.ПоступлениеТоваровУслуг": "main", "Документ.ПоступлениеТоваровУслугВНТТ": "ntt", "Документ.ПоступлениеИзПереработки": "proc" }[x.kind];
-        return `<div class="op-pay"><span>${rk && x.no ? `<button type="button" class="link-btn" data-rcno="${esc(x.no)}" data-rck="${rk}">${esc(doc)}</button>` : esc(doc)}${x.item ? `<i>${esc(x.item)}</i>` : ""}</span><b class="num">${money(x.sum)} ${esc(c)}</b></div>`;
+        // строка открывает сам документ (реализацию, поступление, возврат), как в один-эс
+        const rk = x.no && window.adonaiReceipts && window.adonaiReceipts.DOC_KIND ? window.adonaiReceipts.DOC_KIND[x.kind] : null;
+        const body = `<span>${rk ? `<u>${esc(doc)}</u>` : esc(doc)}${x.item ? `<i>${esc(x.item)}</i>` : ""}</span><b class="num">${money(x.sum)} ${esc(c)}</b>`;
+        return rk ? `<button type="button" class="op-pay op-go" data-rcno="${esc(x.no)}" data-rck="${rk}" data-rcat="${esc(x.at ? String(x.at).slice(0, 10) : "")}" title="${esc(t("Открыть документ"))}">${body}</button>` : `<div class="op-pay">${body}</div>`;
       }).join("");
       return `<div class="d-section">${esc(t("Из один-эс"))}</div>
         ${kv(t("Номер в один-эс"), o.onec_no)}
@@ -4632,7 +4634,7 @@
         ${o.cancelled_at ? "" : `<div class="sig-box" id="opSigns">${signSlots(o, null)}</div><div class="ph-box" id="opPhotos"></div>`}
         ${ok ? `<div class="d-actions"><button class="btn" id="opPrint">${t("Печать")}</button>${copyable(o) ? `<button class="btn" id="opCopy" title="${esc(t("Новый ордер с теми же данными, дата сегодня"))}">${t("Копировать")}</button>` : ""}${fromBank(o) ? "" : `<button class="btn btn-primary" id="opEdit">${t("Изменить")}</button>`}${o.spend_request_id ? "" : `<button class="btn btn-danger" id="opCancel">${move ? t("Отменить перемещение") : fromBank(o) ? t("Убрать из кассы") : t("Отменить запись")}</button>`}</div>`
           : copyable(o) ? `<div class="d-actions"><button class="btn" id="opCopy">${t("Копировать")}</button></div>` : ""}`);
-      $$("[data-rcno]", $("#drawerBody")).forEach((b) => b.onclick = () => window.adonaiReceipts && window.adonaiReceipts.openDoc(rcCtx(), b.dataset.rck, null, { push: true, no: b.dataset.rcno }));
+      $$("[data-rcno]", $("#drawerBody")).forEach((b) => b.onclick = () => window.adonaiReceipts && window.adonaiReceipts.openDoc(rcCtx(), b.dataset.rck, null, { push: true, no: b.dataset.rcno, at: b.dataset.rcat || null }));
       const cpb = $("#opCopy"); if (cpb) cpb.onclick = () => copyOp(o);
       const ab = $("#opAdv"); if (ab) ab.onclick = () => openAdvance(o);
       if (!move) glBlock($("#opGl"), { op: o.id }, ok, () => { refresh(); });
