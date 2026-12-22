@@ -36,9 +36,11 @@
     if (open >= sum - 0.005) return { t: "Не оплачено", c: "out" };
     return { t: "Осталось " + m2(open), c: "warn" };
   }
-  const openingNote = (s, esc) => s.opening != null
+  const openingNote = (s, esc) => s.opening_act === "один-эс"
+    ? `<div class="rc-note">Долг на 1 января 2026 взят из один-эс (${esc(debtText(s.opening).t.toLowerCase())}), дальше по документам.</div>`
+    : s.opening != null
     ? `<div class="rc-note">Долг на 1 января взят из акта сверки ${esc(s.opening_act || "")}${s.opening_from ? " с " + esc(dateOnly(s.opening_from)) : ""}.</div>`
-    : `<div class="rc-note">Долг считается по документам с 1 января 2026: на 1 января в один-эс по этому договору нет акта сверки.</div>`;
+    : `<div class="rc-note">Долг считается по документам с 1 января 2026: долга на 1 января из один-эс ещё нет.</div>`;
 
   /* ================= документ ================= */
   async function openDoc(ctx, kind, id, opts = {}) {
@@ -139,14 +141,27 @@
     if (!el) return;
     const { Api, esc } = ctx;
     el.innerHTML = `<div class="d-section">Взаиморасчёты по договорам</div><p class="rc-muted">Считаю…</p>`;
-    let list;
-    try { list = await Api.rpc("cp_settle", { p: { cp: cpId } }); } catch (e) { el.innerHTML = ""; return; }
-    if (!list || !list.length) { el.innerHTML = ""; return; }
+    let res;
+    try { res = await Api.rpc("cp_settle", { p: { cp: cpId } }); } catch (e) { el.innerHTML = ""; return; }
+    const list = (res && res.contracts) || [], acts = (res && res.acts) || [];
+    if (!list.length && !acts.length) { el.innerHTML = ""; return; }
+    const same = (a, b) => Math.abs(Number(a || 0) - Number(b || 0)) < 0.01;
+    // последний сверенный акт по договору (или по всем договорам организации)
+    const lastAgreed = (c) => acts.find((a) => a.agreed && (a.contract === c.contract || (!a.contract && a.org === c.org)));
+    const actRow = (a) => {
+      const ok = same(a.end, a.ours);
+      return `<div class="rc-act${ok ? "" : " bad"}"><span><b>Акт ${esc(a.no || "")}</b> на ${esc(dateOnly(a.to))}
+          <small>${esc(a.contract_name || "все договоры") + (a.org ? " · " + esc(a.org) : "") + (a.upr ? "" : " · по бух. учёту")}</small></span>
+        <span class="rc-tag ${a.agreed ? "ok" : "warn"}">${a.agreed ? "Сверен с контрагентом" : "Не сверен"}</span>
+        <span class="rc-actsum">По акту: ${esc(debtText(a.end).t)}<small>${ok ? "У нас столько же" : "У нас: " + esc(debtText(a.ours).t) + " · разница " + m2(Math.abs(Number(a.end) - Number(a.ours)))}</small></span></div>`;
+    };
     const total = list.reduce((a, c) => a + Number(c.balance || 0), 0), dt = debtText(total);
+    if (!list.length) { el.innerHTML = `<div class="d-section">Акты сверки из один-эс · ${acts.length}</div><div class="rc-acts">${acts.slice(0, 6).map(actRow).join("")}</div>`; return; }
     el.innerHTML = `<div class="d-section">Взаиморасчёты по договорам · <span class="rc-debt ${dt.c}">${esc(dt.t)}</span></div>
       <div class="rc-cons">${list.map((c, i) => {
         const b = debtText(c.balance), open = c.open || [];
-        return `<details class="rc-con"${i === 0 && open.length ? " open" : ""}><summary><span><b>${esc(c.name || "Договор")}</b> <span class="rc-muted num">${esc(c.code || "")}</span><small>${esc([c.kind, c.org].filter(Boolean).join(" · "))}</small></span>
+        const la = lastAgreed(c);
+        return `<details class="rc-con"${i === 0 && open.length ? " open" : ""}><summary><span><b>${esc(c.name || "Договор")}</b> <span class="rc-muted num">${esc(c.code || "")}</span><small>${esc([c.kind, c.org].filter(Boolean).join(" · "))}${la ? " · сверен актом " + esc(la.no || "") + " на " + esc(dateOnly(la.to)) : ""}</small></span>
           <span class="rc-debt ${b.c}">${esc(b.t)}</span></summary>
           ${open.length ? `<div class="rc-open">${open.map((x) => {
             const rk = RECEIPT_KIND[x.kind];
@@ -156,6 +171,8 @@
           ${openingNote(c, esc)}
         </details>`;
       }).join("")}</div>
+      ${acts.length ? `<div class="d-section">Акты сверки из один-эс · ${acts.length}</div><div class="rc-acts">${acts.slice(0, 6).map(actRow).join("")}</div>
+        ${acts.length > 6 ? `<details class="rc-more-acts"><summary>Ещё ${acts.length - 6}</summary><div class="rc-acts">${acts.slice(6).map(actRow).join("")}</div></details>` : ""}` : ""}
       <a class="btn rc-go" href="#/receipts" data-cpgo="${cpId}">Поступления этого контрагента</a>`;
     el.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => openDoc(ctx, b.dataset.open, b.dataset.id, { push: true }));
     const go = el.querySelector("[data-cpgo]"); if (go) go.onclick = () => { try { sessionStorage.setItem("adonai.receipts.cp", String(cpId)); } catch (_) { /* private mode */ } ctx.closeDrawer && ctx.closeDrawer(); };

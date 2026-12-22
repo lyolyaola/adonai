@@ -82,3 +82,10 @@
 .rc-orow small{display:block;font-size:11px;color:var(--text-3);text-align:right}
 .rc-orow>span:first-child small{text-align:left}
 .rc-go{width:auto;margin-top:6px;height:34px;font-size:13px}
+.rc-acts{display:flex;flex-direction:column;gap:4px}
+.rc-act{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:12.5px}
+.rc-act small{display:block;font-size:11px;color:var(--text-3)}
+.rc-act .rc-actsum{grid-column:1/-1}
+.rc-act.bad{border-color:var(--out-soft);background:var(--out-soft)}
+.rc-act.bad .rc-actsum small{color:var(--out)}
+.rc-more-acts summary{cursor:pointer;font-size:12px;color:var(--accent-text);margin:4px 0}
