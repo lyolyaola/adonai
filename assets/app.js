@@ -246,7 +246,7 @@
     ]},
     { title: t("Транспорт"), items: [
       { id: "fleet", name: t("Автопарк"), icon: "truck", ready: true, perm: ["fleet"] },
-      { id: "trips", name: t("Путевые листы"), icon: "route", perm: ["fleet"] }
+      { id: "trips", name: t("Путевые листы"), icon: "route", ready: true, perm: ["fleet"] }
     ]},
     { title: t("Справочники"), items: [
       { id: "companies", name: t("Организации"), icon: "building", ready: true, perm: ["bank"] },
@@ -1672,7 +1672,9 @@
     // a seller of a point opens straight on «Сдача выручки»: that is their whole job here
     const seller = !isOwnerRole() && state.sections.includes("shops") && !state.sections.includes("cash") && canSee(state.role, "handover");
     const agentFirst = state.agent && canSee(state.role, "sales") && allSections.find((s) => s.id === "sales");
-    const first = agentFirst || (seller && allSections.find((s) => s.id === "handover")) || allSections.find((s) => canSee(state.role, s.id) && s.ready) || allSections.find((s) => canSee(state.role, s.id));
+    // a driver opens straight on his trip sheet (Оля, 22.12.2026: «весь отчёт у него», очень просто)
+    const driverFirst = !isBoss() && !state.director && state.sections.includes("fleet") && !state.sections.some((x) => ["bank", "cash", "payments", "sales"].includes(x)) && canSee(state.role, "trips") && allSections.find((s) => s.id === "trips");
+    const first = agentFirst || driverFirst || (seller && allSections.find((s) => s.id === "handover")) || allSections.find((s) => canSee(state.role, s.id) && s.ready) || allSections.find((s) => canSee(state.role, s.id));
     if (!first) { renderNothing($("#main")); return; }
     const sid = id === "cashbook" ? "cash" : id === "paysheet" || id === "privpay" ? "payroll" : id;
     if (!id || !allSections.some((s) => s.id === sid) || !canSee(state.role, sid)) { location.replace("#/" + first.id); return; }
@@ -1692,6 +1694,7 @@
     if (id === "crm") return window.adonaiCRM(main,{Api,esc,money,isoToday,lang:L.lang,edit:state.role==="owner",card:Cps.peek,openDrawer,closeDrawer,toast});
     if (id === "counterparties") return Cps.render(main);
     if (id === "receipts") return window.adonaiReceipts(main, rcCtx());
+    if (id === "trips") return window.adonaiTrips(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, shrink: Ai.shrink, b64: Ai.b64, card: (cid) => Cps.peek(cid) });
     if (id === "fleet") return window.adonaiFleet(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast, card: (cid) => Cps.peek(cid) });
     if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, view: id === "items" ? "items" : "orders" });
     if (id === "home") return Home.render(main);
