@@ -1,14 +1,24 @@
 -- Банк: ошибка одного счёта не останавливает всю организацию (Оля + Дот, 22.12.2026; версия 2 после ревью Дота).
--- 1) Токен считается плохим только при подтверждённой причине: HTTP 401 или ответ 400/403, где банк прямо пишет про токен.
---    Любой другой 403 (на счёте или при запросе остатков) — ошибка счёта/службы, организация не блокируется.
+-- 1) Токен считается плохим только при подтверждённой причине: HTTP 401 или точное сообщение банка из списка
+--    bank_private.token_bad_messages (сейчас список пуст: подтверждённых примеров нет). Любой другой отказ,
+--    в т.ч. 403 с упоминанием токена, — ошибка счёта/службы, организация не блокируется.
 -- 2) Неудачная загрузка повторяется с паузой 15 мин, 1 ч, 3 ч, 6 ч; после 5-й неудачи прогон получает статус
 --    'exhausted' (попытки исчерпаны). plan_company не создаёт новый прогон на тот же счёт и пересекающийся период.
 --    Вернуть исчерпанные прогоны в работу можно только явно: bank_private.retry_exhausted() или новым токеном.
--- 3) Поиск счетов организации (discover_accounts) при неясной ошибке повторяется с теми же паузами, без блокировки.
+-- 3) Поиск счетов организации (discover_accounts) при неясной ошибке повторяется: 15 мин, 1 ч, 3 ч, затем каждые 6 ч
+--    без лимита (политика: служба остатков может временно отказывать, данные нужны). Начиная с 5-й неудачи подряд
+--    coverage_check выдаёт сигнал «поиск счетов не работает» с датой начала. Выписки по уже известным счетам
+--    планируются и грузятся независимо от поиска счетов.
+-- 6) Журнал изменений (audit_row) не пишет служебные поля загрузки: иначе запись на каждую страницу выписки.
+-- 7) На время миграции берётся та же блокировка, что у загрузчика: параллельные загрузки ждут или пропускаются.
 -- 4) В журнал пишется только код ошибки и готовое описание из списка; текст ответа банка не сохраняется.
 -- 5) bank_private.coverage_check(): по всем активным организациям, и заблокированным тоже — пропуски выписки,
 --    дубли, исчерпанные прогоны, пропуски остатков и неокончательные остатки.
 -- Все вызовы банка в загрузке идут через bank_private.bank_get (на копии его подменяют, банк не вызывается).
+
+-- Не даём загрузчику работать во время миграции (scheduled_sync, sync_worker, recheck_balance, refresh_run берут эту же блокировку).
+set local lock_timeout = '60s';
+select pg_advisory_xact_lock(hashtextextended('adonai-bank-worker', 0));
 
 alter table public.bank_import_runs
   add column if not exists error_detail text,
@@ -19,7 +29,12 @@ alter table public.bank_connections
   add column if not exists last_ok_at timestamptz;
 alter table public.bank_companies
   add column if not exists discover_attempts integer not null default 0,
-  add column if not exists discover_next_at timestamptz;
+  add column if not exists discover_next_at timestamptz,
+  add column if not exists discover_error_since timestamptz;
+
+-- Точные сообщения банка, которые подтверждённо означают недействительный токен. Пусто, пока нет подтверждённых примеров.
+create table if not exists bank_private.token_bad_messages (message text primary key, note text, added_at timestamptz not null default now());
+revoke all on bank_private.token_bad_messages from public, anon, authenticated;
 
 alter table public.bank_import_runs drop constraint if exists bank_import_runs_status_check;
 alter table public.bank_import_runs add constraint bank_import_runs_status_check
@@ -45,11 +60,18 @@ begin
   return r;
 end $function$;
 
--- Подтверждённая проблема токена: 401, или 400/403 с прямым упоминанием токена в ответе.
+-- Подтверждённая проблема токена: 401, или 400/403 с точным сообщением из token_bad_messages. Иначе — не ясно.
 create or replace function bank_private.is_token_error(p_status int, p_content text)
- returns boolean language sql immutable set search_path to '' as $function$
-  select p_status = 401 or (p_status in (400, 403) and coalesce(p_content, '') ~* 'token');
-$function$;
+ returns boolean language plpgsql stable set search_path to '' as $function$
+declare j jsonb; m text;
+begin
+  if p_status = 401 then return true; end if;
+  if p_status not in (400, 403) then return false; end if;
+  begin j := p_content::jsonb; exception when others then return false; end;
+  if jsonb_typeof(j) <> 'object' then return false; end if;
+  m := btrim(coalesce(j->>'message', j->>'error', ''));
+  return m <> '' and exists (select 1 from bank_private.token_bad_messages t where t.message = m);
+end $function$;
 
 -- Готовые описания: в журнал не попадает ни одного слова из ответа банка.
 create or replace function bank_private.error_text(p_code text)
@@ -309,15 +331,20 @@ begin
   end if;
   perform bank_private.sync_companies();
   for comp in
-    select c.id from public.bank_companies c
-     where bank_private.discover_due(c, clock_timestamp())
+    select c.id, bank_private.discover_due(c, clock_timestamp()) due from public.bank_companies c
+     where c.active and c.token_status not in ('нужен новый токен','нет токена')
        and (c.token_status = 'не проверен' or c.last_planned_at is null
             or (not v_backlog_only and c.last_planned_at < clock_timestamp() - interval '4 minutes'))
      order by c.created_at
   loop
     exit when clock_timestamp() - t0 > make_interval(secs => p_max_seconds);
-    res := bank_private.discover_accounts(comp.id);
-    if coalesce((res->>'ok')::boolean, false) then perform bank_private.plan_company(comp.id); end if;
+    res := null;
+    if comp.due then res := bank_private.discover_accounts(comp.id); end if;
+    -- выписки по уже известным счетам планируем, даже если поиск счетов сейчас не удался или ждёт паузы
+    if coalesce((res->>'ok')::boolean, false)
+       or exists (select 1 from public.bank_connections bc where bc.company_id = comp.id) then
+      perform bank_private.plan_company(comp.id);
+    end if;
     companies := companies + 1;
   end loop;
   loop
@@ -399,7 +426,8 @@ begin
       end loop;
     end loop;
     perform bank_private.mark_token_ok(comp.id);
-    update public.bank_companies set discover_attempts = 0, discover_next_at = null where id = comp.id;
+    update public.bank_companies set discover_attempts = 0, discover_next_at = null, discover_error_since = null
+     where id = comp.id and (discover_attempts <> 0 or discover_next_at is not null or discover_error_since is not null);
     return jsonb_build_object('ok',true,'accounts',found_accounts);
   exception when others then
     failure_code := coalesce(failure_code,'DISCOVER_ERROR_' || sqlstate);
@@ -409,7 +437,8 @@ begin
       -- неясная ошибка (в т.ч. общий 403): организация не блокируется, повтор с паузой
       update public.bank_companies set last_error = failure_code,
              discover_attempts = discover_attempts + 1,
-             discover_next_at = clock_timestamp() + bank_private.retry_delay(discover_attempts + 1)
+             discover_next_at = clock_timestamp() + bank_private.retry_delay(discover_attempts + 1),
+             discover_error_since = coalesce(discover_error_since, clock_timestamp())
        where id = comp.id;
     end if;
     return jsonb_build_object('ok',false,'error',failure_code);
@@ -468,7 +497,7 @@ begin
   with fixed as (
     update public.bank_companies c
        set token_status = 'не проверен', token_problem_at = null, last_error = null,
-           discover_attempts = 0, discover_next_at = null
+           discover_attempts = 0, discover_next_at = null, discover_error_since = null
       from vault.secrets s
      where s.name = c.token_secret_name
        and c.token_status in ('нужен новый токен','нет токена')
@@ -575,11 +604,27 @@ create or replace function bank_private.coverage_check()
   select a.name, a.st, a.tail, 'попытки исчерпаны', r.period_start, r.period_end, (r.period_end - r.period_start + 1)
     from public.bank_import_runs r join acc a on a.id = r.connection_id where r.status = 'exhausted'
   union all
+  select a.name, a.st, a.tail, 'нет данных по остаткам', a.history_from, y.d, (y.d - a.history_from + 1)
+    from acc a, y where not exists (select 1 from bfirst f where f.id = a.id)
+  union all
+  select co.name, co.token_status, null::text, 'поиск счетов не работает', (co.discover_error_since at time zone 'Europe/Kyiv')::date,
+         (now() at time zone 'Europe/Kyiv')::date,
+         ((now() at time zone 'Europe/Kyiv')::date - (co.discover_error_since at time zone 'Europe/Kyiv')::date + 1)
+    from public.bank_companies co where co.active and co.discover_attempts >= 5
+  union all
   select co.name, co.token_status, right(t.account, 4), 'дубль', null::date, null::date, count(*)::int
     from public.bank_transactions t join public.bank_connections bc on bc.id = t.connection_id
     join public.bank_companies co on co.id = bc.company_id
    group by co.name, co.token_status, t.account, t.currency, t.bank_ref, t.bank_ref_line having count(*) > 1
 $function$;
+
+-- Журнал изменений: служебные поля загрузки не пишем (как уже не писали last_request_at).
+drop trigger if exists audit_row on public.bank_connections;
+create trigger audit_row after insert or delete or update on public.bank_connections for each row
+  execute function app_private.audit_row('bank', 'last_request_at,last_error,last_error_at,last_ok_at');
+drop trigger if exists audit_row on public.bank_companies;
+create trigger audit_row after insert or delete or update on public.bank_companies for each row
+  execute function app_private.audit_row('bank', 'token_problem_at,token_checked_at,last_success_at,last_planned_on,last_request_at,last_error,last_planned_at,token_status,discover_attempts,discover_next_at,discover_error_since');
 
 revoke all on function bank_private.bank_get(text,text) from public, anon, authenticated;
 revoke all on function bank_private.is_token_error(int,text) from public, anon, authenticated;

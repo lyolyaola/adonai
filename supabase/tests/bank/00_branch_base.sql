@@ -147,3 +147,74 @@ begin
   update bank_private.sync_state set last_finished_at = clock_timestamp(), last_result = res where id = 1;
   return res;
 end $function$;
+
+-- Журнал изменений как в рабочей базе (триггеры audit_row на bank_companies и bank_connections).
+create table if not exists public.audit_log (id bigserial primary key, at timestamptz not null default now(), user_id uuid, user_name text,
+  section text, tbl text, row_id text, action text, old_data jsonb, new_data jsonb, note text);
+create or replace function app_private.audit_who(out uid uuid, out uname text) language sql stable as $$ select null::uuid, 'система'::text $$;
+create or replace function app_private.audit_row()
+ returns trigger language plpgsql security definer set search_path to '' as $function$
+declare
+  o jsonb := case when tg_op in ('UPDATE', 'DELETE') then to_jsonb(old) end;
+  n jsonb := case when tg_op in ('UPDATE', 'INSERT') then to_jsonb(new) end;
+  skip text[] := coalesce(string_to_array(nullif(tg_argv[1], ''), ','), '{}') || array['updated_at'];
+  k text; od jsonb := '{}'; nd jsonb := '{}'; rid text; w record;
+begin
+  if coalesce(current_setting('app.no_audit', true), '') = 'on' then return null; end if;
+  if tg_op = 'UPDATE' then
+    for k in select jsonb_object_keys(n) loop
+      if not (k = any (skip)) and (o -> k) is distinct from (n -> k) then
+        od := od || jsonb_build_object(k, o -> k); nd := nd || jsonb_build_object(k, n -> k);
+      end if;
+    end loop;
+    if nd = '{}'::jsonb then return null; end if;
+    o := od; n := nd;
+  else
+    for k in select unnest(skip) loop o := o - k; n := n - k; end loop;
+  end if;
+  rid := case tg_table_name
+    when 'counterparty_accounts' then coalesce(n ->> 'counterparty_id', o ->> 'counterparty_id', to_jsonb(coalesce(new, old)) ->> 'counterparty_id') || ':' || coalesce(to_jsonb(coalesce(new, old)) ->> 'iban', '')
+    when 'app_users' then to_jsonb(coalesce(new, old)) ->> 'user_id'
+    else to_jsonb(coalesce(new, old)) ->> 'id' end;
+  select * into w from app_private.audit_who();
+  insert into public.audit_log (user_id, user_name, section, tbl, row_id, action, old_data, new_data)
+  values (w.uid, w.uname, tg_argv[0], tg_table_name, rid, lower(tg_op), o, n);
+  return null;
+end $function$;
+create trigger audit_row after insert or delete or update on public.bank_companies for each row
+  execute function app_private.audit_row('bank', 'token_problem_at,token_checked_at,last_success_at,last_planned_on,last_request_at,last_error,last_planned_at,token_status');
+create trigger audit_row after insert or delete or update on public.bank_connections for each row
+  execute function app_private.audit_row('bank', 'last_request_at');
+
+-- Как в рабочей базе: вычисляемые столбцы и внешние ключи (сверено с рабочей базой 22.12.2026, см. ops/20261222_bank/00_preflight.sql).
+create table if not exists public.counterparties (id bigint primary key);
+alter table public.bank_balances
+  add column source_acc text generated always as (payload ->> 'acc') stored,
+  add column source_atp text generated always as (payload ->> 'atp') stored,
+  add column source_balancein text generated always as (payload ->> 'balanceIn') stored,
+  add column source_balanceineq text generated always as (payload ->> 'balanceInEq') stored,
+  add column source_balanceout text generated always as (payload ->> 'balanceOut') stored,
+  add column source_balanceouteq text generated always as (payload ->> 'balanceOutEq') stored,
+  add column source_bgfibrnm text generated always as (payload ->> 'bgfIBrnm') stored,
+  add column source_brnm text generated always as (payload ->> 'brnm') stored,
+  add column source_currency text generated always as (payload ->> 'currency') stored,
+  add column source_date_close_acc text generated always as (payload ->> 'date_close_acc') stored,
+  add column source_date_open_acc_reg text generated always as (payload ->> 'date_open_acc_reg') stored,
+  add column source_date_open_acc_sys text generated always as (payload ->> 'date_open_acc_sys') stored,
+  add column source_dpd text generated always as (payload ->> 'dpd') stored,
+  add column source_flmn text generated always as (payload ->> 'flmn') stored,
+  add column source_nameacc text generated always as (payload ->> 'nameACC') stored,
+  add column source_state text generated always as (payload ->> 'state') stored,
+  add column source_turnovercred text generated always as (payload ->> 'turnoverCred') stored,
+  add column source_turnovercredeq text generated always as (payload ->> 'turnoverCredEq') stored,
+  add column source_turnoverdebt text generated always as (payload ->> 'turnoverDebt') stored,
+  add column source_turnoverdebteq text generated always as (payload ->> 'turnoverDebtEq') stored;
+alter table public.bank_transactions
+  add column expense numeric generated always as (case when direction = 'D' then amount else 0::numeric end) stored,
+  add column income numeric generated always as (case when direction = 'C' then amount else 0::numeric end) stored;
+alter table public.bank_connections add foreign key (company_id) references public.bank_companies(id);
+alter table public.bank_import_runs add foreign key (connection_id) references public.bank_connections(id);
+alter table public.bank_api_pages add foreign key (import_run_id) references public.bank_import_runs(id);
+alter table public.bank_balances add foreign key (connection_id) references public.bank_connections(id);
+alter table public.bank_transactions add foreign key (connection_id, owner_tax_id, account) references public.bank_connections(id, owner_tax_id, account);
+alter table public.bank_transactions add foreign key (counterparty_id) references public.counterparties(id);

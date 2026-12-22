@@ -1,5 +1,8 @@
 -- Откат: вернуть функции банка в точности как до выката (из app_private.bank_fix_backup).
--- Загруженные операции и остатки не трогаются.
+-- Загруженные операции и остатки не трогаются. Выполнять одной транзакцией (begin … commit).
+-- На время отката загрузчик не работает: та же блокировка, что у scheduled_sync, sync_worker, recheck_balance, refresh_run.
+set local lock_timeout = '60s';
+select pg_advisory_xact_lock(hashtextextended('adonai-bank-worker', 0));
 do $$
 declare r record;
 begin
@@ -21,4 +24,11 @@ do $$ declare d text; begin
 end $$;
 alter table public.bank_import_runs drop column if exists error_detail, drop column if exists next_try_at;
 alter table public.bank_connections drop column if exists last_error, drop column if exists last_error_at, drop column if exists last_ok_at;
-alter table public.bank_companies drop column if exists discover_attempts, drop column if exists discover_next_at;
+do $$ declare r record; begin
+  for r in select tbl, name, def from app_private.bank_fix_backup_trigger loop
+    execute format('drop trigger if exists %I on %s', r.name, r.tbl);
+    execute r.def;
+  end loop;
+end $$;
+alter table public.bank_companies drop column if exists discover_attempts, drop column if exists discover_next_at, drop column if exists discover_error_since;
+drop table if exists bank_private.token_bad_messages;

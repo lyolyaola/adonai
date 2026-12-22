@@ -30,6 +30,7 @@ insert into public.bank_import_runs(id,connection_id,period_start,period_end,end
  ('11111111-0000-0000-0000-0000000000c1','c1000000-0000-0000-0000-000000000001',pg_temp.kd()-1,pg_temp.kd()-1,'transactions'),
  ('11111111-0000-0000-0000-0000000000d1','d1000000-0000-0000-0000-000000000001',pg_temp.kd()-1,pg_temp.kd()-1,'transactions');
 insert into bank_private.mock_bank(url_like,token_like,status,content) values
+ ('%transactions?acc=UA000000000000000000000000008%','%-F',403,'{"status":"ERROR","message":"Token valid, but insufficient permissions for this account"}'),
  ('%transactions?acc=UA000000000000000000000000001%','%-A',403,'{"status":"ERROR","message":"Forbidden demo-secret-123 Иван Петров ivan@example.com UA000000000000000000000000001"}'),
  ('%transactions?acc=UA000000000000000000000000002%','%-A',200,'{"status":"SUCCESS","exist_next_page":false,"transactions":[{"AUT_MY_ACC":"UA000000000000000000000000002","REF":"R1","REFN":"1","CCY":"UAH","TRANTYPE":"C","SUM":"100.00"}]}'),
  ('%transactions?acc=UA000000000000000000000000003%','%-A',501,'<html>Not Implemented demo-secret-123</html>'),
@@ -38,6 +39,20 @@ insert into bank_private.mock_bank(url_like,token_like,status,content) values
  ('%transactions?acc=UA000000000000000000000000005%','%-C',403,'{"status":"ERROR","message":"Forbidden"}'),
  ('%statements/balance?%','%-C',403,'{"status":"ERROR","message":"Access denied to balance service"}'),
  ('%transactions?acc=UA000000000000000000000000006%','%-D',401,'{"status":"ERROR","message":"Unauthorized"}');
+
+select vault.create_secret('TEST-NOT-A-TOKEN-F','test_F');
+insert into public.bank_companies(id,tax_id,name,token_secret_name,history_from,token_status,last_planned_at) values
+ ('ffffffff-0000-0000-0000-000000000006','10000006','Тест Е: счёт известен, служба остатков отказывает','test_F',pg_temp.kd()-3,'работает',now() - interval '10 minutes');
+insert into public.bank_connections(id,name,owner_tax_id,account,token_secret_name,company_id) values
+ ('f1000000-0000-0000-0000-000000000001','Е счёт без прав','10000006','UA000000000000000000000000008','test_F','ffffffff-0000-0000-0000-000000000006'),
+ ('f2000000-0000-0000-0000-000000000002','Е счёт рабочий','10000006','UA000000000000000000000000009','test_F','ffffffff-0000-0000-0000-000000000006');
+insert into public.bank_import_runs(id,connection_id,period_start,period_end,endpoint,status,completed_at,pages_completed) values
+ ('11111111-0000-0000-0000-0000000000f2','f2000000-0000-0000-0000-000000000002',pg_temp.kd()-3,pg_temp.kd()-1,'transactions','complete',now() - interval '1 day',1);
+insert into public.bank_import_runs(id,connection_id,period_start,period_end,endpoint) values
+ ('11111111-0000-0000-0000-0000000000f1','f1000000-0000-0000-0000-000000000001',pg_temp.kd()-1,pg_temp.kd()-1,'transactions');
+insert into bank_private.mock_bank(url_like,token_like,status,content) values
+ ('%statements/balance?%','%-F',403,'{"status":"ERROR","message":"Access denied to balance service"}'),
+ ('%transactions?acc=UA000000000000000000000000009%','%-F',200,'{"status":"SUCCESS","exist_next_page":false,"transactions":[{"AUT_MY_ACC":"UA000000000000000000000000009","REF":"F1","REFN":"1","CCY":"UAH","TRANTYPE":"C","SUM":"10.00"}]}');
 
 -- ===== Блокер 1: токен плохой только при подтверждённой причине =====
 select bank_private.import_page('11111111-0000-0000-0000-0000000000a1');
@@ -50,16 +65,35 @@ select pg_temp.ok((pg_temp.co('10000001')).token_status = 'работает', '4
 select pg_temp.ok((pg_temp.run('11111111-0000-0000-0000-0000000000a1')).error_detail = 'HTTP 403: доступ запрещён; проверка токена: работает', 'у счёта А записана ошибка 403 и итог проверки токена');
 select pg_temp.ok((pg_temp.run('11111111-0000-0000-0000-0000000000a2')).status = 'complete', 'другой счёт организации А загрузился');
 select pg_temp.ok((pg_temp.run('11111111-0000-0000-0000-0000000000a3')).error_detail = 'HTTP 501: ошибка на стороне банка', '501 записан готовым описанием');
-select pg_temp.ok((pg_temp.co('10000002')).token_status = 'нужен новый токен' and (pg_temp.co('10000002')).last_error = 'BANK_TOKEN_BAD', 'банк прямо пишет про токен: организация Б заблокирована');
+select pg_temp.ok((pg_temp.co('10000002')).token_status = 'работает', '403 со словом token, но без подтверждённого сообщения: организация Б НЕ заблокирована');
+-- Подтверждённое сообщение блокирует (в рабочей базе список пуст, пока нет подтверждённых примеров).
+insert into bank_private.token_bad_messages(message, note) values ('Invalid token', 'только для теста');
+update public.bank_import_runs set next_try_at = null where id = '11111111-0000-0000-0000-0000000000b1';
+select bank_private.import_page('11111111-0000-0000-0000-0000000000b1');
+select pg_temp.ok((pg_temp.co('10000002')).token_status = 'нужен новый токен' and (pg_temp.co('10000002')).last_error = 'BANK_TOKEN_BAD', 'точное сообщение из списка: организация Б заблокирована');
 select pg_temp.ok((pg_temp.co('10000003')).token_status = 'работает', 'общий 403 и отказ службы остатков: организация В НЕ заблокирована');
 select pg_temp.ok((pg_temp.run('11111111-0000-0000-0000-0000000000c1')).error_detail = 'HTTP 403: доступ запрещён; проверка токена: не ясно', 'у счёта В: проверка токена «не ясно»');
 select pg_temp.ok((pg_temp.co('10000004')).token_status = 'нужен новый токен' and (pg_temp.co('10000004')).last_error = 'BANK_HTTP_401', '401: организация Г заблокирована');
+select bank_private.import_page('11111111-0000-0000-0000-0000000000f1');
+select pg_temp.ok((pg_temp.co('10000006')).token_status = 'работает'
+   and (pg_temp.run('11111111-0000-0000-0000-0000000000f1')).error_detail = 'HTTP 403: доступ запрещён; проверка токена: не ясно',
+   '403 «Token valid, but insufficient permissions»: организация Е НЕ заблокирована, «не ясно»');
+select pg_temp.ok(bank_private.is_token_error(403, '{"message":"Token valid, but insufficient permissions for this account"}') = false
+   and bank_private.is_token_error(403, 'token expired, not json') = false and bank_private.is_token_error(401, '') = true, 'упоминание токена само по себе не причина');
+
 select pg_temp.ok((bank_private.discover_accounts('cccccccc-0000-0000-0000-000000000003'))->>'error' = 'BANK_HTTP_403', 'поиск счетов В: 403 от службы остатков');
 select pg_temp.ok((pg_temp.co('10000003')).token_status = 'работает' and (pg_temp.co('10000003')).discover_attempts = 1
                   and (pg_temp.co('10000003')).discover_next_at between now() + interval '14 minutes' and now() + interval '16 minutes',
                   'поиск счетов В: не блокирует, повтор через 15 минут');
 select bank_private.sync_worker(20);
 select pg_temp.ok((pg_temp.co('10000003')).discover_attempts = 1, 'до срока повтора поиск счетов В не повторяется');
+
+-- ===== Второе ревью, блокер 2: выписки по известному счёту планируются при отказе службы остатков =====
+select bank_private.run_sync('day');
+select pg_temp.ok((pg_temp.co('10000006')).token_status = 'работает' and (pg_temp.co('10000006')).discover_attempts = 1, 'Е: поиск счетов не удался, организация работает');
+select pg_temp.ok(exists (select 1 from public.bank_import_runs r where r.connection_id = 'f2000000-0000-0000-0000-000000000002'
+   and r.id <> '11111111-0000-0000-0000-0000000000f2' and r.status = 'complete' and r.period_end = pg_temp.kd()), 'Е: по известному счёту создан и загружен новый прогон');
+select pg_temp.ok(exists (select 1 from public.bank_transactions where connection_id = 'f2000000-0000-0000-0000-000000000002' and bank_ref = 'F1'), 'Е: операция загружена');
 
 -- ===== Блокер 4: в журнал только коды и готовые описания =====
 select pg_temp.ok(not exists (
@@ -116,6 +150,22 @@ select pg_temp.ok(exists (select 1 from bank_private.coverage_check() where acco
 select pg_temp.ok(exists (select 1 from bank_private.coverage_check() where account_tail = '0002' and kind = 'пропуск остатков' and from_day = pg_temp.kd()-2 and days = 1), 'пропуск остатка за день виден');
 select pg_temp.ok(exists (select 1 from bank_private.coverage_check() where account_tail = '0002' and kind = 'остаток не окончательный' and from_day = pg_temp.kd()-1), 'неокончательный остаток виден');
 select pg_temp.ok(exists (select 1 from bank_private.coverage_check() where account_tail = '0003' and kind = 'пропуск выписки' and from_day = pg_temp.kd()-3 and to_day = pg_temp.kd()-1 and days = 3), 'пропуск выписки по дням виден');
+
+select pg_temp.ok(exists (select 1 from bank_private.coverage_check() where account_tail = '0003' and kind = 'нет данных по остаткам'), 'счёт без единого остатка: «нет данных по остаткам»');
+
+-- ===== Политика поиска счетов: без лимита, после 4-й неудачи каждые 6 ч, с 5-й — сигнал =====
+do $$ begin for i in 1..5 loop perform bank_private.discover_accounts('cccccccc-0000-0000-0000-000000000003'); end loop; end $$;
+select pg_temp.ok((pg_temp.co('10000003')).discover_attempts = 6 and (pg_temp.co('10000003')).token_status = 'работает'
+   and (pg_temp.co('10000003')).discover_next_at between now() + interval '359 minutes' and now() + interval '361 minutes', 'шестая неудача: организация работает, следующий поиск через 6 ч');
+select pg_temp.ok(exists (select 1 from bank_private.coverage_check() where company like 'Тест В%' and kind = 'поиск счетов не работает' and days >= 1), 'сигнал «поиск счетов не работает»');
+select pg_temp.ok(not exists (select 1 from bank_private.coverage_check() where company like 'Тест А%' and kind = 'поиск счетов не работает'), 'у организации без сбоя сигнала нет');
+
+-- ===== Журнал изменений: служебные поля загрузки не пишутся =====
+select pg_temp.ok(not exists (select 1 from public.audit_log where tbl = 'bank_connections' and action = 'update'
+   and new_data ?| array['last_ok_at','last_error','last_error_at']), 'журнал не пишет last_ok_at, last_error у счетов');
+select pg_temp.ok(not exists (select 1 from public.audit_log where tbl = 'bank_companies' and action = 'update'
+   and new_data ?| array['discover_attempts','discover_next_at','discover_error_since']), 'журнал не пишет поля поиска счетов');
+select pg_temp.ok(exists (select 1 from public.audit_log where tbl = 'bank_connections' and action = 'insert'), 'журнал по-прежнему пишет новые счета');
 
 -- ===== Права =====
 select pg_temp.ok(not exists (

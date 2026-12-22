@@ -11,3 +11,9 @@ insert into app_private.bank_fix_backup_constraint
 select conname, pg_get_constraintdef(oid) from pg_constraint
  where conrelid = 'public.bank_import_runs'::regclass and conname = 'bank_import_runs_status_check'
 on conflict do nothing;
+create table if not exists app_private.bank_fix_backup_trigger (tbl text, name text, def text, primary key (tbl, name));
+insert into app_private.bank_fix_backup_trigger
+select tgrelid::regclass::text, tgname, pg_get_triggerdef(oid) from pg_trigger
+ where not tgisinternal and tgname = 'audit_row' and tgrelid in ('public.bank_companies'::regclass, 'public.bank_connections'::regclass)
+on conflict do nothing;
+revoke all on app_private.bank_fix_backup_constraint, app_private.bank_fix_backup_trigger from public, anon, authenticated;
