@@ -1961,6 +1961,14 @@ table.ts { border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-
 .ts-pop-q { display: flex; flex-wrap: wrap; gap: 5px; margin: 10px 0; }
 .ts-pop-q .chip { padding: 4px 9px; font-size: 12px; }
 .ts-pop-a { display: flex; justify-content: flex-end; gap: 6px; }
+/* табель: подсказки из путевых листов (v140) */
+.ts td.ts-c.trip { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.ts td.ts-c.trip.todo { background: var(--accent-soft); }
+.ts-fleet { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; font-size: 12.5px; }
+.ts-fleet .warn { padding: 6px 10px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-weight: 600; }
+.ts-pop-t { margin: 8px 0 0; padding: 6px 8px; border-radius: 8px; background: var(--bg-soft); font-size: 11.5px; line-height: 1.35; display: flex; flex-direction: column; gap: 4px; }
+.ts-pop-t .chip { align-self: flex-start; padding: 4px 9px; font-size: 12px; }
+.ts-pop { width: 290px; }
 @media (max-width: 640px) {
   .ts .ts-n { min-width: 120px; max-width: 130px; }
   .st-rate { grid-template-columns: 1fr 90px auto 32px; }

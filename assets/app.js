@@ -6491,9 +6491,11 @@
       const tot = list.reduce((a, s) => [a[0] + Number(s.hours || 0), a[1] + Number(s.night || 0)], [0, 0]);
       const sub = $("#tsSub"); if (sub) sub.textContent = t("Сотрудников: {n}", { n: (sheet.staff || []).length }) + " · " + t("часов: {h}, из них ночных: {n}", { h: hrs(tot[0] + tot[1]) || "0", n: hrs(tot[1]) || "0" });
       if (!list.length) { box.innerHTML = `<div class="card empty"><p>${esc((sheet.staff || []).length ? t("Ничего не нашлось") : t("В этом месяце нет сотрудников. Добавьте их в «Справочники → Сотрудники»."))}</p></div>`; return; }
+      const FT = (sheet.fleet && sheet.fleet.trips) || {};
       const cell = (s, d) => { const c = (s.cells || {})[d]; const h = c ? Number(c[0]) : 0, n = c ? Number(c[1]) : 0;
-        return `<td class="ts-c${di[d - 1].off ? " off" : ""}${di[d - 1].today ? " now" : ""}" data-e="${s.id}" data-d="${d}">${h || n ? `<b>${hrs(h)}</b>${n ? `<i>${hrs(n)}</i>` : ""}` : ""}</td>`; };
-      box.innerHTML = `<div class="card ts-wrap fade-in"><table class="ts${edit ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th>${D.map((d) => `<th class="${di[d - 1].off ? "off" : ""}${di[d - 1].today ? " now" : ""}"><b>${d}</b><i>${esc(di[d - 1].wd)}</i></th>`).join("")}<th class="ts-t">${t("Днём")}</th><th class="ts-t">${t("Ночью")}</th><th class="ts-t">${t("₴/ч")}</th></tr></thead>
+        const tr = (FT[s.id] || {})[d], tt = tr ? tripsTitle(tr) : "";
+        return `<td class="ts-c${di[d - 1].off ? " off" : ""}${di[d - 1].today ? " now" : ""}${tr ? " trip" + (h || n ? "" : " todo") : ""}" data-e="${s.id}" data-d="${d}"${tt ? ` title="${esc(tt)}"` : ""}>${h || n ? `<b>${hrs(h)}</b>${n ? `<i>${hrs(n)}</i>` : ""}` : ""}</td>`; };
+      box.innerHTML = fleetNotes() + `<div class="card ts-wrap fade-in"><table class="ts${edit ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th>${D.map((d) => `<th class="${di[d - 1].off ? "off" : ""}${di[d - 1].today ? " now" : ""}"><b>${d}</b><i>${esc(di[d - 1].wd)}</i></th>`).join("")}<th class="ts-t">${t("Днём")}</th><th class="ts-t">${t("Ночью")}</th><th class="ts-t">${t("₴/ч")}</th></tr></thead>
         <tbody>${list.map((s) => `<tr data-row="${s.id}"><th class="ts-n"><a data-card="${s.id}" title="${esc(s.position || "")}">${esc(s.full_name)}</a></th>${D.map((d) => cell(s, d)).join("")}<td class="ts-t num" data-th>${hrs(s.hours)}</td><td class="ts-t num" data-tn>${hrs(s.night)}</td><td class="ts-t num${s.rate == null ? " warn" : ""}">${s.rate == null ? "—" : rateTxt(s.rate)}</td></tr>`).join("")}</tbody>
         <tfoot><tr><th class="ts-n">${t("Итого")}</th>${D.map((d) => { const x = list.reduce((a, s) => { const c = (s.cells || {})[d]; return c ? a + Number(c[0]) + Number(c[1]) : a; }, 0); return `<td class="${di[d - 1].off ? "off" : ""}">${hrs(x)}</td>`; }).join("")}<td class="ts-t num">${hrs(tot[0])}</td><td class="ts-t num">${hrs(tot[1])}</td><td></td></tr></tfoot></table></div>`;
       box.onclick = (e) => {
@@ -6501,8 +6503,36 @@
         const c = e.target.closest("td[data-e]"); if (c && edit) editCell(c);
       };
     }
+    // Автопарк → табель: путевые листы только подсказывают часы, в табель их ставит человек
+    const tEnd = (x) => x.to === "00:00" && x.cross ? "24:00" : x.to;
+    function tripLine(x) {
+      if (x.open) return t("Путевой лист {no}: выехал в {a}, смена не закрыта", { no: x.no, a: x.from });
+      const p = [t("Путевой лист {no}: {a}–{b}", { no: x.no, a: x.from, b: tEnd(x) })];
+      p.push(t("днём {h} ч, ночью {n} ч", { h: hrs(x.h) || "0", n: hrs(x.n) || "0" }));
+      if (x.stops) p.push(t("точек: {n}", { n: x.stops }));
+      if (x.km != null) p.push(t("{n} км", { n: x.km }));
+      if (x.cross) p.push(t("смена через полночь"));
+      if (!x.own) p.push(t("наёмный рейс: оплата за рейс, в табель не ставить"));
+      return p.join(" · ");
+    }
+    const tripsTitle = (tr) => tr.map(tripLine).join("\n");
+    function fleetNotes() {
+      const f = sheet.fleet; if (!f) return "";
+      const L2 = [];
+      if ((f.unlinked || []).length) L2.push(t("Рейсы водителей без карточки сотрудника, их часов нет в табеле: {l}. Связать можно в «Автопарк → Водители».", { l: f.unlinked.map((x) => x.driver + " (" + x.trips + ")").join(", ") }));
+      if ((f.not_in_ts || []).length) L2.push(t("Водитель связан с сотрудником, но сотрудника нет в табеле этого месяца: {l}.", { l: f.not_in_ts.map((x) => x.name).join(", ") }));
+      if ((f.hired || []).length) L2.push(t("Наёмные рейсы у сотрудника из табеля: {l}. За такой рейс платят отдельно, проверьте, чтобы не заплатить дважды.", { l: f.hired.map((x) => x.driver + " (" + x.trips + ")").join(", ") }));
+      const any = Object.keys(f.trips || {}).length;
+      if (!L2.length && !any) return "";
+      return `<div class="ts-fleet fade-in">${any ? `<div class="muted">${esc(t("Синяя рамка: в этот день был рейс по путевому листу. Нажмите на клетку, чтобы увидеть время и поставить часы."))}</div>` : ""}${L2.map((x) => `<div class="warn">${esc(x)}</div>`).join("")}</div>`;
+    }
     // a small box over the cell: day and night hours; Enter saves and goes to the next day
     function closePop() { const p = $("#tsPop"); if (p) p.remove(); $$(".ts-c.sel").forEach((x) => x.classList.remove("sel")); }
+    function tripBox(e, d) {
+      const tr = (((sheet.fleet && sheet.fleet.trips) || {})[e] || {})[d]; if (!tr) return "";
+      const own = tr.filter((x) => x.own && !x.open), h = own.reduce((a, x) => a + Number(x.h), 0), n = own.reduce((a, x) => a + Number(x.n), 0);
+      return `<div class="ts-pop-t">${tr.map((x) => `<div>${esc(tripLine(x))}</div>`).join("")}${own.length ? `<button type="button" class="chip" data-q="${Math.round(h * 100) / 100},${Math.round(n * 100) / 100}" title="${esc(t("Время от начала до конца смены. Перерывы не вычтены, поправьте, если нужно."))}">${esc(t("Как в путевом: {h}", { h: hrs(h) + (n ? "+" + hrs(n) : "") }))}</button>` : ""}</div>`;
+    }
     function editCell(td) {
       closePop();
       const e = Number(td.dataset.e), d = Number(td.dataset.d);
@@ -6513,7 +6543,7 @@
       pop.id = "tsPop"; pop.className = "ts-pop card";
       pop.innerHTML = `<div class="ts-pop-h"><b>${esc(s.full_name)}</b><span class="muted">${esc(new Date(month + "-" + String(d).padStart(2, "0") + "T12:00").toLocaleDateString(L.locale, { weekday: "short", day: "numeric", month: "long" }))}</span></div>
         <div class="ts-pop-f"><label>${t("Днём")}<input class="input input-sm num" id="tpH" inputmode="decimal" value="${esc(hrs(c[0]))}"></label><label>${t("Ночью")}<input class="input input-sm num" id="tpN" inputmode="decimal" value="${esc(hrs(c[1]))}"></label></div>
-        <div class="ts-pop-q">${[[8, 0], [12, 0], [16, 8], [24, 0], [0, 0]].map(([h, n]) => `<button type="button" class="chip" data-q="${h},${n}">${h || n ? h + (n ? "+" + n : "") : esc(t("Пусто"))}</button>`).join("")}</div>
+        ${tripBox(e, d)}<div class="ts-pop-q">${[[8, 0], [12, 0], [16, 8], [24, 0], [0, 0]].map(([h, n]) => `<button type="button" class="chip" data-q="${h},${n}">${h || n ? h + (n ? "+" + n : "") : esc(t("Пусто"))}</button>`).join("")}</div>
         <div class="ts-pop-a"><button type="button" class="btn btn-sm" id="tpX">${t("Отмена")}</button><button type="button" class="btn btn-sm btn-primary" id="tpOk">${t("Записать")}</button></div>`;
       document.body.appendChild(pop);
       const r = td.getBoundingClientRect(), pw = pop.offsetWidth || 260, ph = pop.offsetHeight || 170;
@@ -6697,8 +6727,20 @@
         } catch (ex) { b.disabled = false; toast(errText(ex)); }
       };
     }
+    // Доплата водителю за км: километры из путевых листов × ставка из карточки водителя (Оля 23.12). Вписанную руками премию не трогаем.
+    let KM = {};
+    const kmTip = (k) => t("Доплата за км: {km} км по путевым листам, {r}", { km: k.km, r: (k.rates || []).map((x) => x.km + " × " + money(Number(x.rate))).join(" + ") + " = " + money(Number(k.sum)) });
+    const bonusOf = (s) => Number(law() ? s.bonus_net : s.bonus) || 0;
+    const kmFree = (all) => all.filter((s) => KM[s.e] && Number(KM[s.e].sum) > 0 && !bonusOf(s));
+    function kmNote(all, edit) {
+      const rows = all.filter((s) => KM[s.e]); if (!rows.length) return "";
+      const free = kmFree(all);
+      return `<div class="ts-fleet fade-in"><div class="muted">${rows.map((s) => esc(s.full_name + ": " + kmTip(KM[s.e]) + (bonusOf(s) && Math.abs(bonusOf(s) - Number(KM[s.e].sum)) > 0.005 ? " · " + t("в премии уже {x}, не меняю", { x: money(bonusOf(s)) }) : ""))).join("<br>")}</div>
+        ${edit && free.length ? `<button type="button" class="btn btn-sm" data-kmset>${esc(t("Поставить доплату за км в премию: {n}", { n: free.length }))}</button>` : ""}</div>`;
+    }
     function drawPay(focus) {
       const box = $("#prBox"); if (!box || state.route !== "paysheet" || !pay) return;
+      KM = pay.km || {};
       drawBar();
       const st = (pay.sheet || {}).status || "draft", edit = can() && st === "draft";
       const all = pay.lines || [], w = refNorm(pq).split(" ").filter(Boolean);
@@ -6714,15 +6756,25 @@
         const k = c[0]; let v = s[k];
         const auto = k === "adv" && law() && !s.adv_set;
         if (law() && (k === "bonus" || k === "vacation") && edit) v = s[k + "_net"];
-        if (c[3] && edit) return `<td class="pr-c ed"><input class="pr-in num" data-e="${s.e}" data-f="${k}" inputmode="decimal" value="${esc(!auto && Number(v) ? String(Number(v)).replace(".", L.decimal) : "")}"${auto && Number(v) ? ` placeholder="${esc(money(Number(v)))}" title="${esc(t("Посчитано по табелю за 1–15 число"))}"` : ""} aria-label="${esc(t(c[1]) + ": " + s.full_name)}"></td>`;
+        const kp = k === "bonus" && KM[s.e] ? KM[s.e] : null, kt = kp ? kmTip(kp) : "";
+        if (c[3] && edit) return `<td class="pr-c ed${kp ? " km" : ""}"${kt ? ` title="${esc(kt)}"` : ""}><input class="pr-in num" data-e="${s.e}" data-f="${k}" inputmode="decimal" value="${esc(!auto && Number(v) ? String(Number(v)).replace(".", L.decimal) : "")}"${auto && Number(v) ? ` placeholder="${esc(money(Number(v)))}" title="${esc(t("Посчитано по табелю за 1–15 число"))}"` : kp && !Number(v) ? ` placeholder="${esc(money(Number(kp.sum)))}"` : ""} aria-label="${esc(t(c[1]) + ": " + s.full_name)}"></td>`;
         const tip = k === "tax" && Number(v) ? taxTip(s) : k === "esv" && s.esv_min ? t("С минимальной зарплаты: начислено меньше неё") : k === "base" && Number(s.topup) ? t("В том числе доплата до минимальной {x}", { x: money(Number(s.topup)) }) : "";
-        return `<td class="pr-c num${c[4] ? " " + c[4] : ""}${k === "rest" && Number(v) < 0 ? " neg" : ""}${tip && k !== "tax" ? " warn" : ""}"${tip ? ` title="${esc(tip)}"` : ""}>${m0(k === "base" ? Number(v) + Number(s.topup || 0) : v)}</td>`;
+        const tp = tip || kt;
+        return `<td class="pr-c num${c[4] ? " " + c[4] : ""}${k === "rest" && Number(v) < 0 ? " neg" : ""}${tip && k !== "tax" ? " warn" : ""}"${tp ? ` title="${esc(tp)}"` : ""}>${m0(k === "base" ? Number(v) + Number(s.topup || 0) : v)}</td>`;
       };
-      box.innerHTML = `<div class="card ts-wrap fade-in"><table class="ts pr${edit ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th><th title="${esc(t("Часы днём / ночью"))}">${t("Часы")}</th><th>${t("₴/ч")}</th>${C.map((c) => `<th${c[2] ? ` title="${esc(t(c[2]))}"` : ""} class="${c[3] ? "ed" : ""}${c[4] ? " " + c[4] : ""}">${esc(t(c[1]))}</th>`).join("")}</tr></thead>
+      box.innerHTML = kmNote(all, edit) + `<div class="card ts-wrap fade-in"><table class="ts pr${edit ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th><th title="${esc(t("Часы днём / ночью"))}">${t("Часы")}</th><th>${t("₴/ч")}</th>${C.map((c) => `<th${c[2] ? ` title="${esc(t(c[2]))}"` : ""} class="${c[3] ? "ed" : ""}${c[4] ? " " + c[4] : ""}">${esc(t(c[1]))}</th>`).join("")}</tr></thead>
         <tbody>${list.map((s) => `<tr><th class="ts-n"><a data-card="${s.e}" title="${esc([s.position, law() && s.fop ? t("ФОП по договору услуг: налоги платит сам") : ""].filter(Boolean).join(" · "))}">${esc(s.full_name)}</a>${law() && s.fop ? ` <span class="flag idle">${esc(t("ФОП"))}</span>` : ""}${law() && s.split ? ` <span class="flag idle" title="${esc(t("Официально {g} ₴, на карту {c} ₴. Как ФОП по акту {f} ₴", { g: money(Number(s.card_gross) || 0), c: money(Number(s.card) || 0), f: money(Number(s.fop_sum) || 0) }))}">${esc(t("Офиц. + ФОП"))}</span>` : ""}</th>
           <td class="pr-c num">${hrs(s.hours) || (Number(s.night) ? "0" : "")}${Number(s.night) ? `<i> / ${hrs(s.night)}</i>` : ""}</td><td class="pr-c num${(s.rate == null && (Number(s.hours) || Number(s.night))) || (law() && s.rate != null && Number(s.rate_gross) < minH) ? " warn" : ""}"${law() && s.rate != null ? ` title="${esc(Number(s.rate_gross) < minH ? t("Ниже минимальной {h} ₴/ч: сайт доплатит разницу", { h: money(minH) }) : t("На руки; с налогами {g} ₴/ч", { g: money(Number(s.rate_gross) || 0) }))}"` : ""}>${s.rate == null ? (Number(s.hours) || Number(s.night) ? "—" : "") : rateTxt(s.rate)}</td>${C.map((c) => cell(s, c)).join("")}</tr>`).join("")}</tbody>
         <tfoot><tr><th class="ts-n">${t("Итого")}</th><td class="pr-c num">${hrs(T.hours)}${Number(T.night) ? `<i> / ${hrs(T.night)}</i>` : ""}</td><td></td>${C.map((c) => `<td class="pr-c num${c[4] ? " " + c[4] : ""}">${m0(c[0] === "base" ? Number(T.base || 0) + Number(T.topup || 0) : T[c[0]])}</td>`).join("")}</tr></tfoot></table></div>`;
-      box.onclick = (e) => { const a = e.target.closest("[data-card]"); if (a) openCard(Number(a.dataset.card)); };
+      box.onclick = async (e) => {
+        const a = e.target.closest("[data-card]"); if (a) { openCard(Number(a.dataset.card)); return; }
+        const kb = e.target.closest("[data-kmset]"); if (!kb || !edit) return;
+        kb.disabled = true;
+        try {
+          for (const s of kmFree(all)) await Api.rpc("payroll_set", { p: { month: month + "-01", e: s.e, f: "bonus", v: Number(KM[s.e].sum) } });
+          toast(t("Доплата за км поставлена в премию")); await loadPay();
+        } catch (ex) { kb.disabled = false; toast(errText(ex)); }
+      };
       if (!edit) return;
       const ins = $$(".pr-in", box);
       const save = async (inp, go) => {
