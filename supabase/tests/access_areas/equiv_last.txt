@@ -1,38 +1,225 @@
-база adeq_new
-база adeq_old
-база adeq_new
-база adeq_old
-база adeq_old
-база adeq_new
-база adeq_new
-база adeq_old
 Стало шире (не должно быть):
 Стало уже:
   - кассир: person_card было ok, стало denied
   - кассир: person_contact_del было ok, стало denied
+  - кассир: bank_payroll_packets было 0, стало -1
+  - кассир: bank_payroll_records было 0, стало -1
   - кассир: bank_transactions было 2, стало -1
-  - кассир: cash_desks было 3, стало 1
+  - кассир: cash_counts было 0, стало -1
+  - кассир: cash_desks было 3, стало -1
+  - кассир: cash_handovers было 0, стало -1
   - кассир: cash_ops было 3, стало -1
+  - кассир: cash_points было 0, стало -1
+  - кассир: counterparties было 2, стало -1
   - кассир: counterparty_accounts было 1, стало -1
+  - кассир: employee_rates было 0, стало -1
+  - кассир: employees было 0, стало -1
+  - кассир: exchange_1c_log было 0, стало -1
+  - кассир: fleet_drivers было 0, стало -1
+  - кассир: fleet_route_points было 0, стало -1
+  - кассир: fleet_routes было 0, стало -1
+  - кассир: fleet_shift_costs было 0, стало -1
+  - кассир: fleet_shift_stops было 0, стало -1
+  - кассир: fleet_shifts было 0, стало -1
+  - кассир: fleet_vehicles было 0, стало -1
+  - кассир: goods было 0, стало -1
+  - кассир: goods_groups было 0, стало -1
+  - кассир: goods_prices было 0, стало -1
+  - кассир: onec_bank_accounts было 0, стало -1
+  - кассир: onec_contracts было 0, стало -1
+  - кассир: onec_doc_lines было 0, стало -1
+  - кассир: onec_doc_stats было 0, стало -1
+  - кассир: onec_docs было 0, стало -1
+  - кассир: onec_files было 0, стало -1
+  - кассир: onec_orgs было 0, стало -1
+  - кассир: onec_partners было 0, стало -1
+  - кассир: onec_persons было 0, стало -1
+  - кассир: onec_raw было 0, стало -1
+  - кассир: onec_raw_buh было 0, стало -1
+  - кассир: onec_staff было 0, стало -1
+  - кассир: onec_warehouses было 0, стало -1
+  - кассир: payroll_lines было 0, стало -1
+  - кассир: payroll_rules было 0, стало -1
+  - кассир: payroll_sheets было 0, стало -1
+  - кассир: person_contacts было 0, стало -1
+  - кассир: person_link_skips было 0, стало -1
+  - кассир: persons было 0, стало -1
+  - кассир: price_types было 0, стало -1
+  - кассир: recon_contract было 0, стало -1
+  - кассир: recon_items было 0, стало -1
+  - кассир: route_clients было 0, стало -1
+  - кассир: sales_agents было 0, стало -1
+  - кассир: sales_order_lines было 0, стало -1
+  - кассир: sales_orders было 0, стало -1
+  - кассир: sales_routes было 0, стало -1
+  - кассир: spend_request_events было 1, стало -1
   - кассир: spend_requests было 2, стало -1
-  - владелец: audit_log было 1, стало 0
+  - кассир: tasks было 0, стало -1
+  - кассир: timesheet было 0, стало -1
+  - владелец: bank_payroll_packets было 0, стало -1
+  - владелец: bank_payroll_records было 0, стало -1
   - владелец: bank_transactions было 2, стало -1
+  - владелец: cash_counts было 0, стало -1
+  - владелец: cash_desks было 3, стало -1
+  - владелец: cash_handovers было 0, стало -1
   - владелец: cash_ops было 3, стало -1
+  - владелец: cash_points было 0, стало -1
+  - владелец: counterparties было 2, стало -1
   - владелец: counterparty_accounts было 1, стало -1
+  - владелец: employee_rates было 0, стало -1
+  - владелец: employees было 2, стало -1
+  - владелец: exchange_1c_log было 0, стало -1
+  - владелец: fleet_drivers было 0, стало -1
+  - владелец: fleet_route_points было 0, стало -1
+  - владелец: fleet_routes было 0, стало -1
+  - владелец: fleet_shift_costs было 0, стало -1
+  - владелец: fleet_shift_stops было 0, стало -1
+  - владелец: fleet_shifts было 0, стало -1
+  - владелец: fleet_vehicles было 0, стало -1
+  - владелец: goods было 0, стало -1
+  - владелец: goods_groups было 0, стало -1
+  - владелец: goods_prices было 0, стало -1
+  - владелец: onec_bank_accounts было 0, стало -1
+  - владелец: onec_contracts было 0, стало -1
+  - владелец: onec_doc_lines было 0, стало -1
+  - владелец: onec_doc_stats было 0, стало -1
+  - владелец: onec_docs было 0, стало -1
+  - владелец: onec_files было 0, стало -1
+  - владелец: onec_orgs было 2, стало -1
+  - владелец: onec_partners было 0, стало -1
+  - владелец: onec_persons было 0, стало -1
+  - владелец: onec_raw было 6, стало -1
+  - владелец: onec_raw_buh было 0, стало -1
+  - владелец: onec_staff было 0, стало -1
+  - владелец: onec_warehouses было 2, стало -1
+  - владелец: payroll_lines было 0, стало -1
+  - владелец: payroll_rules было 0, стало -1
+  - владелец: payroll_sheets было 0, стало -1
+  - владелец: person_contacts было 0, стало -1
+  - владелец: person_link_skips было 0, стало -1
+  - владелец: persons было 0, стало -1
+  - владелец: price_types было 0, стало -1
+  - владелец: recon_contract было 0, стало -1
+  - владелец: recon_items было 0, стало -1
+  - владелец: route_clients было 0, стало -1
+  - владелец: sales_agents было 0, стало -1
+  - владелец: sales_order_lines было 0, стало -1
+  - владелец: sales_orders было 0, стало -1
+  - владелец: sales_routes было 0, стало -1
+  - владелец: spend_request_events было 1, стало -1
   - владелец: spend_requests было 2, стало -1
-  - администратор: audit_log было 1, стало 0
+  - владелец: tasks было 0, стало -1
+  - владелец: timesheet было 0, стало -1
+  - администратор: audit_log было 7, стало 0
+  - администратор: bank_payroll_packets было 0, стало -1
+  - администратор: bank_payroll_records было 0, стало -1
   - администратор: bank_transactions было 2, стало -1
+  - администратор: cash_counts было 0, стало -1
+  - администратор: cash_desks было 3, стало -1
+  - администратор: cash_handovers было 0, стало -1
   - администратор: cash_ops было 3, стало -1
+  - администратор: cash_points было 0, стало -1
+  - администратор: counterparties было 2, стало -1
   - администратор: counterparty_accounts было 1, стало -1
-  - администратор: onec_orgs было 2, стало 0
-  - администратор: onec_raw было 5, стало 0
-  - администратор: onec_warehouses было 2, стало 0
+  - администратор: employee_rates было 0, стало -1
+  - администратор: employees было 2, стало -1
+  - администратор: exchange_1c_log было 0, стало -1
+  - администратор: fleet_drivers было 0, стало -1
+  - администратор: fleet_route_points было 0, стало -1
+  - администратор: fleet_routes было 0, стало -1
+  - администратор: fleet_shift_costs было 0, стало -1
+  - администратор: fleet_shift_stops было 0, стало -1
+  - администратор: fleet_shifts было 0, стало -1
+  - администратор: fleet_vehicles было 0, стало -1
+  - администратор: goods было 0, стало -1
+  - администратор: goods_groups было 0, стало -1
+  - администратор: goods_prices было 0, стало -1
+  - администратор: onec_bank_accounts было 0, стало -1
+  - администратор: onec_contracts было 0, стало -1
+  - администратор: onec_doc_lines было 0, стало -1
+  - администратор: onec_doc_stats было 0, стало -1
+  - администратор: onec_docs было 0, стало -1
+  - администратор: onec_files было 0, стало -1
+  - администратор: onec_orgs было 2, стало -1
+  - администратор: onec_partners было 0, стало -1
+  - администратор: onec_persons было 0, стало -1
+  - администратор: onec_raw было 6, стало -1
+  - администратор: onec_raw_buh было 0, стало -1
+  - администратор: onec_staff было 0, стало -1
+  - администратор: onec_warehouses было 2, стало -1
+  - администратор: payroll_lines было 0, стало -1
+  - администратор: payroll_rules было 0, стало -1
+  - администратор: payroll_sheets было 0, стало -1
+  - администратор: person_contacts было 0, стало -1
+  - администратор: person_link_skips было 0, стало -1
+  - администратор: persons было 0, стало -1
+  - администратор: price_types было 0, стало -1
+  - администратор: recon_contract было 0, стало -1
+  - администратор: recon_items было 0, стало -1
+  - администратор: route_clients было 0, стало -1
+  - администратор: sales_agents было 0, стало -1
+  - администратор: sales_order_lines было 0, стало -1
+  - администратор: sales_orders было 0, стало -1
+  - администратор: sales_routes было 0, стало -1
+  - администратор: spend_request_events было 1, стало -1
   - администратор: spend_requests было 2, стало -1
+  - администратор: tasks было 0, стало -1
+  - администратор: timesheet было 0, стало -1
   - директор: timesheet_set было ok, стало denied
+  - директор: bank_payroll_packets было 0, стало -1
+  - директор: bank_payroll_records было 0, стало -1
   - директор: bank_transactions было 2, стало -1
+  - директор: cash_counts было 0, стало -1
+  - директор: cash_desks было 3, стало -1
+  - директор: cash_handovers было 0, стало -1
   - директор: cash_ops было 3, стало -1
+  - директор: cash_points было 0, стало -1
+  - директор: counterparties было 2, стало -1
   - директор: counterparty_accounts было 1, стало -1
+  - директор: employee_rates было 0, стало -1
+  - директор: employees было 2, стало -1
+  - директор: exchange_1c_log было 0, стало -1
+  - директор: fleet_drivers было 0, стало -1
+  - директор: fleet_route_points было 0, стало -1
+  - директор: fleet_routes было 0, стало -1
+  - директор: fleet_shift_costs было 0, стало -1
+  - директор: fleet_shift_stops было 0, стало -1
+  - директор: fleet_shifts было 0, стало -1
+  - директор: fleet_vehicles было 0, стало -1
+  - директор: goods было 0, стало -1
+  - директор: goods_groups было 0, стало -1
+  - директор: goods_prices было 0, стало -1
+  - директор: onec_bank_accounts было 0, стало -1
+  - директор: onec_contracts было 0, стало -1
+  - директор: onec_doc_lines было 0, стало -1
+  - директор: onec_doc_stats было 0, стало -1
+  - директор: onec_docs было 0, стало -1
+  - директор: onec_files было 0, стало -1
+  - директор: onec_orgs было 0, стало -1
+  - директор: onec_partners было 0, стало -1
+  - директор: onec_persons было 0, стало -1
+  - директор: onec_raw было 0, стало -1
+  - директор: onec_raw_buh было 0, стало -1
+  - директор: onec_staff было 0, стало -1
+  - директор: onec_warehouses было 0, стало -1
+  - директор: payroll_lines было 0, стало -1
+  - директор: payroll_rules было 0, стало -1
+  - директор: payroll_sheets было 0, стало -1
+  - директор: person_contacts было 0, стало -1
+  - директор: person_link_skips было 0, стало -1
+  - директор: persons было 0, стало -1
+  - директор: price_types было 0, стало -1
+  - директор: recon_contract было 0, стало -1
+  - директор: recon_items было 0, стало -1
+  - директор: route_clients было 0, стало -1
+  - директор: sales_agents было 0, стало -1
+  - директор: sales_order_lines было 0, стало -1
+  - директор: sales_orders было 0, стало -1
+  - директор: sales_routes было 0, стало -1
+  - директор: spend_request_events было 1, стало -1
   - директор: spend_requests было 2, стало -1
+  - директор: tasks было 0, стало -1
+  - директор: timesheet было 0, стало -1
+Новые значения в ответах (не должно быть):
 
-Итого: шире 0, уже 25
-exit=0
+Итого: шире 0, уже 220, новых значений в ответах 0

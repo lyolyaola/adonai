@@ -121,6 +121,17 @@ add('app_private.cp_set_main', "if not (app_private.acc_edit('ref.cps') or exist
 add('app_private.cp_set_main', "if v_iban is not null and not exists (select 1 from public.counterparty_accounts where counterparty_id = p_cp and iban = v_iban) then",
     "if v_iban is not null and v_iban !~ '^(UA[0-9]{27}|[0-9]{14,})$' then\n    v_iban := (select min(a.iban) from public.counterparty_accounts a where a.counterparty_id = p_cp\n                and right(a.iban, 4) = right(regexp_replace(p_iban, '[^0-9]', '', 'g'), 4) having count(*) = 1);\n    if v_iban is null then raise exception using errcode = '22023', message = 'not_found'; end if;\n  end if;\n  if v_iban is not null and not exists (select 1 from public.counterparty_accounts where counterparty_id = p_cp and iban = v_iban) then")
 
+# сотрудники, табель, ведомости — только своих организаций (аудит Дота 06efaf2, п. 2)
+add('public.staff_list', "from public.employees e), '[]'::jsonb)", "from public.employees e where app_private.emp_ok(e.id)), '[]'::jsonb)")
+add('public.timesheet_month', "where e.in_timesheet and (e.hired_on is null or e.hired_on <= m1)", "where app_private.emp_ok(e.id) and (e.in_timesheet and (e.hired_on is null or e.hired_on <= m1)")
+add('public.timesheet_month', "or exists (select 1 from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1)) s)", "or exists (select 1 from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1))) s)")
+add('public.payroll_acts', "join public.employees e on e.id = (r->>'e')::bigint", "join public.employees e on e.id = (r->>'e')::bigint and app_private.emp_ok(e.id)")
+add('public.payroll_get', "r := app_private.payroll_rows(m0);", "r := (select coalesce(jsonb_agg(l), '[]'::jsonb) from jsonb_array_elements(app_private.payroll_rows(m0)) l where app_private.emp_ok((l->>'e')::bigint));")
+add('public.payroll_bank', "where (k.created_at at time zone 'Europe/Kiev')::date >= m0", "where app_private.co_ok(k.company_id) and (k.created_at at time zone 'Europe/Kiev')::date >= m0")
+
+# журнал: чужие строки — только с правом на сами данные (аудит Дота 06efaf2, п. 4)
+add('app_private.audit_list', "where (v_all or a.user_id = auth.uid())", "where (a.user_id = auth.uid() or v_all and app_private.audit_row_ok(a.tbl, coalesce(a.new_data, a.old_data)))")
+
 def defs(names):
     lst = ",".join(f"'{n}'::regproc" for n in names)
     sql = f"select p.oid::regproc::text, pg_get_functiondef(p.oid) from pg_proc p where p.oid in ({lst})"

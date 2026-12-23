@@ -22,3 +22,8 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values ('chat-files', 'chat-files', 'f', 10485760, '{image/jpeg,image/png,image/webp,audio/webm,audio/ogg,audio/mp4,audio/mpeg,audio/aac,audio/x-m4a,application/pdf,text/plain,text/csv,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet}') on conflict do nothing;
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values ('onec-files', 'onec-files', 'f', null, NULL) on conflict do nothing;
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values ('fleet-photos', 'fleet-photos', 'f', 5242880, '{image/jpeg,image/png,image/webp}') on conflict do nothing;
+
+-- Как в Supabase: у хранилища включены политики строк, роли anon и authenticated имеют права на таблицу, решают политики
+alter table storage.objects enable row level security;
+grant usage on schema storage to anon, authenticated;
+grant all on storage.objects to anon, authenticated;

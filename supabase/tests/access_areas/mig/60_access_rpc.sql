@@ -59,9 +59,11 @@ declare
   r record; k text; x text;
   v_new jsonb := coalesce(p->'areas', '{}'::jsonb);
   v_sc jsonb := coalesce(p->'scopes', '{}'::jsonb);
+  v_old jsonb; v_why text;
 begin
   if v_user is null or not app_private.access_can_manage(v_user) then raise exception using errcode = '42501', message = 'not_allowed'; end if;
   if not exists (select 1 from public.app_users where user_id = v_user) then raise exception using errcode = '22023', message = 'not_found'; end if;
+  v_old := app_private.access_state(v_user);
   -- без ключа areas строки не трогаем (только ограничения)
   if p ? 'areas' then
   for k in select jsonb_object_keys(v_new) loop
@@ -122,8 +124,55 @@ begin
       end loop;
     end loop;
   end if;
+  -- Дот 22.12, аудит 06efaf2: проверяем итог целиком (журнал × организация × касса × склад), а не только изменённые галочки
+  if not v_owner then
+    v_why := app_private.access_final_check(v_user, auth.uid(), v_old);
+    if v_why is not null then raise exception using errcode = '42501', message = split_part(v_why, ':', 1), detail = v_why; end if;
+  end if;
   return public.access_get(jsonb_build_object('user', v_user));
 end $$;
+
+-- состояние карточки: {areas: {code: 'v'|'e'}, company: [...], desk: [...], warehouse: [...]}
+create or replace function app_private.access_state(p_user uuid) returns jsonb language sql stable security definer set search_path to '' as $$
+  select jsonb_build_object(
+    'areas', coalesce((select jsonb_object_agg(a.area, case when a.can_edit and r.editable then 'e' else 'v' end)
+                         from public.user_access a join public.access_areas r on r.code = a.area where a.user_id = p_user and (a.can_view or a.can_edit)), '{}'),
+    'company', coalesce((select jsonb_agg(ref order by ref) from public.user_scope where user_id = p_user and kind = 'company'), '[]'),
+    'desk', coalesce((select jsonb_agg(ref order by ref) from public.user_scope where user_id = p_user and kind = 'desk'), '[]'),
+    'warehouse', coalesce((select jsonb_agg(ref order by ref) from public.user_scope where user_id = p_user and kind = 'warehouse'), '[]')) $$;
+
+-- null — можно; иначе причина. Не владелец:
+--  1) только сужение (ничего не добавилось ни в строках, ни в организациях, кассах, складах) — можно всегда;
+--  2) область (организации, кассы, склады) человека с критичной строкой меняет только владелец;
+--  3) иначе итог целиком не шире своего: каждая строка человека есть у меня того же уровня, его организации, кассы и склады — среди моих.
+create or replace function app_private.access_final_check(p_user uuid, p_me uuid, p_old jsonb) returns text language plpgsql stable security definer set search_path to '' as $$
+declare n jsonb := app_private.access_state(p_user); m jsonb := app_private.access_state(p_me); k text; v text; narrowing boolean := true; x text;
+begin
+  for k, v in select key, value #>> '{}' from jsonb_each(n->'areas') loop
+    if not (p_old->'areas' ? k) or (v = 'e' and p_old->'areas'->>k = 'v') then narrowing := false; end if;
+  end loop;
+  foreach k in array array['company', 'desk', 'warehouse'] loop
+    for x in select jsonb_array_elements_text(n->k) loop
+      if not (p_old->k @> to_jsonb(x)) and not (p_old->k @> '"*"') then narrowing := false; end if;
+    end loop;
+  end loop;
+  if narrowing then return null; end if;
+  if (n->'company' is distinct from p_old->'company' or n->'desk' is distinct from p_old->'desk' or n->'warehouse' is distinct from p_old->'warehouse')
+     and exists (select 1 from public.access_areas r where r.critical and (n->'areas' ? r.code or p_old->'areas' ? r.code)) then
+    return 'owner_only_area:scope_of_critical';
+  end if;
+  for k, v in select key, value #>> '{}' from jsonb_each(n->'areas') loop
+    if not (m->'areas' ? k) or (v = 'e' and m->'areas'->>k <> 'e') then return 'more_than_mine:' || k; end if;
+  end loop;
+  foreach k in array array['company', 'desk', 'warehouse'] loop
+    if m->k @> '"*"' then continue; end if;
+    for x in select jsonb_array_elements_text(n->k) loop
+      if not (m->k @> to_jsonb(x)) then return 'more_than_mine:' || k || ':' || x; end if;
+    end loop;
+  end loop;
+  return null;
+end $$;
+revoke all on function app_private.access_state(uuid), app_private.access_final_check(uuid, uuid, jsonb) from public, anon, authenticated;
 
 revoke all on function public.access_catalog(), public.access_get(jsonb), public.access_set(jsonb), app_private.access_can_manage(uuid), app_private.access_guard() from public, anon;
 grant execute on function public.access_catalog(), public.access_get(jsonb), public.access_set(jsonb) to authenticated;

@@ -64,3 +64,18 @@ insert into public.reconciliation_acts (company_code, company_name, agreed, peri
 insert into app_private.gl_lines (company_id, d, dt, ct, amount) values ('00000000-0000-0000-0000-00000000c001','2026-12-10','281','631',100), ('00000000-0000-0000-0000-00000000c002','2026-12-10','281','631',200);
 set session_replication_role = origin;
 commit;
+
+-- Аудит Дота 06efaf2: сотрудники двух организаций, примечания, файлы актов, журнал
+insert into public.employees (id, full_name, company_id, iban, note, in_timesheet) overriding system value values
+  (8101, 'Працівник Один', '00000000-0000-0000-0000-00000000c001', 'UA553052990000026005555555555', 'НотаткаОдин', true),
+  (8102, 'Працівник Два', '00000000-0000-0000-0000-00000000c002', 'UA663052990000026006666666666', 'НотаткаДва', true);
+update public.counterparties set note = 'ТаємнаПримітка' where id = 9001;
+update public.spend_requests set decision_note = 'РішенняТаємне', paid_note = 'ОплатаТаємна', bank_error = 'ПомилкаБанкуТаємна' where id = 7001;
+insert into public.spend_request_events (request_id, at, by_user, by_name, action, note)
+  values (7001, now(), '00000000-0000-0000-0000-0000000000a1', 'Власник', 'decide', 'ПодіяТаємна');
+insert into storage.buckets (id, name) values ('reconcile-files', 'reconcile-files') on conflict do nothing;
+insert into storage.objects (bucket_id, name) select 'reconcile-files', a.id || '/' || a.company_code || '_signed.pdf' from public.reconciliation_acts a;
+insert into public.audit_log (at, section, tbl, row_id, action, new_data) values
+  (now(), 'bank', 'bank_transactions', 'AUD1', 'update', '{"owner_tax_id": "11111111", "amount": 111, "x": "АудитСвій"}'),
+  (now(), 'bank', 'bank_transactions', 'AUD2', 'update', '{"owner_tax_id": "22222222", "amount": 555, "x": "АудитЧужий"}'),
+  (now(), 'staff', 'employees', '8102', 'update', '{"id": 8102, "company_id": "00000000-0000-0000-0000-00000000c002", "iban": "UA663052990000026006666666666"}');

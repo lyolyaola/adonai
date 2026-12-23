@@ -1234,7 +1234,7 @@ begin
         'base', r->'base', 'night_pay', r->'night_pay', 'bonus', r->'bonus', 'vacation', r->'vacation', 'sum', r->'fop_sum')
       order by e.full_name)
       from jsonb_array_elements(rows) r
-      join public.employees e on e.id = (r->>'e')::bigint
+      join public.employees e on e.id = (r->>'e')::bigint and app_private.emp_ok(e.id)
       left join lateral (select x.id, x.code from public.counterparties x
           where x.id = e.counterparty_id
              or (e.counterparty_id is null and upper(x.name) like upper('%' || split_part(e.full_name, ' ', 1) || ' ' || split_part(e.full_name, ' ', 2) || '%')
@@ -1272,7 +1272,7 @@ begin
       order by k.created_at desc)
       from public.bank_payroll_packets k
       left join public.bank_companies c on c.id = k.company_id
-      where (k.created_at at time zone 'Europe/Kiev')::date >= m0
+      where app_private.co_ok(k.company_id) and (k.created_at at time zone 'Europe/Kiev')::date >= m0
         and (k.created_at at time zone 'Europe/Kiev')::date < (m0 + interval '1 month')::date), '[]'::jsonb));
 end $function$;
 revoke all on function app_private.payroll_bank__raw(p_month date) from public, anon; grant execute on function app_private.payroll_bank__raw(p_month date) to authenticated;
@@ -1288,7 +1288,7 @@ declare m0 date := date_trunc('month', p_month)::date; s public.payroll_sheets; 
 begin
   if not app_private.acc_view('salary.sheet') then raise exception using errcode = '42501', message = 'not_allowed'; end if;
   select * into s from public.payroll_sheets where month = m0;
-  r := app_private.payroll_rows(m0);
+  r := (select coalesce(jsonb_agg(l), '[]'::jsonb) from jsonb_array_elements(app_private.payroll_rows(m0)) l where app_private.emp_ok((l->>'e')::bigint));
   return jsonb_build_object('month', m0, 'is_owner', app_private.is_owner(),
     'calc', app_private.payroll_calc_of(m0), 'rules', app_private.payroll_rules_of(m0),
     'sheet', case when s.id is null then jsonb_build_object('status', 'draft') else jsonb_build_object('id', s.id, 'number', 'ЗП' || lpad(s.id::text, 7, '0'), 'status', s.status,
@@ -1865,7 +1865,7 @@ begin
         'rate', app_private.emp_rate(e.id, current_date),
         'rates', coalesce((select jsonb_agg(jsonb_build_object('from', r.from_month, 'rate', r.rate) order by r.from_month desc)
                            from public.employee_rates r where r.employee_id = e.id), '[]'::jsonb))
-      order by (e.fired_on is not null and e.fired_on < current_date), e.sort, e.full_name) from public.employees e), '[]'::jsonb),
+      order by (e.fired_on is not null and e.fired_on < current_date), e.sort, e.full_name) from public.employees e where app_private.emp_ok(e.id)), '[]'::jsonb),
     'companies', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name) order by c.name) from public.bank_companies c where c.active), '[]'::jsonb),
     'min_hour', (select r.mzp_hour from public.payroll_rules r where r.valid_from <= current_date order by r.valid_from desc limit 1));
 end $function$;
@@ -1892,8 +1892,8 @@ begin
         'hours', coalesce((select sum(t.hours) from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1), 0),
         'night', coalesce((select sum(t.night) from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1), 0)) x
       from public.employees e
-      where e.in_timesheet and (e.hired_on is null or e.hired_on <= m1) and (e.fired_on is null or e.fired_on >= m0)
-         or exists (select 1 from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1)) s), '[]'::jsonb));
+      where app_private.emp_ok(e.id) and (e.in_timesheet and (e.hired_on is null or e.hired_on <= m1) and (e.fired_on is null or e.fired_on >= m0)
+         or exists (select 1 from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1))) s), '[]'::jsonb));
 end $function$;
 revoke all on function app_private.timesheet_month__raw(p_month date) from public, anon; grant execute on function app_private.timesheet_month__raw(p_month date) to authenticated;
 CREATE OR REPLACE FUNCTION public.timesheet_month(p_month date) RETURNS jsonb LANGUAGE sql stable SECURITY DEFINER SET search_path TO ''

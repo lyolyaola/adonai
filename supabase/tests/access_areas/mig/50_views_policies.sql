@@ -45,7 +45,7 @@ create or replace view public.site_monthly with (security_invoker = false) as
 
 -- 3. Контрагенты: справочник; обороты — только по своим организациям
 create or replace view public.site_counterparties as
- SELECT c.id, c.code, c.name, c.kind, c.company_id, c.note, c.names, c.first_op, c.last_op,
+ SELECT c.id, c.code, c.name, c.kind, c.company_id, app_private.acc_free(c.note) AS note, c.names, c.first_op, c.last_op,
     (SELECT count(*) FROM public.counterparty_accounts a WHERE a.counterparty_id = c.id) AS accounts,
     COALESCE(s.ops, 0::bigint) AS ops, COALESCE(s.income, 0::numeric) AS income, COALESCE(s.expense, 0::numeric) AS expense,
     s.companies, c.parent_id, pc.name AS parent_name,
@@ -74,14 +74,15 @@ grant select on public.site_cp_accounts to authenticated;
 -- 5. Заявки на расходы: свои (с «свои заявки») или все своих организаций; счёт получателя маской, текст по праву
 create or replace view public.site_spend_requests with (security_invoker = false) as
  SELECT r.id, r.created_at, r.created_by, r.created_by_name, r.updated_at, r.status, r.company_id, r.source_kind,
-        r.source_account, r.cash_desk_id, r.currency, r.amount, r.recipient_name, r.recipient_code,
+        CASE WHEN (SELECT app_private.acc_view('bank.journal')) AND app_private.co_ok(r.company_id) THEN r.source_account ELSE app_private.acc_num(r.source_account) END AS source_account, r.cash_desk_id, r.currency, r.amount, r.recipient_name, r.recipient_code,
         app_private.acc_num(r.recipient_iban) AS recipient_iban,
         CASE WHEN r.created_by = (SELECT auth.uid()) THEN r.purpose ELSE app_private.acc_free(r.purpose) END AS purpose,
         r.expense_item_id, r.pay_by, r.urgent,
         CASE WHEN r.created_by = (SELECT auth.uid()) THEN r.note ELSE app_private.acc_free(r.note) END AS note,
-        r.file_path, r.file_name, r.decided_by, r.decided_by_name, r.decided_at, r.decision_note,
-        r.bank_document_number, r.bank_payment_ref, r.bank_pack_ref, r.bank_sent_at, r.bank_sent_by, r.bank_error, r.bank_tried_at,
-        r.paid_at, r.paid_by, r.paid_by_name, r.paid_note, r.paid_tx_id, r.counterparty_id, r.bank_status, r.bank_status_at
+        r.file_path, r.file_name, r.decided_by, r.decided_by_name, r.decided_at, app_private.acc_free(r.decision_note) AS decision_note,
+        r.bank_document_number, r.bank_payment_ref, r.bank_pack_ref, r.bank_sent_at, r.bank_sent_by,
+        CASE WHEN (SELECT app_private.acc_view('spend.bank')) THEN app_private.acc_free(r.bank_error) END AS bank_error, r.bank_tried_at,
+        r.paid_at, r.paid_by, r.paid_by_name, app_private.acc_free(r.paid_note) AS paid_note, r.paid_tx_id, r.counterparty_id, r.bank_status, r.bank_status_at
    FROM public.spend_requests r
   WHERE ((SELECT app_private.acc_view('spend.all')) AND app_private.co_ok(r.company_id))
      OR (r.created_by = (SELECT auth.uid()) AND (SELECT app_private.acc_view('spend.own')));
@@ -184,22 +185,28 @@ create policy reconciliation_acts_update on public.reconciliation_acts for updat
 drop policy if exists reconciliation_acts_delete on public.reconciliation_acts;
 create policy reconciliation_acts_delete on public.reconciliation_acts for delete to authenticated
   using ((select app_private.acc_edit('bank.recon')) and app_private.co_ok_tax(company_code) and agreed = false);
--- журнал напрямую (с полными старыми и новыми данными) — как было: владелец и «Пользователи → меняет»; остальные видят журнал через app_audit_list (с маской)
+-- журнал напрямую (с полными старыми и новыми данными) — только владелец (аудит Дота 06efaf2, п. 4); остальные — через app_audit_list: строки по праву на данные, с маской
 drop policy if exists audit_log_owner_reads on public.audit_log;
-create policy audit_log_owner_reads on public.audit_log for select to authenticated using ((select app_private.is_boss()));
+create policy audit_log_owner_reads on public.audit_log for select to authenticated using ((select app_private.is_owner()));
 drop policy if exists "bosses read reset requests" on public.password_reset_requests;
 create policy "bosses read reset requests" on public.password_reset_requests for select to authenticated using ((select app_private.acc_edit('sys.users')));
 
 -- 7. Файлы в хранилище
+-- Файлы актов сверки: путь «<id акта>/…», акт своей организации (аудит Дота 06efaf2, п. 3)
+create or replace function app_private.recon_file_ok(p_name text, p_edit boolean) returns boolean language sql stable security definer set search_path to '' as $$
+  select (case when p_edit then app_private.acc_edit('bank.recon') else app_private.acc_view('bank.recon') end)
+     and exists (select 1 from public.reconciliation_acts a where a.id::text = split_part(p_name, '/', 1) and app_private.co_ok_tax(a.company_code)) $$;
+revoke all on function app_private.recon_file_ok(text, boolean) from public, anon;
+grant execute on function app_private.recon_file_ok(text, boolean) to authenticated;
 drop policy if exists "reconcile files add" on storage.objects;
 create policy "reconcile files add" on storage.objects for insert to authenticated
-  with check (bucket_id = 'reconcile-files' and (select app_private.acc_edit('bank.recon')));
+  with check (bucket_id = 'reconcile-files' and app_private.recon_file_ok(name, true));
 drop policy if exists "reconcile files read" on storage.objects;
 create policy "reconcile files read" on storage.objects for select to authenticated
-  using (bucket_id = 'reconcile-files' and (select app_private.acc_view('bank.recon')));
+  using (bucket_id = 'reconcile-files' and app_private.recon_file_ok(name, false));
 drop policy if exists "reconcile files remove" on storage.objects;
 create policy "reconcile files remove" on storage.objects for delete to authenticated
-  using (bucket_id = 'reconcile-files' and (select app_private.acc_edit('bank.recon')));
+  using (bucket_id = 'reconcile-files' and app_private.recon_file_ok(name, true));
 drop policy if exists milk_camera_view on storage.objects;
 create policy milk_camera_view on storage.objects for select to authenticated
   using (bucket_id = 'milk-evidence' and (app_private.is_owner() or app_private.acc_view('milk.lab')));
@@ -210,14 +217,32 @@ create policy "fleet photos read" on storage.objects for select to authenticated
 
 -- 8. Графики «Главной» читают заявки через представление
 
+-- История заявки: примечание — свободный текст, по праву (аудит Дота 06efaf2, п. 5)
+create or replace view public.site_spend_events with (security_invoker = false) as
+ SELECT e.id, e.request_id, e.at, e.by_name, e.action,
+        CASE WHEN e.by_user = (SELECT auth.uid()) THEN e.note ELSE app_private.acc_free(e.note) END AS note
+   FROM public.spend_request_events e
+  WHERE app_private.can_see_spend(e.request_id::text);
+
 -- Виды с правами владельца (security_invoker = false) обходят RLS, поэтому только чтение и только после входа.
 -- У Supabase новые объекты по умолчанию получают все права для anon и authenticated — снимаем явно (проверено на стенде с настоящим входом).
 do $$ declare v text; begin
   foreach v in array array['site_operations', 'site_operations_x', 'site_account_stats', 'site_monthly_accounts', 'site_monthly',
-                            'site_counterparties', 'site_cp_accounts', 'site_spend_requests'] loop
+                            'site_counterparties', 'site_cp_accounts', 'site_spend_requests', 'site_spend_events'] loop
     if to_regclass('public.' || v) is not null then
       execute format('revoke all on public.%I from anon, authenticated', v);
       execute format('grant select on public.%I to authenticated', v);
     end if;
+  end loop;
+end $$;
+
+-- Сырые таблицы напрямую не читаются (аудит Дота 06efaf2, п. 2): данные — только через журналы, виды и функции с проверкой и маской.
+-- Остаются таблицы, которые сайт читает сам (список проверен по assets/*.js), и таблицы под видами с правами вызывающего.
+do $$ declare r record; keep text[] := array['app_users', 'expense_items', 'password_reset_requests', 'reconciliation_acts', 'user_photos',
+    'partner_contracts', 'access_areas', 'user_access', 'user_scope', 'bank_balances', 'bank_companies', 'bank_connections', 'bank_daily', 'tax_limits',
+    'audit_log', 'feedback', 'feedback_msgs'];  -- журнал: политика «только владелец»; замечания читает помощник fb-ai от имени человека (политики свои)
+begin
+  for r in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relname = any (keep) loop
+    execute format('revoke select, insert, update, delete, truncate, references, trigger on public.%I from anon, authenticated', r.relname);
   end loop;
 end $$;

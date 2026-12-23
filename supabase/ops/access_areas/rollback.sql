@@ -6,7 +6,8 @@ set local check_function_bodies = off;
 
 -- 1) Сузить старые галочки до того, что выдано по новой карточке (кроме владельца).
 -- Старый раздел даёт и смотреть, и менять, и по всем организациям, поэтому он остаётся,
--- только если сейчас по всем строкам раздела есть «смотрит», по изменяемым — «меняет», и организации — «все».
+-- только если сейчас по всем строкам раздела есть «смотрит», по изменяемым — «меняет», и организации — «все», а для «Склада» и склады — «все»
+-- (старая схема не умеет ограничивать организацию и склад; аудит Дота 06efaf2, п. 6). Кассы старая схема ограничивает сама (cash_desks).
 -- Иначе раздел снимается (человек теряет доступ, а не получает лишний).
 set local app.access_rpc = 'on';
 with x as (
@@ -16,14 +17,20 @@ with x as (
                           and not exists (select 1 from public.user_access a where a.user_id = u.user_id and a.area = ar.code
                                             and a.can_view and (a.can_edit or not ar.editable)))
         and exists (select 1 from public.access_areas ar where ar.section = s)
-        and exists (select 1 from public.user_scope sc where sc.user_id = u.user_id and sc.kind = 'company' and sc.ref = '*')), '{}') sections,
+        and exists (select 1 from public.user_scope sc where sc.user_id = u.user_id and sc.kind = 'company' and sc.ref = '*')
+        and (s <> 'stock' or exists (select 1 from public.user_scope sc where sc.user_id = u.user_id and sc.kind = 'warehouse' and sc.ref = '*'))), '{}') sections,
     not exists (select 1 from public.access_areas ar where not exists (select 1 from public.user_access a where a.user_id = u.user_id and a.area = ar.code
                   and a.can_view and (a.can_edit or not ar.editable)))
       and exists (select 1 from public.user_scope sc where sc.user_id = u.user_id and sc.kind = 'company' and sc.ref = '*')
-      and exists (select 1 from public.user_scope sc where sc.user_id = u.user_id and sc.kind = 'desk' and sc.ref = '*') all_edit,
+      and exists (select 1 from public.user_scope sc where sc.user_id = u.user_id and sc.kind = 'desk' and sc.ref = '*')
+      and exists (select 1 from public.user_scope sc where sc.user_id = u.user_id and sc.kind = 'warehouse' and sc.ref = '*') all_edit,
     not exists (select 1 from public.access_areas ar where not exists (select 1 from public.user_access a where a.user_id = u.user_id and a.area = ar.code and a.can_view))
-      and exists (select 1 from public.user_scope sc where sc.user_id = u.user_id and sc.kind = 'company' and sc.ref = '*') all_view,
+      and exists (select 1 from public.user_scope sc where sc.user_id = u.user_id and sc.kind = 'company' and sc.ref = '*')
+      and exists (select 1 from public.user_scope sc where sc.user_id = u.user_id and sc.kind = 'desk' and sc.ref = '*')
+      and exists (select 1 from public.user_scope sc where sc.user_id = u.user_id and sc.kind = 'warehouse' and sc.ref = '*') all_view,
     exists (select 1 from public.user_access a where a.user_id = u.user_id and a.area = 'sys.journal' and a.can_view) j,
+    exists (select 1 from public.user_scope sc where sc.user_id = u.user_id and sc.kind = 'company' and sc.ref = '*')
+      and exists (select 1 from public.user_scope sc where sc.user_id = u.user_id and sc.kind = 'warehouse' and sc.ref = '*') co_star,
     exists (select 1 from public.user_access a where a.user_id = u.user_id and a.area = 'acc.rules' and a.can_edit) acct,
     exists (select 1 from public.user_scope sc where sc.user_id = u.user_id and sc.kind = 'desk' and sc.ref = '*') desk_all,
     array(select sc.ref::uuid from public.user_scope sc where sc.user_id = u.user_id and sc.kind = 'desk' and sc.ref <> '*') desks
@@ -32,8 +39,9 @@ update public.app_users u set
   sections = case when u.is_director then '{}' else x.sections end,
   is_admin = u.is_admin and x.all_edit,
   is_director = u.is_director and x.all_view,
-  journal_all = u.journal_all and x.j,
-  is_accountant = u.is_accountant and x.acct,
+  -- старый «весь журнал» показывает все строки без фильтра по правам — оставляем, только если человек и так видит всё
+  journal_all = u.journal_all and x.j and x.all_view,
+  is_accountant = u.is_accountant and x.acct and x.co_star,
   cash_desks = case when x.desk_all then u.cash_desks
                     when u.cash_desks is null then x.desks
                     else array(select d from unnest(u.cash_desks) d where d = any(x.desks)) end
@@ -481,6 +489,57 @@ AS $function$
       or coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'role', '') = 'service_role' $function$;
 revoke all on function app_private.abank_can_read() from public, anon, authenticated, service_role;
 grant execute on function app_private.abank_can_read() to postgres;
+CREATE OR REPLACE FUNCTION app_private.audit_list(p jsonb)
+ RETURNS json
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare lim int := least(greatest(coalesce((p->>'limit')::int, 200), 1), 500);
+  v_q text := btrim(coalesce(p->>'q', ''));
+  v_n bigint := app_private.doc_num(v_q);
+  v_all boolean := app_private.sees_journal();
+begin
+  if not v_all and not exists (select 1 from public.app_users u where u.user_id = auth.uid() and u.status = 'active') then
+    raise exception using errcode = '42501', message = 'not_allowed';
+  end if;
+  return coalesce((select json_agg(x order by x.id desc) from (
+    select y.* from (
+      select a.id, a.at, a.user_id, coalesce(a.user_name, '') user_name, a.section, a.tbl, a.row_id, a.action, a.old_data, a.new_data, a.note,
+        coalesce(case a.tbl
+          when 'spend_requests' then (select r.recipient_name from public.spend_requests r where r.id::text = a.row_id)
+          when 'counterparties' then (select c.name from public.counterparties c where c.id::text = a.row_id)
+          when 'counterparty_accounts' then (select c.name from public.counterparties c where c.id::text = split_part(a.row_id, ':', 1))
+          when 'cash_desks' then (select d.name from public.cash_desks d where d.id::text = a.row_id)
+          when 'cash_ops' then (select coalesce(cp.name, o.counterparty_name) from public.cash_ops o left join public.counterparties cp on cp.id = o.counterparty_id where o.id::text = a.row_id)
+          when 'app_users' then (select coalesce(nullif(u.full_name, ''), u.email) from public.app_users u where u.user_id::text = a.row_id)
+          when 'expense_items' then (select e.name_ru from public.expense_items e where e.id::text = a.row_id)
+          when 'bank_companies' then (select b.name from public.bank_companies b where b.id::text = a.row_id)
+          when 'bank_connections' then (select b.name from public.bank_connections b where b.id::text = a.row_id)
+        end, coalesce(a.new_data, a.old_data) ->> 'name', coalesce(a.new_data, a.old_data) ->> 'recipient_name',
+          coalesce(a.new_data, a.old_data) ->> 'full_name', coalesce(a.new_data, a.old_data) ->> 'company', '') obj,
+        case when a.tbl = 'cash_ops' then coalesce((a.new_data ->> 'doc_no'), (a.old_data ->> 'doc_no'),
+          (select o.doc_no::text from public.cash_ops o where o.id::text = a.row_id)) end doc_no,
+        case when a.tbl = 'cash_ops' then coalesce(a.new_data ->> 'direction', a.old_data ->> 'direction',
+          (select o.direction from public.cash_ops o where o.id::text = a.row_id)) end doc_dir
+      from public.audit_log a
+      where (v_all or a.user_id = auth.uid())
+        and (p->>'before' is null or a.id < (p->>'before')::bigint)
+        and (p->>'user' is null or (p->>'user' = 'auto' and a.user_id is null) or a.user_id::text = p->>'user')
+        and (p->>'section' is null or a.section = p->>'section')
+        and (p->>'action' is null or a.action = p->>'action')
+        and (p->>'from' is null or a.at >= ((p->>'from')::date)::timestamp at time zone 'Europe/Kyiv')
+        and (p->>'to' is null or a.at < ((p->>'to')::date + 1)::timestamp at time zone 'Europe/Kyiv')
+    ) y
+    where v_q = ''
+      or (v_n is not null and (y.doc_no = v_n::text or (y.tbl in ('spend_requests', 'counterparties') and y.row_id = v_n::text)))
+      or y.obj ilike '%' || v_q || '%' or y.user_name ilike '%' || v_q || '%'
+      or coalesce(y.new_data::text, '') ilike '%' || v_q || '%' or coalesce(y.old_data::text, '') ilike '%' || v_q || '%'
+    order by y.id desc limit lim) x), '[]'::json);
+end $function$;
+revoke all on function app_private.audit_list(jsonb) from public, anon, authenticated, service_role;
+grant execute on function app_private.audit_list(jsonb) to authenticated;
+grant execute on function app_private.audit_list(jsonb) to postgres;
 CREATE OR REPLACE FUNCTION app_private.bank_acq_bind(p jsonb)
  RETURNS json
  LANGUAGE plpgsql
@@ -5565,6 +5624,7 @@ create or replace view site_operations_x as  SELECT id,
 alter view site_operations_x reset (security_invoker, security_barrier);
 alter view site_operations_x set (security_invoker=true);
 drop policy if exists "own row" on public.app_users;
+drop policy if exists "audit_log_owner_reads" on public.audit_log;
 drop policy if exists "bank section read" on public.bank_balances;
 drop policy if exists "bank section read" on public.bank_companies;
 drop policy if exists "bank section read" on public.bank_connections;
@@ -5620,6 +5680,7 @@ drop policy if exists "reconcile files add" on storage.objects;
 drop policy if exists "reconcile files read" on storage.objects;
 drop policy if exists "reconcile files remove" on storage.objects;
 create policy "own row" on public.app_users as PERMISSIVE for SELECT to authenticated using (((user_id = ( SELECT auth.uid() AS uid)) OR ( SELECT app_private.is_boss() AS is_boss)));
+create policy audit_log_owner_reads on public.audit_log as PERMISSIVE for SELECT to authenticated using (( SELECT app_private.is_boss() AS is_boss));
 create policy "bank section read" on public.bank_balances as PERMISSIVE for SELECT to authenticated using (( SELECT app_private.has_section('bank'::text) AS has_section));
 create policy "bank section read" on public.bank_companies as PERMISSIVE for SELECT to authenticated using (( SELECT app_private.has_section('bank'::text) AS has_section));
 create policy "bank section read" on public.bank_connections as PERMISSIVE for SELECT to authenticated using (( SELECT app_private.has_section('bank'::text) AS has_section));
@@ -5680,13 +5741,152 @@ create policy milk_camera_view on storage.objects as PERMISSIVE for SELECT to au
 create policy "reconcile files add" on storage.objects as PERMISSIVE for INSERT to authenticated with check (((bucket_id = 'reconcile-files'::text) AND ( SELECT (app_private.has_section('bank'::text) AND (NOT app_private.is_director())))));
 create policy "reconcile files read" on storage.objects as PERMISSIVE for SELECT to authenticated using (((bucket_id = 'reconcile-files'::text) AND ( SELECT app_private.has_section('bank'::text) AS has_section)));
 create policy "reconcile files remove" on storage.objects as PERMISSIVE for DELETE to authenticated using (((bucket_id = 'reconcile-files'::text) AND ( SELECT (app_private.has_section('bank'::text) AND (NOT app_private.is_director())))));
+revoke all on bank_payroll_packets from anon, authenticated;
+grant select, truncate, references, trigger on bank_payroll_packets to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on bank_payroll_packets to authenticated'; end if; end $m$;
+revoke all on bank_payroll_records from anon, authenticated;
+grant select, truncate, references, trigger on bank_payroll_records to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on bank_payroll_records to authenticated'; end if; end $m$;
 revoke all on bank_transactions from anon, authenticated;
 grant select on bank_transactions to authenticated;
+revoke all on cash_counts from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on cash_counts to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on cash_counts to authenticated'; end if; end $m$;
+revoke all on cash_desks from anon, authenticated;
+grant select on cash_desks to authenticated;
+revoke all on cash_handovers from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on cash_handovers to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on cash_handovers to authenticated'; end if; end $m$;
 revoke all on cash_ops from anon, authenticated;
 grant select, references, trigger on cash_ops to authenticated;
 do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on cash_ops to authenticated'; end if; end $m$;
+revoke all on cash_points from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on cash_points to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on cash_points to authenticated'; end if; end $m$;
+revoke all on counterparties from anon, authenticated;
+grant select on counterparties to authenticated;
 revoke all on counterparty_accounts from anon, authenticated;
 grant select on counterparty_accounts to authenticated;
+revoke all on employee_rates from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on employee_rates to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on employee_rates to authenticated'; end if; end $m$;
+revoke all on employees from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on employees to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on employees to authenticated'; end if; end $m$;
+revoke all on exchange_1c_log from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on exchange_1c_log to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on exchange_1c_log to authenticated'; end if; end $m$;
+revoke all on fleet_drivers from anon, authenticated;
+grant select, truncate, references, trigger on fleet_drivers to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on fleet_drivers to authenticated'; end if; end $m$;
+revoke all on fleet_route_points from anon, authenticated;
+grant select, truncate, references, trigger on fleet_route_points to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on fleet_route_points to authenticated'; end if; end $m$;
+revoke all on fleet_routes from anon, authenticated;
+grant select, truncate, references, trigger on fleet_routes to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on fleet_routes to authenticated'; end if; end $m$;
+revoke all on fleet_shift_costs from anon, authenticated;
+grant select, truncate, references, trigger on fleet_shift_costs to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on fleet_shift_costs to authenticated'; end if; end $m$;
+revoke all on fleet_shift_stops from anon, authenticated;
+grant select, truncate, references, trigger on fleet_shift_stops to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on fleet_shift_stops to authenticated'; end if; end $m$;
+revoke all on fleet_shifts from anon, authenticated;
+grant select, truncate, references, trigger on fleet_shifts to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on fleet_shifts to authenticated'; end if; end $m$;
+revoke all on fleet_vehicles from anon, authenticated;
+grant select, truncate, references, trigger on fleet_vehicles to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on fleet_vehicles to authenticated'; end if; end $m$;
+revoke all on goods from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on goods to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on goods to authenticated'; end if; end $m$;
+revoke all on goods_groups from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on goods_groups to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on goods_groups to authenticated'; end if; end $m$;
+revoke all on goods_prices from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on goods_prices to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on goods_prices to authenticated'; end if; end $m$;
+revoke all on onec_bank_accounts from anon, authenticated;
+grant select, truncate, references, trigger on onec_bank_accounts to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on onec_bank_accounts to authenticated'; end if; end $m$;
+revoke all on onec_contracts from anon, authenticated;
+grant select, truncate, references, trigger on onec_contracts to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on onec_contracts to authenticated'; end if; end $m$;
+revoke all on onec_doc_lines from anon, authenticated;
+grant select, truncate, references, trigger on onec_doc_lines to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on onec_doc_lines to authenticated'; end if; end $m$;
+revoke all on onec_doc_stats from anon, authenticated;
+grant select, truncate, references, trigger on onec_doc_stats to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on onec_doc_stats to authenticated'; end if; end $m$;
+revoke all on onec_docs from anon, authenticated;
+grant select, truncate, references, trigger on onec_docs to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on onec_docs to authenticated'; end if; end $m$;
+revoke all on onec_files from anon, authenticated;
+grant select, truncate, references, trigger on onec_files to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on onec_files to authenticated'; end if; end $m$;
+revoke all on onec_orgs from anon, authenticated;
+grant select, truncate, references, trigger on onec_orgs to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on onec_orgs to authenticated'; end if; end $m$;
+revoke all on onec_partners from anon, authenticated;
+grant select, truncate, references, trigger on onec_partners to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on onec_partners to authenticated'; end if; end $m$;
+revoke all on onec_persons from anon, authenticated;
+grant select, truncate, references, trigger on onec_persons to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on onec_persons to authenticated'; end if; end $m$;
+revoke all on onec_raw from anon, authenticated;
+grant select, truncate, references, trigger on onec_raw to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on onec_raw to authenticated'; end if; end $m$;
+revoke all on onec_raw_buh from anon, authenticated;
+grant select, truncate, references, trigger on onec_raw_buh to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on onec_raw_buh to authenticated'; end if; end $m$;
+revoke all on onec_staff from anon, authenticated;
+grant select, truncate, references, trigger on onec_staff to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on onec_staff to authenticated'; end if; end $m$;
+revoke all on onec_warehouses from anon, authenticated;
+grant select, truncate, references, trigger on onec_warehouses to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on onec_warehouses to authenticated'; end if; end $m$;
+revoke all on payroll_lines from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on payroll_lines to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on payroll_lines to authenticated'; end if; end $m$;
+revoke all on payroll_rules from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on payroll_rules to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on payroll_rules to authenticated'; end if; end $m$;
+revoke all on payroll_sheets from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on payroll_sheets to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on payroll_sheets to authenticated'; end if; end $m$;
+revoke all on person_contacts from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on person_contacts to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on person_contacts to authenticated'; end if; end $m$;
+revoke all on person_link_skips from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on person_link_skips to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on person_link_skips to authenticated'; end if; end $m$;
+revoke all on persons from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on persons to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on persons to authenticated'; end if; end $m$;
+revoke all on price_types from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on price_types to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on price_types to authenticated'; end if; end $m$;
+revoke all on recon_contract from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on recon_contract to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on recon_contract to authenticated'; end if; end $m$;
+revoke all on recon_items from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on recon_items to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on recon_items to authenticated'; end if; end $m$;
+revoke all on route_clients from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on route_clients to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on route_clients to authenticated'; end if; end $m$;
+revoke all on sales_agents from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on sales_agents to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on sales_agents to authenticated'; end if; end $m$;
+revoke all on sales_order_lines from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on sales_order_lines to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on sales_order_lines to authenticated'; end if; end $m$;
+revoke all on sales_orders from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on sales_orders to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on sales_orders to authenticated'; end if; end $m$;
+revoke all on sales_routes from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on sales_routes to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on sales_routes to authenticated'; end if; end $m$;
 revoke all on site_account_stats from anon, authenticated;
 grant select, references, trigger on site_account_stats to authenticated;
 do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on site_account_stats to authenticated'; end if; end $m$;
@@ -5699,9 +5899,17 @@ do $m$ begin if current_setting('server_version_num')::int >= 170000 then execut
 revoke all on site_operations_x from anon, authenticated;
 grant insert, select, update, delete, truncate, references, trigger on site_operations_x to authenticated;
 do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on site_operations_x to authenticated'; end if; end $m$;
+revoke all on spend_request_events from anon, authenticated;
+grant select on spend_request_events to authenticated;
 revoke all on spend_requests from anon, authenticated;
 grant select on spend_requests to authenticated;
+revoke all on tasks from anon, authenticated;
+grant select on tasks to authenticated;
+revoke all on timesheet from anon, authenticated;
+grant insert, select, update, delete, truncate, references, trigger on timesheet to authenticated;
+do $m$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on timesheet to authenticated'; end if; end $m$;
 drop view if exists site_cp_accounts;
+drop view if exists site_spend_events;
 drop view if exists site_spend_requests;
 drop table if exists public.user_scope, public.user_access, public.access_areas;
 drop function if exists access_catalog();
@@ -5715,7 +5923,9 @@ drop function if exists app_private.acc_text(text);
 drop function if exists app_private.acc_view(text);
 drop function if exists app_private.acc_view_any(text[]);
 drop function if exists app_private.access_can_manage(uuid);
+drop function if exists app_private.access_final_check(uuid,uuid,jsonb);
 drop function if exists app_private.access_guard();
+drop function if exists app_private.access_state(uuid);
 drop function if exists app_private.app_activity_summary__raw(jsonb);
 drop function if exists app_private.app_audit_list__raw(jsonb);
 drop function if exists app_private.app_chart_data__raw(jsonb);
@@ -5724,6 +5934,7 @@ drop function if exists app_private.app_company_tax_group_set__raw(uuid,integer)
 drop function if exists app_private.app_company_vat_set__raw(uuid,boolean);
 drop function if exists app_private.app_morning_brief__raw();
 drop function if exists app_private.app_tax_limits__raw(integer);
+drop function if exists app_private.audit_row_ok(text,jsonb);
 drop function if exists app_private.bank_acq_bind__raw(jsonb);
 drop function if exists app_private.bank_acq_info__raw(jsonb);
 drop function if exists app_private.bank_item_rule__raw(jsonb);
@@ -5752,6 +5963,7 @@ drop function if exists app_private.cash_people__raw(text);
 drop function if exists app_private.cash_period__raw(jsonb);
 drop function if exists app_private.cash_points_list__raw();
 drop function if exists app_private.cash_who__raw(jsonb);
+drop function if exists app_private.co_all();
 drop function if exists app_private.co_ok(uuid);
 drop function if exists app_private.co_ok_1c(text);
 drop function if exists app_private.co_ok_tax(text);
@@ -5760,6 +5972,7 @@ drop function if exists app_private.crm_clients__raw(jsonb);
 drop function if exists app_private.doc_acc_set__raw(jsonb);
 drop function if exists app_private.doc_postings__raw(jsonb);
 drop function if exists app_private.doc_row_ok(uuid);
+drop function if exists app_private.emp_ok(bigint);
 drop function if exists app_private.exchange_1c_match__raw();
 drop function if exists app_private.exchange_1c_set__raw(jsonb);
 drop function if exists app_private.exchange_1c_status__raw();
@@ -5809,6 +6022,7 @@ drop function if exists app_private.person_users__raw();
 drop function if exists app_private.pos_terminals_list__raw();
 drop function if exists app_private.receipt_filters__raw(jsonb);
 drop function if exists app_private.receipt_journal__raw(jsonb);
+drop function if exists app_private.recon_file_ok(text,boolean);
 drop function if exists app_private.report_accountable__raw(jsonb);
 drop function if exists app_private.report_costs__raw(jsonb);
 drop function if exists app_private.report_gl__raw(jsonb);

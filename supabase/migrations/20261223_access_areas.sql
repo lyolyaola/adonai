@@ -3372,6 +3372,48 @@ create or replace function app_private.onec_raw_access(p_meta text, p_data jsonb
 revoke all on function app_private.onec_raw_access(text, jsonb) from public, anon;
 grant execute on function app_private.onec_raw_access(text, jsonb) to authenticated;
 
+-- Сотрудники по организациям (аудит Дота 06efaf2): сотрудник своей организации; без организации (ФОП) — только при «все организации».
+create or replace function app_private.co_all() returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.is_owner() or (app_private.me_active() and exists (select 1 from public.user_scope s where s.user_id = auth.uid() and s.kind = 'company' and s.ref = '*')) $$;
+create or replace function app_private.emp_ok(p_emp bigint) returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.is_owner() or exists (select 1 from public.employees e where e.id = p_emp
+     and (app_private.co_ok(e.company_id) or (e.company_id is null and app_private.co_all()))) $$;
+revoke all on function app_private.co_all(), app_private.emp_ok(bigint) from public, anon;
+grant execute on function app_private.co_all(), app_private.emp_ok(bigint) to authenticated;
+
+-- Журнал регистрации: строка о чужих данных видна, только если есть право на сами данные (аудит Дота 06efaf2, п. 4).
+-- «Пользователи» дают только строки о пользователях и правах; финансовые строки — только с правом на журнал и организацию.
+create or replace function app_private.audit_row_ok(p_tbl text, d jsonb) returns boolean language plpgsql stable security definer set search_path to '' as $$
+declare co uuid; begin
+  if app_private.is_owner() then return true; end if;
+  if p_tbl is null then return true; end if;                          -- записи сайта и фоновых задач без данных таблицы
+  begin co := nullif(d->>'company_id', '')::uuid; exception when others then co := null; end;
+  return case
+    when p_tbl like 'bank\_%' or p_tbl in ('bank_transactions', 'bank_connections', 'bank_balances', 'bank_daily') then
+      app_private.acc_view('bank.journal') and (co is null and nullif(d->>'owner_tax_id', '') is null or app_private.co_ok(co) or app_private.co_ok_tax(d->>'owner_tax_id'))
+    when p_tbl in ('cash_ops', 'cash_counts', 'cash_handovers', 'cash_advance_lines') then
+      app_private.acc_view_any(array['cash.journal', 'cash.book']) and app_private.cash_ok(nullif(d->>'desk_id', '')::uuid, co)
+    when p_tbl in ('cash_desks', 'cash_points', 'pos_terminals') then app_private.acc_view('ref.desks')
+    when p_tbl in ('spend_requests', 'spend_request_events') then
+      (app_private.acc_view('spend.all') and (co is null or app_private.co_ok(co))) or (d->>'created_by' = auth.uid()::text and app_private.acc_view('spend.own'))
+    when p_tbl in ('counterparties', 'counterparty_accounts', 'partner_contracts') then app_private.acc_view('ref.cps')
+    when p_tbl in ('employees', 'employee_rates', 'timesheet', 'payroll_sheets', 'payroll_lines', 'payroll_settings', 'payroll_rules') then
+      app_private.acc_view_any(array['salary.sheet', 'ref.staff']) and (nullif(d->>'employee_id', '') is null and nullif(d->>'id', '') is null and true
+        or app_private.emp_ok(coalesce(nullif(d->>'employee_id', ''), case when p_tbl = 'employees' then d->>'id' end)::bigint))
+    when p_tbl = 'reconciliation_acts' then app_private.acc_view('bank.recon') and app_private.co_ok_tax(d->>'company_code')
+    when p_tbl = 'bank_companies' then app_private.acc_view('ref.companies')
+    when p_tbl in ('app_users', 'user_access', 'user_scope', 'password_reset_requests') then app_private.acc_view('sys.users')
+    when p_tbl in ('persons', 'person_contacts') then app_private.acc_view('ref.persons')
+    when p_tbl like 'milk%' then app_private.acc_view_any(array['milk.docs', 'milk.check', 'milk.report'])
+    when p_tbl like 'fleet%' then app_private.acc_view('fleet')
+    when p_tbl like 'goods%' or p_tbl = 'price_types' then app_private.acc_view('ref.goods')
+    when p_tbl like 'sales%' or p_tbl = 'route_clients' then app_private.acc_view('sales.orders')
+    when p_tbl like 'gl\_%' then app_private.acc_view('acc.rules')
+    when p_tbl in ('expense_items', 'tasks', 'feedback', 'feedback_msgs') then true
+    else false end;                                                     -- всё остальное (один-эс, служебное) — только владельцу
+end $$;
+revoke all on function app_private.audit_row_ok(text, jsonb) from public, anon, authenticated;
+
 -- ===== 40_patches =====
 -- Точечные правки (сгенерировано patches.py из текстов после 20_rewrite)
 set check_function_bodies = off;
@@ -5684,6 +5726,190 @@ begin
   end if;
 end $function$;
 
+CREATE OR REPLACE FUNCTION public.staff_list()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+  if not app_private.acc_view('ref.staff') then raise exception using errcode = '42501', message = 'not_allowed'; end if;
+  return jsonb_build_object(
+    'staff', coalesce((select jsonb_agg(jsonb_build_object(
+        'id', e.id, 'full_name', e.full_name, 'position', e.position, 'dept', e.dept, 'company_id', e.company_id,
+        'counterparty_id', e.counterparty_id, 'hired_on', e.hired_on, 'fired_on', e.fired_on, 'note', e.note, 'esv_no_min', e.esv_no_min, 'is_fop', e.is_fop,
+        'tax_id', e.tax_id, 'iban', e.iban, 'contract_no', e.contract_no, 'contract_on', e.contract_on, 'card_net', e.card_net,
+        'onec', coalesce((select jsonb_agg(o.code order by o.code) from public.onec_persons o where e.person_id is not null and o.person_id = e.person_id and not o.is_group), '[]'::jsonb),
+        'rate', app_private.emp_rate(e.id, current_date),
+        'rates', coalesce((select jsonb_agg(jsonb_build_object('from', r.from_month, 'rate', r.rate) order by r.from_month desc)
+                           from public.employee_rates r where r.employee_id = e.id), '[]'::jsonb))
+      order by (e.fired_on is not null and e.fired_on < current_date), e.sort, e.full_name) from public.employees e where app_private.emp_ok(e.id)), '[]'::jsonb),
+    'companies', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name) order by c.name) from public.bank_companies c where c.active), '[]'::jsonb),
+    'min_hour', (select r.mzp_hour from public.payroll_rules r where r.valid_from <= current_date order by r.valid_from desc limit 1));
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.timesheet_month(p_month date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare m0 date := date_trunc('month', p_month)::date; m1 date := (date_trunc('month', p_month) + interval '1 month - 1 day')::date;
+begin
+  if not app_private.acc_view('salary.sheet') then raise exception using errcode = '42501', message = 'not_allowed'; end if;
+  return jsonb_build_object('month', m0, 'days', extract(day from m1)::int,
+    'status', coalesce((select s.status from public.payroll_sheets s where s.month = m0), 'draft'),
+    'staff', coalesce((select jsonb_agg(x order by x->>'sort_key') from (
+      select jsonb_build_object('id', e.id, 'full_name', e.full_name, 'position', e.position, 'company_id', e.company_id,
+        'sort_key', lpad(e.sort::text, 6, '0') || e.full_name,
+        'rate', app_private.emp_rate(e.id, m0),
+        'cells', coalesce((select jsonb_object_agg(extract(day from t.day)::int, jsonb_build_array(t.hours, t.night))
+                  from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1), '{}'::jsonb),
+        'hours', coalesce((select sum(t.hours) from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1), 0),
+        'night', coalesce((select sum(t.night) from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1), 0)) x
+      from public.employees e
+      where app_private.emp_ok(e.id) and (e.in_timesheet and (e.hired_on is null or e.hired_on <= m1) and (e.fired_on is null or e.fired_on >= m0)
+         or exists (select 1 from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1))) s), '[]'::jsonb));
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.payroll_acts(p_month date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare m0 date := date_trunc('month', p_month)::date; s public.payroll_settings; c public.bank_companies; rows jsonb; calc text;
+begin
+  if not app_private.acc_view('salary.sheet') then raise exception using errcode = '42501', message = 'not_allowed'; end if;
+  select * into s from public.payroll_settings where id = 1;
+  if s.customer_id is not null then select * into c from public.bank_companies where id = s.customer_id; end if;
+  calc := app_private.payroll_calc_of(m0);
+  rows := case when calc = 'law' then app_private.payroll_rows(m0) else '[]'::jsonb end;
+  return jsonb_build_object(
+    'month', m0, 'calc', calc, 'act_date', (m0 + interval '1 month - 1 day')::date,
+    'service', s.service, 'customer_id', s.customer_id,
+    'customer', case when c.id is null then null else jsonb_build_object('id', c.id, 'name', c.name, 'tax_id', c.tax_id, 'tax_group', c.tax_group,
+       'iban', (select b.account from public.bank_connections b where b.company_id = c.id and b.account ~ '^UA' order by b.created_at limit 1)) end,
+    'companies', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'name', x.name) order by x.name) from public.bank_companies x where x.active), '[]'::jsonb),
+    'night_k', (app_private.payroll_rules_of(m0)->>'night_k')::numeric,
+    'acts', coalesce((select jsonb_agg(jsonb_build_object(
+        'e', e.id, 'full_name', e.full_name, 'position', e.position,
+        'tax_id', coalesce(e.tax_id, cp.code), 'iban', coalesce(e.iban, ca.iban),
+        'contract_no', e.contract_no, 'contract_on', e.contract_on, 'split', coalesce((r->>'split')::boolean, false),
+        'hours', r->'hours', 'night', r->'night', 'rate', r->'rate',
+        'base', r->'base', 'night_pay', r->'night_pay', 'bonus', r->'bonus', 'vacation', r->'vacation', 'sum', r->'fop_sum')
+      order by e.full_name)
+      from jsonb_array_elements(rows) r
+      join public.employees e on e.id = (r->>'e')::bigint and app_private.emp_ok(e.id)
+      left join lateral (select x.id, x.code from public.counterparties x
+          where x.id = e.counterparty_id
+             or (e.counterparty_id is null and upper(x.name) like upper('%' || split_part(e.full_name, ' ', 1) || ' ' || split_part(e.full_name, ' ', 2) || '%')
+                 and x.code ~ '^\d{10}$')
+          order by (x.id = e.counterparty_id) desc limit 1) cp on true
+      left join lateral (select a.iban from public.counterparty_accounts a where a.counterparty_id = cp.id and a.iban ~ '^UA'
+          order by a.main_manual desc nulls last, a.ops desc nulls last limit 1) ca on true
+      where coalesce((r->>'fop_sum')::numeric, 0) > 0), '[]'::jsonb));
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.payroll_get(p_month date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare m0 date := date_trunc('month', p_month)::date; s public.payroll_sheets; r jsonb;
+begin
+  if not app_private.acc_view('salary.sheet') then raise exception using errcode = '42501', message = 'not_allowed'; end if;
+  select * into s from public.payroll_sheets where month = m0;
+  r := (select coalesce(jsonb_agg(l), '[]'::jsonb) from jsonb_array_elements(app_private.payroll_rows(m0)) l where app_private.emp_ok((l->>'e')::bigint));
+  return jsonb_build_object('month', m0, 'is_owner', app_private.is_owner(),
+    'calc', app_private.payroll_calc_of(m0), 'rules', app_private.payroll_rules_of(m0),
+    'sheet', case when s.id is null then jsonb_build_object('status', 'draft') else jsonb_build_object('id', s.id, 'number', 'ЗП' || lpad(s.id::text, 7, '0'), 'status', s.status,
+      'sent_at', s.sent_at, 'sent_by', (select u.full_name from public.app_users u where u.user_id = s.sent_by),
+      'approved_at', s.approved_at, 'approved_by', (select u.full_name from public.app_users u where u.user_id = s.approved_by)) end,
+    'lines', r,
+    'totals', (select jsonb_object_agg(k, v) from (select k, sum(coalesce((l->>k)::numeric, 0)) v from jsonb_array_elements(r) l,
+       unnest(array['hours','night','base','night_pay','topup','bonus','tax','accrued','vacation','card','adv','pdfo','vs','esv','fine','withheld','paid_req','rest','cost']) k group by k) q));
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.payroll_bank(p_month date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare m0 date := date_trunc('month', p_month)::date;
+begin
+  if not app_private.acc_view('salary.bank') then raise exception using errcode = '42501', message = 'not_allowed'; end if;
+  return jsonb_build_object('month', m0,
+    'packets', coalesce((select jsonb_agg(jsonb_build_object(
+        'ref', k.reference, 'at', k.created_at, 'done', k.finished_at, 'status', k.status, 'substatus', k.substatus,
+        'name', k.name, 'count', k.record_count, 'sum', k.record_amount,
+        'company_id', k.company_id, 'company', c.name,
+        'rows', coalesce((select jsonb_agg(jsonb_build_object(
+            'fio', r.fio, 'inn', r.inn, 'card', r.card_mask, 'comment', r.comment, 'amount', r.amount,
+            'status', r.status, 'error', r.error_code, 'employee_id', r.employee_id,
+            'name', coalesce(e.full_name, p.full_name)) order by r.fio)
+          from public.bank_payroll_records r
+          left join public.employees e on e.id = r.employee_id
+          left join public.persons p on p.id = r.person_id
+          where r.reference = k.reference), '[]'::jsonb))
+      order by k.created_at desc)
+      from public.bank_payroll_packets k
+      left join public.bank_companies c on c.id = k.company_id
+      where app_private.co_ok(k.company_id) and (k.created_at at time zone 'Europe/Kiev')::date >= m0
+        and (k.created_at at time zone 'Europe/Kiev')::date < (m0 + interval '1 month')::date), '[]'::jsonb));
+end $function$;
+
+CREATE OR REPLACE FUNCTION app_private.audit_list(p jsonb)
+ RETURNS json
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare lim int := least(greatest(coalesce((p->>'limit')::int, 200), 1), 500);
+  v_q text := btrim(coalesce(p->>'q', ''));
+  v_n bigint := app_private.doc_num(v_q);
+  v_all boolean := app_private.sees_journal();
+begin
+  if not v_all and not exists (select 1 from public.app_users u where u.user_id = auth.uid() and u.status = 'active') then
+    raise exception using errcode = '42501', message = 'not_allowed';
+  end if;
+  return coalesce((select json_agg(x order by x.id desc) from (
+    select y.* from (
+      select a.id, a.at, a.user_id, coalesce(a.user_name, '') user_name, a.section, a.tbl, a.row_id, a.action, a.old_data, a.new_data, a.note,
+        coalesce(case a.tbl
+          when 'spend_requests' then (select r.recipient_name from public.spend_requests r where r.id::text = a.row_id)
+          when 'counterparties' then (select c.name from public.counterparties c where c.id::text = a.row_id)
+          when 'counterparty_accounts' then (select c.name from public.counterparties c where c.id::text = split_part(a.row_id, ':', 1))
+          when 'cash_desks' then (select d.name from public.cash_desks d where d.id::text = a.row_id)
+          when 'cash_ops' then (select coalesce(cp.name, o.counterparty_name) from public.cash_ops o left join public.counterparties cp on cp.id = o.counterparty_id where o.id::text = a.row_id)
+          when 'app_users' then (select coalesce(nullif(u.full_name, ''), u.email) from public.app_users u where u.user_id::text = a.row_id)
+          when 'expense_items' then (select e.name_ru from public.expense_items e where e.id::text = a.row_id)
+          when 'bank_companies' then (select b.name from public.bank_companies b where b.id::text = a.row_id)
+          when 'bank_connections' then (select b.name from public.bank_connections b where b.id::text = a.row_id)
+        end, coalesce(a.new_data, a.old_data) ->> 'name', coalesce(a.new_data, a.old_data) ->> 'recipient_name',
+          coalesce(a.new_data, a.old_data) ->> 'full_name', coalesce(a.new_data, a.old_data) ->> 'company', '') obj,
+        case when a.tbl = 'cash_ops' then coalesce((a.new_data ->> 'doc_no'), (a.old_data ->> 'doc_no'),
+          (select o.doc_no::text from public.cash_ops o where o.id::text = a.row_id)) end doc_no,
+        case when a.tbl = 'cash_ops' then coalesce(a.new_data ->> 'direction', a.old_data ->> 'direction',
+          (select o.direction from public.cash_ops o where o.id::text = a.row_id)) end doc_dir
+      from public.audit_log a
+      where (a.user_id = auth.uid() or v_all and app_private.audit_row_ok(a.tbl, coalesce(a.new_data, a.old_data)))
+        and (p->>'before' is null or a.id < (p->>'before')::bigint)
+        and (p->>'user' is null or (p->>'user' = 'auto' and a.user_id is null) or a.user_id::text = p->>'user')
+        and (p->>'section' is null or a.section = p->>'section')
+        and (p->>'action' is null or a.action = p->>'action')
+        and (p->>'from' is null or a.at >= ((p->>'from')::date)::timestamp at time zone 'Europe/Kyiv')
+        and (p->>'to' is null or a.at < ((p->>'to')::date + 1)::timestamp at time zone 'Europe/Kyiv')
+    ) y
+    where v_q = ''
+      or (v_n is not null and (y.doc_no = v_n::text or (y.tbl in ('spend_requests', 'counterparties') and y.row_id = v_n::text)))
+      or y.obj ilike '%' || v_q || '%' or y.user_name ilike '%' || v_q || '%'
+      or coalesce(y.new_data::text, '') ilike '%' || v_q || '%' or coalesce(y.old_data::text, '') ilike '%' || v_q || '%'
+    order by y.id desc limit lim) x), '[]'::json);
+end $function$;
+
 -- ===== 50_views_policies =====
 -- Прямые запросы к таблицам (REST): строки карточки + организации/кассы; номера счетов и свободный текст — только по праву.
 grant execute on function app_private.my_companies(), app_private.my_tax_ids() to authenticated;
@@ -5732,7 +5958,7 @@ create or replace view public.site_monthly with (security_invoker = false) as
 
 -- 3. Контрагенты: справочник; обороты — только по своим организациям
 create or replace view public.site_counterparties as
- SELECT c.id, c.code, c.name, c.kind, c.company_id, c.note, c.names, c.first_op, c.last_op,
+ SELECT c.id, c.code, c.name, c.kind, c.company_id, app_private.acc_free(c.note) AS note, c.names, c.first_op, c.last_op,
     (SELECT count(*) FROM public.counterparty_accounts a WHERE a.counterparty_id = c.id) AS accounts,
     COALESCE(s.ops, 0::bigint) AS ops, COALESCE(s.income, 0::numeric) AS income, COALESCE(s.expense, 0::numeric) AS expense,
     s.companies, c.parent_id, pc.name AS parent_name,
@@ -5761,14 +5987,15 @@ grant select on public.site_cp_accounts to authenticated;
 -- 5. Заявки на расходы: свои (с «свои заявки») или все своих организаций; счёт получателя маской, текст по праву
 create or replace view public.site_spend_requests with (security_invoker = false) as
  SELECT r.id, r.created_at, r.created_by, r.created_by_name, r.updated_at, r.status, r.company_id, r.source_kind,
-        r.source_account, r.cash_desk_id, r.currency, r.amount, r.recipient_name, r.recipient_code,
+        CASE WHEN (SELECT app_private.acc_view('bank.journal')) AND app_private.co_ok(r.company_id) THEN r.source_account ELSE app_private.acc_num(r.source_account) END AS source_account, r.cash_desk_id, r.currency, r.amount, r.recipient_name, r.recipient_code,
         app_private.acc_num(r.recipient_iban) AS recipient_iban,
         CASE WHEN r.created_by = (SELECT auth.uid()) THEN r.purpose ELSE app_private.acc_free(r.purpose) END AS purpose,
         r.expense_item_id, r.pay_by, r.urgent,
         CASE WHEN r.created_by = (SELECT auth.uid()) THEN r.note ELSE app_private.acc_free(r.note) END AS note,
-        r.file_path, r.file_name, r.decided_by, r.decided_by_name, r.decided_at, r.decision_note,
-        r.bank_document_number, r.bank_payment_ref, r.bank_pack_ref, r.bank_sent_at, r.bank_sent_by, r.bank_error, r.bank_tried_at,
-        r.paid_at, r.paid_by, r.paid_by_name, r.paid_note, r.paid_tx_id, r.counterparty_id, r.bank_status, r.bank_status_at
+        r.file_path, r.file_name, r.decided_by, r.decided_by_name, r.decided_at, app_private.acc_free(r.decision_note) AS decision_note,
+        r.bank_document_number, r.bank_payment_ref, r.bank_pack_ref, r.bank_sent_at, r.bank_sent_by,
+        CASE WHEN (SELECT app_private.acc_view('spend.bank')) THEN app_private.acc_free(r.bank_error) END AS bank_error, r.bank_tried_at,
+        r.paid_at, r.paid_by, r.paid_by_name, app_private.acc_free(r.paid_note) AS paid_note, r.paid_tx_id, r.counterparty_id, r.bank_status, r.bank_status_at
    FROM public.spend_requests r
   WHERE ((SELECT app_private.acc_view('spend.all')) AND app_private.co_ok(r.company_id))
      OR (r.created_by = (SELECT auth.uid()) AND (SELECT app_private.acc_view('spend.own')));
@@ -5871,22 +6098,28 @@ create policy reconciliation_acts_update on public.reconciliation_acts for updat
 drop policy if exists reconciliation_acts_delete on public.reconciliation_acts;
 create policy reconciliation_acts_delete on public.reconciliation_acts for delete to authenticated
   using ((select app_private.acc_edit('bank.recon')) and app_private.co_ok_tax(company_code) and agreed = false);
--- журнал напрямую (с полными старыми и новыми данными) — как было: владелец и «Пользователи → меняет»; остальные видят журнал через app_audit_list (с маской)
+-- журнал напрямую (с полными старыми и новыми данными) — только владелец (аудит Дота 06efaf2, п. 4); остальные — через app_audit_list: строки по праву на данные, с маской
 drop policy if exists audit_log_owner_reads on public.audit_log;
-create policy audit_log_owner_reads on public.audit_log for select to authenticated using ((select app_private.is_boss()));
+create policy audit_log_owner_reads on public.audit_log for select to authenticated using ((select app_private.is_owner()));
 drop policy if exists "bosses read reset requests" on public.password_reset_requests;
 create policy "bosses read reset requests" on public.password_reset_requests for select to authenticated using ((select app_private.acc_edit('sys.users')));
 
 -- 7. Файлы в хранилище
+-- Файлы актов сверки: путь «<id акта>/…», акт своей организации (аудит Дота 06efaf2, п. 3)
+create or replace function app_private.recon_file_ok(p_name text, p_edit boolean) returns boolean language sql stable security definer set search_path to '' as $$
+  select (case when p_edit then app_private.acc_edit('bank.recon') else app_private.acc_view('bank.recon') end)
+     and exists (select 1 from public.reconciliation_acts a where a.id::text = split_part(p_name, '/', 1) and app_private.co_ok_tax(a.company_code)) $$;
+revoke all on function app_private.recon_file_ok(text, boolean) from public, anon;
+grant execute on function app_private.recon_file_ok(text, boolean) to authenticated;
 drop policy if exists "reconcile files add" on storage.objects;
 create policy "reconcile files add" on storage.objects for insert to authenticated
-  with check (bucket_id = 'reconcile-files' and (select app_private.acc_edit('bank.recon')));
+  with check (bucket_id = 'reconcile-files' and app_private.recon_file_ok(name, true));
 drop policy if exists "reconcile files read" on storage.objects;
 create policy "reconcile files read" on storage.objects for select to authenticated
-  using (bucket_id = 'reconcile-files' and (select app_private.acc_view('bank.recon')));
+  using (bucket_id = 'reconcile-files' and app_private.recon_file_ok(name, false));
 drop policy if exists "reconcile files remove" on storage.objects;
 create policy "reconcile files remove" on storage.objects for delete to authenticated
-  using (bucket_id = 'reconcile-files' and (select app_private.acc_edit('bank.recon')));
+  using (bucket_id = 'reconcile-files' and app_private.recon_file_ok(name, true));
 drop policy if exists milk_camera_view on storage.objects;
 create policy milk_camera_view on storage.objects for select to authenticated
   using (bucket_id = 'milk-evidence' and (app_private.is_owner() or app_private.acc_view('milk.lab')));
@@ -5897,15 +6130,33 @@ create policy "fleet photos read" on storage.objects for select to authenticated
 
 -- 8. Графики «Главной» читают заявки через представление
 
+-- История заявки: примечание — свободный текст, по праву (аудит Дота 06efaf2, п. 5)
+create or replace view public.site_spend_events with (security_invoker = false) as
+ SELECT e.id, e.request_id, e.at, e.by_name, e.action,
+        CASE WHEN e.by_user = (SELECT auth.uid()) THEN e.note ELSE app_private.acc_free(e.note) END AS note
+   FROM public.spend_request_events e
+  WHERE app_private.can_see_spend(e.request_id::text);
+
 -- Виды с правами владельца (security_invoker = false) обходят RLS, поэтому только чтение и только после входа.
 -- У Supabase новые объекты по умолчанию получают все права для anon и authenticated — снимаем явно (проверено на стенде с настоящим входом).
 do $$ declare v text; begin
   foreach v in array array['site_operations', 'site_operations_x', 'site_account_stats', 'site_monthly_accounts', 'site_monthly',
-                            'site_counterparties', 'site_cp_accounts', 'site_spend_requests'] loop
+                            'site_counterparties', 'site_cp_accounts', 'site_spend_requests', 'site_spend_events'] loop
     if to_regclass('public.' || v) is not null then
       execute format('revoke all on public.%I from anon, authenticated', v);
       execute format('grant select on public.%I to authenticated', v);
     end if;
+  end loop;
+end $$;
+
+-- Сырые таблицы напрямую не читаются (аудит Дота 06efaf2, п. 2): данные — только через журналы, виды и функции с проверкой и маской.
+-- Остаются таблицы, которые сайт читает сам (список проверен по assets/*.js), и таблицы под видами с правами вызывающего.
+do $$ declare r record; keep text[] := array['app_users', 'expense_items', 'password_reset_requests', 'reconciliation_acts', 'user_photos',
+    'partner_contracts', 'access_areas', 'user_access', 'user_scope', 'bank_balances', 'bank_companies', 'bank_connections', 'bank_daily', 'tax_limits',
+    'audit_log', 'feedback', 'feedback_msgs'];  -- журнал: политика «только владелец»; замечания читает помощник fb-ai от имени человека (политики свои)
+begin
+  for r in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relname = any (keep) loop
+    execute format('revoke select, insert, update, delete, truncate, references, trigger on public.%I from anon, authenticated', r.relname);
   end loop;
 end $$;
 
@@ -5971,9 +6222,11 @@ declare
   r record; k text; x text;
   v_new jsonb := coalesce(p->'areas', '{}'::jsonb);
   v_sc jsonb := coalesce(p->'scopes', '{}'::jsonb);
+  v_old jsonb; v_why text;
 begin
   if v_user is null or not app_private.access_can_manage(v_user) then raise exception using errcode = '42501', message = 'not_allowed'; end if;
   if not exists (select 1 from public.app_users where user_id = v_user) then raise exception using errcode = '22023', message = 'not_found'; end if;
+  v_old := app_private.access_state(v_user);
   -- без ключа areas строки не трогаем (только ограничения)
   if p ? 'areas' then
   for k in select jsonb_object_keys(v_new) loop
@@ -6034,8 +6287,55 @@ begin
       end loop;
     end loop;
   end if;
+  -- Дот 22.12, аудит 06efaf2: проверяем итог целиком (журнал × организация × касса × склад), а не только изменённые галочки
+  if not v_owner then
+    v_why := app_private.access_final_check(v_user, auth.uid(), v_old);
+    if v_why is not null then raise exception using errcode = '42501', message = split_part(v_why, ':', 1), detail = v_why; end if;
+  end if;
   return public.access_get(jsonb_build_object('user', v_user));
 end $$;
+
+-- состояние карточки: {areas: {code: 'v'|'e'}, company: [...], desk: [...], warehouse: [...]}
+create or replace function app_private.access_state(p_user uuid) returns jsonb language sql stable security definer set search_path to '' as $$
+  select jsonb_build_object(
+    'areas', coalesce((select jsonb_object_agg(a.area, case when a.can_edit and r.editable then 'e' else 'v' end)
+                         from public.user_access a join public.access_areas r on r.code = a.area where a.user_id = p_user and (a.can_view or a.can_edit)), '{}'),
+    'company', coalesce((select jsonb_agg(ref order by ref) from public.user_scope where user_id = p_user and kind = 'company'), '[]'),
+    'desk', coalesce((select jsonb_agg(ref order by ref) from public.user_scope where user_id = p_user and kind = 'desk'), '[]'),
+    'warehouse', coalesce((select jsonb_agg(ref order by ref) from public.user_scope where user_id = p_user and kind = 'warehouse'), '[]')) $$;
+
+-- null — можно; иначе причина. Не владелец:
+--  1) только сужение (ничего не добавилось ни в строках, ни в организациях, кассах, складах) — можно всегда;
+--  2) область (организации, кассы, склады) человека с критичной строкой меняет только владелец;
+--  3) иначе итог целиком не шире своего: каждая строка человека есть у меня того же уровня, его организации, кассы и склады — среди моих.
+create or replace function app_private.access_final_check(p_user uuid, p_me uuid, p_old jsonb) returns text language plpgsql stable security definer set search_path to '' as $$
+declare n jsonb := app_private.access_state(p_user); m jsonb := app_private.access_state(p_me); k text; v text; narrowing boolean := true; x text;
+begin
+  for k, v in select key, value #>> '{}' from jsonb_each(n->'areas') loop
+    if not (p_old->'areas' ? k) or (v = 'e' and p_old->'areas'->>k = 'v') then narrowing := false; end if;
+  end loop;
+  foreach k in array array['company', 'desk', 'warehouse'] loop
+    for x in select jsonb_array_elements_text(n->k) loop
+      if not (p_old->k @> to_jsonb(x)) and not (p_old->k @> '"*"') then narrowing := false; end if;
+    end loop;
+  end loop;
+  if narrowing then return null; end if;
+  if (n->'company' is distinct from p_old->'company' or n->'desk' is distinct from p_old->'desk' or n->'warehouse' is distinct from p_old->'warehouse')
+     and exists (select 1 from public.access_areas r where r.critical and (n->'areas' ? r.code or p_old->'areas' ? r.code)) then
+    return 'owner_only_area:scope_of_critical';
+  end if;
+  for k, v in select key, value #>> '{}' from jsonb_each(n->'areas') loop
+    if not (m->'areas' ? k) or (v = 'e' and m->'areas'->>k <> 'e') then return 'more_than_mine:' || k; end if;
+  end loop;
+  foreach k in array array['company', 'desk', 'warehouse'] loop
+    if m->k @> '"*"' then continue; end if;
+    for x in select jsonb_array_elements_text(n->k) loop
+      if not (m->k @> to_jsonb(x)) then return 'more_than_mine:' || k || ':' || x; end if;
+    end loop;
+  end loop;
+  return null;
+end $$;
+revoke all on function app_private.access_state(uuid), app_private.access_final_check(uuid, uuid, jsonb) from public, anon, authenticated;
 
 revoke all on function public.access_catalog(), public.access_get(jsonb), public.access_set(jsonb), app_private.access_can_manage(uuid), app_private.access_guard() from public, anon;
 grant execute on function public.access_catalog(), public.access_get(jsonb), public.access_set(jsonb) to authenticated;
@@ -6049,7 +6349,7 @@ create or replace function app_private.out_mask_keys(kind text) returns text[] l
     when 'acc' then array['iban','recipient_iban','counterparty_account','card','card_net','card_gross','bank_card','card_mask',
                           'AUT_CNTR_ACC','payer_account','recipient_account','source_aut_cntr_acc','other_iban']
     when 'free' then array['purpose','comment','note','osnd','OSND','source_osnd','Комментарий','paid_note','decision_note',
-                           'cancel_reason','owner_note'] end $$;
+                           'cancel_reason','owner_note','bank_error'] end $$;
 
 create or replace function app_private.out_mask_walk(j jsonb, p_iban boolean, p_free boolean) returns jsonb language plpgsql stable security definer set search_path to '' as $$
 declare k text; v jsonb; r jsonb; acc text[] := app_private.out_mask_keys('acc'); fr text[] := app_private.out_mask_keys('free');
@@ -7322,7 +7622,7 @@ begin
         'base', r->'base', 'night_pay', r->'night_pay', 'bonus', r->'bonus', 'vacation', r->'vacation', 'sum', r->'fop_sum')
       order by e.full_name)
       from jsonb_array_elements(rows) r
-      join public.employees e on e.id = (r->>'e')::bigint
+      join public.employees e on e.id = (r->>'e')::bigint and app_private.emp_ok(e.id)
       left join lateral (select x.id, x.code from public.counterparties x
           where x.id = e.counterparty_id
              or (e.counterparty_id is null and upper(x.name) like upper('%' || split_part(e.full_name, ' ', 1) || ' ' || split_part(e.full_name, ' ', 2) || '%')
@@ -7360,7 +7660,7 @@ begin
       order by k.created_at desc)
       from public.bank_payroll_packets k
       left join public.bank_companies c on c.id = k.company_id
-      where (k.created_at at time zone 'Europe/Kiev')::date >= m0
+      where app_private.co_ok(k.company_id) and (k.created_at at time zone 'Europe/Kiev')::date >= m0
         and (k.created_at at time zone 'Europe/Kiev')::date < (m0 + interval '1 month')::date), '[]'::jsonb));
 end $function$;
 revoke all on function app_private.payroll_bank__raw(p_month date) from public, anon; grant execute on function app_private.payroll_bank__raw(p_month date) to authenticated;
@@ -7376,7 +7676,7 @@ declare m0 date := date_trunc('month', p_month)::date; s public.payroll_sheets; 
 begin
   if not app_private.acc_view('salary.sheet') then raise exception using errcode = '42501', message = 'not_allowed'; end if;
   select * into s from public.payroll_sheets where month = m0;
-  r := app_private.payroll_rows(m0);
+  r := (select coalesce(jsonb_agg(l), '[]'::jsonb) from jsonb_array_elements(app_private.payroll_rows(m0)) l where app_private.emp_ok((l->>'e')::bigint));
   return jsonb_build_object('month', m0, 'is_owner', app_private.is_owner(),
     'calc', app_private.payroll_calc_of(m0), 'rules', app_private.payroll_rules_of(m0),
     'sheet', case when s.id is null then jsonb_build_object('status', 'draft') else jsonb_build_object('id', s.id, 'number', 'ЗП' || lpad(s.id::text, 7, '0'), 'status', s.status,
@@ -7953,7 +8253,7 @@ begin
         'rate', app_private.emp_rate(e.id, current_date),
         'rates', coalesce((select jsonb_agg(jsonb_build_object('from', r.from_month, 'rate', r.rate) order by r.from_month desc)
                            from public.employee_rates r where r.employee_id = e.id), '[]'::jsonb))
-      order by (e.fired_on is not null and e.fired_on < current_date), e.sort, e.full_name) from public.employees e), '[]'::jsonb),
+      order by (e.fired_on is not null and e.fired_on < current_date), e.sort, e.full_name) from public.employees e where app_private.emp_ok(e.id)), '[]'::jsonb),
     'companies', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name) order by c.name) from public.bank_companies c where c.active), '[]'::jsonb),
     'min_hour', (select r.mzp_hour from public.payroll_rules r where r.valid_from <= current_date order by r.valid_from desc limit 1));
 end $function$;
@@ -7980,10 +8280,11 @@ begin
         'hours', coalesce((select sum(t.hours) from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1), 0),
         'night', coalesce((select sum(t.night) from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1), 0)) x
       from public.employees e
-      where e.in_timesheet and (e.hired_on is null or e.hired_on <= m1) and (e.fired_on is null or e.fired_on >= m0)
-         or exists (select 1 from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1)) s), '[]'::jsonb));
+      where app_private.emp_ok(e.id) and (e.in_timesheet and (e.hired_on is null or e.hired_on <= m1) and (e.fired_on is null or e.fired_on >= m0)
+         or exists (select 1 from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1))) s), '[]'::jsonb));
 end $function$;
 revoke all on function app_private.timesheet_month__raw(p_month date) from public, anon; grant execute on function app_private.timesheet_month__raw(p_month date) to authenticated;
 CREATE OR REPLACE FUNCTION public.timesheet_month(p_month date) RETURNS jsonb LANGUAGE sql stable SECURITY DEFINER SET search_path TO ''
 AS $function$ select app_private.out_mask(app_private.timesheet_month__raw(p_month
 )::jsonb)::jsonb $function$;
+

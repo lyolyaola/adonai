@@ -203,6 +203,60 @@ r = subprocess.run(['psql', '-At', '-h', '127.0.0.1', '-p', '54322', '-U', 'supa
                     "select status from public.spend_requests where id = 7001"], capture_output=True, text=True, env={'PGPASSWORD': 'postgres', 'PATH': '/usr/bin:/bin'})
 ok(G, 'заявка 7001 осталась «на согласовании»', r.stdout.strip() == 'pending', r.stdout)
 
+G = '11. Аудит Дота 06efaf2 на настоящем входе'
+for k, path in (('a2', 'employees?select=iban,note'), ('a2', 'counterparties?select=note'), ('a7', 'spend_requests?select=*'),
+                ('a7', 'spend_request_events?select=*'), ('a7', 'bank_transactions?select=*'), ('a8', 'audit_log?select=new_data')):
+    st, b = get(k, path)
+    ok(G, f'прямое чтение {path.split("?")[0]} закрыто', err(st, b) or b == [], (st, txt(b)[:200]))
+st, b = get('a7', 'site_counterparties?select=note')
+ok(G, 'примечание контрагента без права скрыто', st == 200 and 'ТаємнаПримітка' not in txt(b), (st, txt(b)[:200]))
+st, b = get('a7', 'site_spend_requests?select=decision_note,paid_note,bank_error')
+ok(G, 'решение, оплата и ошибка банка в заявке без права скрыты', st == 200 and not any(m in txt(b) for m in ('РішенняТаємне', 'ОплатаТаємна', 'ПомилкаБанкуТаємна')), (st, txt(b)[:200]))
+st, b = get('a7', 'site_spend_events?select=action,note')
+ok(G, 'история заявки: чужое примечание скрыто', st == 200 and 'ПодіяТаємна' not in txt(b) and 'decide' in txt(b), (st, txt(b)[:200]))
+st, b = http('POST', '/rest/v1/rpc/app_audit_list__raw', {'p': {}}, token=TOK['a1'], headers={'Content-Profile': 'app_private', 'Accept-Profile': 'app_private'})
+ok(G, 'внутренние функции без маски через сайт не вызвать', err(st, b), (st, txt(b)[:200]))
+st, b = http('POST', '/graphql/v1', {'query': '{ __schema { queryType { fields { name } } mutationType { fields { name } } } }'}, token=TOK['a7'])
+names = re.findall(r'"name": "([^"]+)"', txt(b))
+ok(G, 'graphql выключен, как в рабочей базе (pg_graphql не установлен): обходного пути к внутренним функциям нет', 'not enabled' in txt(b) or not any('raw' in n.lower() for n in names), (st, txt(b)[:200]))
+
+# хранилище: файлы актов сверки через настоящий storage API
+r = subprocess.run(['psql', '-At', '-h', '127.0.0.1', '-p', '54322', '-U', 'supabase_admin', '-d', 'postgres', '-c',
+                    "select company_code || ' ' || id from public.reconciliation_acts order by company_code"], capture_output=True, text=True, env={'PGPASSWORD': 'postgres', 'PATH': '/usr/bin:/bin'})
+ACT = dict(l.split(' ') for l in r.stdout.split('\n') if l.strip())
+
+
+def up(token, key, path, data=b'%PDF-1.4 test'):
+    req = urllib.request.Request(API + '/storage/v1/object/reconcile-files/' + path, data=data, method='POST',
+                                 headers={'apikey': key, 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/pdf', 'x-upsert': 'true'})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as x:
+            return x.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+http('POST', '/storage/v1/bucket', {'id': 'reconcile-files', 'name': 'reconcile-files', 'public': False}, token=SERVICE, key=SERVICE)
+for code in ACT:
+    up(SERVICE, SERVICE, f'{ACT[code]}/{code}_signed.pdf')
+owner_set(U['a7'], {'bank.journal': V, 'spend.own': E, 'bank.recon': E}, {'company': [C1]})
+st, b = http('POST', '/storage/v1/object/list/reconcile-files', {'prefix': ACT['22222222'], 'limit': 100}, token=TOK['a7'])
+ok(G, 'хранилище: список файлов акта чужой организации пуст', st == 200 and b == [], (st, txt(b)[:200]))
+st, b = http('POST', '/storage/v1/object/list/reconcile-files', {'prefix': ACT['11111111'], 'limit': 100}, token=TOK['a7'])
+ok(G, 'хранилище: файл акта своей организации виден', st == 200 and len(b) == 1, (st, txt(b)[:200]))
+st, b = http('GET', f"/storage/v1/object/authenticated/reconcile-files/{ACT['22222222']}/22222222_signed.pdf", token=TOK['a7'])
+ok(G, 'хранилище: файл акта чужой организации не скачать', st >= 400, st)
+st, b = http('POST', f"/storage/v1/object/sign/reconcile-files/{ACT['22222222']}/22222222_signed.pdf", {'expiresIn': 60}, token=TOK['a7'])
+ok(G, 'хранилище: ссылку на файл чужой организации не получить', st >= 400, (st, txt(b)[:200]))
+st, b = http('DELETE', '/storage/v1/object/reconcile-files', {'prefixes': [f"{ACT['22222222']}/22222222_signed.pdf"]}, token=TOK['a7'])
+st2, b2 = http('POST', '/storage/v1/object/list/reconcile-files', {'prefix': ACT['22222222'], 'limit': 100}, token=SERVICE, key=SERVICE)
+ok(G, 'хранилище: файл акта чужой организации не удалить', st2 == 200 and len(b2) == 1, (st, b, st2, txt(b2)[:200]))
+ok(G, 'хранилище: в акт чужой организации файл не положить', up(TOK['a7'], ANON, f"{ACT['22222222']}/x.pdf") >= 400)
+ok(G, 'хранилище: файл без акта не положить', up(TOK['a7'], ANON, 'not-an-act/x.pdf') >= 400)
+ok(G, 'хранилище: в акт своей организации файл положить можно', up(TOK['a7'], ANON, f"{ACT['11111111']}/x.pdf") == 200)
+st, b = http('DELETE', '/storage/v1/object/reconcile-files', {'prefixes': [f"{ACT['11111111']}/x.pdf"]}, token=TOK['a7'])
+ok(G, 'хранилище: свой файл удалить можно', st == 200 and len(b) == 1, (st, txt(b)[:200]))
+
 fails = [r for r in results if not r[2]]
 g0 = None
 for g, n, k, d in results:

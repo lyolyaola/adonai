@@ -322,6 +322,8 @@
     if (id === "lab") return role==="owner" || accView("milk.lab") || !!state.milkLab;
     if (id === "crm") return role === "owner" || accView("sales.crm");
     if (id === "users") return role === "owner" || accView("sys.users");
+    // Поступления — по строкам документов один-эс (doc.*), а не по старым разделам
+    if (id === "receipts") return role === "owner" || ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt"].some(accView);
     // Молочное сырьё: Оля 21.12.2026 «чтобы девочки смогли не с таблицей работать, а уже тут» — всем с «Производство».
     if (id === "milk") return role === "owner" || (state.view || []).includes("production");
     const sec = allSections.find((x) => x.id === id);
@@ -3345,19 +3347,21 @@
       return `<span class="ch-lg">${ms.map((m, i) => sw(mColor(m, i), MNAME()[m] || m)).join("")}</span>`;
     }
 
+    // график по журналу, который человеку не открыт: сервер отказывает — пишем это, а не «не получилось»
+    const chartErr = (ex) => /not_allowed|42501/.test(String((ex && (ex.message + " " + ex.code)) || "")) ? t("Нет доступа к этим данным.") : t("Не получилось загрузить.");
     async function load(c) {
       const el = $(`[data-ch="${c.id}"] .ch-body`); if (!el) return;
       let d;
       if (c.q && typeof c.q === "object") {
         try { d = await Api.rpc("app_chart_query", { q: Object.assign({}, c.q, { lang: L.lang }) }); }
-        catch (_) { el.innerHTML = `<div class="ch-empty">${t("Не получилось загрузить.")}</div>`; return; }
+        catch (ex) { el.innerHTML = `<div class="ch-empty">${chartErr(ex)}</div>`; return; }
         if (!el.isConnected) return;
         try { el.innerHTML = drawQ(c, d); } catch (_) { el.innerHTML = empty(); } paint(el);
         const s = $(`[data-ch="${c.id}"] .ch-sub`); if (s) s.innerHTML = esc(subQ(c, d || {})) + legendQ(c, d); if (s) paint(s);
         return;
       }
       try { d = await Api.rpc("app_chart_data", { p: { source: c.source, type: c.type, period: c.period, group: c.group, dir: c.dir, company: c.company, top: c.top } }); }
-      catch (_) { el.innerHTML = `<div class="ch-empty">${t("Не получилось загрузить.")}</div>`; return; }
+      catch (ex) { el.innerHTML = `<div class="ch-empty">${chartErr(ex)}</div>`; return; }
       if (!el.isConnected) return;
       el.innerHTML = draw(c, d); paint(el);
       const s = $(`[data-ch="${c.id}"] .ch-sub`); if (s) s.innerHTML = esc(sub(c, d)) + legend(c); if (s) paint(s);
@@ -3723,7 +3727,7 @@
       const fi = $("#fileIn"); if (fi) fi.onchange = () => attach(r, fi.files[0]);
       const pi = $("#photoIn"); if (pi) pi.onclick = async () => { const ph = await takePhoto(); if (ph) attach(r, ph); };
       try {
-        const { data } = await Api.select("spend_request_events", [["select", "at,by_name,action,note"], ["request_id", "eq." + r.id], ["order", "at.asc"]]);
+        const { data } = await Api.select("site_spend_events", [["select", "at,by_name,action,note"], ["request_id", "eq." + r.id], ["order", "at.asc"]]);
         const tl = $("#tl"); if (!tl) return;
         tl.innerHTML = (data || []).map((e) => `<div class="tl-row"><i></i><div><b>${esc(ACT[e.action] || e.action)}</b><span>${esc([e.by_name || (e.action === "matched" ? t("Автоматически") : ""), when(e.at)].filter(Boolean).join(" · "))}</span>${e.action === "bank_status" ? `<em>${esc(BST[e.note] || e.note || "")}</em>` : e.note && !["sent", "matched", "bank_error"].includes(e.action) ? `<em>${esc(e.note)}</em>` : ""}</div></div>`).join("") || `<span class="muted">—</span>`;
       } catch (_) { const tl = $("#tl"); if (tl) tl.innerHTML = ""; }

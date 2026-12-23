@@ -156,3 +156,45 @@ create or replace function app_private.onec_raw_access(p_meta text, p_data jsonb
     else 'row' end $$;
 revoke all on function app_private.onec_raw_access(text, jsonb) from public, anon;
 grant execute on function app_private.onec_raw_access(text, jsonb) to authenticated;
+
+-- Сотрудники по организациям (аудит Дота 06efaf2): сотрудник своей организации; без организации (ФОП) — только при «все организации».
+create or replace function app_private.co_all() returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.is_owner() or (app_private.me_active() and exists (select 1 from public.user_scope s where s.user_id = auth.uid() and s.kind = 'company' and s.ref = '*')) $$;
+create or replace function app_private.emp_ok(p_emp bigint) returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.is_owner() or exists (select 1 from public.employees e where e.id = p_emp
+     and (app_private.co_ok(e.company_id) or (e.company_id is null and app_private.co_all()))) $$;
+revoke all on function app_private.co_all(), app_private.emp_ok(bigint) from public, anon;
+grant execute on function app_private.co_all(), app_private.emp_ok(bigint) to authenticated;
+
+-- Журнал регистрации: строка о чужих данных видна, только если есть право на сами данные (аудит Дота 06efaf2, п. 4).
+-- «Пользователи» дают только строки о пользователях и правах; финансовые строки — только с правом на журнал и организацию.
+create or replace function app_private.audit_row_ok(p_tbl text, d jsonb) returns boolean language plpgsql stable security definer set search_path to '' as $$
+declare co uuid; begin
+  if app_private.is_owner() then return true; end if;
+  if p_tbl is null then return true; end if;                          -- записи сайта и фоновых задач без данных таблицы
+  begin co := nullif(d->>'company_id', '')::uuid; exception when others then co := null; end;
+  return case
+    when p_tbl like 'bank\_%' or p_tbl in ('bank_transactions', 'bank_connections', 'bank_balances', 'bank_daily') then
+      app_private.acc_view('bank.journal') and (co is null and nullif(d->>'owner_tax_id', '') is null or app_private.co_ok(co) or app_private.co_ok_tax(d->>'owner_tax_id'))
+    when p_tbl in ('cash_ops', 'cash_counts', 'cash_handovers', 'cash_advance_lines') then
+      app_private.acc_view_any(array['cash.journal', 'cash.book']) and app_private.cash_ok(nullif(d->>'desk_id', '')::uuid, co)
+    when p_tbl in ('cash_desks', 'cash_points', 'pos_terminals') then app_private.acc_view('ref.desks')
+    when p_tbl in ('spend_requests', 'spend_request_events') then
+      (app_private.acc_view('spend.all') and (co is null or app_private.co_ok(co))) or (d->>'created_by' = auth.uid()::text and app_private.acc_view('spend.own'))
+    when p_tbl in ('counterparties', 'counterparty_accounts', 'partner_contracts') then app_private.acc_view('ref.cps')
+    when p_tbl in ('employees', 'employee_rates', 'timesheet', 'payroll_sheets', 'payroll_lines', 'payroll_settings', 'payroll_rules') then
+      app_private.acc_view_any(array['salary.sheet', 'ref.staff']) and (nullif(d->>'employee_id', '') is null and nullif(d->>'id', '') is null and true
+        or app_private.emp_ok(coalesce(nullif(d->>'employee_id', ''), case when p_tbl = 'employees' then d->>'id' end)::bigint))
+    when p_tbl = 'reconciliation_acts' then app_private.acc_view('bank.recon') and app_private.co_ok_tax(d->>'company_code')
+    when p_tbl = 'bank_companies' then app_private.acc_view('ref.companies')
+    when p_tbl in ('app_users', 'user_access', 'user_scope', 'password_reset_requests') then app_private.acc_view('sys.users')
+    when p_tbl in ('persons', 'person_contacts') then app_private.acc_view('ref.persons')
+    when p_tbl like 'milk%' then app_private.acc_view_any(array['milk.docs', 'milk.check', 'milk.report'])
+    when p_tbl like 'fleet%' then app_private.acc_view('fleet')
+    when p_tbl like 'goods%' or p_tbl = 'price_types' then app_private.acc_view('ref.goods')
+    when p_tbl like 'sales%' or p_tbl = 'route_clients' then app_private.acc_view('sales.orders')
+    when p_tbl like 'gl\_%' then app_private.acc_view('acc.rules')
+    when p_tbl in ('expense_items', 'tasks', 'feedback', 'feedback_msgs') then true
+    else false end;                                                     -- всё остальное (один-эс, служебное) — только владельцу
+end $$;
+revoke all on function app_private.audit_row_ok(text, jsonb) from public, anon, authenticated;

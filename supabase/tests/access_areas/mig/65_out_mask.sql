@@ -6,7 +6,7 @@ create or replace function app_private.out_mask_keys(kind text) returns text[] l
     when 'acc' then array['iban','recipient_iban','counterparty_account','card','card_net','card_gross','bank_card','card_mask',
                           'AUT_CNTR_ACC','payer_account','recipient_account','source_aut_cntr_acc','other_iban']
     when 'free' then array['purpose','comment','note','osnd','OSND','source_osnd','Комментарий','paid_note','decision_note',
-                           'cancel_reason','owner_note'] end $$;
+                           'cancel_reason','owner_note','bank_error'] end $$;
 
 create or replace function app_private.out_mask_walk(j jsonb, p_iban boolean, p_free boolean) returns jsonb language plpgsql stable security definer set search_path to '' as $$
 declare k text; v jsonb; r jsonb; acc text[] := app_private.out_mask_keys('acc'); fr text[] := app_private.out_mask_keys('free');

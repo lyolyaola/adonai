@@ -370,6 +370,89 @@ ok(G, 'с правом «все реквизиты» счёт виден пол�
 rows, e = as_user(NARROW, "select app_private.see_cost()")
 ok(G, 'себестоимость без отдельного права закрыта', denied(e) or rows[0][0] is False, rows)
 
+# ---------- 11. Независимый аудит Дота 06efaf2 ----------
+G = '11. Аудит Дота 06efaf2'
+cur.execute("savepoint aud")
+# п. 1: итог прав проверяется целиком, а не только изменённые галочки
+owner_set(ADMIN2, {'sys.users': E, 'ref.cps': E}, {'company': [C1, C2]})
+owner_set(EMPTY, {'bank.journal': V}, {'company': [C1]})
+r, e = rpc(ADMIN2, 'access_set', {'user': EMPTY, 'scopes': {'company': [C1, C2]}})
+ok(G, 'п.1: админ без банка не добавляет организацию человеку с банком', e is not None and e[1] in ('owner_only_area', 'more_than_mine'), e or r)
+owner_set(EMPTY, {'bank.journal': V}, {'company': [C1, C2]})
+r, e = rpc(ADMIN2, 'access_set', {'user': EMPTY, 'scopes': {'company': [C1]}})
+ok(G, 'п.1: сузить организации человеку с банком админ может', e is None, e)
+owner_set(ADMIN2, {'sys.users': E, 'ref.cps': E}, {'company': [C1]})
+owner_set(EMPTY, {}, {'company': ['*']})
+r, e = rpc(ADMIN2, 'access_set', {'user': EMPTY, 'areas': {'ref.cps': E}})
+ok(G, 'п.1: админ с одной организацией не даёт «Контрагенты» человеку со всеми организациями', e is not None and e[1] in ('owner_only_area', 'more_than_mine'), e or r)
+owner_set(EMPTY, {'ref.cps': V}, {'company': [C1]})
+r, e = rpc(ADMIN2, 'access_set', {'user': EMPTY, 'areas': {}})
+ok(G, 'п.1: снять права админ может', e is None, e)
+cur.execute("rollback to savepoint aud")
+
+# п. 2: сырые таблицы напрямую не читаются
+for who, sql in ((ADMIN, "select iban, note from public.employees"), (ADMIN, "select note from public.counterparties"),
+                 (NARROW, "select * from public.spend_requests"), (NARROW, "select * from public.spend_request_events"),
+                 (NARROW, "select * from public.cash_ops"), (NARROW, "select * from public.bank_transactions")):
+    rows, e = as_user(who, sql)
+    ok(G, f'п.2: прямое чтение закрыто — {sql.split(" from ")[1]}', denied(e), rows)
+rows, e = as_user(NARROW, "select coalesce(json_agg(x), '[]') from (select note from public.site_counterparties) x")
+ok(G, 'п.2: примечание контрагента без права на свободный текст скрыто', 'ТаємнаПримітка' not in txt(rows), e or txt(rows)[:200])
+rows, e = as_user(ADMIN, "select coalesce(json_agg(x), '[]') from (select note from public.site_counterparties) x")
+ok(G, 'п.2: с правом на свободный текст примечание видно', 'ТаємнаПримітка' in txt(rows), e or txt(rows)[:200])
+cur.execute("savepoint staff")
+owner_set(NARROW, {'ref.staff': V, 'salary.sheet': V}, {'company': [C1]})
+rows, e = as_user(NARROW, "select public.staff_list()")
+ok(G, 'п.2: сотрудники — только своей организации', 'Працівник Один' in txt(rows) and 'Працівник Два' not in txt(rows) and 'UA663052990000026006666666666' not in txt(rows), e or txt(rows)[:300])
+ok(G, 'п.2: полный счёт сотрудника без права на реквизиты скрыт', 'UA553052990000026005555555555' not in txt(rows), txt(rows)[:300])
+r, e = rpc(NARROW, 'timesheet_month', {'month': '2026-12-01'})
+ok(G, 'п.2: табель — без сотрудника чужой организации', denied(e) or 'Працівник Два' not in txt(r), e or txt(r)[:300])
+cur.execute("rollback to savepoint staff")
+
+# п. 3: файлы актов сверки — только своей организации
+cur.execute("savepoint files")
+owner_set(NARROW, {'bank.recon': E}, {'company': [C1]})
+rows, e = as_user(NARROW, "select name from storage.objects where bucket_id = 'reconcile-files'")
+ok(G, 'п.3: видит файл акта только своей организации', rows is not None and len(rows) == 1 and '11111111' in rows[0][0], e or rows)
+rows, e = as_user(NARROW, "delete from storage.objects where bucket_id = 'reconcile-files' and name like '%22222222%' returning name")
+ok(G, 'п.3: файл акта чужой организации удалить нельзя', denied(e) or not rows, rows)
+rows, e = as_user(NARROW, "insert into storage.objects (bucket_id, name) select 'reconcile-files', a.id || '/x.pdf' from public.reconciliation_acts a where a.company_code = '22222222' returning name")
+ok(G, 'п.3: в акт чужой организации файл не положить', denied(e) or not rows, rows)
+rows, e = as_user(NARROW, "insert into storage.objects (bucket_id, name) values ('reconcile-files', 'not-an-act/x.pdf') returning name")
+ok(G, 'п.3: файл без акта не положить', denied(e) or not rows, rows)
+rows, e = as_user(NARROW, "insert into storage.objects (bucket_id, name) select 'reconcile-files', a.id || '/x.pdf' from public.reconciliation_acts a where a.company_code = '11111111' returning name")
+ok(G, 'п.3: в акт своей организации файл положить можно', e is None and rows, e)
+cur.execute("rollback to savepoint files")
+
+# п. 4: журнал регистрации
+cur.execute("savepoint jr")
+owner_set(ADMIN2, {'sys.users': E, 'sys.journal': V, 'bank.journal': V}, {'company': [C1]})
+rows, e = as_user(ADMIN2, "select count(*) from public.audit_log")
+ok(G, 'п.4: делегированный админ не читает журнал напрямую', denied(e) or rows[0][0] == 0, rows)
+r, e = rpc(ADMIN2, 'app_audit_list', {'limit': 500})
+ok(G, 'п.4: в журнале нет строк о чужой организации и чужих сотрудниках', 'АудитЧужий' not in txt(r) and '555' not in txt(r) and 'UA663052990000026006666666666' not in txt(r) and '"8102"' not in txt(r), e or txt(r)[:300])
+ok(G, 'п.4: строка о своей организации в журнале есть', 'AUD1' in txt(r), e or txt(r)[:300])
+rows, e = as_user(OWNER, "select count(*) from public.audit_log")
+ok(G, 'п.4: владелец читает журнал целиком', rows and rows[0][0] > 0, e)
+cur.execute("rollback to savepoint jr")
+
+# п. 5: заявки — свободный текст и ошибки банка
+rows, e = as_user(NARROW, "select coalesce(json_agg(x), '[]') from (select decision_note, paid_note, bank_error, source_account from public.site_spend_requests) x")
+ok(G, 'п.5: решение, отметка об оплате и ошибка банка без права скрыты', not any(m in txt(rows) for m in ('РішенняТаємне', 'ОплатаТаємна', 'ПомилкаБанкуТаємна')), e or txt(rows)[:300])
+ok(G, 'п.5: с банком своей организации свой счёт списания виден', 'UA113052990000026001111111111' in txt(rows), txt(rows)[:300])
+cur.execute("savepoint src")
+owner_set(NARROW, {'spend.own': E}, {'company': [C1]})
+rows, e = as_user(NARROW, "select coalesce(json_agg(x), '[]') from (select source_account from public.site_spend_requests) x")
+ok(G, 'п.5: без права на банк счёт списания в заявке — без полного номера', not FULL_IBAN.search(txt(rows)), e or txt(rows)[:300])
+cur.execute("rollback to savepoint src")
+rows, e = as_user(ADMIN, "select coalesce(json_agg(x), '[]') from (select decision_note, bank_error from public.site_spend_requests) x")
+ok(G, 'п.5: со свободным текстом решение видно, ошибка банка — только с правом банковской отправки', 'РішенняТаємне' in txt(rows) and 'ПомилкаБанкуТаємна' not in txt(rows), e or txt(rows)[:300])
+rows, e = as_user(NARROW, "select coalesce(json_agg(x), '[]') from public.site_spend_events x")
+ok(G, 'п.5: история заявки — примечание чужого человека скрыто', 'ПодіяТаємна' not in txt(rows) and 'decide' in txt(rows), e or txt(rows)[:300])
+cur.execute("""select count(*) from pg_proc p where p.pronamespace = 'app_private'::regnamespace and p.proname like '%%\\_\\_raw'
+               and has_function_privilege('anon', p.oid, 'execute')""")
+ok(G, 'п.5: внутренние функции без маски недоступны без входа', cur.fetchone()[0] == 0)
+
 # ---------- 10. Журнал изменений прав ----------
 G = '10. Журнал изменений прав'
 cur.execute("select count(*) from public.audit_log where section in ('access', 'users') or (old_data::text || new_data::text) like '%bank.journal%'")

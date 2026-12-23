@@ -8,6 +8,8 @@ psql -q -U supabase_admin -v ON_ERROR_STOP=1 -c "set session_replication_role=re
 sed -n '/^su postgres -c "psql -q -v ON_ERROR_STOP=1 -d adrb" <<.S.$/,/^S$/p' tests/rollback_test.sh | sed '1d;$d' > /tmp/rb_setup.sql
 psql -q -U postgres -v ON_ERROR_STOP=1 -f /tmp/rb_setup.sql >/dev/null
 psql -q -U postgres -v ON_ERROR_STOP=1 -f ops/rollback.sql 2>&1 | grep -v NOTICE | tail -3
+# затем откат треда «Документы» (их порядок: после отката прав)
+[ -n "$DOCS_RB" ] && psql -q -U postgres -v ON_ERROR_STOP=1 -f "$DOCS_RB" 2>&1 | grep -v NOTICE | tail -3
 psql -U postgres -At -f tests/sig.sql > /tmp/sb_sig_rb.txt
 fail=0
 # app_private.acc_json — функция треда «Документы» (их миграция после нашей), откат прав её не трогает

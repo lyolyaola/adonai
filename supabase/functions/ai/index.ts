@@ -325,7 +325,7 @@ const TOOLS: { section: string[]; tool: Anthropic.Tool; run: (c: Ctx, i: Record<
       },
     },
     run: async (c, i) => {
-      let qb = c.db.from("spend_requests")
+      let qb = c.db.from("site_spend_requests")
         .select("id,created_at,created_by_name,status,amount,currency,recipient_name,recipient_code,purpose,pay_by,urgent,decided_by_name,bank_status,paid_at")
         .order("created_at", { ascending: false })
         .limit(lim(i.limit, 20, 50));

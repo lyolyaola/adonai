@@ -2308,3 +2308,187 @@ begin
     update public.counterparty_accounts set main_manual = true where counterparty_id = p_cp and iban = v_iban and not main_manual;
   end if;
 end $function$;
+
+CREATE OR REPLACE FUNCTION public.staff_list()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+  if not app_private.acc_view('ref.staff') then raise exception using errcode = '42501', message = 'not_allowed'; end if;
+  return jsonb_build_object(
+    'staff', coalesce((select jsonb_agg(jsonb_build_object(
+        'id', e.id, 'full_name', e.full_name, 'position', e.position, 'dept', e.dept, 'company_id', e.company_id,
+        'counterparty_id', e.counterparty_id, 'hired_on', e.hired_on, 'fired_on', e.fired_on, 'note', e.note, 'esv_no_min', e.esv_no_min, 'is_fop', e.is_fop,
+        'tax_id', e.tax_id, 'iban', e.iban, 'contract_no', e.contract_no, 'contract_on', e.contract_on, 'card_net', e.card_net,
+        'onec', coalesce((select jsonb_agg(o.code order by o.code) from public.onec_persons o where e.person_id is not null and o.person_id = e.person_id and not o.is_group), '[]'::jsonb),
+        'rate', app_private.emp_rate(e.id, current_date),
+        'rates', coalesce((select jsonb_agg(jsonb_build_object('from', r.from_month, 'rate', r.rate) order by r.from_month desc)
+                           from public.employee_rates r where r.employee_id = e.id), '[]'::jsonb))
+      order by (e.fired_on is not null and e.fired_on < current_date), e.sort, e.full_name) from public.employees e where app_private.emp_ok(e.id)), '[]'::jsonb),
+    'companies', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name) order by c.name) from public.bank_companies c where c.active), '[]'::jsonb),
+    'min_hour', (select r.mzp_hour from public.payroll_rules r where r.valid_from <= current_date order by r.valid_from desc limit 1));
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.timesheet_month(p_month date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare m0 date := date_trunc('month', p_month)::date; m1 date := (date_trunc('month', p_month) + interval '1 month - 1 day')::date;
+begin
+  if not app_private.acc_view('salary.sheet') then raise exception using errcode = '42501', message = 'not_allowed'; end if;
+  return jsonb_build_object('month', m0, 'days', extract(day from m1)::int,
+    'status', coalesce((select s.status from public.payroll_sheets s where s.month = m0), 'draft'),
+    'staff', coalesce((select jsonb_agg(x order by x->>'sort_key') from (
+      select jsonb_build_object('id', e.id, 'full_name', e.full_name, 'position', e.position, 'company_id', e.company_id,
+        'sort_key', lpad(e.sort::text, 6, '0') || e.full_name,
+        'rate', app_private.emp_rate(e.id, m0),
+        'cells', coalesce((select jsonb_object_agg(extract(day from t.day)::int, jsonb_build_array(t.hours, t.night))
+                  from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1), '{}'::jsonb),
+        'hours', coalesce((select sum(t.hours) from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1), 0),
+        'night', coalesce((select sum(t.night) from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1), 0)) x
+      from public.employees e
+      where app_private.emp_ok(e.id) and (e.in_timesheet and (e.hired_on is null or e.hired_on <= m1) and (e.fired_on is null or e.fired_on >= m0)
+         or exists (select 1 from public.timesheet t where t.employee_id = e.id and t.day between m0 and m1))) s), '[]'::jsonb));
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.payroll_acts(p_month date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare m0 date := date_trunc('month', p_month)::date; s public.payroll_settings; c public.bank_companies; rows jsonb; calc text;
+begin
+  if not app_private.acc_view('salary.sheet') then raise exception using errcode = '42501', message = 'not_allowed'; end if;
+  select * into s from public.payroll_settings where id = 1;
+  if s.customer_id is not null then select * into c from public.bank_companies where id = s.customer_id; end if;
+  calc := app_private.payroll_calc_of(m0);
+  rows := case when calc = 'law' then app_private.payroll_rows(m0) else '[]'::jsonb end;
+  return jsonb_build_object(
+    'month', m0, 'calc', calc, 'act_date', (m0 + interval '1 month - 1 day')::date,
+    'service', s.service, 'customer_id', s.customer_id,
+    'customer', case when c.id is null then null else jsonb_build_object('id', c.id, 'name', c.name, 'tax_id', c.tax_id, 'tax_group', c.tax_group,
+       'iban', (select b.account from public.bank_connections b where b.company_id = c.id and b.account ~ '^UA' order by b.created_at limit 1)) end,
+    'companies', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'name', x.name) order by x.name) from public.bank_companies x where x.active), '[]'::jsonb),
+    'night_k', (app_private.payroll_rules_of(m0)->>'night_k')::numeric,
+    'acts', coalesce((select jsonb_agg(jsonb_build_object(
+        'e', e.id, 'full_name', e.full_name, 'position', e.position,
+        'tax_id', coalesce(e.tax_id, cp.code), 'iban', coalesce(e.iban, ca.iban),
+        'contract_no', e.contract_no, 'contract_on', e.contract_on, 'split', coalesce((r->>'split')::boolean, false),
+        'hours', r->'hours', 'night', r->'night', 'rate', r->'rate',
+        'base', r->'base', 'night_pay', r->'night_pay', 'bonus', r->'bonus', 'vacation', r->'vacation', 'sum', r->'fop_sum')
+      order by e.full_name)
+      from jsonb_array_elements(rows) r
+      join public.employees e on e.id = (r->>'e')::bigint and app_private.emp_ok(e.id)
+      left join lateral (select x.id, x.code from public.counterparties x
+          where x.id = e.counterparty_id
+             or (e.counterparty_id is null and upper(x.name) like upper('%' || split_part(e.full_name, ' ', 1) || ' ' || split_part(e.full_name, ' ', 2) || '%')
+                 and x.code ~ '^\d{10}$')
+          order by (x.id = e.counterparty_id) desc limit 1) cp on true
+      left join lateral (select a.iban from public.counterparty_accounts a where a.counterparty_id = cp.id and a.iban ~ '^UA'
+          order by a.main_manual desc nulls last, a.ops desc nulls last limit 1) ca on true
+      where coalesce((r->>'fop_sum')::numeric, 0) > 0), '[]'::jsonb));
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.payroll_get(p_month date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare m0 date := date_trunc('month', p_month)::date; s public.payroll_sheets; r jsonb;
+begin
+  if not app_private.acc_view('salary.sheet') then raise exception using errcode = '42501', message = 'not_allowed'; end if;
+  select * into s from public.payroll_sheets where month = m0;
+  r := (select coalesce(jsonb_agg(l), '[]'::jsonb) from jsonb_array_elements(app_private.payroll_rows(m0)) l where app_private.emp_ok((l->>'e')::bigint));
+  return jsonb_build_object('month', m0, 'is_owner', app_private.is_owner(),
+    'calc', app_private.payroll_calc_of(m0), 'rules', app_private.payroll_rules_of(m0),
+    'sheet', case when s.id is null then jsonb_build_object('status', 'draft') else jsonb_build_object('id', s.id, 'number', 'ЗП' || lpad(s.id::text, 7, '0'), 'status', s.status,
+      'sent_at', s.sent_at, 'sent_by', (select u.full_name from public.app_users u where u.user_id = s.sent_by),
+      'approved_at', s.approved_at, 'approved_by', (select u.full_name from public.app_users u where u.user_id = s.approved_by)) end,
+    'lines', r,
+    'totals', (select jsonb_object_agg(k, v) from (select k, sum(coalesce((l->>k)::numeric, 0)) v from jsonb_array_elements(r) l,
+       unnest(array['hours','night','base','night_pay','topup','bonus','tax','accrued','vacation','card','adv','pdfo','vs','esv','fine','withheld','paid_req','rest','cost']) k group by k) q));
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.payroll_bank(p_month date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare m0 date := date_trunc('month', p_month)::date;
+begin
+  if not app_private.acc_view('salary.bank') then raise exception using errcode = '42501', message = 'not_allowed'; end if;
+  return jsonb_build_object('month', m0,
+    'packets', coalesce((select jsonb_agg(jsonb_build_object(
+        'ref', k.reference, 'at', k.created_at, 'done', k.finished_at, 'status', k.status, 'substatus', k.substatus,
+        'name', k.name, 'count', k.record_count, 'sum', k.record_amount,
+        'company_id', k.company_id, 'company', c.name,
+        'rows', coalesce((select jsonb_agg(jsonb_build_object(
+            'fio', r.fio, 'inn', r.inn, 'card', r.card_mask, 'comment', r.comment, 'amount', r.amount,
+            'status', r.status, 'error', r.error_code, 'employee_id', r.employee_id,
+            'name', coalesce(e.full_name, p.full_name)) order by r.fio)
+          from public.bank_payroll_records r
+          left join public.employees e on e.id = r.employee_id
+          left join public.persons p on p.id = r.person_id
+          where r.reference = k.reference), '[]'::jsonb))
+      order by k.created_at desc)
+      from public.bank_payroll_packets k
+      left join public.bank_companies c on c.id = k.company_id
+      where app_private.co_ok(k.company_id) and (k.created_at at time zone 'Europe/Kiev')::date >= m0
+        and (k.created_at at time zone 'Europe/Kiev')::date < (m0 + interval '1 month')::date), '[]'::jsonb));
+end $function$;
+
+CREATE OR REPLACE FUNCTION app_private.audit_list(p jsonb)
+ RETURNS json
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare lim int := least(greatest(coalesce((p->>'limit')::int, 200), 1), 500);
+  v_q text := btrim(coalesce(p->>'q', ''));
+  v_n bigint := app_private.doc_num(v_q);
+  v_all boolean := app_private.sees_journal();
+begin
+  if not v_all and not exists (select 1 from public.app_users u where u.user_id = auth.uid() and u.status = 'active') then
+    raise exception using errcode = '42501', message = 'not_allowed';
+  end if;
+  return coalesce((select json_agg(x order by x.id desc) from (
+    select y.* from (
+      select a.id, a.at, a.user_id, coalesce(a.user_name, '') user_name, a.section, a.tbl, a.row_id, a.action, a.old_data, a.new_data, a.note,
+        coalesce(case a.tbl
+          when 'spend_requests' then (select r.recipient_name from public.spend_requests r where r.id::text = a.row_id)
+          when 'counterparties' then (select c.name from public.counterparties c where c.id::text = a.row_id)
+          when 'counterparty_accounts' then (select c.name from public.counterparties c where c.id::text = split_part(a.row_id, ':', 1))
+          when 'cash_desks' then (select d.name from public.cash_desks d where d.id::text = a.row_id)
+          when 'cash_ops' then (select coalesce(cp.name, o.counterparty_name) from public.cash_ops o left join public.counterparties cp on cp.id = o.counterparty_id where o.id::text = a.row_id)
+          when 'app_users' then (select coalesce(nullif(u.full_name, ''), u.email) from public.app_users u where u.user_id::text = a.row_id)
+          when 'expense_items' then (select e.name_ru from public.expense_items e where e.id::text = a.row_id)
+          when 'bank_companies' then (select b.name from public.bank_companies b where b.id::text = a.row_id)
+          when 'bank_connections' then (select b.name from public.bank_connections b where b.id::text = a.row_id)
+        end, coalesce(a.new_data, a.old_data) ->> 'name', coalesce(a.new_data, a.old_data) ->> 'recipient_name',
+          coalesce(a.new_data, a.old_data) ->> 'full_name', coalesce(a.new_data, a.old_data) ->> 'company', '') obj,
+        case when a.tbl = 'cash_ops' then coalesce((a.new_data ->> 'doc_no'), (a.old_data ->> 'doc_no'),
+          (select o.doc_no::text from public.cash_ops o where o.id::text = a.row_id)) end doc_no,
+        case when a.tbl = 'cash_ops' then coalesce(a.new_data ->> 'direction', a.old_data ->> 'direction',
+          (select o.direction from public.cash_ops o where o.id::text = a.row_id)) end doc_dir
+      from public.audit_log a
+      where (a.user_id = auth.uid() or v_all and app_private.audit_row_ok(a.tbl, coalesce(a.new_data, a.old_data)))
+        and (p->>'before' is null or a.id < (p->>'before')::bigint)
+        and (p->>'user' is null or (p->>'user' = 'auto' and a.user_id is null) or a.user_id::text = p->>'user')
+        and (p->>'section' is null or a.section = p->>'section')
+        and (p->>'action' is null or a.action = p->>'action')
+        and (p->>'from' is null or a.at >= ((p->>'from')::date)::timestamp at time zone 'Europe/Kyiv')
+        and (p->>'to' is null or a.at < ((p->>'to')::date + 1)::timestamp at time zone 'Europe/Kyiv')
+    ) y
+    where v_q = ''
+      or (v_n is not null and (y.doc_no = v_n::text or (y.tbl in ('spend_requests', 'counterparties') and y.row_id = v_n::text)))
+      or y.obj ilike '%' || v_q || '%' or y.user_name ilike '%' || v_q || '%'
+      or coalesce(y.new_data::text, '') ilike '%' || v_q || '%' or coalesce(y.old_data::text, '') ilike '%' || v_q || '%'
+    order by y.id desc limit lim) x), '[]'::json);
+end $function$;

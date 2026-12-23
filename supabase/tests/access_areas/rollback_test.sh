@@ -13,6 +13,15 @@ insert into public.user_scope (user_id, kind, ref) values ('00000000-0000-0000-0
  ('00000000-0000-0000-0000-0000000000a3','company','*'),('00000000-0000-0000-0000-0000000000a3','desk','00000000-0000-0000-0000-00000000d001'),
  ('00000000-0000-0000-0000-0000000000a4','company','*');
 update public.app_users set cash_desks = null where user_id = '00000000-0000-0000-0000-0000000000a3';
+-- аудит Дота 06efaf2, п. 6: все документы склада и все организации, но только один склад — старый раздел «Склад» не остаётся.
+-- Для сравнения второй человек: то же, но все склады — раздел остаётся.
+delete from public.user_access where user_id in ('00000000-0000-0000-0000-0000000000a8', '00000000-0000-0000-0000-0000000000a9');
+delete from public.user_scope where user_id in ('00000000-0000-0000-0000-0000000000a8', '00000000-0000-0000-0000-0000000000a9');
+insert into public.user_access (user_id, area, can_view, can_edit)
+  select u, a.code, true, a.editable from public.access_areas a, unnest(array['00000000-0000-0000-0000-0000000000a8', '00000000-0000-0000-0000-0000000000a9']::uuid[]) u where a.section = 'stock';
+insert into public.user_scope (user_id, kind, ref) values ('00000000-0000-0000-0000-0000000000a9','company','*'), ('00000000-0000-0000-0000-0000000000a9','warehouse','W1'),
+  ('00000000-0000-0000-0000-0000000000a8','company','*'), ('00000000-0000-0000-0000-0000000000a8','warehouse','*');
+update public.app_users set sections = '{stock}', is_admin = false where user_id in ('00000000-0000-0000-0000-0000000000a8', '00000000-0000-0000-0000-0000000000a9');
 S
 su postgres -c "psql -q -v ON_ERROR_STOP=1 -d adrb -f ops/rollback.sql" 2>&1 | grep -v "^NOTICE" | tail -5
 fail=0
@@ -32,4 +41,6 @@ r=$(su postgres -c "psql -d adrb -At -c \"select string_agg(full_name||':'||arra
 echo "  после отката: $r"
 exp='Админ::false:false: | Кассир:cash:false:false:00000000-0000-0000-0000-00000000d001 | Директор::false:false: | Пустой::false:false: | Узкий::false:false:'
 if [ "$r" = "$exp" ]; then echo "✓ откат не вернул отозванное: админ без «всё», кассир только с одной кассой, директор без «видит всё», у кого кассы не выданы — ни одной кассы"; else echo "✗ откат: ожидалось $exp"; fail=1; fi
+r2=$(su postgres -c "psql -d adrb -At -c \"select string_agg(coalesce(array_to_string(sections,','),''), '|' order by user_id) from public.app_users where user_id in ('00000000-0000-0000-0000-0000000000a8','00000000-0000-0000-0000-0000000000a9')\"")
+if [ "$r2" = "stock|" ]; then echo "✓ откат снимает то, что старая схема не выражает: склад W1 → без раздела «Склад», все склады → раздел остаётся"; else echo "✗ откат склада: ожидалось 'stock|', получено '$r2'"; fail=1; fi
 exit $fail
