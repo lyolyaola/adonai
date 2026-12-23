@@ -140,10 +140,11 @@ revoke all on function app_private.tx_ok(uuid), app_private.tx_filter(uuid[]), a
 -- Все склады документа: склад шапки («Склад», иначе «СкладОрдер») и склад КАЖДОЙ строки товаров (Дот 22.12: товар на втором складе).
 -- Документ без единого склада — только тем, у кого «все склады».
 create or replace function app_private.onec_wh_all_ok(p_data jsonb) returns boolean language sql stable security definer set search_path to '' as $$
+  -- все склады документа: «Склад» и «СкладОрдер» шапки (оба, если заполнены оба) и «Склад» строк всех табличных частей (ТЧ.*)
   with w as (
-    select split_part(x, ':', 2) wh from unnest(array[coalesce(nullif(p_data->>'Склад', ''), nullif(p_data->>'СкладОрдер', ''))]) x where x is not null
-    union select split_part(e->>'Склад', ':', 2) from jsonb_array_elements(case when jsonb_typeof(p_data->'ТЧ.Товары') = 'array' then p_data->'ТЧ.Товары' else '[]' end) e
-     where nullif(e->>'Склад', '') is not null)
+    select split_part(p_data->>k, ':', 2) wh from unnest(array['Склад', 'СкладОрдер']) k where nullif(p_data->>k, '') is not null
+    union select split_part(e->>'Склад', ':', 2) from jsonb_each(p_data) t, jsonb_array_elements(case when jsonb_typeof(t.value) = 'array' then t.value else '[]' end) e
+     where t.key like 'ТЧ.%' and jsonb_typeof(e) = 'object' and nullif(e->>'Склад', '') is not null)
   select case when exists (select 1 from w) then not exists (select 1 from w where not app_private.wh_ok(w.wh)) else app_private.wh_ok('') end $$;
 revoke all on function app_private.onec_wh_all_ok(jsonb) from public, anon;
 grant execute on function app_private.onec_wh_all_ok(jsonb) to authenticated;
