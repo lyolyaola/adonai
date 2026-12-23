@@ -6491,9 +6491,11 @@
       const tot = list.reduce((a, s) => [a[0] + Number(s.hours || 0), a[1] + Number(s.night || 0)], [0, 0]);
       const sub = $("#tsSub"); if (sub) sub.textContent = t("Сотрудников: {n}", { n: (sheet.staff || []).length }) + " · " + t("часов: {h}, из них ночных: {n}", { h: hrs(tot[0] + tot[1]) || "0", n: hrs(tot[1]) || "0" });
       if (!list.length) { box.innerHTML = `<div class="card empty"><p>${esc((sheet.staff || []).length ? t("Ничего не нашлось") : t("В этом месяце нет сотрудников. Добавьте их в «Справочники → Сотрудники»."))}</p></div>`; return; }
+      const FT = (sheet.fleet && sheet.fleet.trips) || {};
       const cell = (s, d) => { const c = (s.cells || {})[d]; const h = c ? Number(c[0]) : 0, n = c ? Number(c[1]) : 0;
-        return `<td class="ts-c${di[d - 1].off ? " off" : ""}${di[d - 1].today ? " now" : ""}" data-e="${s.id}" data-d="${d}">${h || n ? `<b>${hrs(h)}</b>${n ? `<i>${hrs(n)}</i>` : ""}` : ""}</td>`; };
-      box.innerHTML = `<div class="card ts-wrap fade-in"><table class="ts${edit ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th>${D.map((d) => `<th class="${di[d - 1].off ? "off" : ""}${di[d - 1].today ? " now" : ""}"><b>${d}</b><i>${esc(di[d - 1].wd)}</i></th>`).join("")}<th class="ts-t">${t("Днём")}</th><th class="ts-t">${t("Ночью")}</th><th class="ts-t">${t("₴/ч")}</th></tr></thead>
+        const tr = (FT[s.id] || {})[d], tt = tr ? tripsTitle(tr) : "";
+        return `<td class="ts-c${di[d - 1].off ? " off" : ""}${di[d - 1].today ? " now" : ""}${tr ? " trip" + (h || n ? "" : " todo") : ""}" data-e="${s.id}" data-d="${d}"${tt ? ` title="${esc(tt)}"` : ""}>${h || n ? `<b>${hrs(h)}</b>${n ? `<i>${hrs(n)}</i>` : ""}` : ""}</td>`; };
+      box.innerHTML = fleetNotes() + `<div class="card ts-wrap fade-in"><table class="ts${edit ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th>${D.map((d) => `<th class="${di[d - 1].off ? "off" : ""}${di[d - 1].today ? " now" : ""}"><b>${d}</b><i>${esc(di[d - 1].wd)}</i></th>`).join("")}<th class="ts-t">${t("Днём")}</th><th class="ts-t">${t("Ночью")}</th><th class="ts-t">${t("₴/ч")}</th></tr></thead>
         <tbody>${list.map((s) => `<tr data-row="${s.id}"><th class="ts-n"><a data-card="${s.id}" title="${esc(s.position || "")}">${esc(s.full_name)}</a></th>${D.map((d) => cell(s, d)).join("")}<td class="ts-t num" data-th>${hrs(s.hours)}</td><td class="ts-t num" data-tn>${hrs(s.night)}</td><td class="ts-t num${s.rate == null ? " warn" : ""}">${s.rate == null ? "—" : rateTxt(s.rate)}</td></tr>`).join("")}</tbody>
         <tfoot><tr><th class="ts-n">${t("Итого")}</th>${D.map((d) => { const x = list.reduce((a, s) => { const c = (s.cells || {})[d]; return c ? a + Number(c[0]) + Number(c[1]) : a; }, 0); return `<td class="${di[d - 1].off ? "off" : ""}">${hrs(x)}</td>`; }).join("")}<td class="ts-t num">${hrs(tot[0])}</td><td class="ts-t num">${hrs(tot[1])}</td><td></td></tr></tfoot></table></div>`;
       box.onclick = (e) => {
@@ -6501,8 +6503,36 @@
         const c = e.target.closest("td[data-e]"); if (c && edit) editCell(c);
       };
     }
+    // Автопарк → табель: путевые листы только подсказывают часы, в табель их ставит человек
+    const tEnd = (x) => x.to === "00:00" && x.cross ? "24:00" : x.to;
+    function tripLine(x) {
+      if (x.open) return t("Путевой лист {no}: выехал в {a}, смена не закрыта", { no: x.no, a: x.from });
+      const p = [t("Путевой лист {no}: {a}–{b}", { no: x.no, a: x.from, b: tEnd(x) })];
+      p.push(t("днём {h} ч, ночью {n} ч", { h: hrs(x.h) || "0", n: hrs(x.n) || "0" }));
+      if (x.stops) p.push(t("точек: {n}", { n: x.stops }));
+      if (x.km != null) p.push(t("{n} км", { n: x.km }));
+      if (x.cross) p.push(t("смена через полночь"));
+      if (!x.own) p.push(t("наёмный рейс: оплата за рейс, в табель не ставить"));
+      return p.join(" · ");
+    }
+    const tripsTitle = (tr) => tr.map(tripLine).join("\n");
+    function fleetNotes() {
+      const f = sheet.fleet; if (!f) return "";
+      const L2 = [];
+      if ((f.unlinked || []).length) L2.push(t("Рейсы водителей без карточки сотрудника, их часов нет в табеле: {l}. Связать можно в «Автопарк → Водители».", { l: f.unlinked.map((x) => x.driver + " (" + x.trips + ")").join(", ") }));
+      if ((f.not_in_ts || []).length) L2.push(t("Водитель связан с сотрудником, но сотрудника нет в табеле этого месяца: {l}.", { l: f.not_in_ts.map((x) => x.name).join(", ") }));
+      if ((f.hired || []).length) L2.push(t("Наёмные рейсы у сотрудника из табеля: {l}. За такой рейс платят отдельно, проверьте, чтобы не заплатить дважды.", { l: f.hired.map((x) => x.driver + " (" + x.trips + ")").join(", ") }));
+      const any = Object.keys(f.trips || {}).length;
+      if (!L2.length && !any) return "";
+      return `<div class="ts-fleet fade-in">${any ? `<div class="muted">${esc(t("Синяя рамка: в этот день был рейс по путевому листу. Нажмите на клетку, чтобы увидеть время и поставить часы."))}</div>` : ""}${L2.map((x) => `<div class="warn">${esc(x)}</div>`).join("")}</div>`;
+    }
     // a small box over the cell: day and night hours; Enter saves and goes to the next day
     function closePop() { const p = $("#tsPop"); if (p) p.remove(); $$(".ts-c.sel").forEach((x) => x.classList.remove("sel")); }
+    function tripBox(e, d) {
+      const tr = (((sheet.fleet && sheet.fleet.trips) || {})[e] || {})[d]; if (!tr) return "";
+      const own = tr.filter((x) => x.own && !x.open), h = own.reduce((a, x) => a + Number(x.h), 0), n = own.reduce((a, x) => a + Number(x.n), 0);
+      return `<div class="ts-pop-t">${tr.map((x) => `<div>${esc(tripLine(x))}</div>`).join("")}${own.length ? `<button type="button" class="chip" data-q="${Math.round(h * 100) / 100},${Math.round(n * 100) / 100}" title="${esc(t("Время от начала до конца смены. Перерывы не вычтены, поправьте, если нужно."))}">${esc(t("Как в путевом: {h}", { h: hrs(h) + (n ? "+" + hrs(n) : "") }))}</button>` : ""}</div>`;
+    }
     function editCell(td) {
       closePop();
       const e = Number(td.dataset.e), d = Number(td.dataset.d);
@@ -6513,7 +6543,7 @@
       pop.id = "tsPop"; pop.className = "ts-pop card";
       pop.innerHTML = `<div class="ts-pop-h"><b>${esc(s.full_name)}</b><span class="muted">${esc(new Date(month + "-" + String(d).padStart(2, "0") + "T12:00").toLocaleDateString(L.locale, { weekday: "short", day: "numeric", month: "long" }))}</span></div>
         <div class="ts-pop-f"><label>${t("Днём")}<input class="input input-sm num" id="tpH" inputmode="decimal" value="${esc(hrs(c[0]))}"></label><label>${t("Ночью")}<input class="input input-sm num" id="tpN" inputmode="decimal" value="${esc(hrs(c[1]))}"></label></div>
-        <div class="ts-pop-q">${[[8, 0], [12, 0], [16, 8], [24, 0], [0, 0]].map(([h, n]) => `<button type="button" class="chip" data-q="${h},${n}">${h || n ? h + (n ? "+" + n : "") : esc(t("Пусто"))}</button>`).join("")}</div>
+        ${tripBox(e, d)}<div class="ts-pop-q">${[[8, 0], [12, 0], [16, 8], [24, 0], [0, 0]].map(([h, n]) => `<button type="button" class="chip" data-q="${h},${n}">${h || n ? h + (n ? "+" + n : "") : esc(t("Пусто"))}</button>`).join("")}</div>
         <div class="ts-pop-a"><button type="button" class="btn btn-sm" id="tpX">${t("Отмена")}</button><button type="button" class="btn btn-sm btn-primary" id="tpOk">${t("Записать")}</button></div>`;
       document.body.appendChild(pop);
       const r = td.getBoundingClientRect(), pw = pop.offsetWidth || 260, ph = pop.offsetHeight || 170;
