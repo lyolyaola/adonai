@@ -5934,6 +5934,8 @@ drop function if exists app_private.app_company_tax_group_set__raw(uuid,integer)
 drop function if exists app_private.app_company_vat_set__raw(uuid,boolean);
 drop function if exists app_private.app_morning_brief__raw();
 drop function if exists app_private.app_tax_limits__raw(integer);
+drop function if exists app_private.audit_entry_data(text,text,jsonb);
+drop function if exists app_private.audit_entry_ok(text,text,uuid,jsonb,jsonb);
 drop function if exists app_private.audit_ids_ok(jsonb,boolean);
 drop function if exists app_private.audit_row_ok(text,jsonb);
 drop function if exists app_private.bank_acq_bind__raw(jsonb);

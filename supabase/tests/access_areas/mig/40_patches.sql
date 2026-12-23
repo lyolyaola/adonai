@@ -2460,7 +2460,7 @@ begin
   end if;
   return coalesce((select json_agg(x order by x.id desc) from (
     select y.* from (
-      select a.id, a.at, a.user_id, coalesce(a.user_name, '') user_name, a.section, a.tbl, a.row_id, a.action, a.old_data, a.new_data, a.note,
+      select a.id, a.at, a.user_id, coalesce(a.user_name, '') user_name, a.section, a.tbl, a.row_id, a.action, app_private.audit_entry_data(a.tbl, a.section, a.old_data) old_data, app_private.audit_entry_data(a.tbl, a.section, a.new_data) new_data, a.note,
         coalesce(case a.tbl
           when 'spend_requests' then (select r.recipient_name from public.spend_requests r where r.id::text = a.row_id)
           when 'counterparties' then (select c.name from public.counterparties c where c.id::text = a.row_id)
@@ -2478,7 +2478,7 @@ begin
         case when a.tbl = 'cash_ops' then coalesce(a.new_data ->> 'direction', a.old_data ->> 'direction',
           (select o.direction from public.cash_ops o where o.id::text = a.row_id)) end doc_dir
       from public.audit_log a
-      where (a.user_id = auth.uid() or v_all and app_private.audit_row_ok(a.tbl, coalesce(a.new_data, a.old_data)))
+      where (v_all or a.user_id = auth.uid()) and app_private.audit_entry_ok(a.tbl, a.section, a.user_id, a.new_data, a.old_data)
         and (p->>'before' is null or a.id < (p->>'before')::bigint)
         and (p->>'user' is null or (p->>'user' = 'auto' and a.user_id is null) or a.user_id::text = p->>'user')
         and (p->>'section' is null or a.section = p->>'section')

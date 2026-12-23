@@ -220,6 +220,20 @@ st, b = http('POST', '/graphql/v1', {'query': '{ __schema { queryType { fields {
 names = re.findall(r'"name": "([^"]+)"', txt(b))
 ok(G, 'graphql выключен, как в рабочей базе (pg_graphql не установлен): обходного пути к внутренним функциям нет', 'not enabled' in txt(b) or not any('raw' in n.lower() for n in names), (st, txt(b)[:200]))
 
+# журнал регистрации через API (ревью Дота 23.12): касса не заменяет организацию, обе версии, свои действия, записи без таблицы
+subprocess.run(['psql', '-q', '-h', '127.0.0.1', '-p', '54322', '-U', 'supabase_admin', '-d', 'postgres', '-c',
+                f"update public.cash_desks set company_id = '{C2}' where id = '{D2}'"], check=True, env={'PGPASSWORD': 'postgres', 'PATH': '/usr/bin:/bin'})
+owner_set(U['a8'], {'sys.users': E, 'sys.journal': V, 'bank.journal': V, 'cash.journal': V, 'sales.orders': V, 'milk.docs': V}, {'company': [C1], 'desk': [D1, D2]})
+st, b = rpc('a8', 'app_audit_list', {'limit': 500})
+for m, label in (('АудитЛишеКаса', 'касса без организации'), ('АудитКасаЧужоїОрг', 'касса чужой организации'), ('АудитСтараВерсія', 'старая версия о чужой организации'),
+                 ('АудитСвоєЧуже', 'своё действие с чужими данными'), ('АудитКопія', 'данные записи без таблицы'), ('АудитЧужий', 'банк чужой организации'),
+                 ('АудитПродажі', 'продажи без организации'), ('АудитМолоко', 'молоко без организации'), ('АудитСуперечить', 'противоречивые признаки'), ('АудитКривий', 'непонятная организация')):
+    ok(G, f'журнал через API при одной организации: не видно — {label}', st == 200 and m not in txt(b), (st, txt(b)[:200]))
+ok(G, 'журнал через API: своя касса своей организации и выпуск сайта видны', st == 200 and 'АудитКасаСвоя' in txt(b) and 'АудитВипуск' in txt(b), (st, txt(b)[:200]))
+owner_set(U['a7'], {'bank.journal': V, 'spend.own': E}, {'company': [C1]})
+st, b = rpc('a7', 'app_audit_list', {'limit': 500})
+ok(G, 'журнал через API без права на журнал: свои действия только по текущим правам', st == 200 and 'АудитВласнеЧуже' not in txt(b) and 'АудитВласнеСвоє' in txt(b), (st, txt(b)[:200]))
+
 # хранилище: файлы актов сверки через настоящий storage API
 r = subprocess.run(['psql', '-At', '-h', '127.0.0.1', '-p', '54322', '-U', 'supabase_admin', '-d', 'postgres', '-c',
                     "select company_code || ' ' || id from public.reconciliation_acts order by company_code"], capture_output=True, text=True, env={'PGPASSWORD': 'postgres', 'PATH': '/usr/bin:/bin'})

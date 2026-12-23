@@ -89,3 +89,15 @@ insert into public.audit_log (at, section, tbl, row_id, action, new_data) values
   (now(), 'production', 'milk_doc', 'AUD4', 'update', '{"no": "ПМ-000077", "x": "АудитМолоко"}'),
   (now(), 'bank', 'bank_transactions', 'AUD5', 'update', '{"company_id": "00000000-0000-0000-0000-00000000c002", "owner_tax_id": "11111111", "x": "АудитСуперечить"}'),
   (now(), 'bank', 'bank_transactions', 'AUD6', 'update', '{"company_id": "не-uuid", "owner_tax_id": "11111111", "x": "АудитКривий"}');
+
+-- Ревью Дота 23.12 по журналу: касса отдельно от организации, обе версии записи, свои действия, записи без таблицы
+insert into public.audit_log (at, user_id, section, tbl, row_id, action, old_data, new_data) values
+  (now(), null, 'cash', 'cash_ops', 'AUD7', 'update', null, '{"desk_id": "00000000-0000-0000-0000-00000000d001", "x": "АудитЛишеКаса"}'),
+  (now(), null, 'cash', 'cash_ops', 'AUD8', 'update', null, '{"desk_id": "00000000-0000-0000-0000-00000000d002", "company_id": "00000000-0000-0000-0000-00000000c001", "x": "АудитКасаЧужоїОрг"}'),
+  (now(), null, 'cash', 'cash_ops', 'AUD9', 'update', null, '{"desk_id": "00000000-0000-0000-0000-00000000d001", "company_id": "00000000-0000-0000-0000-00000000c001", "x": "АудитКасаСвоя"}'),
+  (now(), null, 'bank', 'bank_transactions', 'AUD10', 'update', '{"owner_tax_id": "22222222", "x": "АудитСтараВерсія"}', '{"owner_tax_id": "11111111"}'),
+  (now(), '00000000-0000-0000-0000-0000000000a8', 'bank', 'bank_transactions', 'AUD11', 'update', null, '{"owner_tax_id": "22222222", "x": "АудитСвоєЧуже"}'),
+  (now(), null, 'backup', null, 'AUD12', 'backup', null, '{"status": "ok", "x": "АудитКопія"}'),
+  (now(), null, 'site', null, 'AUD13', 'release', null, '{"added": ["АудитВипуск"]}'),
+  (now(), '00000000-0000-0000-0000-0000000000a7', 'bank', 'bank_transactions', 'AUD14', 'update', null, '{"owner_tax_id": "22222222", "x": "АудитВласнеЧуже"}'),
+  (now(), '00000000-0000-0000-0000-0000000000a7', 'bank', 'bank_transactions', 'AUD15', 'update', null, '{"owner_tax_id": "11111111", "x": "АудитВласнеСвоє"}');

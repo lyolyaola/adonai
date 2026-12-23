@@ -3382,10 +3382,11 @@ create or replace function app_private.emp_ok(p_emp bigint) returns boolean lang
 revoke all on function app_private.co_all(), app_private.emp_ok(bigint) from public, anon;
 grant execute on function app_private.co_all(), app_private.emp_ok(bigint) to authenticated;
 
--- Каждый указанный в строке признак организации/кассы должен быть разрешён (проверка Дота 23.12):
--- company_id, owner_tax_id, company_code, desk_id; непонятное значение — отказ. Если признаков нет — p_none.
+-- Организация строки (ревью Дота 23.12): каждый указанный признак организации — company_id, owner_tax_id, company_code — должен быть разрешён,
+-- непонятное значение — отказ. Касса проверяется отдельно и организацию не заменяет: desk_id должен быть разрешён, и организация самой кассы,
+-- если она у кассы указана, тоже. Если признаков организации нет ни в строке, ни у кассы — p_none.
 create or replace function app_private.audit_ids_ok(d jsonb, p_none boolean) returns boolean language plpgsql stable security definer set search_path to '' as $$
-declare found boolean := false; v text; u uuid; begin
+declare found boolean := false; v text; u uuid; dc uuid; begin
   v := nullif(d->>'company_id', '');
   if v is not null then found := true;
     begin u := v::uuid; exception when others then return false; end;
@@ -3394,9 +3395,12 @@ declare found boolean := false; v text; u uuid; begin
     if v is not null then found := true; if not app_private.co_ok_tax(v) then return false; end if; end if;
   end loop;
   v := nullif(d->>'desk_id', '');
-  if v is not null then found := true;
+  if v is not null then
     begin u := v::uuid; exception when others then return false; end;
-    if not app_private.desk_ok(u) then return false; end if; end if;
+    if not app_private.desk_ok(u) then return false; end if;
+    select c.company_id into dc from public.cash_desks c where c.id = u;
+    if dc is not null then found := true; if not app_private.co_ok(dc) then return false; end if; end if;
+  end if;
   return case when found then true else p_none end;
 end $$;
 revoke all on function app_private.audit_ids_ok(jsonb, boolean) from public, anon, authenticated;
@@ -3434,6 +3438,16 @@ declare emp text; all_co boolean; begin
     else false end;                                                     -- всё остальное (один-эс, служебное) — только владельцу
 end $$;
 revoke all on function app_private.audit_row_ok(text, jsonb) from public, anon, authenticated;
+-- Запись журнала целиком (ревью Дота 23.12): проверяются обе версии — старая и новая; свои действия — тоже по текущим правам.
+-- Запись без таблицы (выпуск сайта, вход, копия базы): видна, а данные в ней — только у выпусков сайта (см. audit_entry_data).
+create or replace function app_private.audit_entry_ok(p_tbl text, p_section text, p_user uuid, p_new jsonb, p_old jsonb) returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.is_owner()
+    or case when p_tbl is null then p_section is distinct from 'login' or p_user = auth.uid() or app_private.acc_view('sys.users')
+            else (p_new is not null or p_old is not null or app_private.audit_row_ok(p_tbl, '{}'::jsonb))
+             and (p_new is null or app_private.audit_row_ok(p_tbl, p_new)) and (p_old is null or app_private.audit_row_ok(p_tbl, p_old)) end $$;
+create or replace function app_private.audit_entry_data(p_tbl text, p_section text, p_data jsonb) returns jsonb language sql stable security definer set search_path to '' as $$
+  select case when p_tbl is null and p_section is distinct from 'site' and not app_private.is_owner() then null else p_data end $$;
+revoke all on function app_private.audit_entry_ok(text, text, uuid, jsonb, jsonb), app_private.audit_entry_data(text, text, jsonb) from public, anon, authenticated;
 
 -- ===== 40_patches =====
 -- Точечные правки (сгенерировано patches.py из текстов после 20_rewrite)
@@ -5898,7 +5912,7 @@ begin
   end if;
   return coalesce((select json_agg(x order by x.id desc) from (
     select y.* from (
-      select a.id, a.at, a.user_id, coalesce(a.user_name, '') user_name, a.section, a.tbl, a.row_id, a.action, a.old_data, a.new_data, a.note,
+      select a.id, a.at, a.user_id, coalesce(a.user_name, '') user_name, a.section, a.tbl, a.row_id, a.action, app_private.audit_entry_data(a.tbl, a.section, a.old_data) old_data, app_private.audit_entry_data(a.tbl, a.section, a.new_data) new_data, a.note,
         coalesce(case a.tbl
           when 'spend_requests' then (select r.recipient_name from public.spend_requests r where r.id::text = a.row_id)
           when 'counterparties' then (select c.name from public.counterparties c where c.id::text = a.row_id)
@@ -5916,7 +5930,7 @@ begin
         case when a.tbl = 'cash_ops' then coalesce(a.new_data ->> 'direction', a.old_data ->> 'direction',
           (select o.direction from public.cash_ops o where o.id::text = a.row_id)) end doc_dir
       from public.audit_log a
-      where (a.user_id = auth.uid() or v_all and app_private.audit_row_ok(a.tbl, coalesce(a.new_data, a.old_data)))
+      where (v_all or a.user_id = auth.uid()) and app_private.audit_entry_ok(a.tbl, a.section, a.user_id, a.new_data, a.old_data)
         and (p->>'before' is null or a.id < (p->>'before')::bigint)
         and (p->>'user' is null or (p->>'user' = 'auto' and a.user_id is null) or a.user_id::text = p->>'user')
         and (p->>'section' is null or a.section = p->>'section')

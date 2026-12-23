@@ -451,6 +451,20 @@ for m, label in (('АудитПродажі', 'продажи без орган�
 owner_set(ADMIN2, {'sys.users': E, 'sys.journal': V, 'sales.orders': V, 'milk.docs': V}, {'company': ['*']})
 r, e = rpc(ADMIN2, 'app_audit_list', {'limit': 500})
 ok(G, 'п.4: при «все организации» продажи и молоко в журнале видны', e is None and 'AUD3' in txt(r) and 'AUD4' in txt(r), e or txt(r)[:300])
+# ревью Дота 23.12: касса не заменяет организацию, обе версии записи, свои действия по текущим правам, записи без таблицы без данных
+cur.execute("update public.cash_desks set company_id = %s where id = %s", (C2, D2))
+owner_set(ADMIN2, {'sys.users': E, 'sys.journal': V, 'bank.journal': V, 'cash.journal': V}, {'company': [C1], 'desk': [D1, D2]})
+r, e = rpc(ADMIN2, 'app_audit_list', {'limit': 500})
+for m, label in (('АудитЛишеКаса', 'касса без организации у записи и у кассы — не видна при одной организации'),
+                 ('АудитКасаЧужоїОрг', 'своя организация в записи, но касса чужой организации — не видна'),
+                 ('АудитСтараВерсія', 'старая версия записи о чужой организации — запись не видна'),
+                 ('АудитСвоєЧуже', 'своё действие с данными чужой организации — не видно'),
+                 ('АудитКопія', 'запись без таблицы: данные не показываются')):
+    ok(G, 'п.4 (23.12): ' + label, e is None and m not in txt(r), e or txt(r)[:300])
+ok(G, 'п.4 (23.12): своя касса своей организации видна, выпуск сайта виден с данными, запись о копии видна без данных',
+   e is None and 'АудитКасаСвоя' in txt(r) and 'АудитВипуск' in txt(r) and 'AUD12' in txt(r), e or txt(r)[:300])
+r, e = rpc(NARROW, 'app_audit_list', {'limit': 500})
+ok(G, 'п.4 (23.12): без журнала свои действия — только по текущим правам', e is None and 'АудитВласнеЧуже' not in txt(r) and 'АудитВласнеСвоє' in txt(r), e or txt(r)[:300])
 rows, e = as_user(OWNER, "select count(*) from public.audit_log")
 ok(G, 'п.4: владелец читает журнал целиком', rows and rows[0][0] > 0, e)
 cur.execute("rollback to savepoint jr")

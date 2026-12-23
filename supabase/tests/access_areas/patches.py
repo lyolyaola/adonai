@@ -130,7 +130,8 @@ add('public.payroll_get', "r := app_private.payroll_rows(m0);", "r := (select co
 add('public.payroll_bank', "where (k.created_at at time zone 'Europe/Kiev')::date >= m0", "where app_private.co_ok(k.company_id) and (k.created_at at time zone 'Europe/Kiev')::date >= m0")
 
 # журнал: чужие строки — только с правом на сами данные (аудит Дота 06efaf2, п. 4)
-add('app_private.audit_list', "where (v_all or a.user_id = auth.uid())", "where (a.user_id = auth.uid() or v_all and app_private.audit_row_ok(a.tbl, coalesce(a.new_data, a.old_data)))")
+add('app_private.audit_list', "where (v_all or a.user_id = auth.uid())", "where (v_all or a.user_id = auth.uid()) and app_private.audit_entry_ok(a.tbl, a.section, a.user_id, a.new_data, a.old_data)")
+add('app_private.audit_list', "a.row_id, a.action, a.old_data, a.new_data, a.note,", "a.row_id, a.action, app_private.audit_entry_data(a.tbl, a.section, a.old_data) old_data, app_private.audit_entry_data(a.tbl, a.section, a.new_data) new_data, a.note,")
 
 def defs(names):
     lst = ",".join(f"'{n}'::regproc" for n in names)
