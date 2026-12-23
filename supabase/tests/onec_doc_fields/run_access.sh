@@ -1,6 +1,6 @@
 #!/bin/sh
 # v133: receipt_doc с правами из ветки claude/access-areas. Та же отдельная тестовая база, что в run.sh, плюс точные тексты функций прав
-# (access_stub.sql, коммит d57cd34) и тестовые люди с разными правами (access_seed.py). Рабочая база не используется.
+# (access_stub.sql, коммит b337d1b) и тестовые люди с разными правами (access_seed.py). Рабочая база не используется.
 set -e
 cd "$(dirname "$0")"
 su postgres -c "psql -q -c 'drop database if exists ada' -c 'create database ada'"
