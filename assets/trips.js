@@ -25,13 +25,11 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
     split_sum: t("Части на другие машины больше всего чека", "Частини на інші машини більші за весь чек", "Split parts exceed the receipt"),
     bad_pay: t("Выберите, чем платили", "Оберіть, чим платили", "Choose how you paid"),
     vehicle_blocked: t("На этой машине выезжать нельзя: при осмотре отмечено «Опасно». Сообщите ответственному.", "На цій машині виїжджати не можна: під час огляду позначено «Небезпечно». Повідомте відповідального.", "This vehicle may not go out: marked dangerous at inspection. Tell the person in charge."),
-    no_check: t("Отметьте осмотр машины", "Позначте огляд машини", "Fill in the vehicle check"),
+    no_check: t("Ответьте, в порядке ли машина", "Дайте відповідь, чи в порядку машина", "Say whether the vehicle is fine"),
     no_check_photo: t("Есть замечание — сфотографируйте его", "Є зауваження — сфотографуйте його", "Take a photo of the problem")
   };
-  // Осмотр машины перед выездом (план Дота, этап 4): по каждой строке «Норма», «Замечание» или «Опасно».
-  const CHK = [["tires", t("Шины", "Шини", "Tyres")], ["lights", t("Свет и фары", "Світло і фари", "Lights")], ["brakes", t("Тормоза и руль", "Гальма і кермо", "Brakes and steering")],
-    ["leaks", t("Утечки под машиной", "Підтікання під машиною", "Leaks under the car")], ["body", t("Видимые повреждения", "Видимі пошкодження", "Visible damage")]];
-  const CHV = [["ok", t("Норма", "Норма", "OK")], ["warn", t("Замечание", "Зауваження", "Issue")], ["danger", t("Опасно", "Небезпечно", "Danger")]];
+  // Осмотр машины перед выездом (план Дота, этап 4; Оля 23.12: «максимально упростить») — один вопрос, одно нажатие.
+  const CHV = [["ok", t("Да, всё в порядке", "Так, усе гаразд", "Yes, all fine")], ["warn", t("Есть замечание", "Є зауваження", "There is an issue")], ["danger", t("Опасно, ехать нельзя", "Небезпечно, їхати не можна", "Dangerous, cannot go")]];
   const errText = (e) => { const m = String(e && e.message || e); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : t("Не сохранено. Проверьте интернет.", "Не збережено. Перевірте інтернет.", "Not saved. Check the connection."); };
   let D = null;
   // Сколько ещё под отчётом у экспедитора (выдано − вернул − отчитался), из кассы Адоная и один-эс.
@@ -50,7 +48,7 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
   const n3 = (x) => x == null ? "?" : Number(x).toLocaleString("uk-UA", { maximumFractionDigits: 3 });
   function loadBox(s, cashier) {
     const L = s.load || [];
-    if (!L.length) return s.status === "open" ? `<p class="tr-hint">${esc(t("Накладные маршрута из один-эс ещё не пришли. Сайт проверит снова, когда вы откроете эту страницу.", "Накладні маршруту з один-ес ще не прийшли. Сайт перевірить знову, коли ви відкриєте цю сторінку.", "Route invoices have not arrived from 1C yet."))}</p>` : "";
+    if (!L.length) return s.status === "open" && cashier ? `<p class="tr-hint">${esc(t("Накладные маршрута из один-эс ещё не пришли. Сайт проверит снова, когда вы откроете эту страницу.", "Накладні маршруту з один-ес ще не прийшли. Сайт перевірить знову, коли ви відкриєте цю сторінку.", "Route invoices have not arrived from 1C yet."))}</p>` : "";
     const live = L.filter((x) => !x.gone_at && x.kind !== "ret");
     const G = new Map(); let pl = 0, plUnk = false, w = 0, wUnk = false;
     live.forEach((x) => (x.rows_now || x.rows).forEach((r) => {
@@ -109,9 +107,9 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
           `<option value="${v.id}"${v.id === vid ? " selected" : ""}>${esc([v.plate, v.name].filter(Boolean).join(" ") + (v.blocked ? " · " + t("нельзя выезжать", "не можна виїжджати", "not allowed out") : ""))}</option>`).join("")}</select></label>
         <div class="tr-odo">${photoField("trPh", t("Сфотографируйте спидометр", "Сфотографуйте спідометр", "Photo of the odometer"))}
           <label class="tr-f"><span>${t("Пробег, км", "Пробіг, км", "Odometer, km")}</span><input class="input tr-big" name="odo" inputmode="numeric"></label><p class="tr-hint"></p>
-          <div class="tr-chk"><b>${t("Осмотр машины", "Огляд машини", "Vehicle check")}</b>${CHK.map(([k, lab]) => `<div class="tr-ck"><span>${esc(lab)}</span><span class="tr-seg">${CHV.map(([v, vl]) => `<label class="${v}"><input type="radio" name="ck_${k}" value="${v}"${v === "ok" ? " checked" : ""}><span>${esc(vl)}</span></label>`).join("")}</span></div>`).join("")}
-            <div class="tr-ckx" hidden>${photoField("trCk", t("Сфотографируйте замечание", "Сфотографуйте зауваження", "Photo of the problem"))}
-              <label class="tr-f"><span>${t("Что не так", "Що не так", "What is wrong")}</span><input class="input" name="ck_note" maxlength="300"></label></div></div></div>
+          <div class="tr-insp"><b>${t("Машина в порядке?", "Машина в порядку?", "Is the vehicle fine?")}</b>${CHV.map(([v, vl]) => `<label class="tr-iv ${v}"><input type="radio" name="ck" value="${v}"><span>${esc(vl)}</span></label>`).join("")}
+            <div class="tr-ckx" hidden>${photoField("trCk", t("Сфотографируйте, что не так", "Сфотографуйте, що не так", "Photo of the problem"))}
+              <label class="tr-f"><span>${t("Что не так, если нужно", "Що не так, якщо треба", "What is wrong, optional")}</span><input class="input" name="ck_note" maxlength="300"></label></div></div></div>
         <button class="btn btn-primary tr-go" type="submit">${t("Начать смену", "Почати зміну", "Start shift")}</button></form></section>`;
     const form = main.querySelector("form"), vs = form.querySelector("[name=vehicle_id]"), odoBox = form.querySelector(".tr-odo"), hint = form.querySelector(".tr-hint");
     let photo = null;
@@ -120,16 +118,19 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
     vs.onchange = showOdo; showOdo();
     form.querySelector("#trPh").onchange = async (e) => { const r = await takePhoto(e.target, "odometer"); if (!r) return; photo = r.path; if (r.read && r.read.km != null) form.elements.namedItem("odo").value = r.read.km; };
     let ckPhoto = null;
-    const ckVal = (k) => { const x = form.querySelector(`[name=ck_${k}]:checked`); return x ? x.value : ""; };
-    const ckBad = () => CHK.some(([k]) => ckVal(k) !== "ok");
-    form.querySelector(".tr-chk").onchange = () => { form.querySelector(".tr-ckx").hidden = !ckBad(); };
+    const ckVal = () => { const x = form.querySelector("[name=ck]:checked"); return x ? x.value : ""; };
+    const ckBad = () => ckVal() === "warn" || ckVal() === "danger";
+    const goBtn = form.querySelector("[type=submit]");
+    form.querySelector(".tr-insp").onchange = () => { form.querySelector(".tr-ckx").hidden = !ckBad();
+      goBtn.textContent = ckVal() === "danger" ? t("Отправить осмотр", "Надіслати огляд", "Send the check") : t("Начать смену", "Почати зміну", "Start shift"); };
     form.querySelector("#trCk").onchange = async (e) => { const r = await takePhoto(e.target, null); if (r) ckPhoto = r.path; };
     form.onsubmit = async (e) => {
       e.preventDefault(); const own = ownCar();
       if (own && !photo) return toast(ERR.no_photo);
       if (own && num(form.elements.namedItem("odo").value) == null) return toast(ERR.no_odo);
+      if (own && !ckVal()) return toast(ERR.no_check);
       if (own && ckBad() && !ckPhoto) return toast(ERR.no_check_photo);
-      const check = own ? { items: Object.fromEntries(CHK.map(([k]) => [k, ckVal(k)])), photo: ckBad() ? ckPhoto : "", note: ckBad() ? form.elements.namedItem("ck_note").value : "" } : null;
+      const check = own ? { status: ckVal(), photo: ckBad() ? ckPhoto : "", note: ckBad() ? form.elements.namedItem("ck_note").value : "" } : null;
       const b = form.querySelector("[type=submit]"); b.disabled = true;
       try {
         const s = await Api.rpc("fleet_shift_start", { p: Object.assign({ route_id: form.elements.namedItem("route_id").value, vehicle_id: vs.value, odo: own ? String(Math.round(num(form.elements.namedItem("odo").value))) : "", photo: own ? photo : "" }, check ? { check } : {}) });
@@ -157,7 +158,6 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
       ${balLine()}<div class="tr-sum"><span><small>${t("Собрал", "Зібрав", "Collected")}</small><b>${money(s.collected)}</b></span><span><small>${t("Потратил", "Витратив", "Spent")}</small><b>${money(s.spent)}</b></span>
         ${s.own ? "" : `<span><small>${t("За рейс", "За рейс", "Trip pay")}</small><b>${s.pay_trip != null ? money(s.pay_trip) : "—"}</b></span>`}
         <span class="tr-hand"><small>${Number(s.to_hand) < 0 ? t("Получить в кассе", "Отримати в касі", "To receive") : t("Сдать в кассу", "Здати в касу", "To the desk")}</small><b>${money(Math.abs(Number(s.to_hand)))}</b></span></div>
-      ${loadBox(s, false)}
       ${s.status === "open" ? `<div class="tr-acts"><button class="btn tr-cost" data-cost="fuel">${t("Заправка", "Заправка", "Fuel")}</button><button class="btn tr-cost" data-cost="other">${t("Другой расход", "Інша витрата", "Other cost")}</button></div>` : ""}
       ${otherSpent(s)}
       ${s.costs.length ? `<div class="tr-list">${s.costs.map((c) => `<div class="tr-c"><span>${esc(KIND[c.kind] || c.kind)}${c.liters ? " · " + c.liters + " " + t("л", "л", "l") : ""}<small>${tm(c.at)}${esc(costMarks(s, c).map((m) => " · " + m).join(""))}${c.note ? " · " + esc(c.note) : ""}</small></span><b>${money(c.amount)}</b>${s.status === "open" ? `<button class="tr-x" data-uncost="${c.id}" aria-label="${esc(t("Отменить", "Скасувати", "Cancel"))}">×</button>` : ""}</div>`).join("")}</div>` : ""}
@@ -169,7 +169,8 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
       ${s.status === "open" ? `<button class="btn tr-add">+ ${t("Точка не из списка", "Точка не зі списку", "Stop not on the list")}</button>
         <button class="btn btn-primary tr-go tr-end">${t("Закончить смену", "Закінчити зміну", "End shift")}</button>`
         : `<p class="tr-done">${esc(t("Смена закрыта в ", "Зміну закрито о ", "Shift closed at ") + tm(s.ended_at) + (s.km != null ? " · " + s.km + " " + t("км", "км", "km") : ""))}<br>${esc((Number(s.to_hand) < 0 ? t("Получите в кассе ", "Отримайте в касі ", "Receive ") : t("Сдайте в кассу ", "Здайте в касу ", "Hand in ")) + money(Math.abs(Number(s.to_hand))) + " ₴")}</p>
-           <button class="btn tr-go tr-new">${t("Новая смена", "Нова зміна", "New shift")}</button>`}</section>`;
+           <button class="btn tr-go tr-new">${t("Новая смена", "Нова зміна", "New shift")}</button>`}
+      ${loadBox(s, false)}</section>`;
     const sec = main.querySelector(".tr");
     sec.onclick = async (e) => {
       const ok = e.target.closest(".tr-ok"), row = e.target.closest("[data-stop]");
@@ -199,13 +200,14 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
       ${kind === "fuel" ? "" : `<label class="tr-f"><span>${t("Что купил", "Що купив", "What")}</span><select class="select input" name="kind" data-native>${Object.entries(KIND).filter(([k]) => k !== "fuel").map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>`}
       <label class="tr-f"><span>${t("Сумма, ₴", "Сума, ₴", "Amount, ₴")}</span><input class="input tr-big" name="amount" inputmode="decimal"></label>
       ${kind === "fuel" ? `<label class="tr-f"><span>${t("Литров", "Літрів", "Liters")}</span><input class="input tr-big" name="liters" inputmode="decimal"></label>` : ""}
+      <details class="tr-more"><summary>${t("Ещё: чем платил, другая машина, заметка", "Ще: чим платив, інша машина, примітка", "More: paid with, other vehicle, note")}</summary>
       <div class="tr-f"><span>${t("Чем платил", "Чим платив", "Paid with")}</span><div class="seg tr-pay">
         <label><input type="radio" name="pay" value="cash" checked> ${t("Из выручки", "З виручки", "Collected cash")}</label>
         ${adv ? `<label><input type="radio" name="pay" value="advance"> ${t("Из подотчёта", "З підзвіту", "Advance")}</label>` : ""}
         <label><input type="radio" name="pay" value="card"> ${t("Картой фирмы", "Карткою фірми", "Company card")}</label></div></div>
       ${vs.length ? `<label class="tr-f"><span>${t("Для какой машины", "Для якої машини", "For which vehicle")}</span><select class="select input" name="vehicle_id" data-native><option value="">—</option>${vopt(s.vehicle_id)}</select></label>
       <div class="tr-split"></div><button type="button" class="btn tr-addsplit">+ ${t("Часть чека на другую машину", "Частина чека на іншу машину", "Part of receipt for another vehicle")}</button>` : ""}
-      <label class="tr-f"><span>${t("Заметка, если нужно", "Примітка, якщо треба", "Note")}</span><input class="input" name="note" maxlength="200"></label>
+      <label class="tr-f"><span>${t("Заметка, если нужно", "Примітка, якщо треба", "Note")}</span><input class="input" name="note" maxlength="200"></label></details>
       <button class="btn btn-primary tr-go" type="submit">${t("Сохранить", "Зберегти", "Save")}</button></form>`);
     const f = document.querySelector("#drawerBody form"); let photo = null, ai = null;
     const split = f.querySelector(".tr-split");

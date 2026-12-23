@@ -149,19 +149,19 @@ h2 .fl-st{vertical-align:middle;margin-left:6px}
 details.tr-bal>summary{cursor:pointer;list-style:none}
 details.tr-bal>summary::-webkit-details-marker{display:none}
 details.tr-bal .tr-c{margin-top:6px}
-/* осмотр машины перед выездом (этап 4) */
-.tr-chk { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
-.tr-ck { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
-.tr-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; flex: none; }
-.tr-seg label { position: relative; }
-.tr-seg input { position: absolute; opacity: 0; inset: 0; margin: 0; }
-.tr-seg span { display: block; padding: 7px 9px; font-size: 13px; cursor: pointer; }
-.tr-seg label + label span { border-left: 1px solid var(--line); }
-.tr-seg .ok input:checked + span { background: var(--in-soft, var(--accent-soft)); color: var(--in, var(--accent-text)); font-weight: 600; }
-.tr-seg .warn input:checked + span { background: var(--warn-soft); color: var(--warn); font-weight: 600; }
-.tr-seg .danger input:checked + span { background: var(--out-soft, var(--warn-soft)); color: var(--out, var(--warn)); font-weight: 700; }
+/* осмотр машины перед выездом (этап 4, простой: один вопрос) */
+.tr-insp { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.tr-insp > b { font-size: 15px; }
+.tr-iv { position: relative; display: block; }
+.tr-iv input { position: absolute; opacity: 0; inset: 0; margin: 0; }
+.tr-iv span { display: block; padding: 13px 14px; border: 1.5px solid var(--line); border-radius: 12px; font-size: 16px; font-weight: 600; text-align: center; cursor: pointer; }
+.tr-iv.ok input:checked + span { background: var(--in-soft); border-color: var(--in); color: var(--in); }
+.tr-iv.warn input:checked + span { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+.tr-iv.danger input:checked + span { background: var(--out-soft); border-color: var(--out); color: var(--out); }
 .tr-ckx { display: flex; flex-direction: column; gap: 6px; }
 .tr-stop h2 { color: var(--out, var(--warn)); margin: 0 0 6px; }
+.tr-more { margin: 4px 0 8px; }
+.tr-more > summary { color: var(--text-2); font-size: 13px; cursor: pointer; padding: 6px 0; }
 /* карточка машины: состояние и работы */
 .fl-cond { margin-top: 14px; }
 .fl-cond h3 { margin: 12px 0 6px; }
