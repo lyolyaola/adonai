@@ -98,11 +98,16 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
 
   /* ---------- утро ---------- */
   function startView() {
-    const last = D.last || {}, vid = last.vehicle_id || D.driver.vehicle_id;
+    // Маршрут, водитель и машина связаны только по умолчанию (Оля 24.12): сначала маршрут, где он водитель по умолчанию,
+    // иначе прошлый; сам первый попавшийся маршрут не подставляем. Машина — по умолчанию у маршрута, её можно поменять.
+    const last = D.last || {}, mine = D.routes.filter((r) => r.mine);
+    const rid = (mine.find((r) => r.id === last.route_id) || mine[0] || D.routes.find((r) => r.id === last.route_id) || {}).id;
+    const rdef = (id) => (D.routes.find((r) => String(r.id) === String(id)) || {}).vehicle_id;
+    const vid = rdef(rid) || last.vehicle_id || D.driver.vehicle_id;
     main.innerHTML = `<section class="tr"><h1 class="tr-h">${esc(D.driver.name)}</h1>${balLine()}
       <form class="tr-card" autocomplete="off">
-        <label class="tr-f"><span>${t("Маршрут", "Маршрут", "Route")}</span><select class="select input" name="route_id">${D.routes.map((r) =>
-          `<option value="${r.id}"${r.id === last.route_id ? " selected" : ""}>${esc(r.name)}${r.today ? " · " + r.today + " " + t("точек сегодня", "точок сьогодні", "stops today") : ""}</option>`).join("")}</select></label>
+        <label class="tr-f"><span>${t("Маршрут", "Маршрут", "Route")}</span><select class="select input" name="route_id">${rid ? "" : `<option value="" selected>${esc(t("Выберите маршрут", "Оберіть маршрут", "Choose a route"))}</option>`}${D.routes.map((r) =>
+          `<option value="${r.id}"${r.id === rid ? " selected" : ""}>${esc(r.name)}${r.mine ? " · " + t("ваш", "ваш", "yours") : ""}${r.today ? " · " + r.today + " " + t("точек сегодня", "точок сьогодні", "stops today") : ""}</option>`).join("")}</select></label>
         <label class="tr-f"><span>${t("Машина", "Машина", "Vehicle")}</span><select class="select input" name="vehicle_id"><option value="">${t("Не наша машина", "Не наша машина", "Not ours")}</option>${D.vehicles.map((v) =>
           `<option value="${v.id}"${v.id === vid ? " selected" : ""}>${esc([v.plate, v.name].filter(Boolean).join(" ") + (v.blocked ? " · " + t("нельзя выезжать", "не можна виїжджати", "not allowed out") : ""))}</option>`).join("")}</select></label>
         <div class="tr-odo">${photoField("trPh", t("Сфотографируйте спидометр", "Сфотографуйте спідометр", "Photo of the odometer"))}
@@ -116,6 +121,7 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
     const ownCar = () => { const v = D.vehicles.find((x) => String(x.id) === vs.value); return !!(v && v.own); };
     const showOdo = () => { odoBox.hidden = !ownCar(); const v = D.vehicles.find((x) => String(x.id) === vs.value); hint.textContent = v && v.odo != null ? t("Прошлый раз: ", "Минулого разу: ", "Last time: ") + v.odo + " " + t("км", "км", "km") : ""; };
     vs.onchange = showOdo; showOdo();
+    form.querySelector("[name=route_id]").onchange = (e) => { const v = rdef(e.target.value); if (v && D.vehicles.some((x) => x.id === v)) { vs.value = String(v); showOdo(); } };
     form.querySelector("#trPh").onchange = async (e) => { const r = await takePhoto(e.target, "odometer"); if (!r) return; photo = r.path; if (r.read && r.read.km != null) form.elements.namedItem("odo").value = r.read.km; };
     let ckPhoto = null;
     const ckVal = () => { const x = form.querySelector("[name=ck]:checked"); return x ? x.value : ""; };
@@ -126,6 +132,7 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
     form.querySelector("#trCk").onchange = async (e) => { const r = await takePhoto(e.target, null); if (r) ckPhoto = r.path; };
     form.onsubmit = async (e) => {
       e.preventDefault(); const own = ownCar();
+      if (!form.elements.namedItem("route_id").value) return toast(ERR.no_route);
       if (own && !photo) return toast(ERR.no_photo);
       if (own && num(form.elements.namedItem("odo").value) == null) return toast(ERR.no_odo);
       if (own && !ckVal()) return toast(ERR.no_check);
