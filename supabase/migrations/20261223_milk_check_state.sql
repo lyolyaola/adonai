@@ -1,9 +1,28 @@
 -- Сверка молока: не показывать «расхождений нет», когда данных нет или они устарели (замечание Дота 22.12).
--- Только для тестовой копии и ветки claude/milk-check-freshness. В рабочую базу — только после «да» Оли.
+-- Только для тестовой копии и ветки claude/access-milk. В рабочую базу — только после «да» Оли.
+-- Ревью Дота 23.12: права (20261223_access_areas.sql) и эта миграция меняют одну функцию app_private.milk_check_fn,
+-- поэтому они переносятся только вместе, одной веткой, и строго по порядку: сначала права, потом молоко.
+-- Проверка права здесь та же, что в миграции прав (acc_view('milk.check')). Перед заменой тела функций
+-- milk_check_fn и milk_check_refresh сохраняются в app_private.fn_snapshot — откат вернёт ровно их.
 -- 1) app_private.milk_check_state: когда сверка реально выполнялась и сколько данных она видела.
 -- 2) milk_check_refresh: пишет состояние; если одна из сторон пуста, ничего не закрывает (раньше все
 --    открытые расхождения уходили в 'gone' и список становился пустым = «расхождений нет»).
 -- 3) milk_check_fn: list и count отдают health; «проверено» = время последнего запуска, а не последнего изменения.
+
+do $$ begin
+  if to_regprocedure('app_private.acc_view(text)') is null then
+    raise exception 'Сначала миграция прав 20261223_access_areas.sql: без неё эта миграция вернула бы старую проверку права';
+  end if;
+end $$;
+
+create table if not exists app_private.fn_snapshot (
+  tag text not null, fn regprocedure not null, def text not null, taken_at timestamptz not null default now(),
+  primary key (tag, fn));
+revoke all on app_private.fn_snapshot from public, anon, authenticated;
+insert into app_private.fn_snapshot(tag, fn, def)
+  select 'milk_check_state_20261223', f, pg_get_functiondef(f)
+  from unnest(array['app_private.milk_check_fn(jsonb)', 'app_private.milk_check_refresh()']::regprocedure[]) f
+  on conflict (tag, fn) do nothing;   -- повторный запуск не затирает снимок
 
 create table if not exists app_private.milk_check_state (
   id int primary key default 1 check (id = 1),
@@ -158,7 +177,7 @@ create or replace function app_private.milk_check_fn(p jsonb) returns jsonb
 language plpgsql security definer set search_path to 'public', 'app_private' as $function$
 declare uid uuid := auth.uid(); a text := coalesce(p->>'action','list'); r app_private.milk_check; resp uuid; h jsonb;
 begin
-  if uid is null or not app_private.has_section('production') then raise exception 'forbidden'; end if;
+  if uid is null or not app_private.acc_view('milk.check') then raise exception 'forbidden'; end if;   -- как в миграции прав
   h := app_private.milk_check_health();
   if a='count' then
     return jsonb_build_object('open',(select count(*) from app_private.milk_check where status='open'),

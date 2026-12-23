@@ -106,5 +106,11 @@ update app_private.milk_source set cells = jsonb_set(cells, '{15}', '"900"'); up
 select pg_temp.refresh();
 select pg_temp.chk('13. полные свежие данные: ok и пустой список', app_private.milk_check_fn('{}')->'health'->>'state' = 'ok' and jsonb_array_length(app_private.milk_check_fn('{}')->'rows') = 0);
 
+-- 14. Право на сверку — из миграции прав (acc_view('milk.check')), а не старая проверка раздела
+select set_config('test.acc', 'off', false);
+do $$ begin perform app_private.milk_check_fn('{}'); insert into res(name, ok) values ('14. есть раздел, нет права «Сверка молока» — forbidden', false);
+exception when others then insert into res(name, ok) values ('14. есть раздел, нет права «Сверка молока» — forbidden', sqlerrm = 'forbidden'); end $$;
+select set_config('test.acc', '', false);
+
 select n, case when ok then 'PASS' else 'FAIL' end r, name from res order by n;
 select count(*) filter (where ok) || '/' || count(*) as total from res;
