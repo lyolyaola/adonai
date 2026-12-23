@@ -1,0 +1,3 @@
+PASS | до: anon/authenticated/search_path = 14 14 0
+PASS | после миграции: anon/authenticated/search_path = 0 14 0
+PASS | после отката: anon/authenticated/search_path = 14 14 0
