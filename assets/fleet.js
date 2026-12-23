@@ -2,8 +2,8 @@
    Всё приходит из один-эс: машины и водители из своих справочников, маршруты из справочника «Регионы»
    (их ставят в реализации), точки маршрута — клиенты из реализаций за 60 дней. Адонай ведёт своё поверх:
    своя или наёмная машина, топливо, сроки страховки и техосмотра, цена маршрута для наёмных, доплата за лишнюю точку,
-   касса, вход водителя на сайт. Одна узкая строка на запись, карточка открывается справа. */
-window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, closeDrawer, toast, card }) {
+   касса, вход водителя на сайт, физлицо один-эс для подотчёта и кому платить за рейс. Одна узкая строка на запись, карточка открывается справа. */
+window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, closeDrawer, toast, card, cps }) {
   const t = (r, u, e) => lang === "uk" ? u : lang === "en" ? e : r;
   const d = (s) => s ? String(s).slice(0, 10).split("-").reverse().join(".") : "";
   const norm = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[іїи]/g, "и").replace(/[єе]/g, "е").replace(/ґ/g, "г").replace(/['’`ʼ\s-]+/g, " ").trim();
@@ -64,7 +64,7 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
     } else {
       rows = R.drivers.filter((x) => (all || x.active) && match([x.code, code(x.code), x.name, x.vehicle, x.employee, x.user, x.routes].join(" "))).map((x) => `<button class="fl-row fl-dr ${x.active ? "" : "off"}" data-driver="${x.id}">
           <span class="fl-code">${esc(code(x.code))}</span>
-          <span class="fl-main"><b>${esc(x.name)}</b><small>${esc([x.vehicle, x.routes].filter(Boolean).join(" · "))}</small></span>
+          <span class="fl-main"><b>${esc(x.name)}</b><small>${esc([x.vehicle, x.routes, owes(x)].filter(Boolean).join(" · "))}</small></span>
           <span class="fl-main fl-who"><small>${esc(x.employee ? t("сотрудник: ", "співробітник: ", "staff: ") + x.employee : t("не связан с сотрудником", "не пов’язаний зі співробітником", "no staff card"))}</small>
             <small>${esc(x.user ? t("вход: ", "вхід: ", "login: ") + x.user : t("нет входа на сайт", "немає входу на сайт", "no site login"))}</small></span></button>`).join("");
     }
@@ -81,6 +81,8 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
   root.querySelector(".fl-q").oninput = (e) => { q = e.target.value; clearTimeout(root._t); root._t = setTimeout(draw, 150); };
   root.querySelector(".fl-all input").onchange = (e) => { all = e.target.checked; draw(); };
 
+  // Сколько ещё под отчётом у экспедитора: выдано − вернул − отчитался (касса Адоная и авансовые отчёты один-эс).
+  const owes = (x) => x.balance && x.balance.linked && Number(x.balance.open) ? t("под отчётом ", "під звітом ", "advance ") + money(x.balance.open) : "";
   /* ---------- карточки ---------- */
   const opt = (arr, cur, label) => `<option value="">—</option>` + arr.map((x) => `<option value="${esc(x.id)}"${String(x.id) === String(cur ?? "") ? " selected" : ""}>${esc(label(x))}</option>`).join("");
   const fld = (lab, html) => `<label class="fl-f"><span>${esc(lab)}</span>${html}</label>`;
@@ -155,11 +157,23 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
       ${R.manage ? fld(t("Сотрудник", "Співробітник", "Staff card"), `<select class="select input" name="employee_id">${opt(R.employees || [], x.employee_id, (e) => e.name + (e.pos ? " · " + e.pos : ""))}</select>`)
         + fld(t("Вход на сайт", "Вхід на сайт", "Site login"), `<select class="select input" name="user_id">${opt(R.users || [], x.user_id, (u) => u.name)}</select>`)
         : info(t("Сотрудник", "Співробітник", "Staff card"), x.employee) + info(t("Вход на сайт", "Вхід на сайт", "Site login"), x.user)}
+      ${R.manage ? fld(t("Физлицо в один-эс (подотчёт)", "Фізособа в один-ес (підзвіт)", "Person in 1C (advances)"), `<select class="select input" name="fiz_1c">${opt(R.persons || [], x.fiz_1c, (f) => f.name)}</select>`)
+          + fld(t("Кому платить за рейс (наёмному)", "Кому платити за рейс (найманому)", "Payee for trips (hired)"), `<select class="select input" name="payee_id" data-ref="cp">${opt(x.payee_id ? [{ id: x.payee_id, name: x.payee }] : [], x.payee_id, (c) => c.name)}</select>`)
+        : info(t("Физлицо в один-эс", "Фізособа в один-ес", "Person in 1C"), x.fiz) + info(t("Кому платить за рейс", "Кому платити за рейс", "Payee for trips"), x.payee)}
+      ${x.balance && x.balance.linked ? `<div class="fl-info">${info(t("Выдано под отчёт", "Видано під звіт", "Advanced"), money(x.balance.issued))}${info(t("Отчитался и вернул", "Звітував і повернув", "Reported and returned"), money(Number(x.balance.reported) + Number(x.balance.returned)))}${info(t("Ещё под отчётом", "Ще під звітом", "Still to report"), money(x.balance.open))}</div>
+        <p class="fl-meta">${esc(t("С 01.01.2026, по кассе Адоная и авансовым отчётам один-эс.", "З 01.01.2026, за касою Адоная й авансовими звітами один-ес.", "Since 01.01.2026."))}</p>` : ""}
       ${fld(t("Телефон", "Телефон", "Phone"), `<input class="input" name="phone" type="tel" maxlength="30" value="${esc(x.phone || "")}"${dis()}>`)}
       ${fld(t("Заметка", "Примітка", "Note"), `<input class="input" name="note" maxlength="300" value="${esc(x.note || "")}"${dis()}>`)}
       ${foot()}</form>`);
     const box = document.querySelector("#drawerBody .fl-card");
     box.onsubmit = (e) => { e.preventDefault(); save("driver", id, box); };
+    // Контрагенты для оплаты за рейс — весь справочник, с поиском и «…», как в один-эс.
+    const pay = box.querySelector("[name=payee_id]");
+    if (pay && cps) cps().then((list) => {
+      if (!pay.isConnected) return;
+      const cur = pay.value;
+      pay.innerHTML = `<option value="">—</option>` + (list || []).map((c) => `<option value="${esc(c.id)}"${String(c.id) === String(cur) ? " selected" : ""}>${esc(c.name + (c.no_1c ? " · № " + c.no_1c : ""))}</option>`).join("");
+    }).catch(() => { /* останется текущий */ });
   }
 
   await load();

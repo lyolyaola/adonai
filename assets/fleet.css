@@ -88,5 +88,17 @@
 .tr-add{height:46px}
 .tr-done,.tr-hand1{font-size:17px;font-weight:700;text-align:center;margin:6px 0}
 .tr-photos{display:grid;grid-template-columns:1fr 1fr;gap:8px}.tr-photos img{width:100%;border-radius:8px}.tr-photos figcaption{font-size:11px;color:var(--text-3)}
-.fl-sh{grid-template-columns:40px 1fr 80px 80px 80px}
-@media (max-width:640px){.fl-sh{grid-template-columns:30px 1fr 70px}.fl-sh>span:nth-child(3),.fl-sh>span:nth-child(4){display:none}}
+.fl-sh{grid-template-columns:40px 1fr 80px 80px 80px 92px}
+@media (max-width:640px){.fl-sh{grid-template-columns:30px 1fr 70px 80px}.fl-sh>span:nth-child(3),.fl-sh>span:nth-child(4){display:none}}
+/* статус путевого листа: в пути / ждёт приёма / принят */
+.fl-st{justify-self:end;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--bg-hover);color:var(--text-2);white-space:nowrap}
+.fl-st.st-closed{background:var(--warn-soft);color:var(--warn)}
+.fl-st.st-accepted{background:var(--in-soft,var(--bg-hover));color:var(--in)}
+h2 .fl-st{vertical-align:middle;margin-left:6px}
+.fl-chk{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--text-2)}
+/* приём денег кассиром */
+.tr-acc{display:grid;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.tr-accrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media (max-width:640px){.tr-accrow{grid-template-columns:1fr}}
+.tr-c.off{opacity:.45;text-decoration:line-through}
+.tr-bal{margin:0;font-size:14px;font-weight:700;color:var(--warn)}

@@ -1695,7 +1695,7 @@
     if (id === "counterparties") return Cps.render(main);
     if (id === "receipts") return window.adonaiReceipts(main, rcCtx());
     if (id === "trips") return window.adonaiTrips(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, shrink: Ai.shrink, b64: Ai.b64, card: (cid) => Cps.peek(cid) });
-    if (id === "fleet") return window.adonaiFleet(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast, card: (cid) => Cps.peek(cid) });
+    if (id === "fleet") return window.adonaiFleet(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast, card: (cid) => Cps.peek(cid), cps: () => Cps.list() });
     if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, view: id === "items" ? "items" : "orders" });
     if (id === "home") return Home.render(main);
     if (id === "audit") return Audit.render(main);
@@ -5247,6 +5247,9 @@
       const form = (d) => `<form class="card desk" data-desk-form="${d ? esc(d.id) : "new"}">
           <div class="field"><label>${t("Название кассы")}</label><input class="input" name="dname" maxlength="80" value="${d ? esc(d.name) : ""}" placeholder="${esc(t("Например: Кременчук"))}"></div>
           <div class="field"><label>${t("Вид кассы")}</label><select class="select input" name="dkind"><option value="main">${t("Касса")}</option><option value="collector"${d && d.kind === "collector" ? " selected" : ""}>${t("Касса инкассатора")}</option></select></div>
+          ${d && d.in_1c ? `<div class="field"><label>${t("Где ведётся касса")}</label><div class="field two"><div><select class="select input" name="ledger" data-native ${ok ? "" : "disabled"}><option value="1c">${t("В один-эс")}</option><option value="adonai"${d.adonai_from ? " selected" : ""}>${t("В Адонае")}</option></select></div>
+            <div><input class="input" type="date" name="ledger_from" min="${esc(isoToday())}" value="${esc(d.adonai_from || isoToday())}" ${ok ? "" : "disabled"}${d.adonai_from ? "" : " hidden"} aria-label="${esc(t("С какого дня"))}"></div></div>
+            <div class="field-note">${esc(d.adonai_from ? t("С {d} документы этой кассы ведутся в Адонае и из один-эс не приходят.", { d: d.adonai_from.split("-").reverse().join(".") }) : t("Документы этой кассы приходят из один-эс. В Адонае их не вносят, чтобы не было двух одинаковых."))}</div></div>` : ""}
           <div class="field"><label>${t("Ответственные")}</label><div class="resp" data-resp="${d ? esc(d.id) : "new"}">${((d && d.people) || []).map(respChip).join("")}<span class="resp-add"><input class="input input-sm" data-resp-q placeholder="${esc(t("Физлицо: имя или ІПН"))}"></span></div></div>
           <div class="field two"><div><label>${t("Организация")}</label><select class="select input" name="company" data-ref="co">${coOpts(d && d.company_id)}</select></div>
             <div><label>${t("Валюта")}</label><select class="select input" name="currency" ${d && Number(d.ops) ? "disabled" : ""}>${["UAH", "USD", "EUR"].map((c) => `<option ${(d ? d.currency : "UAH") === c ? "selected" : ""}>${c}</option>`).join("")}</select></div></div>
@@ -5266,6 +5269,7 @@
         if (!confirm(t("Убрать это правило? Следующие такие снятия пойдут в основную кассу."))) return;
         try { await Api.rpc("cash_auto_rule_drop", { p: { id: Number(b.dataset.ruleX) } }); toast(t("Правило убрано")); await loadDesks(); drawDesks(); drawDeskList(); } catch (ex) { toast(errText(ex)); }
       });
+      $$("[data-desk-form] [name=ledger]").forEach((sel) => sel.onchange = () => { const dt = sel.form.elements.namedItem("ledger_from"); if (dt) dt.hidden = sel.value !== "adonai"; });
       $$("[data-desk-form]").forEach((f) => f.onsubmit = async (e) => {
         e.preventDefault();
         const el = (n) => f.elements.namedItem(n);
@@ -5278,6 +5282,15 @@
           await Api.rpc("cash_desk_save", { p: { id, name: el("dname").value, company_id: el("company").value || null, kind: el("dkind").value,
             people: $$("[data-rp]", f).map((c) => Number(c.dataset.rp)),
             currency: el("currency").value, balance: bal === null ? (id ? null : 0) : bal, active: el("active") ? el("active").checked : true, is_main: el("is_main").checked } });
+          // Где ведётся касса: один-эс или Адонай (Оля Dec 23). Меняем, только если выбрали другое.
+          const lg = el("ledger"), cur = desks.find((x) => x.id === id);
+          if (lg && cur) {
+            const from = lg.value === "adonai" ? el("ledger_from").value : "";
+            if (lg.value !== (cur.adonai_from ? "adonai" : "1c") || (from && from !== cur.adonai_from)) {
+              try { await Api.rpc("cash_desk_ledger_set", { p: { desk_id: id, mode: lg.value, from } }); }
+              catch (ex) { const m = String(ex && ex.message || ex); toast(m.includes("bad_date") ? t("Выберите сегодняшний или будущий день") : m.includes("already_adonai") ? t("Касса уже ведётся в Адонае. Вернуть в один-эс может только владелец.") : errText(ex)); b.disabled = false; return; }
+            }
+          }
           toast(t("Касса сохранена")); try { await loadDesks(); } catch (_) { /* keep the old list */ } deskDone(); drawDeskList();
         } catch (ex) { b.disabled = false; toast(errText(ex)); }
       });

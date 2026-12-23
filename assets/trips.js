@@ -1,7 +1,9 @@
 /* Путевые листы (Оля, 15–22.12.2026). Водитель с телефона, большими кнопками:
    утром маршрут, машина и фото спидометра (сайт сам читает цифры), днём точки («Был», сколько взял денег)
    и расходы из собранных денег с фото чека (сайт сам читает сумму и литры), вечером фото спидометра.
-   Сайт сам считает, сколько сдать в кассу. Кто ведёт автопарк — видит журнал путевых листов за день. */
+   Сайт сам считает, сколько сдать в кассу. Кто ведёт автопарк — видит журнал путевых листов за день.
+   Кассир сверяет и принимает деньги: в кассе Адоная сайт сам делает ПКО по точкам, РКО под отчёт с авансовым отчётом
+   и РКО наёмному за рейс; в кассе, которая ещё ведётся в один-эс, только находит документы один-эс (Оля 22–23.12). */
 window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, openDrawer, closeDrawer, toast, shrink, b64, card }) {
   const t = (r, u, e) => lang === "uk" ? u : lang === "en" ? e : r;
   const num = (v) => { const s = String(v ?? "").replace(/\s/g, "").replace(",", "."); return s === "" ? null : Number(s); };
@@ -15,10 +17,13 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
     no_odo: t("Впишите пробег со спидометра", "Впишіть пробіг зі спідометра", "Enter the odometer"), no_photo: t("Сфотографируйте", "Сфотографуйте", "Take a photo"),
     odo_less: t("Вечерний пробег меньше утреннего", "Вечірній пробіг менший за ранковий", "Evening reading is below the morning one"),
     shift_closed: t("Смена уже закрыта", "Зміну вже закрито", "Shift is closed"), bad_amount: t("Впишите сумму", "Впишіть суму", "Enter the amount"),
-    not_allowed: t("Нет прав", "Немає прав", "Not allowed")
+    not_allowed: t("Нет прав", "Немає прав", "Not allowed"), not_closed: t("Смена ещё не закрыта", "Зміну ще не закрито", "Shift not closed"),
+    already_accepted: t("Деньги уже приняты", "Гроші вже прийнято", "Already accepted"), bad_desk: t("Выберите кассу", "Оберіть касу", "Choose a desk")
   };
   const errText = (e) => { const m = String(e && e.message || e); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : t("Не сохранено. Проверьте интернет.", "Не збережено. Перевірте інтернет.", "Not saved. Check the connection."); };
   let D = null;
+  // Сколько ещё под отчётом у экспедитора (выдано − вернул − отчитался), из кассы Адоная и один-эс.
+  const balLine = () => { const b = D && D.balance; return b && b.linked && Number(b.open) ? `<p class="tr-bal">${esc(t("Под отчётом: ", "Під звітом: ", "Advance to report: ") + money(b.open) + " ₴")}</p>` : ""; };
 
   async function load() {
     main.innerHTML = `<section class="tr"><div class="sk sk-line"></div><div class="sk sk-line"></div></section>`;
@@ -50,7 +55,7 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
   /* ---------- утро ---------- */
   function startView() {
     const last = D.last || {}, vid = last.vehicle_id || D.driver.vehicle_id;
-    main.innerHTML = `<section class="tr"><h1 class="tr-h">${esc(D.driver.name)}</h1>
+    main.innerHTML = `<section class="tr"><h1 class="tr-h">${esc(D.driver.name)}</h1>${balLine()}
       <form class="tr-card" autocomplete="off">
         <label class="tr-f"><span>${t("Маршрут", "Маршрут", "Route")}</span><select class="select input" name="route_id">${D.routes.map((r) =>
           `<option value="${r.id}"${r.id === last.route_id ? " selected" : ""}>${esc(r.name)}${r.today ? " · " + r.today + " " + t("точек сегодня", "точок сьогодні", "stops today") : ""}</option>`).join("")}</select></label>
@@ -80,9 +85,9 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
     D.shift = s;
     const done = s.stops.filter((x) => x.done_at).length;
     main.innerHTML = `<section class="tr"><div class="tr-top"><b>${esc(s.route || "")}</b><span>${esc([s.no, s.vehicle, s.start_odo != null ? s.start_odo + " " + t("км", "км", "km") : "", t("с ", "з ", "from ") + tm(s.started_at)].filter(Boolean).join(" · "))}</span></div>
-      <div class="tr-sum"><span><small>${t("Собрал", "Зібрав", "Collected")}</small><b>${money(s.collected)}</b></span><span><small>${t("Потратил", "Витратив", "Spent")}</small><b>${money(s.spent)}</b></span>
+      ${balLine()}<div class="tr-sum"><span><small>${t("Собрал", "Зібрав", "Collected")}</small><b>${money(s.collected)}</b></span><span><small>${t("Потратил", "Витратив", "Spent")}</small><b>${money(s.spent)}</b></span>
         ${s.own ? "" : `<span><small>${t("За рейс", "За рейс", "Trip pay")}</small><b>${s.pay_trip != null ? money(s.pay_trip) : "—"}</b></span>`}
-        <span class="tr-hand"><small>${t("Сдать в кассу", "Здати в касу", "To the desk")}</small><b>${money(s.to_hand)}</b></span></div>
+        <span class="tr-hand"><small>${Number(s.to_hand) < 0 ? t("Получить в кассе", "Отримати в касі", "To receive") : t("Сдать в кассу", "Здати в касу", "To the desk")}</small><b>${money(Math.abs(Number(s.to_hand)))}</b></span></div>
       ${s.status === "open" ? `<div class="tr-acts"><button class="btn tr-cost" data-cost="fuel">${t("Заправка", "Заправка", "Fuel")}</button><button class="btn tr-cost" data-cost="other">${t("Другой расход", "Інша витрата", "Other cost")}</button></div>` : ""}
       ${s.costs.length ? `<div class="tr-list">${s.costs.map((c) => `<div class="tr-c"><span>${esc(KIND[c.kind] || c.kind)}${c.liters ? " · " + c.liters + " " + t("л", "л", "l") : ""}<small>${tm(c.at)}${c.note ? " · " + esc(c.note) : ""}</small></span><b>${money(c.amount)}</b>${s.status === "open" ? `<button class="tr-x" data-uncost="${c.id}" aria-label="${esc(t("Отменить", "Скасувати", "Cancel"))}">×</button>` : ""}</div>`).join("")}</div>` : ""}
       <h2 class="tr-h2">${t("Точки", "Точки", "Stops")} <small>${done} / ${s.stops.length}</small></h2>
@@ -92,7 +97,7 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
         || `<p class="tr-msg">${t("Точек нет", "Точок немає", "No stops")}</p>`}</div>
       ${s.status === "open" ? `<button class="btn tr-add">+ ${t("Точка не из списка", "Точка не зі списку", "Stop not on the list")}</button>
         <button class="btn btn-primary tr-go tr-end">${t("Закончить смену", "Закінчити зміну", "End shift")}</button>`
-        : `<p class="tr-done">${esc(t("Смена закрыта в ", "Зміну закрито о ", "Shift closed at ") + tm(s.ended_at) + (s.km != null ? " · " + s.km + " " + t("км", "км", "km") : ""))}<br>${esc(t("Сдайте в кассу ", "Здайте в касу ", "Hand in ") + money(s.to_hand) + " ₴")}</p>
+        : `<p class="tr-done">${esc(t("Смена закрыта в ", "Зміну закрито о ", "Shift closed at ") + tm(s.ended_at) + (s.km != null ? " · " + s.km + " " + t("км", "км", "km") : ""))}<br>${esc((Number(s.to_hand) < 0 ? t("Получите в кассе ", "Отримайте в касі ", "Receive ") : t("Сдайте в кассу ", "Здайте в касу ", "Hand in ")) + money(Math.abs(Number(s.to_hand))) + " ₴")}</p>
            <button class="btn tr-go tr-new">${t("Новая смена", "Нова зміна", "New shift")}</button>`}</section>`;
     const sec = main.querySelector(".tr");
     sec.onclick = async (e) => {
@@ -174,37 +179,109 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
     };
   }
 
-  /* ---------- журнал для тех, кто ведёт автопарк ---------- */
+  /* ---------- журнал путевых листов: кто ведёт автопарк и кассир (принимает деньги) ---------- */
+  const STAT = (s) => s.status === "open" ? t("в пути", "в дорозі", "on the road") : s.status === "closed" ? t("ждёт приёма", "чекає прийому", "to accept")
+    : s.status === "accepted" ? t("принят", "прийнято", "accepted") : s.status;
+  const DOCK = { buyer: t("ПКО", "ПКО", "Receipt"), accountable: t("РКО под отчёт", "ВКО під звіт", "Advance"), accountable_return: t("ПКО возврат подотчёта", "ПКО повернення", "Return"),
+    supplier: t("РКО за рейс", "ВКО за рейс", "Trip pay") };
   async function journal() {
-    const day = { v: isoToday() };
+    const st = { day: isoToday(), todo: false };
     main.innerHTML = `<section class="fl"><div class="page-head"><h1 class="page-title">${t("Путевые листы", "Подорожні листи", "Trip sheets")}</h1></div>
-      <div class="fl-bar"><input class="input" type="date" value="${day.v}" aria-label="${esc(t("День", "День", "Day"))}"></div><div class="fl-list"></div>
+      <div class="fl-bar"><input class="input" type="date" value="${st.day}" aria-label="${esc(t("День", "День", "Day"))}">
+        <label class="fl-chk"><input type="checkbox" class="tr-todo"> ${t("Только ждут приёма денег", "Лише чекають прийому грошей", "Only waiting for cash")}</label></div><div class="fl-list"></div>
       <p class="fl-empty">${esc(t("Водитель видит здесь свой отчёт, когда его вход связан с карточкой водителя в «Автопарке».", "Водій бачить тут свій звіт, коли його вхід пов’язаний з карткою водія в «Автопарку».", "A driver sees the report here once the login is linked to the driver card."))}</p></section>`;
-    const list = main.querySelector(".fl-list"), inp = main.querySelector("input[type=date]");
+    const list = main.querySelector(".fl-list"), inp = main.querySelector("input[type=date]"), todo = main.querySelector(".tr-todo");
     const draw = async () => {
       let rows = [];
-      try { rows = await Api.rpc("fleet_shifts_list", { p: { from: inp.value, to: inp.value } }) || []; } catch (_) { list.innerHTML = `<p class="fl-empty">${esc(ERR.not_allowed)}</p>`; return; }
+      try { rows = await Api.rpc("fleet_shifts_list", { p: todo.checked ? { todo: true } : { from: inp.value, to: inp.value } }) || []; } catch (_) { list.innerHTML = `<p class="fl-empty">${esc(ERR.not_allowed)}</p>`; return; }
+      inp.disabled = todo.checked;
       list.innerHTML = rows.map((s) => `<button class="fl-row fl-sh" data-sh="${s.id}"><span class="fl-code">${esc(s.no.replace(/^ПЛ-0*/, ""))}</span>
-        <span class="fl-main"><b>${esc(s.driver)} · ${esc(s.route || "")}</b><small>${esc([s.vehicle, tm(s.started_at) + (s.ended_at ? "–" + tm(s.ended_at) : " " + t("в пути", "в дорозі", "on the road")), s.km != null ? s.km + " " + t("км", "км", "km") : ""].filter(Boolean).join(" · "))}</small></span>
+        <span class="fl-main"><b>${esc(s.driver)} · ${esc(s.route || "")}</b><small>${esc([todo.checked ? dd(s.day) : "", s.vehicle, tm(s.started_at) + (s.ended_at ? "–" + tm(s.ended_at) : ""), s.km != null ? s.km + " " + t("км", "км", "km") : ""].filter(Boolean).join(" · "))}</small></span>
         <span class="fl-num">${money(s.collected)}<small>${t("собрал", "зібрав", "collected")}</small></span><span class="fl-num">${money(s.spent)}<small>${t("потратил", "витратив", "spent")}</small></span>
-        <span class="fl-num">${money(s.to_hand)}<small>${t("в кассу", "в касу", "to desk")}</small></span></button>`).join("") || `<p class="fl-empty">${esc(t("За этот день путевых листов нет", "За цей день подорожніх листів немає", "No trip sheets this day"))}</p>`;
+        <span class="fl-num">${money(s.to_hand)}<small>${t("в кассу", "в касу", "to desk")}</small></span><span class="fl-st st-${esc(s.status)}">${esc(STAT(s))}</span></button>`).join("")
+        || `<p class="fl-empty">${esc(todo.checked ? t("Все путевые листы приняты", "Усі подорожні листи прийнято", "All trip sheets accepted") : t("За этот день путевых листов нет", "За цей день подорожніх листів немає", "No trip sheets this day"))}</p>`;
     };
-    inp.onchange = draw; await draw();
+    inp.onchange = draw; todo.onchange = draw; await draw();
     list.onclick = async (e) => {
       const b = e.target.closest("[data-sh]"); if (!b) return;
       openDrawer(`<div class="tr-card">…</div>`);
       let s; try { s = await Api.rpc("fleet_shift_get", { p_id: +b.dataset.sh }); } catch (_) { return; }
       const box = document.querySelector("#drawerBody .tr-card"); if (!box || !s) return;
-      const photos = [[t("Спидометр утром", "Спідометр зранку", "Odometer, morning"), s.start_photo], [t("Спидометр вечером", "Спідометр увечері", "Odometer, evening"), s.end_photo], ...s.costs.map((c) => [KIND[c.kind] + " " + money(c.amount), c.photo])].filter((x) => x[1]);
-      box.innerHTML = `<h2>${esc(s.no)} · ${esc(s.driver)}</h2><p class="fl-meta">${esc([dd(s.day), s.route, s.vehicle, s.start_odo != null ? s.start_odo + "–" + (s.end_odo ?? "…") + " " + t("км", "км", "km") : t("не наша машина", "не наша машина", "hired vehicle")].filter(Boolean).join(" · "))}</p>
-        <div class="tr-sum"><span><small>${t("Собрал", "Зібрав", "Collected")}</small><b>${money(s.collected)}</b></span><span><small>${t("Потратил", "Витратив", "Spent")}</small><b>${money(s.spent)}</b></span>${s.own ? "" : `<span><small>${t("За рейс", "За рейс", "Trip pay")}</small><b>${s.pay_trip != null ? money(s.pay_trip) : "—"}</b></span>`}<span class="tr-hand"><small>${t("В кассу", "В касу", "To desk")}</small><b>${money(s.to_hand)}</b></span></div>
-        <div class="tr-list">${s.stops.map((x) => `<div class="tr-s ${x.done_at ? "done" : ""}"><span class="tr-sn"><b>${esc(x.name)}</b><small>${esc([x.planned ? t("по накладной ", "за накладною ", "invoice ") + money(x.planned) : "", x.done_at ? tm(x.done_at) : t("не был", "не був", "not visited")].filter(Boolean).join(" · "))}</small></span><b>${x.amount != null ? money(x.amount) : ""}</b></div>`).join("")}</div>
-        <div class="tr-photos"></div>`;
-      const ph = box.querySelector(".tr-photos");
+      sheet(box, s, draw);
+    };
+  }
+
+  // Карточка путевого листа. Кассир сверяет суммы по точкам, пересчитывает деньги и принимает.
+  function sheet(box, s, after) {
+    const fix = s.status === "closed" && s.can_accept;
+    const desks = s.desks || [];
+    const deskId = s.desk_id || (desks[0] && desks[0].id) || "";
+    const neg = Number(s.to_hand) < 0;
+    const bal = s.balance && s.balance.linked ? s.balance : null;
+    const plan = (d) => {
+      if (!d) return "";
+      if (d.ledger === "1c") return t("Касса «{d}» ведётся в один-эс: проведите ПКО и РКО там, сайт сам найдёт их и покажет здесь.", "Каса «{d}» ведеться в один-ес: проведіть ПКО і ВКО там, сайт сам знайде їх.", "Desk «{d}» is kept in 1C: post the documents there.").replace("{d}", d.name);
+      const pts = s.stops.filter((x) => Number(x.amount) > 0);
+      return t("Сайт сам сделает: ", "Сайт сам зробить: ", "The site will make: ") + [
+        pts.length ? t("ПКО по {n} точкам на {s}", "ПКО по {n} точках на {s}", "{n} receipts for {s}").replace("{n}", pts.length).replace("{s}", money(s.collected)) : "",
+        Number(s.spent) > 0 ? t("РКО под отчёт {s} и авансовый отчёт по чекам", "ВКО під звіт {s} і авансовий звіт за чеками", "advance {s} with the expense report").replace("{s}", money(s.spent)) : "",
+        Number(s.pay_trip) > 0 ? t("РКО за рейс {s}", "ВКО за рейс {s}", "trip pay {s}").replace("{s}", money(s.pay_trip)) : ""].filter(Boolean).join(", ") + ".";
+    };
+    const photos = [[t("Спидометр утром", "Спідометр зранку", "Odometer, morning"), s.start_photo], [t("Спидометр вечером", "Спідометр увечері", "Odometer, evening"), s.end_photo], ...s.costs.map((c) => [KIND[c.kind] + " " + money(c.amount), c.photo])].filter((x) => x[1]);
+    box.innerHTML = `<h2>${esc(s.no)} · ${esc(s.driver)} <span class="fl-st st-${esc(s.status)}">${esc(STAT(s))}</span></h2><p class="fl-meta">${esc([dd(s.day), s.route, s.vehicle, s.start_odo != null ? s.start_odo + "–" + (s.end_odo ?? "…") + " " + t("км", "км", "km") : t("не наша машина", "не наша машина", "hired vehicle")].filter(Boolean).join(" · "))}</p>
+      <div class="tr-sum"><span><small>${t("Собрал", "Зібрав", "Collected")}</small><b>${money(s.collected)}</b></span><span><small>${t("Потратил", "Витратив", "Spent")}</small><b>${money(s.spent)}</b></span>${s.own ? "" : `<span><small>${t("За рейс", "За рейс", "Trip pay")}</small><b>${s.pay_trip != null ? money(s.pay_trip) : "—"}</b></span>`}<span class="tr-hand"><small>${neg ? t("Доплатить", "Доплатити", "To pay out") : t("В кассу", "В касу", "To desk")}</small><b>${money(Math.abs(Number(s.to_hand)))}</b></span></div>
+      ${bal ? `<p class="fl-meta">${esc(t("Под отчётом у экспедитора сейчас: ", "Під звітом в експедитора зараз: ", "Advance not reported: ") + money(bal.open) + " ₴")}</p>` : ""}
+      <div class="tr-list">${s.stops.map((x) => `<div class="tr-s ${x.done_at ? "done" : ""}" data-fix="${x.id}"><span class="tr-sn"><b>${esc(x.name)}</b><small>${esc([x.code ? "№ " + x.code : "", x.planned ? t("по накладной ", "за накладною ", "invoice ") + money(x.planned) : "", x.done_at ? tm(x.done_at) : t("не был", "не був", "not visited")].filter(Boolean).join(" · "))}</small></span>
+        ${fix ? `<input class="input tr-amt" inputmode="decimal" value="${x.amount ?? ""}" aria-label="${esc(t("Сумма", "Сума", "Amount"))}">` : `<b>${x.amount != null ? money(x.amount) : ""}</b>`}</div>`).join("")}</div>
+      ${s.costs.length ? `<div class="tr-list">${s.costs.map((c) => `<div class="tr-c"><span>${esc(KIND[c.kind] || c.kind)}${c.liters ? " · " + c.liters + " " + t("л", "л", "l") : ""}<small>${tm(c.at)}${c.note ? " · " + esc(c.note) : ""}</small></span><b>${money(c.amount)}</b></div>`).join("")}</div>` : ""}
+      ${fix ? `<form class="tr-acc" autocomplete="off"><div class="tr-accrow">
+          <label class="tr-f"><span>${t("Касса", "Каса", "Cash desk")}</span><select class="select input" name="desk">${desks.map((d) => `<option value="${esc(d.id)}"${d.id === deskId ? " selected" : ""}>${esc(d.name)}${d.ledger === "1c" ? " · " + t("в один-эс", "в один-ес", "in 1C") : ""}</option>`).join("")}</select></label>
+          <label class="tr-f"><span>${neg ? t("Выдаю водителю, ₴", "Видаю водію, ₴", "Paying out, ₴") : t("Пересчитала, ₴", "Перерахувала, ₴", "Counted, ₴")}</span><input class="input tr-big" name="counted" inputmode="decimal" placeholder="${esc(money(Math.abs(Number(s.to_hand))))}"></label></div>
+          <p class="tr-hint tr-plan"></p><button class="btn btn-primary tr-go" type="submit">${t("Принять", "Прийняти", "Accept")}</button></form>` : ""}
+      ${s.status === "accepted" ? `<p class="tr-done">${esc(t("Принято ", "Прийнято ", "Accepted ") + dd(s.accepted_at) + " " + tm(s.accepted_at) + (s.accepted_by ? ", " + s.accepted_by : "") + (s.desk ? ", " + t("касса ", "каса ", "desk ") + s.desk : ""))}</p>
+        ${s.docs.length ? `<div class="tr-list">${s.docs.map((o) => `<div class="tr-c${o.cancelled ? " off" : ""}"><span>${esc((DOCK[o.kind] || o.kind) + (o.doc_no ? " № " + o.doc_no : ""))}<small>${esc(o.name || "")}</small></span><b>${money(o.amount)}</b></div>`).join("")}</div>` : ""}
+        ${s.ledger === "1c" ? (s.found_1c && s.found_1c.length ? `<p class="fl-meta">${esc(t("Нашла в один-эс:", "Знайшла в один-ес:", "Found in 1C:"))}</p><div class="tr-list">${s.found_1c.map((o) => `<div class="tr-c"><span>${esc((DOCK[o.kind] || o.kind) + (o.doc ? " № " + o.doc : ""))}<small>${esc([o.name, o.desk].filter(Boolean).join(" · "))}</small></span><b>${money(o.amount)}</b></div>`).join("")}</div>`
+          : `<p class="fl-meta">${esc(t("В один-эс документов по этому листу пока нет. Они появятся здесь после обмена.", "В один-ес документів за цим листом поки немає.", "No 1C documents for this sheet yet."))}</p>`) : ""}
+        ${s.can_accept ? `<button class="btn tr-unacc">${t("Отменить приём", "Скасувати прийом", "Undo")}</button>` : ""}` : ""}
+      <div class="tr-photos"></div>`;
+    const form = box.querySelector(".tr-acc");
+    if (form) {
+      const sel = form.elements.namedItem("desk"), planEl = form.querySelector(".tr-plan");
+      const showPlan = () => { planEl.textContent = plan(desks.find((d) => d.id === sel.value)); };
+      sel.onchange = showPlan; showPlan();
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const v = num(form.elements.namedItem("counted").value);
+        if (v == null || !Number.isFinite(v)) { toast(ERR.bad_amount); return; }
+        const btn = form.querySelector("button[type=submit]"); btn.disabled = true;
+        try { const r = await Api.rpc("fleet_shift_accept", { p: { id: s.id, desk_id: sel.value, counted: String(neg ? -Math.abs(v) : v) } }); toast(t("Деньги приняты", "Гроші прийнято", "Accepted")); sheet(box, { ...s, ...r }, after); if (after) after(); }
+        catch (ex) {
+          btn.disabled = false;
+          const m = String(ex && ex.message || ex);
+          if (m.includes("mismatch")) toast(t("Сумма не сходится: по листу ", "Сума не збігається: за листом ", "Does not match: the sheet says ") + money(Math.abs(Number(s.to_hand))) + t(". Поправьте сумму на точке или пересчитайте.", ". Виправте суму на точці або перерахуйте.", "."));
+          else if (m.includes("need_payee")) toast(t("Для оплаты за рейс выберите контрагента водителя в «Автопарке» → «Водители».", "Для оплати за рейс оберіть контрагента водія в «Автопарку».", "Choose the driver's payee in Fleet → Drivers."));
+          else toast(errText(ex));
+        }
+      };
+    }
+    box.querySelectorAll("[data-fix] .tr-amt").forEach((i) => i.onchange = async () => {
+      const row = i.closest("[data-fix]");
+      try { const r = await Api.rpc("fleet_stop_fix", { p: { stop_id: row.dataset.fix, amount: String(num(i.value) ?? "") } }); sheet(box, { ...s, ...r }, after); if (after) after(); }
+      catch (ex) { toast(errText(ex)); }
+    });
+    const un = box.querySelector(".tr-unacc");
+    if (un) un.onclick = async () => {
+      if (!confirm(t("Отменить приём? Документы, которые сделал сайт, будут отменены.", "Скасувати прийом? Документи, які зробив сайт, буде скасовано.", "Undo? Documents made by the site will be cancelled."))) return;
+      un.disabled = true;
+      try { const r = await Api.rpc("fleet_shift_unaccept", { p: { id: s.id } }); const full = await Api.rpc("fleet_shift_get", { p_id: s.id }); sheet(box, full || { ...s, ...r }, after); if (after) after(); }
+      catch (ex) { un.disabled = false; toast(errText(ex)); }
+    };
+    const ph = box.querySelector(".tr-photos");
+    (async () => {
       for (const [cap, path] of photos) {
         try { const blob = await Api.download("fleet-photos", path); const url = "data:" + (blob.type || "image/jpeg") + ";base64," + await b64(blob); if (!ph.isConnected) return; ph.insertAdjacentHTML("beforeend", `<figure><img src="${esc(url)}" alt=""><figcaption>${esc(cap)}</figcaption></figure>`); } catch (_) { /* фото не открылось */ }
       }
-    };
+    })();
   }
 
   await load();
