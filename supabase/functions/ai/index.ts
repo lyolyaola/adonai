@@ -316,14 +316,15 @@ const TOOLS: { section: string[]; tool: Anthropic.Tool; run: (c: Ctx, i: Record<
   },
   {
     // v12 (22.12.2026): директор просил дебиторку и кредиторку, а у помощника не было данных о долгах. Читает public.report_debts с логином человека.
-    section: ["stock", "cash", "bank", "payments", "reports", "production"],
+    section: ["reports"],
     tool: {
       name: "debts",
       description:
         "Debts with counterparties (дебиторка / кредиторка, задолженность, кто нам должен, кому мы должны) on a date, by contract, as in 1C: " +
         "the debt on 1 January 2026 from 1C's register plus the 1C documents of 2026. receivable = they owe us, payable = we owe them. " +
         "Returns totals, totals by own organization, and the top counterparties (each with its 1C code and its contracts). " +
-        "hide_own leaves out own companies and shops, the bank and the budget. The full report is on the site: Отчёты → Задолженность контрагентов.",
+        "By default (the main view) each counterparty is one figure (its contracts summed), without own companies and shops, the bank, the budget, salary sheets, internal moves and closed organizations. " +
+        "as_in_1c: true gives everything by contract, as in 1C. The full report is on the site: Отчёты → Задолженность контрагентов.",
       input_schema: {
         type: "object",
         properties: {
@@ -331,37 +332,41 @@ const TOOLS: { section: string[]; tool: Anthropic.Tool; run: (c: Ctx, i: Record<
           side: { type: "string", enum: ["all", "receivable", "payable"], description: "receivable = they owe us, payable = we owe them" },
           q: { type: "string", description: "Part of the counterparty's or contract's name, or its 1C code" },
           org: { type: "string", description: "Part of the own organization's name" },
-          hide_own: { type: "boolean" },
+          as_in_1c: { type: "boolean", description: "true: everything by contract as in 1C, own companies and the bank included" },
           top: { type: "integer", description: "How many counterparties to list (default 15, max 50)" },
         },
       },
     },
     run: async (c, i) => {
-      const p: Record<string, unknown> = { at: isDate(i.at) ? i.at : undefined, side: i.side === "receivable" ? "deb" : i.side === "payable" ? "cred" : "all", hide_own: i.hide_own === true };
+      const p: Record<string, unknown> = { at: isDate(i.at) ? i.at : undefined, side: i.side === "receivable" ? "deb" : i.side === "payable" ? "cred" : "all", view: i.as_in_1c === true ? "onec" : "main" };
       const q = clean(i.q); if (q) p.q = q;
       const top = lim(i.top, 15, 50);
       const { data, error } = await c.db.rpc("report_debts", { p });
       if (error) throw error;
-      const d = (data || {}) as { at?: string; snapshot?: boolean; totals?: Record<string, number>; orgs?: { o: string; name: string; deb: number; cred: number }[];
+      const d = (data || {}) as { at?: string; view?: string; snapshot?: boolean; totals?: Record<string, number>; orgs?: { o: string; name: string; deb: number; cred: number }[];
         rows?: { o: string; p: string; pc: string; pn: string; cn: string; cc: string; b: number; x: number | null }[]; org_list?: { o: string; name: string }[] };
       let rows = d.rows || [];
       const on = new Map((d.org_list || []).map((o) => [o.o, o.name]));
       const of = clean(i.org).toLowerCase();
       if (of) rows = rows.filter((r) => String(on.get(r.o) || "").toLowerCase().includes(of));
       const by = new Map<string, { counterparty: string; code: string; receivable: number; payable: number; contracts: { org: string; contract: string; code: string; debt: number; onec?: number }[] }>();
-      let deb = 0, cred = 0;
+      const net = d.view === "main";
       for (const r of rows) {
         const b = Number(r.b) || 0;
-        if (b > 0) deb += b; else cred -= b;
         let g = by.get(r.p);
         if (!g) { g = { counterparty: txt(r.pn, 80), code: r.pc, receivable: 0, payable: 0, contracts: [] }; by.set(r.p, g); }
-        if (b > 0) g.receivable += b; else g.payable -= b;
+        if (net) g.receivable += b; else if (b > 0) g.receivable += b; else g.payable -= b;
         if (g.contracts.length < 5) g.contracts.push({ org: txt(on.get(r.o) || "без организации", 60), contract: txt(r.cn, 60), code: r.cc, debt: Math.round(b * 100) / 100, ...(r.x != null ? { onec: r.x } : {}) });
       }
-      const list = [...by.values()].sort((a, b) => (b.receivable + b.payable) - (a.receivable + a.payable));
+      let deb = 0, cred = 0;
+      for (const g of by.values()) {
+        if (net) { const v = Math.round(g.receivable * 100) / 100; g.receivable = v > 0 ? v : 0; g.payable = v < 0 ? -v : 0; }
+        deb += g.receivable; cred += g.payable;
+      }
+      const list = [...by.values()].filter((g) => g.receivable || g.payable).sort((a, b) => (b.receivable + b.payable) - (a.receivable + a.payable));
       const orgs = of ? (d.orgs || []).filter((o) => String(o.name || "").toLowerCase().includes(of)) : (d.orgs || []);
       return {
-        at: d.at, sign: "debt > 0: they owe us; debt < 0: we owe them",
+        at: d.at, view: net ? "main: one figure per counterparty, without own, bank, salary sheets, internal moves and closed organizations" : "as in 1C, by contract", sign: "contract debt > 0: they owe us; < 0: we owe them",
         receivable: Math.round(deb * 100) / 100, payable: Math.round(cred * 100) / 100, counterparties: list.length,
         checked_with_1c: d.snapshot ? { differing_contracts: d.totals?.diff ?? 0 } : "no 1C balances for this date",
         by_organization: orgs.map((o) => ({ org: txt(o.name, 60), receivable: o.deb, payable: o.cred })).sort((a, b) => (b.receivable + b.payable) - (a.receivable + a.payable)).slice(0, 15),
@@ -581,7 +586,7 @@ Tools
   «на каком ФОП больше всего денег» → {"dataset":"balances","x":"company","measures":["balance"],"top":5}
   If a query returns an error, read it, fix the spec and try again.
 - operations: single operations (who, when, how much, what for), newest first.
-- debts: for every question about debts, дебиторка, кредиторка, задолженность, who owes us or whom we owe, «акт сверки» totals. Give the two totals first, then the biggest counterparties with their 1C code. hide_own: true when they ask about real customers and suppliers. Say once where the full report is: Отчёты → Задолженность контрагентов.
+- debts: for every question about debts, дебиторка, кредиторка, задолженность, who owes us or whom we owe, «акт сверки» totals. Give the two totals first, then the biggest counterparties with their 1C code. The default main view is what managers need; as_in_1c: true only when they ask for everything as in 1C, own companies or the bank. Say once where the full report is: Отчёты → Задолженность контрагентов.
 - companies, accounts, counterparties, spend_requests, cash_desks: lists and details.
 - Charts on the home page (Главная). When their own message asks for a chart, graph, diagram or to show something on the home page, call add_chart with a fitting type and query, then say in one line what you added. Choose the type yourself if they don't say: bar for time (days, weeks, months), line for a trend or several measures over time, hbar for rankings (top-10), pie for shares of up to about 8 parts, stack for columns split by company or another grouping (needs split), table for a list of figures, number for one big figure. kpi, waterfall and forecast are ready-made widgets. The title is short, in their language, and says what and for when, for example «Приход по ФОП по неделям, 3 мес.».
 - Which charts to build or suggest. Use what finance teams and managers rely on in practice, never decoration:
