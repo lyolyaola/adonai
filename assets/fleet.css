@@ -176,3 +176,6 @@ details.tr-bal .tr-c{margin-top:6px}
 .fl-sform { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; margin-top: 8px; }
 .fl-sform .wide { grid-column: 1 / -1; }
 .fl-v .fl-cflag { font-size: 11px; font-weight: 700; color: var(--out, var(--warn)); }
+
+.fl-tp{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 10px;margin:0 0 8px;border:1px solid var(--line,#ddd);border-radius:8px;font-size:13px}
+.fl-tp small{color:var(--muted,#666)}.fl-tp small.bad{color:var(--bad,#b42318)}

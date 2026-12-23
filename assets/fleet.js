@@ -9,7 +9,11 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
   const norm = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[іїи]/g, "и").replace(/[єе]/g, "е").replace(/ґ/g, "г").replace(/['’`ʼ\s-]+/g, " ").trim();
   const code = (c) => String(c || "").replace(/^0+(?=\d)/, "");
   const FUEL = { diesel: t("Дизель", "Дизель", "Diesel"), petrol: t("Бензин", "Бензин", "Petrol"), gas: t("Газ", "Газ", "LPG"), petrol_gas: t("Бензин и газ", "Бензин і газ", "Petrol and LPG") };
-  const ERR = { not_allowed: t("Нет прав", "Немає прав", "Not allowed"), not_found: t("Запись не найдена, обновите страницу", "Запис не знайдено, оновіть сторінку", "Not found, reload"),
+  const ERR = { trip_paid: t("Оплату за этот рейс кассир уже выдал при приёме путевого листа", "Оплату за цей рейс касир уже видав під час приймання шляхового листа", "Trip pay already paid at acceptance"),
+    need_desk: t("В карточке маршрута не указана касса", "У картці маршруту не вказано касу", "Route has no cash desk"),
+    no_price: t("В карточке маршрута не указана цена рейса", "У картці маршруту не вказано ціну рейсу", "Route has no trip price"),
+    trip_requested: t("На этот рейс уже есть заявка на оплату, оплата пойдёт по ней", "На цей рейс уже є заявка на оплату, оплата піде за нею", "A pay request exists for this trip"),
+    not_allowed: t("Нет прав", "Немає прав", "Not allowed"), not_found: t("Запись не найдена, обновите страницу", "Запис не знайдено, оновіть сторінку", "Not found, reload"),
     no_note: t("Напишите пояснение", "Напишіть пояснення", "Write a note"), bad_next: t("Следующий раз должен быть позже этого", "Наступний раз має бути пізніше за цей", "Next time must be later"),
     no_day: t("Укажите дату", "Вкажіть дату", "Enter the date"), bad_amount: t("Проверьте сумму", "Перевірте суму", "Check the amount"), bad_kind: t("Выберите, что делали", "Оберіть, що робили", "Choose the work") };
   const errText = (e) => { const m = String(e && e.message || e); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : t("Не сохранено. Проверьте связь.", "Не збережено. Перевірте зв’язок.", "Not saved. Check connection."); };
@@ -210,7 +214,8 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
           ${tot.plUnk || tot.wUnk ? `<p class="fl-meta">«?» — ${esc(t("у части товаров в один-эс нет единицы мест или веса, их не считаем нулём.", "у частини товарів в один-ес немає одиниці місць або ваги, їх не рахуємо нулем.", "some items have no pack unit or weight in 1C; not counted as zero."))}</p>` : ""}`
           : `<p class="fl-empty">${esc(t("Отметьте накладные на вкладке «Накладные».", "Позначте накладні на вкладці «Накладні».", "Select invoices first."))}</p>`;
       }
-      body.innerHTML = stale + hid + `<div class="fl-ldhead">${head}</div>` + html;
+      body.innerHTML = stale + hid + `<div class="fl-tpay"></div><div class="fl-ldhead">${head}</div>` + html;
+      if (!drv) tripPay(body.querySelector(".fl-tpay"));
       body.querySelector(".fl-ldv").onclick = (e) => { const b = e.target.closest("[data-v]"); if (b) { L.view = b.dataset.v; render(); } };
       body.querySelectorAll("[data-doc]").forEach((c) => c.onchange = () => { c.checked ? L.off.delete(c.dataset.doc) : L.off.add(c.dataset.doc); render(); });
       body.querySelector(".fl-print").onclick = () => {
@@ -223,6 +228,33 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
           body{font:12px Arial,sans-serif;margin:16px}h2{font-size:15px;margin:0 0 8px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:3px 5px;vertical-align:top}th{background:#eee}.r{text-align:right}small{display:block;color:#555;font-size:10px}tfoot td{font-weight:bold}.guess{color:#777;font-style:italic}
           </style></head><body><h2>${esc((L.view === "docs" ? t("Маршрутный лист", "Маршрутний лист", "Route sheet") : t("Погрузочный лист", "Завантажувальний лист", "Loading sheet")) + " · " + r.name + " · " + d(L.day))}</h2>${c.outerHTML}<script>setTimeout(function(){window.print()},300)<\/script></body></html>`);
         w.document.close();
+      };
+    }
+    /* Наёмный на маршруте (Оля 24.12): программой не пользуется, это контрагент; выручку сдаёт целиком, оплату за рейс
+       получает в кассе по заявке на расход. Сайт готовит черновик заявки, менеджер или кассир проверяет и отправляет. */
+    const RQS = { draft: t("черновик", "чернетка", "draft"), pending: t("на согласовании", "на погодженні", "pending"), approved: t("одобрена", "погоджена", "approved"),
+      rejected: t("отклонена", "відхилена", "rejected"), paid: t("оплачена", "оплачена", "paid"), cancelled: t("отменена", "скасована", "cancelled") };
+    async function tripPay(el) {
+      const key = L.route + "|" + L.day;
+      let P; try { P = await Api.rpc("fleet_trip_pay", { p: { route_id: L.route, day: L.day } }); } catch (_) { return; }
+      if (!el.isConnected || key !== L.route + "|" + L.day || !P || !P.hired) return;
+      const who = P.payee || P.driver || t("наёмный", "найманий", "hired");
+      const miss = !P.payee ? t("в карточке водителя {d} не указано, кому платить за рейс", "у картці водія {d} не вказано, кому платити за рейс", "set the payee in driver card {d}").replace("{d}", P.driver || "")
+        : !(Number(P.price) > 0) ? ERR.no_price : !P.desk ? ERR.need_desk : "";
+      const rq = P.request && P.request.status !== "cancelled" ? P.request : null;
+      el.innerHTML = `<div class="fl-tp"><span>${t("Наёмный", "Найманий", "Hired")}: <b>${esc(who)}</b>${Number(P.price) > 0 ? " · " + t("за рейс", "за рейс", "trip") + " " + money(P.price) : ""}</span>
+        ${P.paid_rko ? `<small>${esc(ERR.trip_paid)}</small>`
+          : rq ? `<button type="button" class="btn btn-sm" data-tp="open">${esc(t("Заявка", "Заявка", "Request"))} №${rq.id} · ${esc(RQS[rq.status] || rq.status)}</button>`
+          : miss ? `<small class="bad">${esc(miss.charAt(0).toUpperCase() + miss.slice(1))}</small>`
+          : `<button type="button" class="btn btn-sm btn-primary" data-tp="make">${esc(t("Сделать заявку на оплату рейса", "Зробити заявку на оплату рейсу", "Make trip pay request"))}</button>`}</div>`;
+      const b = el.querySelector("[data-tp]"); if (!b) return;
+      b.onclick = async () => {
+        if (b.dataset.tp === "open") { location.hash = "#/spend/" + rq.id; return; }
+        b.disabled = true;
+        try { const r = await Api.rpc("fleet_trip_pay", { p: { route_id: L.route, day: L.day, create: true } });
+          toast(t("Черновик заявки готов. Проверьте и отправьте", "Чернетку заявки готово. Перевірте й надішліть", "Draft ready, check and send"));
+          if (r && r.request) location.hash = "#/spend/" + r.request.id; }
+        catch (ex) { toast(errText(ex)); b.disabled = false; }
       };
     }
     if (L.S && L.S.route && L.S.route.id === L.route && L.S.day === L.day) render(); else fetchSheet();
