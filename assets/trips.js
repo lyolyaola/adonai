@@ -23,8 +23,15 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
     no_advance: t("У вас нет денег под отчётом. Выберите «Из выручки».", "У вас немає грошей під звітом. Оберіть «З виручки».", "You have no advance. Choose «From collected cash»."),
     bad_vehicle: t("Выберите машину из списка", "Оберіть машину зі списку", "Choose a vehicle from the list"),
     split_sum: t("Части на другие машины больше всего чека", "Частини на інші машини більші за весь чек", "Split parts exceed the receipt"),
-    bad_pay: t("Выберите, чем платили", "Оберіть, чим платили", "Choose how you paid")
+    bad_pay: t("Выберите, чем платили", "Оберіть, чим платили", "Choose how you paid"),
+    vehicle_blocked: t("На этой машине выезжать нельзя: при осмотре отмечено «Опасно». Сообщите ответственному.", "На цій машині виїжджати не можна: під час огляду позначено «Небезпечно». Повідомте відповідального.", "This vehicle may not go out: marked dangerous at inspection. Tell the person in charge."),
+    no_check: t("Отметьте осмотр машины", "Позначте огляд машини", "Fill in the vehicle check"),
+    no_check_photo: t("Есть замечание — сфотографируйте его", "Є зауваження — сфотографуйте його", "Take a photo of the problem")
   };
+  // Осмотр машины перед выездом (план Дота, этап 4): по каждой строке «Норма», «Замечание» или «Опасно».
+  const CHK = [["tires", t("Шины", "Шини", "Tyres")], ["lights", t("Свет и фары", "Світло і фари", "Lights")], ["brakes", t("Тормоза и руль", "Гальма і кермо", "Brakes and steering")],
+    ["leaks", t("Утечки под машиной", "Підтікання під машиною", "Leaks under the car")], ["body", t("Видимые повреждения", "Видимі пошкодження", "Visible damage")]];
+  const CHV = [["ok", t("Норма", "Норма", "OK")], ["warn", t("Замечание", "Зауваження", "Issue")], ["danger", t("Опасно", "Небезпечно", "Danger")]];
   const errText = (e) => { const m = String(e && e.message || e); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : t("Не сохранено. Проверьте интернет.", "Не збережено. Перевірте інтернет.", "Not saved. Check the connection."); };
   let D = null;
   // Сколько ещё под отчётом у экспедитора (выдано − вернул − отчитался), из кассы Адоная и один-эс.
@@ -83,6 +90,7 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
     const data64 = await b64(blob); img.src = "data:image/jpeg;base64," + data64; img.hidden = false; cap.textContent = t("Сохраняю фото…", "Зберігаю фото…", "Saving…");
     const path = D.driver.id + "/" + isoToday() + "/" + Date.now() + ".jpg";
     try { await Api.upload("fleet-photos", path, blob); } catch (_) { cap.textContent = t("Фото не сохранилось. Снимите ещё раз.", "Фото не збереглося. Зніміть ще раз.", "Photo not saved."); return null; }
+    if (!what) { cap.textContent = t("Фото сохранено", "Фото збережено", "Photo saved"); return { path, read: null }; }
     cap.textContent = t("Читаю фото…", "Читаю фото…", "Reading…");
     let read = null;
     try { read = await Api.fn("fleet-photo", { what, media_type: "image/jpeg", data: data64 }); } catch (_) { read = null; }
@@ -98,9 +106,12 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
         <label class="tr-f"><span>${t("Маршрут", "Маршрут", "Route")}</span><select class="select input" name="route_id">${D.routes.map((r) =>
           `<option value="${r.id}"${r.id === last.route_id ? " selected" : ""}>${esc(r.name)}${r.today ? " · " + r.today + " " + t("точек сегодня", "точок сьогодні", "stops today") : ""}</option>`).join("")}</select></label>
         <label class="tr-f"><span>${t("Машина", "Машина", "Vehicle")}</span><select class="select input" name="vehicle_id"><option value="">${t("Не наша машина", "Не наша машина", "Not ours")}</option>${D.vehicles.map((v) =>
-          `<option value="${v.id}"${v.id === vid ? " selected" : ""}>${esc([v.plate, v.name].filter(Boolean).join(" "))}</option>`).join("")}</select></label>
+          `<option value="${v.id}"${v.id === vid ? " selected" : ""}>${esc([v.plate, v.name].filter(Boolean).join(" ") + (v.blocked ? " · " + t("нельзя выезжать", "не можна виїжджати", "not allowed out") : ""))}</option>`).join("")}</select></label>
         <div class="tr-odo">${photoField("trPh", t("Сфотографируйте спидометр", "Сфотографуйте спідометр", "Photo of the odometer"))}
-          <label class="tr-f"><span>${t("Пробег, км", "Пробіг, км", "Odometer, km")}</span><input class="input tr-big" name="odo" inputmode="numeric"></label><p class="tr-hint"></p></div>
+          <label class="tr-f"><span>${t("Пробег, км", "Пробіг, км", "Odometer, km")}</span><input class="input tr-big" name="odo" inputmode="numeric"></label><p class="tr-hint"></p>
+          <div class="tr-chk"><b>${t("Осмотр машины", "Огляд машини", "Vehicle check")}</b>${CHK.map(([k, lab]) => `<div class="tr-ck"><span>${esc(lab)}</span><span class="tr-seg">${CHV.map(([v, vl]) => `<label class="${v}"><input type="radio" name="ck_${k}" value="${v}"${v === "ok" ? " checked" : ""}><span>${esc(vl)}</span></label>`).join("")}</span></div>`).join("")}
+            <div class="tr-ckx" hidden>${photoField("trCk", t("Сфотографируйте замечание", "Сфотографуйте зауваження", "Photo of the problem"))}
+              <label class="tr-f"><span>${t("Что не так", "Що не так", "What is wrong")}</span><input class="input" name="ck_note" maxlength="300"></label></div></div></div>
         <button class="btn btn-primary tr-go" type="submit">${t("Начать смену", "Почати зміну", "Start shift")}</button></form></section>`;
     const form = main.querySelector("form"), vs = form.querySelector("[name=vehicle_id]"), odoBox = form.querySelector(".tr-odo"), hint = form.querySelector(".tr-hint");
     let photo = null;
@@ -108,14 +119,34 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
     const showOdo = () => { odoBox.hidden = !ownCar(); const v = D.vehicles.find((x) => String(x.id) === vs.value); hint.textContent = v && v.odo != null ? t("Прошлый раз: ", "Минулого разу: ", "Last time: ") + v.odo + " " + t("км", "км", "km") : ""; };
     vs.onchange = showOdo; showOdo();
     form.querySelector("#trPh").onchange = async (e) => { const r = await takePhoto(e.target, "odometer"); if (!r) return; photo = r.path; if (r.read && r.read.km != null) form.elements.namedItem("odo").value = r.read.km; };
+    let ckPhoto = null;
+    const ckVal = (k) => { const x = form.querySelector(`[name=ck_${k}]:checked`); return x ? x.value : ""; };
+    const ckBad = () => CHK.some(([k]) => ckVal(k) !== "ok");
+    form.querySelector(".tr-chk").onchange = () => { form.querySelector(".tr-ckx").hidden = !ckBad(); };
+    form.querySelector("#trCk").onchange = async (e) => { const r = await takePhoto(e.target, null); if (r) ckPhoto = r.path; };
     form.onsubmit = async (e) => {
       e.preventDefault(); const own = ownCar();
       if (own && !photo) return toast(ERR.no_photo);
       if (own && num(form.elements.namedItem("odo").value) == null) return toast(ERR.no_odo);
+      if (own && ckBad() && !ckPhoto) return toast(ERR.no_check_photo);
+      const check = own ? { items: Object.fromEntries(CHK.map(([k]) => [k, ckVal(k)])), photo: ckBad() ? ckPhoto : "", note: ckBad() ? form.elements.namedItem("ck_note").value : "" } : null;
       const b = form.querySelector("[type=submit]"); b.disabled = true;
-      try { const s = await Api.rpc("fleet_shift_start", { p: { route_id: form.elements.namedItem("route_id").value, vehicle_id: vs.value, odo: own ? String(Math.round(num(form.elements.namedItem("odo").value))) : "", photo: own ? photo : "" } }); shiftView(s); }
+      try {
+        const s = await Api.rpc("fleet_shift_start", { p: Object.assign({ route_id: form.elements.namedItem("route_id").value, vehicle_id: vs.value, odo: own ? String(Math.round(num(form.elements.namedItem("odo").value))) : "", photo: own ? photo : "" }, check ? { check } : {}) });
+        if (s && s.blocked) { blockedView(Object.assign({ vehicle_id: vs.value }, s)); return; }
+        shiftView(s);
+      }
       catch (ex) { toast(errText(ex)); b.disabled = false; }
     };
+  }
+
+  // «Опасно» при осмотре: смена не начинается, осмотр уже сохранён, ответственный видит его в карточке машины
+  function blockedView(r) {
+    const v = D.vehicles.find((x) => String(x.id) === String(r.vehicle_id)); if (v) v.blocked = true;
+    main.innerHTML = `<section class="tr"><div class="tr-card tr-stop"><h2>${esc(t("Выезжать нельзя", "Виїжджати не можна", "Do not go out"))}</h2>
+      <p>${esc((r.vehicle ? r.vehicle + ": " : "") + t("при осмотре отмечено «Опасно». Осмотр сохранён. Сообщите ответственному — он отметит, когда исправят. Можно выбрать другую машину.", "під час огляду позначено «Небезпечно». Огляд збережено. Повідомте відповідального — він позначить, коли виправлять. Можна обрати іншу машину.", "marked dangerous. The check is saved. Tell the person in charge. You can choose another vehicle."))}</p>
+      <button class="btn tr-go" type="button">${esc(t("Назад", "Назад", "Back"))}</button></div></section>`;
+    main.querySelector("button").onclick = startView;
   }
 
   /* ---------- день ---------- */
