@@ -70,5 +70,41 @@ select pg_temp.seed(true); update public.onec_raw set data = jsonb_set(data,'{Д
 select app_private.milk_check_refresh();
 select pg_temp.chk('8. resolve закрывает строку', (app_private.milk_check_fn(jsonb_build_object('action','resolve','key',(select key from app_private.milk_check where status='open' limit 1),'verdict','Исправлено','note','тест'))->>'ok')::boolean);
 
+-- ===== Ревью Дота 23.12 =====
+create or replace function pg_temp.refresh() returns void language plpgsql as $$ begin perform app_private.milk_check_refresh();
+exception when others then insert into res(name, ok) values ('сверка упала с ошибкой: ' || left(sqlerrm, 80), false); end $$;
+-- 9. Свежая загрузка старого документа один-эс (дата документа 10 дней назад) + новая запись сайта вчера
+truncate app_private.milk_check; select pg_temp.seed(false);
+update public.onec_raw set at = now(), data = jsonb_set(data,'{Дата}', to_jsonb(to_char(current_date-10,'YYYY-MM-DD')));
+insert into app_private.milk_entry(tab, day, cells) values (0, current_date-1,
+  jsonb_build_array(null, null, 'Поставщик 2', null, null, '50', null, null, null, null, null, null, null, null, null, '500'));
+select pg_temp.refresh();
+select pg_temp.chk('9. старые документы один-эс при свежей загрузке: health не ok', app_private.milk_check_fn('{}')->'health'->>'state' <> 'ok');
+select pg_temp.chk('9. причина: дата документа один-эс', app_private.milk_check_fn('{}')->'health'->'reasons' ? 'последний документ один-эс старше 3 дней');
+select pg_temp.chk('9. причина: стороны по разные даты', app_private.milk_check_fn('{}')->'health'->'reasons' ? 'один-эс и таблица/сайт заполнены по разные даты');
+-- 10. Вес совпадает, сумм нет ни у одной стороны
+truncate app_private.milk_check, app_private.milk_entry; select pg_temp.seed(true);
+update public.onec_raw set data = jsonb_set(jsonb_set(jsonb_set(data,'{Дата}', to_jsonb(to_char(current_date-1,'YYYY-MM-DD'))), '{ТЧ.Молоко,0,НатКГ}', '90'), '{ТЧ.Молоко,0,СуммаМолоко}', '""');
+update app_private.milk_source set day = current_date-1, cells = jsonb_set(cells, '{15}', '""');
+select pg_temp.refresh();
+select pg_temp.chk('10. нет сумм у обеих сторон: строка «неполные данные»', (select kind from app_private.milk_check where status='open' limit 1) = 'неполные данные');
+select pg_temp.chk('10. нет сумм у обеих сторон: health не ok', app_private.milk_check_fn('{}')->'health'->>'state' = 'stale');
+-- 11. У таблицы одна из двух строк без суммы (частичный итог не принимается за полный)
+truncate app_private.milk_check; update public.onec_raw set data = jsonb_set(data, '{ТЧ.Молоко,0,СуммаМолоко}', '900');
+update app_private.milk_source set cells = jsonb_set(cells, '{15}', '"900"');
+insert into app_private.milk_source(tab, rn, day, cells) values (0, 2, current_date-1,
+  jsonb_build_array(null, null, 'Поставщик 1', null, null, '0', null, null, null, null, null, null, null, null, null, ''));
+select pg_temp.refresh();
+select pg_temp.chk('11. пустая сумма в одной строке таблицы: «неполные данные»', (select kind from app_private.milk_check where status='open' limit 1) = 'неполные данные');
+-- 12. Открытое расхождение не закрывается, когда данные стали неполными
+truncate app_private.milk_check; delete from app_private.milk_source where rn = 2;
+update public.onec_raw set data = jsonb_set(data, '{ТЧ.Молоко,0,НатКГ}', '100'); select pg_temp.refresh();
+update app_private.milk_source set cells = jsonb_set(cells, '{15}', '""'); select pg_temp.refresh();
+select pg_temp.chk('12. расхождение по весу при пропавшей сумме остаётся открытым', (select count(*) from app_private.milk_check where status='open') = 1);
+-- 13. Полные свежие данные снова ok
+update app_private.milk_source set cells = jsonb_set(cells, '{15}', '"900"'); update public.onec_raw set data = jsonb_set(data, '{ТЧ.Молоко,0,НатКГ}', '90');
+select pg_temp.refresh();
+select pg_temp.chk('13. полные свежие данные: ok и пустой список', app_private.milk_check_fn('{}')->'health'->>'state' = 'ok' and jsonb_array_length(app_private.milk_check_fn('{}')->'rows') = 0);
+
 select n, case when ok then 'PASS' else 'FAIL' end r, name from res order by n;
 select count(*) filter (where ok) || '/' || count(*) as total from res;
