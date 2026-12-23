@@ -377,3 +377,10 @@ begin
   if g = f then raise exception 'fleet_save changed, patch by hand'; end if;
   execute g;
 end $$;
+
+do $$ declare f text; begin
+  foreach f in array array['app_private.cash_desk_ledger_set__raw(jsonb)', 'app_private.fleet_stop_fix__raw(jsonb)', 'app_private.fleet_shift_accept__raw(jsonb)', 'app_private.fleet_shift_unaccept__raw(jsonb)'] loop
+    execute format('revoke all on function %s from public, anon', f);
+    execute format('grant execute on function %s to authenticated', f);
+  end loop;
+end $$;
