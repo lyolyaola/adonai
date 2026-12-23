@@ -124,3 +124,17 @@ h2 .fl-st{vertical-align:middle;margin-left:6px}
 @media (max-width:640px){.tr-accrow{grid-template-columns:1fr}}
 .tr-c.off{opacity:.45;text-decoration:line-through}
 .tr-bal{margin:0;font-size:14px;font-weight:700;color:var(--warn)}
+/* Что везу: накладные путевого листа, товары и места */
+.tr-load{border:1px solid var(--line);border-radius:var(--radius-md);background:var(--bg-elev);padding:0}
+.tr-load>summary{cursor:pointer;padding:12px 14px;font-weight:700;font-size:15px;list-style:none}
+.tr-load>summary::-webkit-details-marker{display:none}
+.tr-load>summary::after{content:"▾";float:right;color:var(--text-3)}
+.tr-load[open]>summary::after{content:"▴"}
+.tr-load .tr-list,.tr-load .tr-hint{margin:0 10px 10px}
+.tr-g{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:7px 10px;font-size:14px}
+.tr-g+.tr-g{border-top:1px solid var(--line)}
+.tr-g small{display:block;font-size:11px;color:var(--text-3);font-weight:500}
+.tr-g b{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tr-g b small{display:inline}
+.tr-g .guess{color:var(--text-2);font-style:italic}
+.tr-warn{color:var(--warn);font-weight:600}

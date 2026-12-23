@@ -25,6 +25,31 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
   // Сколько ещё под отчётом у экспедитора (выдано − вернул − отчитался), из кассы Адоная и один-эс.
   const balLine = () => { const b = D && D.balance; return b && b.linked && Number(b.open) ? `<p class="tr-bal">${esc(t("Под отчётом: ", "Під звітом: ", "Advance to report: ") + money(b.open) + " ₴")}</p>` : ""; };
 
+  /* Накладные путевого листа: сайт запомнил их при старте смены. Пришла позже — «после выезда», изменилась в один-эс —
+     показываем новое содержимое и метку, убрана в один-эс — не везём. Водителю без сумм. Места и вес как в погрузочном листе. */
+  const n3 = (x) => x == null ? "?" : Number(x).toLocaleString("uk-UA", { maximumFractionDigits: 3 });
+  function loadBox(s, cashier) {
+    const L = s.load || [];
+    if (!L.length) return s.status === "open" ? `<p class="tr-hint">${esc(t("Накладные маршрута из один-эс ещё не пришли. Сайт проверит снова, когда вы откроете эту страницу.", "Накладні маршруту з один-ес ще не прийшли. Сайт перевірить знову, коли ви відкриєте цю сторінку.", "Route invoices have not arrived from 1C yet."))}</p>` : "";
+    const live = L.filter((x) => !x.gone_at && x.kind !== "ret");
+    const G = new Map(); let pl = 0, plUnk = false, w = 0, wUnk = false;
+    live.forEach((x) => (x.rows_now || x.rows).forEach((r) => {
+      const k = r.g + "|" + (r.pl_unit || "") + "|" + (r.pl_k || "") + "|" + (r.unit || "");
+      const g = G.get(k) || G.set(k, { name: r.name, unit: r.unit, pl_unit: r.pl_unit, src: r.pl_src, qty: 0, pl: 0, plUnk: false }).get(k);
+      g.qty += +r.qty; if (r.places == null) { g.plUnk = plUnk = true; } else { g.pl += +r.places; pl += +r.places; }
+      if (r.weight == null) wUnk = true; else w += +r.weight;
+      if (r.pl_src === "pack") g.src = "pack";
+    }));
+    const gs = [...G.values()].sort((a, b) => String(a.name).localeCompare(String(b.name), "uk"));
+    const late = L.filter((x) => !x.at_start && !x.gone_at).length, chg = L.filter((x) => x.changed_at && !x.gone_at).length, gone = L.filter((x) => x.gone_at).length;
+    const note = [late ? t("после выезда пришло накладных: ", "після виїзду прийшло накладних: ", "arrived after departure: ") + late : "",
+      chg ? t("изменено в один-эс: ", "змінено в один-ес: ", "changed in 1C: ") + chg : "", gone ? t("убрано в один-эс: ", "прибрано в один-ес: ", "removed in 1C: ") + gone : ""].filter(Boolean).join(", ");
+    const head = t("Что везу", "Що везу", "Load") + ": " + live.length + " " + t("накл.", "накл.", "inv.") + " · " + n3(pl) + (plUnk ? "+?" : "") + " " + t("мест", "місць", "packs") + " · " + n3(w) + (wUnk ? "+?" : "") + " " + t("кг", "кг", "kg");
+    const goods = gs.map((g) => `<div class="tr-g"><span>${esc(g.name)}<small>${esc(n3(g.qty) + " " + (g.unit || ""))}</small></span><b class="${g.src === "pack" ? "guess" : ""}">${g.plUnk && !g.pl ? "?" : esc(n3(g.pl) + (g.plUnk ? "+?" : ""))} <small>${esc(g.pl_unit || "")}</small></b></div>`).join("");
+    const docs = cashier ? `<div class="tr-list">${L.map((x) => `<div class="tr-c${x.gone_at ? " off" : ""}"><span>${esc((x.kind === "ret" ? t("Возврат ", "Повернення ", "Return ") : x.kind === "move" ? t("Перемещение ", "Переміщення ", "Transfer ") : "") + (x.no || ""))}<small>${esc([x.cp, x.org, !x.at_start ? t("после выезда", "після виїзду", "after departure") : "", x.changed_at ? t("изменена в один-эс", "змінена в один-ес", "changed in 1C") : "", x.gone_at ? t("убрана в один-эс", "прибрана в один-ес", "removed in 1C") : ""].filter(Boolean).join(" · "))}</small></span><b>${x.sum_mode === "ok" ? money(x.changed_at && x.sum_now != null ? x.sum_now : x.sum_doc) : ""}</b></div>`).join("")}</div>` : "";
+    return `<details class="tr-load"><summary>${esc(head)}</summary>${note ? `<p class="tr-hint tr-warn">${esc(note)}</p>` : ""}${docs}<div class="tr-list">${goods || `<p class="tr-msg">${esc(t("Товаров нет", "Товарів немає", "No goods"))}</p>`}</div></details>`;
+  }
+
   async function load() {
     main.innerHTML = `<section class="tr"><div class="sk sk-line"></div><div class="sk sk-line"></div></section>`;
     try { D = await Api.rpc("fleet_my_day"); } catch (e) { main.innerHTML = `<p class="tr-msg">${esc(t("Не удалось открыть. Проверьте интернет.", "Не вдалося відкрити. Перевірте інтернет.", "Could not open."))}</p>`; return; }
@@ -88,6 +113,7 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
       ${balLine()}<div class="tr-sum"><span><small>${t("Собрал", "Зібрав", "Collected")}</small><b>${money(s.collected)}</b></span><span><small>${t("Потратил", "Витратив", "Spent")}</small><b>${money(s.spent)}</b></span>
         ${s.own ? "" : `<span><small>${t("За рейс", "За рейс", "Trip pay")}</small><b>${s.pay_trip != null ? money(s.pay_trip) : "—"}</b></span>`}
         <span class="tr-hand"><small>${Number(s.to_hand) < 0 ? t("Получить в кассе", "Отримати в касі", "To receive") : t("Сдать в кассу", "Здати в касу", "To the desk")}</small><b>${money(Math.abs(Number(s.to_hand)))}</b></span></div>
+      ${loadBox(s, false)}
       ${s.status === "open" ? `<div class="tr-acts"><button class="btn tr-cost" data-cost="fuel">${t("Заправка", "Заправка", "Fuel")}</button><button class="btn tr-cost" data-cost="other">${t("Другой расход", "Інша витрата", "Other cost")}</button></div>` : ""}
       ${s.costs.length ? `<div class="tr-list">${s.costs.map((c) => `<div class="tr-c"><span>${esc(KIND[c.kind] || c.kind)}${c.liters ? " · " + c.liters + " " + t("л", "л", "l") : ""}<small>${tm(c.at)}${c.note ? " · " + esc(c.note) : ""}</small></span><b>${money(c.amount)}</b>${s.status === "open" ? `<button class="tr-x" data-uncost="${c.id}" aria-label="${esc(t("Отменить", "Скасувати", "Cancel"))}">×</button>` : ""}</div>`).join("")}</div>` : ""}
       <h2 class="tr-h2">${t("Точки", "Точки", "Stops")} <small>${done} / ${s.stops.length}</small></h2>
@@ -231,6 +257,7 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
     box.innerHTML = `<h2>${esc(s.no)} · ${esc(s.driver)} <span class="fl-st st-${esc(s.status)}">${esc(STAT(s))}</span></h2><p class="fl-meta">${esc([dd(s.day), s.route, s.vehicle, s.start_odo != null ? s.start_odo + "–" + (s.end_odo ?? "…") + " " + t("км", "км", "km") : t("не наша машина", "не наша машина", "hired vehicle")].filter(Boolean).join(" · "))}</p>
       <div class="tr-sum"><span><small>${t("Собрал", "Зібрав", "Collected")}</small><b>${money(s.collected)}</b></span><span><small>${t("Потратил", "Витратив", "Spent")}</small><b>${money(s.spent)}</b></span>${s.own ? "" : `<span><small>${t("За рейс", "За рейс", "Trip pay")}</small><b>${s.pay_trip != null ? money(s.pay_trip) : "—"}</b></span>`}<span class="tr-hand"><small>${neg ? t("Доплатить", "Доплатити", "To pay out") : t("В кассу", "В касу", "To desk")}</small><b>${money(Math.abs(Number(s.to_hand)))}</b></span></div>
       ${bal ? `<p class="fl-meta">${esc(t("Под отчётом у экспедитора сейчас: ", "Під звітом в експедитора зараз: ", "Advance not reported: ") + money(bal.open) + " ₴")}</p>` : ""}
+      ${loadBox(s, true)}
       <div class="tr-list">${s.stops.map((x) => `<div class="tr-s ${x.done_at ? "done" : ""}" data-fix="${x.id}"><span class="tr-sn"><b>${esc(x.name)}</b><small>${esc([x.code ? "№ " + x.code : "", x.planned ? t("по накладной ", "за накладною ", "invoice ") + money(x.planned) : "", x.done_at ? tm(x.done_at) : t("не был", "не був", "not visited")].filter(Boolean).join(" · "))}</small></span>
         ${fix ? `<input class="input tr-amt" inputmode="decimal" value="${x.amount ?? ""}" aria-label="${esc(t("Сумма", "Сума", "Amount"))}">` : `<b>${x.amount != null ? money(x.amount) : ""}</b>`}</div>`).join("")}</div>
       ${s.costs.length ? `<div class="tr-list">${s.costs.map((c) => `<div class="tr-c"><span>${esc(KIND[c.kind] || c.kind)}${c.liters ? " · " + c.liters + " " + t("л", "л", "l") : ""}<small>${tm(c.at)}${c.note ? " · " + esc(c.note) : ""}</small></span><b>${money(c.amount)}</b></div>`).join("")}</div>` : ""}
