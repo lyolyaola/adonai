@@ -32,13 +32,15 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
   const used = (r) => r.docs60 > 0;
   function tabs() {
     const n = { routes: R.routes.filter((r) => r.active && used(r)).length, vehicles: R.vehicles.filter((v) => v.active).length, drivers: R.drivers.filter((x) => x.active).length };
-    root.querySelector(".fl-tabs").innerHTML = [["routes", t("Маршруты", "Маршрути", "Routes")], ["vehicles", t("Машины", "Машини", "Vehicles")], ["drivers", t("Водители", "Водії", "Drivers")]]
-      .map(([k, s]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${s} <b>${n[k]}</b></button>`).join("");
+    root.querySelector(".fl-tabs").innerHTML = [["routes", t("Маршруты", "Маршрути", "Routes")], ["vehicles", t("Машины", "Машини", "Vehicles")], ["drivers", t("Водители", "Водії", "Drivers")], ["load", t("Погрузка", "Завантаження", "Loading")]]
+      .map(([k, s]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${s}${n[k] != null ? ` <b>${n[k]}</b>` : ""}</button>`).join("");
+    root.querySelector(".fl-q").hidden = root.querySelector(".fl-all").hidden = tab === "load";
   }
   const match = (txt) => { const w = norm(q).split(" ").filter(Boolean); if (!w.length) return true; const n = norm(txt); return w.every((x) => n.includes(x)); };
 
   function draw() {
     tabs();
+    if (tab === "load") return loadTab();
     let rows = "";
     if (tab === "routes") {
       const rs = R.routes.filter((r) => (all || (r.active && used(r))) && match([r.code, code(r.code), r.name, r.grp, r.vehicle, r.driver, r.ttn_vehicle].join(" ")));
@@ -109,6 +111,7 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
       ${fld(t("Выручку сдаёт в кассу", "Виручку здає в касу", "Cash goes to desk"), `<select class="select input" name="desk_id"${dis()}>${opt(R.desks, r.desk_id, (k) => k.name)}</select>`)}
       ${fld(t("Заметка", "Примітка", "Note"), `<input class="input" name="note" maxlength="300" value="${esc(r.note || "")}"${dis()}>`)}
       ${foot()}
+      <button type="button" class="btn fl-toload" data-load="${r.id}">${t("Погрузочный лист на день", "Завантажувальний лист на день", "Loading sheet for a day")}</button>
       <h3>${t("Точки маршрута", "Точки маршруту", "Stops")} <small>${t("клиенты из реализаций за 60 дней, чаще — выше", "клієнти з реалізацій за 60 днів, частіші — вище", "customers from sales, most frequent first")}</small></h3>
       <div class="fl-pts">…</div></form>`);
     const box = document.querySelector("#drawerBody .fl-card"), pts = box.querySelector(".fl-pts");
@@ -123,6 +126,7 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
         : `<p class="fl-empty">${esc(t("За 60 дней по этому маршруту реализаций нет", "За 60 днів реалізацій за цим маршрутом немає", "No sales on this route in 60 days"))}</p>`;
     };
     drawPts();
+    box.querySelector(".fl-toload").onclick = () => { L.route = id; tab = "load"; closeDrawer(); draw(); };
     pts.onclick = async (e) => {
       const c = e.target.closest("[data-cp]"); if (c && card) return card(+c.dataset.cp);
       const h = e.target.closest("[data-hide]"); if (!h) return;
@@ -130,6 +134,96 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
       try { await Api.rpc("fleet_save", { p: { kind: "point", id, cp_id: x.cp_id, hidden: !x.hidden } }); x.hidden = !x.hidden; drawPts(); }
       catch (ex) { toast(errText(ex)); h.disabled = false; }
     };
+  }
+
+  /* ---------- Погрузка: как в один-эс «Выбор документов для печати» → «Погрузочный лист» ----------
+     Маршрут и день → накладные этого маршрута (реализации и перемещения, возвраты отдельно) с галочками,
+     ниже — товары по выбранным накладным: общее количество, единица мест, мест, вес, сумма и итоги.
+     Места: из строки накладной, иначе по единице мест товара, иначе по упаковке товара (помечено серым).
+     Неизвестное (вес, места, сумма) не считаем нулём — показываем «?». */
+  const L = { route: null, day: new Date(Date.now() + 2 * 36e5).toISOString().slice(0, 10), org: "", S: null, off: new Set(), view: "docs" };
+  const n3 = (x) => x == null ? "?" : Number(x).toLocaleString("uk-UA", { maximumFractionDigits: 3 });
+  const KIND = { sale: t("реализация", "реалізація", "sale"), move: t("перемещение", "переміщення", "transfer"), ret: t("возврат", "повернення", "return") };
+  async function loadTab() {
+    const routes = R.routes.filter((r) => r.active || r.id === L.route);
+    if (L.route == null) L.route = (routes.find((r) => used(r)) || routes[0] || {}).id ?? null;
+    list.innerHTML = `<div class="fl-ld"><div class="fl-ldbar">
+        <label class="fl-f">${t("Маршрут", "Маршрут", "Route")}<select class="select input" data-ld="route">${routes.map((r) => `<option value="${r.id}"${r.id === L.route ? " selected" : ""}>${esc(code(r.code) + " " + r.name)}</option>`).join("")}</select></label>
+        <label class="fl-f">${t("День", "День", "Day")}<input class="input" type="date" data-ld="day" value="${L.day}"></label>
+        <label class="fl-f">${t("Организация", "Організація", "Company")}<select class="select input" data-ld="org" data-native><option value="">${t("Все", "Усі", "All")}</option></select></label></div>
+      <div class="fl-ldbody"><div class="sk sk-line"></div></div></div>`;
+    const box = list.querySelector(".fl-ld"), body = box.querySelector(".fl-ldbody");
+    box.querySelector("[data-ld=route]").onchange = (e) => { L.route = +e.target.value; L.org = ""; fetchSheet(); };
+    box.querySelector("[data-ld=day]").onchange = (e) => { L.day = e.target.value; L.org = ""; fetchSheet(); };
+    box.querySelector("[data-ld=org]").onchange = (e) => { L.org = e.target.value; render(); };
+    async function fetchSheet() {
+      body.innerHTML = `<div class="sk sk-line"></div>`; L.off = new Set();
+      try { L.S = await Api.rpc("fleet_load_sheet", { p: { route_id: L.route, day: L.day } }); }
+      catch (e) { body.innerHTML = `<p class="fl-empty">${esc(errText(e))}</p>`; return; }
+      if (!body.isConnected) return;
+      L.S.docs.filter((x) => x.kind === "ret").forEach((x) => L.off.add(x.ref));
+      const orgs = [...new Map(L.S.docs.map((x) => [x.org_1c, x.org])).entries()];
+      box.querySelector("[data-ld=org]").innerHTML = `<option value="">${t("Все", "Усі", "All")}</option>` + orgs.map(([k, v]) => `<option value="${esc(k)}"${k === L.org ? " selected" : ""}>${esc(v || "?")}</option>`).join("");
+      render();
+    }
+    function render() {
+      const S = L.S, drv = S.driver_view, docs = S.docs.filter((x) => !L.org || x.org_1c === L.org);
+      const on = docs.filter((x) => !L.off.has(x.ref));
+      const wsum = (ds) => { let w = 0, unk = false; ds.forEach((x) => x.rows.forEach((r) => r.weight == null ? unk = true : w += +r.weight)); return { w, unk }; };
+      const dw = (x) => wsum([x]);
+      const stale = !S.fresh ? `<p class="fl-warn">${esc(t("Накладные за этот день из один-эс могли ещё не прийти: последняя реализация в загрузке ", "Накладні за цей день з один-ес могли ще не прийти: остання реалізація в завантаженні ", "Invoices for this day may not have arrived from 1C yet: last sale loaded ") + (S.last_sale ? new Date(S.last_sale).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—") + ". " + t("Пустой список не значит, что маршрут пустой.", "Порожній список не означає, що маршрут порожній.", "An empty list does not mean the route is empty."))}</p>` : "";
+      const hid = S.hidden_docs ? `<p class="fl-meta">${esc(t("Ещё накладных других организаций, к которым у вас нет доступа: ", "Ще накладних інших організацій, до яких у вас немає доступу: ", "More invoices of companies you cannot see: ") + S.hidden_docs)}</p>` : "";
+      const head = `<div class="seg seg-sm fl-ldv"><button data-v="docs" class="${L.view === "docs" ? "on" : ""}">${t("Накладные", "Накладні", "Invoices")} <b>${on.length}/${docs.length}</b></button><button data-v="goods" class="${L.view === "goods" ? "on" : ""}">${t("Погрузочный лист", "Завантажувальний лист", "Loading sheet")}</button></div>
+        <button type="button" class="btn fl-print">${t("Печать", "Друк", "Print")}</button>`;
+      let html;
+      if (L.view === "docs") {
+        const tw = wsum(on);
+        html = docs.length ? `<div class="fl-tbl"><table class="fl-t"><thead><tr><th></th><th>${t("Дата", "Дата", "Date")}</th><th>${t("Номер", "Номер", "No.")}</th><th>${t("Организация", "Організація", "Company")}</th><th>${t("Контрагент", "Контрагент", "Customer")}</th><th>${t("Договор", "Договір", "Contract")}</th><th class="r">${t("Вес", "Вага", "Weight")}</th>${drv ? "" : `<th class="r">${t("Сумма", "Сума", "Amount")}</th>`}<th>${t("Адрес доставки", "Адреса доставки", "Delivery address")}</th></tr></thead><tbody>
+          ${docs.map((x) => { const w = dw(x); return `<tr class="${L.off.has(x.ref) ? "off" : ""} k-${x.kind}"><td><input type="checkbox" data-doc="${esc(x.ref)}"${L.off.has(x.ref) ? "" : " checked"} aria-label="${esc(x.no)}"></td>
+            <td>${new Date(x.at).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</td><td><b>${esc(x.no)}</b>${x.kind !== "sale" ? `<small>${esc(KIND[x.kind])}</small>` : ""}${x.posted ? "" : `<small class="bad">${t("не проведена", "не проведена", "not posted")}</small>`}</td>
+            <td>${esc(x.org || "")}</td><td>${esc(x.cp || "")}</td><td>${esc(x.contract || "")}</td><td class="r">${w.unk && !w.w ? "?" : n3(w.w) + (w.unk ? "+?" : "")}</td>
+            ${drv ? "" : `<td class="r">${x.sum_mode === "ok" ? money(x.sum_doc) : x.sum_mode === "none" ? `<small>${t("не предусмотрена", "не передбачена", "n/a")}</small>` : `<small>${t("нет доступа", "немає доступу", "hidden")}</small>`}</td>`}<td>${esc(x.addr || "")}</td></tr>`; }).join("")}
+          </tbody><tfoot><tr><td colspan="6">${t("Итого выбрано", "Разом вибрано", "Selected total")}: ${on.length}</td><td class="r"><b>${n3(tw.w)}${tw.unk ? "+?" : ""}</b></td>${drv ? "" : `<td class="r"><b>${money(on.filter((x) => x.sum_mode === "ok" && x.kind !== "ret").reduce((a, x) => a + +x.sum_doc, 0))}</b></td>`}<td></td></tr></tfoot></table></div>`
+          : `<p class="fl-empty">${esc(t("За этот день накладных по маршруту в загрузке нет.", "За цей день накладних за маршрутом у завантаженні немає.", "No invoices for this route and day."))}</p>`;
+      } else {
+        const G = new Map(); let sumUnk = false;
+        on.filter((x) => x.kind !== "ret").forEach((x) => x.rows.forEach((r) => {
+          const k = r.g + "|" + (r.unit || "") + "|" + (r.pl_unit || "") + "|" + (r.pl_k || "");
+          const g = G.get(k) || G.set(k, { name: r.name, code: r.code, unit: r.unit, pl_unit: r.pl_unit, pl_k: r.pl_k, src: r.pl_src, qty: 0, pl: 0, plUnk: false, w: 0, wUnk: false, sum: 0, sumNone: true }).get(k);
+          g.qty += +r.qty; if (r.places == null) g.plUnk = true; else g.pl += +r.places;
+          if (r.weight == null) g.wUnk = true; else g.w += +r.weight;
+          if (x.sum_mode === "ok" && r.sum != null) { g.sum += +r.sum; g.sumNone = false; } else if (x.sum_mode === "hidden") sumUnk = true;
+          if (r.pl_src === "pack") g.src = "pack";
+        }));
+        const gs = [...G.values()].sort((a, b) => String(a.name).localeCompare(String(b.name), "uk"));
+        const tot = gs.reduce((a, g) => ({ pl: a.pl + g.pl, w: a.w + g.w, sum: a.sum + g.sum, wUnk: a.wUnk || g.wUnk, plUnk: a.plUnk || g.plUnk }), { pl: 0, w: 0, sum: 0, wUnk: false, plUnk: false });
+        const packs = gs.filter((g) => g.src === "pack").length;
+        html = gs.length ? `<div class="fl-tbl"><table class="fl-t fl-g"><thead><tr><th>№</th><th>${t("Товар", "Товар", "Item")}</th><th class="r">${t("Общее к-во", "Загальна к-ть", "Total qty")}</th><th>${t("Ед. мест", "Од. місць", "Pack")}</th><th class="r">${t("Мест", "Місць", "Packs")}</th><th class="r">${t("Вес", "Вага", "Weight")}</th>${drv ? "" : `<th class="r">${t("Сумма", "Сума", "Amount")}</th>`}</tr></thead><tbody>
+          ${gs.map((g, i) => `<tr><td>${i + 1}</td><td><b>${esc(g.name)}</b><small>${esc(code(g.code))}</small></td><td class="r">${n3(g.qty)} <small>${esc(g.unit || "")}</small></td>
+            <td class="${g.src === "pack" ? "guess" : ""}" title="${g.src === "pack" ? esc(t("В один-эс у товара не задана единица мест — взята его упаковка", "В один-ес у товару не задана одиниця місць — взято його упаковку", "No pack unit set in 1C — the item's package is used")) : ""}">${esc(g.pl_unit || "")}${g.pl_k ? ` <small>×${n3(g.pl_k)}</small>` : ""}</td>
+            <td class="r ${g.src === "pack" ? "guess" : ""}">${g.plUnk && !g.pl ? "?" : n3(g.pl) + (g.plUnk ? "+?" : "")}</td><td class="r">${g.wUnk && !g.w ? "?" : n3(g.w) + (g.wUnk ? "+?" : "")}</td>
+            ${drv ? "" : `<td class="r">${g.sumNone ? `<small>—</small>` : money(g.sum)}</td>`}</tr>`).join("")}
+          </tbody><tfoot><tr><td></td><td>${t("Итого", "Разом", "Total")}: ${gs.length} ${t("товаров", "товарів", "items")}</td><td></td><td></td><td class="r"><b>${n3(tot.pl)}${tot.plUnk ? "+?" : ""}</b></td><td class="r"><b>${n3(tot.w)}${tot.wUnk ? "+?" : ""}</b></td>${drv ? "" : `<td class="r"><b>${money(tot.sum)}${sumUnk ? "+?" : ""}</b></td>`}</tr></tfoot></table></div>
+          ${packs ? `<p class="fl-meta"><span class="guess">${t("Серым", "Сірим", "Grey")}</span> — ${esc(t("у товара в один-эс не задана единица мест, места посчитаны по его упаковке (ящик, ведро). Проверьте или задайте единицу мест в карточке товара в один-эс.", "у товару в один-ес не задана одиниця місць, місця пораховані за його упаковкою (ящик, відро). Перевірте або задайте одиницю місць у картці товару в один-ес.", "no pack unit set in 1C; packs counted by the item's package."))} (${packs})</p>` : ""}
+          ${tot.plUnk || tot.wUnk ? `<p class="fl-meta">«?» — ${esc(t("у части товаров в один-эс нет единицы мест или веса, их не считаем нулём.", "у частини товарів в один-ес немає одиниці місць або ваги, їх не рахуємо нулем.", "some items have no pack unit or weight in 1C; not counted as zero."))}</p>` : ""}`
+          : `<p class="fl-empty">${esc(t("Отметьте накладные на вкладке «Накладные».", "Позначте накладні на вкладці «Накладні».", "Select invoices first."))}</p>`;
+      }
+      body.innerHTML = stale + hid + `<div class="fl-ldhead">${head}</div>` + html;
+      body.querySelector(".fl-ldv").onclick = (e) => { const b = e.target.closest("[data-v]"); if (b) { L.view = b.dataset.v; render(); } };
+      body.querySelectorAll("[data-doc]").forEach((c) => c.onchange = () => { c.checked ? L.off.delete(c.dataset.doc) : L.off.add(c.dataset.doc); render(); });
+      body.querySelector(".fl-print").onclick = () => {
+        const r = R.routes.find((x) => x.id === L.route) || {};
+        const w = window.open("", "_blank"); if (!w) return toast(t("Разрешите всплывающие окна для печати", "Дозвольте спливаючі вікна для друку", "Allow pop-ups to print"));
+        const tbl = body.querySelector(".fl-t"); const c = tbl ? tbl.cloneNode(true) : document.createElement("p");
+        c.querySelectorAll("input").forEach((i) => i.closest("td").remove()); c.querySelectorAll("thead th:first-child").forEach((th) => L.view === "docs" && th.remove());
+        c.querySelectorAll("tr.off").forEach((tr) => tr.remove()); c.querySelectorAll("tfoot td[colspan='6']").forEach((td) => td.colSpan = 5);
+        w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc((L.view === "docs" ? t("Маршрутный лист", "Маршрутний лист", "Route sheet") : t("Погрузочный лист", "Завантажувальний лист", "Loading sheet")) + " " + r.name + " " + d(L.day))}</title><style>
+          body{font:12px Arial,sans-serif;margin:16px}h2{font-size:15px;margin:0 0 8px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:3px 5px;vertical-align:top}th{background:#eee}.r{text-align:right}small{display:block;color:#555;font-size:10px}tfoot td{font-weight:bold}.guess{color:#777;font-style:italic}
+          </style></head><body><h2>${esc((L.view === "docs" ? t("Маршрутный лист", "Маршрутний лист", "Route sheet") : t("Погрузочный лист", "Завантажувальний лист", "Loading sheet")) + " · " + r.name + " · " + d(L.day))}</h2>${c.outerHTML}<script>setTimeout(function(){window.print()},300)<\/script></body></html>`);
+        w.document.close();
+      };
+    }
+    if (L.S && L.S.route && L.S.route.id === L.route && L.S.day === L.day) render(); else fetchSheet();
   }
 
   function vehicleCard(id) {
