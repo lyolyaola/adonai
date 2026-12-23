@@ -149,3 +149,30 @@ h2 .fl-st{vertical-align:middle;margin-left:6px}
 details.tr-bal>summary{cursor:pointer;list-style:none}
 details.tr-bal>summary::-webkit-details-marker{display:none}
 details.tr-bal .tr-c{margin-top:6px}
+/* осмотр машины перед выездом (этап 4) */
+.tr-chk { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.tr-ck { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
+.tr-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; flex: none; }
+.tr-seg label { position: relative; }
+.tr-seg input { position: absolute; opacity: 0; inset: 0; margin: 0; }
+.tr-seg span { display: block; padding: 7px 9px; font-size: 13px; cursor: pointer; }
+.tr-seg label + label span { border-left: 1px solid var(--line); }
+.tr-seg .ok input:checked + span { background: var(--in-soft, var(--accent-soft)); color: var(--in, var(--accent-text)); font-weight: 600; }
+.tr-seg .warn input:checked + span { background: var(--warn-soft); color: var(--warn); font-weight: 600; }
+.tr-seg .danger input:checked + span { background: var(--out-soft, var(--warn-soft)); color: var(--out, var(--warn)); font-weight: 700; }
+.tr-ckx { display: flex; flex-direction: column; gap: 6px; }
+.tr-stop h2 { color: var(--out, var(--warn)); margin: 0 0 6px; }
+/* карточка машины: состояние и работы */
+.fl-cond { margin-top: 14px; }
+.fl-cond h3 { margin: 12px 0 6px; }
+.fl-flag { display: inline-block; padding: 2px 8px; border-radius: 8px; font-size: 12px; font-weight: 600; margin: 0 4px 4px 0; }
+.fl-flag.bad { background: var(--out-soft, var(--warn-soft)); color: var(--out, var(--warn)); }
+.fl-flag.mid { background: var(--warn-soft); color: var(--warn); }
+.fl-flag.good { background: var(--in-soft, var(--accent-soft)); color: var(--in, var(--accent-text)); }
+.fl-ckr { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.fl-ckr .fl-ckb { margin-left: auto; display: flex; gap: 6px; }
+.fl-ckr small { color: var(--text-3); width: 100%; }
+.fl-srv.off { opacity: .55; text-decoration: line-through; }
+.fl-sform { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; margin-top: 8px; }
+.fl-sform .wide { grid-column: 1 / -1; }
+.fl-v .fl-cflag { font-size: 11px; font-weight: 700; color: var(--out, var(--warn)); }

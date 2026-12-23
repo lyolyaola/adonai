@@ -3,13 +3,15 @@
    (их ставят в реализации), точки маршрута — клиенты из реализаций за 60 дней. Адонай ведёт своё поверх:
    своя или наёмная машина, топливо, сроки страховки и техосмотра, цена маршрута для наёмных, доплата за лишнюю точку,
    касса, вход водителя на сайт, физлицо один-эс для подотчёта и кому платить за рейс. Одна узкая строка на запись, карточка открывается справа. */
-window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, closeDrawer, toast, card, cps }) {
+window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, closeDrawer, toast, card, cps, shrink }) {
   const t = (r, u, e) => lang === "uk" ? u : lang === "en" ? e : r;
   const d = (s) => s ? String(s).slice(0, 10).split("-").reverse().join(".") : "";
   const norm = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[іїи]/g, "и").replace(/[єе]/g, "е").replace(/ґ/g, "г").replace(/['’`ʼ\s-]+/g, " ").trim();
   const code = (c) => String(c || "").replace(/^0+(?=\d)/, "");
   const FUEL = { diesel: t("Дизель", "Дизель", "Diesel"), petrol: t("Бензин", "Бензин", "Petrol"), gas: t("Газ", "Газ", "LPG"), petrol_gas: t("Бензин и газ", "Бензин і газ", "Petrol and LPG") };
-  const ERR = { not_allowed: t("Нет прав", "Немає прав", "Not allowed"), not_found: t("Запись не найдена, обновите страницу", "Запис не знайдено, оновіть сторінку", "Not found, reload") };
+  const ERR = { not_allowed: t("Нет прав", "Немає прав", "Not allowed"), not_found: t("Запись не найдена, обновите страницу", "Запис не знайдено, оновіть сторінку", "Not found, reload"),
+    no_note: t("Напишите пояснение", "Напишіть пояснення", "Write a note"), bad_next: t("Следующий раз должен быть позже этого", "Наступний раз має бути пізніше за цей", "Next time must be later"),
+    no_day: t("Укажите дату", "Вкажіть дату", "Enter the date"), bad_amount: t("Проверьте сумму", "Перевірте суму", "Check the amount"), bad_kind: t("Выберите, что делали", "Оберіть, що робили", "Choose the work") };
   const errText = (e) => { const m = String(e && e.message || e); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : t("Не сохранено. Проверьте связь.", "Не збережено. Перевірте зв’язок.", "Not saved. Check connection."); };
   const soon = (s) => { if (!s) return ""; const days = Math.round((new Date(s + "T12:00:00Z") - Date.now()) / 864e5); return days < 0 ? "late" : days <= 30 ? "soon" : ""; };
 
@@ -60,7 +62,7 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
         return `<button class="fl-row fl-v ${v.active ? "" : "off"}" data-vehicle="${v.id}"><span class="fl-code">${esc(code(v.code))}</span>
           <span class="fl-plate">${esc(v.plate || "—")}</span>
           <span class="fl-main"><b>${esc([v.name, v.model].filter(Boolean).join(" "))}${v.year ? ` <i>${v.year}</i>` : ""}</b><small>${esc([v.driver, v.routes].filter(Boolean).join(" · "))}</small></span>
-          <span class="fl-due">${due.map(([k, s]) => `<small class="${soon(s)}">${esc(k)} ${d(s)}</small>`).join("")}</span>
+          <span class="fl-due">${v.cond && v.cond.blocked ? `<small class="fl-cflag">${esc(t("нельзя выезжать", "не можна виїжджати", "not allowed out"))}</small>` : ""}${v.cond && v.cond.service ? `<small class="fl-cflag">${esc(t("есть замечание", "є зауваження", "has an issue"))}</small>` : ""}${v.cond && v.cond.overdue ? `<small class="fl-cflag">${esc(t("работы просрочены", "роботи прострочено", "service overdue"))}</small>` : ""}${due.map(([k, s]) => `<small class="${soon(s)}">${esc(k)} ${d(s)}</small>`).join("")}</span>
           <span class="fl-badge ${v.own === false ? "hire" : v.own ? "own" : ""}">${v.own === false ? t("наёмная", "найманий", "hired") : v.own ? t("своя", "своя", "own") : "?"}</span></button>`;
       }).join("");
     } else {
@@ -242,8 +244,9 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
       ${fld(t("Заметка", "Примітка", "Note"), `<input class="input" name="note" maxlength="300" value="${esc(v.note || "")}"${dis()}>`)}
       ${foot()}
       <h3>${t("Расходы машины за 30 дней", "Витрати машини за 30 днів", "Vehicle costs, 30 days")} <small>${t("из путевых листов; один чек — одна запись", "з подорожніх листів; один чек — один запис", "from trip sheets")}</small></h3>
-      <div class="fl-vc">…</div></form>`);
+      <div class="fl-vc">…</div></form><div class="fl-cond">…</div>`);
     const box = document.querySelector("#drawerBody .fl-card");
+    condBlock(id, document.querySelector("#drawerBody .fl-cond"));
     box.onsubmit = (e) => { e.preventDefault(); const n = box.querySelector("[name=norm_l100]"); n.value = n.value.replace(",", ".").replace(/\s/g, ""); save("vehicle", id, box); };
     const vc = box.querySelector(".fl-vc");
     Api.rpc("fleet_vehicle_costs", { p: { vehicle_id: id } }).then((c) => {
@@ -257,6 +260,74 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
         ${c.rows.length ? `<div class="fl-pts">${c.rows.slice(0, 40).map((r) => `<div class="fl-pt fl-vcr"><span class="fl-code">${d(r.day)}</span><span><b>${esc((CK[r.kind] || r.kind) + (r.liters ? " · " + r.liters + " " + t("л", "л", "l") : ""))}</b><small>${esc([r.driver, r.no, r.pay !== "cash" ? CP[r.pay] : "", r.no_receipt ? t("чека нет", "чека немає", "no receipt") : "", r.note].filter(Boolean).join(" · "))}</small></span><b class="fl-num">${money(r.amount)}</b></div>`).join("")}</div>`
           : `<p class="fl-empty">${esc(t("Расходов за 30 дней нет", "Витрат за 30 днів немає", "No costs in 30 days"))}</p>`}`;
     }).catch(() => { if (vc.isConnected) vc.textContent = t("Не удалось загрузить расходы", "Не вдалося завантажити витрати", "Could not load costs"); });
+  }
+
+  /* ---------- состояние машины: осмотры перед выездом, замечания, работы СТО, сроки (план Дота, этап 4) ---------- */
+  const CHK = { tires: t("шины", "шини", "tyres"), lights: t("свет", "світло", "lights"), brakes: t("тормоза и руль", "гальма і кермо", "brakes/steering"), leaks: t("утечки", "підтікання", "leaks"), body: t("повреждения", "пошкодження", "damage") };
+  const CST = { ok: t("без замечаний", "без зауважень", "no issues"), service: t("нужно обслуживание", "потрібне обслуговування", "needs service"), danger: t("опасно — не выпускать", "небезпечно — не випускати", "danger — keep off the road") };
+  const SK = { diag: t("Диагностика СТО", "Діагностика СТО", "Diagnostics"), to: t("ТО", "ТО", "Service"), repair: t("Ремонт", "Ремонт", "Repair"), tires: t("Шины", "Шини", "Tyres"), otk: t("Техконтроль (ОТК)", "Техконтроль (ОТК)", "Roadworthiness test"), other: t("Другое", "Інше", "Other") };
+  const DUE = { overdue: ["bad", t("просрочено", "прострочено", "overdue")], soon: ["mid", t("скоро", "скоро", "soon")], ok: ["good", t("в порядке", "гаразд", "ok")] };
+  async function showPhoto(path) {
+    try { const u = await Api.signedUrl("fleet-photos", path, 300); window.open(u, "_blank", "noopener"); } catch (_) { toast(t("Фото не открылось", "Фото не відкрилося", "Could not open the photo")); }
+  }
+  function condBlock(vid, el) {
+    if (!el) return;
+    const draw = (c) => {
+      if (!el.isConnected) return;
+      if (!c) { el.innerHTML = ""; return; }
+      const f = c.flags || {}, man = !!c.manage;
+      const bad = (x) => Object.entries(x.items || {}).filter(([, v]) => v !== "ok").map(([k, v]) => (CHK[k] || k) + (v === "danger" ? " — " + t("опасно", "небезпечно", "danger") : ""));
+      const ck = (x, open) => `<div class="fl-ckr"><span class="fl-code">${d(x.at)}</span><b>${esc(CST[x.status] || x.status)}</b><span>${esc([x.driver, x.shift].filter(Boolean).join(" · "))}</span>
+          <span class="fl-ckb">${x.photo ? `<button type="button" class="btn btn-sm" data-ph="${esc(x.photo)}">${esc(t("Фото", "Фото", "Photo"))}</button>` : ""}${open && man ? `<button type="button" class="btn btn-sm btn-primary" data-fix="${x.id}">${esc(t("Исправлено", "Виправлено", "Fixed"))}</button>` : ""}</span>
+          ${bad(x).length || x.note ? `<small>${esc([bad(x).join(", "), x.note].filter(Boolean).join(" · "))}</small>` : ""}${x.resolved_at ? `<small>${esc(t("Исправлено ", "Виправлено ", "Fixed ") + d(x.resolved_at) + " · " + [x.resolved_by, x.resolve_note].filter(Boolean).join(": "))}</small>` : ""}</div>`;
+      const dueTxt = (x) => [SK[x.kind] || x.kind, x.next_date ? t("до ", "до ", "by ") + d(x.next_date) : "", x.next_km ? t("на ", "на ", "at ") + x.next_km + " " + t("км", "км", "km") : ""].filter(Boolean).join(" ");
+      el.innerHTML = `<h3>${t("Состояние машины", "Стан машини", "Vehicle condition")}</h3>
+        <p>${f.blocked ? `<span class="fl-flag bad">${esc(t("Нельзя выезжать", "Не можна виїжджати", "Not allowed out"))}</span>` : ""}${f.service ? `<span class="fl-flag mid">${esc(t("Есть замечание", "Є зауваження", "Has an issue"))}</span>` : ""}${!f.blocked && !f.service ? `<span class="fl-flag good">${esc(t("Открытых замечаний нет", "Відкритих зауважень немає", "No open issues"))}</span>` : ""}${c.odo != null ? ` <span class="fl-meta">${esc(t("Пробег по путевым: ", "Пробіг за подорожніми: ", "Odometer: ") + c.odo + " " + t("км", "км", "km"))}</span>` : ""}</p>
+        ${c.open.length ? c.open.map((x) => ck(x, true)).join("") : ""}
+        ${c.due.length ? `<p class="fl-meta">${esc(t("Следующие работы:", "Наступні роботи:", "Next service:"))}</p>${c.due.map((x) => `<div class="fl-ckr"><span class="fl-flag ${DUE[x.state][0]}">${esc(DUE[x.state][1])}</span><span>${esc(dueTxt(x))}</span></div>`).join("")}` : ""}
+        <h3>${t("Работы и ремонты", "Роботи й ремонти", "Service and repairs")} <small>${t("заправки и запчасти из путевых листов — в расходах выше", "заправки й запчастини з подорожніх — у витратах вище", "fuel and parts are in costs above")}</small></h3>
+        ${c.service.length ? c.service.map((x) => `<div class="fl-ckr fl-srv${x.cancelled_at ? " off" : ""}"><span class="fl-code">${d(x.day)}</span><b>${esc(SK[x.kind] || x.kind)}</b><span>${esc([x.place, x.odo != null ? x.odo + " " + t("км", "км", "km") : "", x.cost != null ? money(x.cost) : ""].filter(Boolean).join(" · "))}</span>
+            <span class="fl-ckb">${x.doc_photo ? `<button type="button" class="btn btn-sm" data-ph="${esc(x.doc_photo)}">${esc(t("Документ", "Документ", "Document"))}</button>` : ""}${man && !x.cancelled_at ? `<button type="button" class="btn btn-sm" data-scancel="${x.id}">${esc(t("Отменить", "Скасувати", "Cancel"))}</button>` : ""}</span>
+            <small>${esc([x.measures && t("Замеры: ", "Заміри: ", "Measured: ") + x.measures, x.defects && t("Нашли: ", "Знайшли: ", "Found: ") + x.defects, x.advice && t("Советуют: ", "Радять: ", "Advice: ") + x.advice, (x.next_date || x.next_km) && t("Следующий раз: ", "Наступного разу: ", "Next: ") + [x.next_date ? d(x.next_date) : "", x.next_km ? x.next_km + " " + t("км", "км", "km") : ""].filter(Boolean).join(t(" или ", " або ", " or ")), x.note, x.by, x.cancelled_at && t("Отменено: ", "Скасовано: ", "Cancelled: ") + (x.cancel_note || "")].filter(Boolean).join(" · "))}</small></div>`).join("")
+          : `<p class="fl-empty">${esc(t("Записей пока нет", "Записів поки немає", "No records yet"))}</p>`}
+        ${man ? `<details class="fl-sadd"><summary class="btn btn-sm">${esc(t("+ Запись о работах", "+ Запис про роботи", "+ Service record"))}</summary>
+          <div class="fl-sform">${fld(t("Что делали", "Що робили", "Work"), `<select class="select input" name="s_kind" data-native>${Object.entries(SK).map(([k, x]) => `<option value="${k}">${esc(x)}</option>`).join("")}</select>`)}
+            ${fld(t("Дата", "Дата", "Date"), `<input class="input" type="date" name="s_day" value="${new Date().toISOString().slice(0, 10)}">`)}
+            ${fld(t("Пробег, км", "Пробіг, км", "Odometer, km"), `<input class="input num" name="s_odo" inputmode="numeric" value="${c.odo ?? ""}">`)}
+            ${fld(t("СТО или где делали", "СТО або де робили", "Workshop"), `<input class="input" name="s_place" maxlength="200">`)}
+            <div class="wide">${fld(t("Замеры (шины, колодки…)", "Заміри (шини, колодки…)", "Measurements"), `<input class="input" name="s_measures" maxlength="500">`)}</div>
+            <div class="wide">${fld(t("Что нашли", "Що знайшли", "Found"), `<input class="input" name="s_defects" maxlength="500">`)}</div>
+            <div class="wide">${fld(t("Что советуют", "Що радять", "Advice"), `<input class="input" name="s_advice" maxlength="500">`)}</div>
+            ${fld(t("Следующий раз — дата", "Наступного разу — дата", "Next — date"), `<input class="input" type="date" name="s_next_date">`)}
+            ${fld(t("или пробег, км", "або пробіг, км", "or odometer, km"), `<input class="input num" name="s_next_km" inputmode="numeric">`)}
+            ${fld(t("Стоимость, ₴", "Вартість, ₴", "Cost, ₴"), `<input class="input num" name="s_cost" inputmode="decimal">`)}
+            ${fld(t("Фото документа", "Фото документа", "Document photo"), `<input class="input" type="file" name="s_photo" accept="image/*">`)}
+            <div class="wide">${fld(t("Заметка", "Примітка", "Note"), `<input class="input" name="s_note" maxlength="300">`)}</div>
+            <div class="wide"><button type="button" class="btn btn-primary" data-ssave>${esc(t("Записать", "Записати", "Save"))}</button></div></div></details>` : ""}
+        ${c.checks.length ? `<details><summary class="fl-meta">${esc(t("Осмотры перед выездом за последнее время: ", "Огляди перед виїздом за останній час: ", "Recent pre-trip checks: ") + c.checks.length)}</summary>${c.checks.map((x) => ck(x, false)).join("")}</details>` : ""}`;
+    };
+    const ask = (q) => { const v = window.prompt(q); return v == null ? null : v.trim(); };
+    el.onclick = async (e) => {
+      const ph = e.target.closest("[data-ph]"); if (ph) { showPhoto(ph.dataset.ph); return; }
+      const fx = e.target.closest("[data-fix]");
+      if (fx) { const note = ask(t("Что сделали? Например: заменили колодки", "Що зробили? Наприклад: замінили колодки", "What was done?")); if (!note) return;
+        try { draw(await Api.rpc("fleet_check_resolve", { p: { id: Number(fx.dataset.fix), note } })); await load(); } catch (ex) { toast(errText(ex)); } return; }
+      const sc = e.target.closest("[data-scancel]");
+      if (sc) { const note = ask(t("Почему отменяете запись?", "Чому скасовуєте запис?", "Why cancel?")); if (!note) return;
+        try { draw(await Api.rpc("fleet_service_save", { p: { cancel: Number(sc.dataset.scancel), note } })); await load(); } catch (ex) { toast(errText(ex)); } return; }
+      const sv = e.target.closest("[data-ssave]");
+      if (sv) {
+        const g = (n) => { const x = el.querySelector(`[name=s_${n}]`); return x ? x.value.trim() : ""; };
+        const p = { vehicle_id: vid, kind: g("kind"), day: g("day"), odo: g("odo"), place: g("place"), measures: g("measures"), defects: g("defects"), advice: g("advice"), next_date: g("next_date"), next_km: g("next_km"), cost: g("cost"), note: g("note") };
+        sv.disabled = true;
+        try {
+          const fi = el.querySelector("[name=s_photo]"), file = fi && fi.files && fi.files[0];
+          if (file) { const blob = shrink ? await shrink(file) : file; const path = "service/" + vid + "/" + Date.now() + ".jpg"; await Api.upload("fleet-photos", path, blob); p.doc_photo = path; }
+          draw(await Api.rpc("fleet_service_save", { p })); toast(t("Записано", "Записано", "Saved")); await load();
+        } catch (ex) { sv.disabled = false; toast(errText(ex)); }
+      }
+    };
+    Api.rpc("fleet_condition", { p: { vehicle_id: vid } }).then(draw).catch(() => { if (el.isConnected) el.textContent = t("Не удалось загрузить состояние машины", "Не вдалося завантажити стан машини", "Could not load the condition"); });
   }
 
   function driverCard(id) {
