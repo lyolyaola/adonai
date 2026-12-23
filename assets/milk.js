@@ -218,7 +218,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
   }catch{body.textContent='Не удалось открыть накладную.'}
  }
  // Сверка с один-эс (Оля, 22.12.2026): поступление молока горит красным, пока ответственный не перепроверит.
- const kindTxt={'вес':'Вес не сходится','цена':'Цена или сумма не сходится','нет в таблице':'Нет в таблице','нет на сайте':'Не внесено на сайте','нет в один-эс':'Нет в один-эс'};
+ const kindTxt={'вес':'Вес не сходится','цена':'Цена или сумма не сходится','нет в таблице':'Нет в таблице','нет на сайте':'Не внесено на сайте','нет в один-эс':'Нет в один-эс','неполные данные':'Нет веса или суммы'};
  async function alarm(){try{const c=await Api.rpc('milk_check',{p:{action:'count'}});const b=$('#mk-alarm');if(!b)return;
   const hw=c.health&&c.health.state!=='ok'?`<button type="button" class="mk-alarm" data-do="alarm"><b>Сверка молока с один-эс</b> ${c.health.state==='stale'?'устарела':'не выполнена'}<small>${esc((c.health.reasons||[]).join('; '))}</small></button>`:'';
   b.innerHTML=hw+(c.open?`<button type="button" class="mk-alarm" data-do="alarm"><b>${c.open}</b> ${c.open%10===1&&c.open%100!==11?'поступление молока не сходится':'поступлений молока не сходятся'} с один-эс${c.mine?` · ваших: ${c.mine}`:''}<small>Нажмите, чтобы перепроверить</small></button>`:'')}catch{}}

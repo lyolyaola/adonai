@@ -15,10 +15,20 @@
 14 | PASS | 6. checked_at = время последнего запуска
 15 | PASS | 7. без раздела производства — forbidden
 16 | PASS | 8. resolve закрывает строку
-7/16
+17 | FAIL | 9. старые документы один-эс при свежей загрузке: health не ok
+18 | FAIL | 9. причина: дата документа один-эс
+19 | FAIL | 9. причина: стороны по разные даты
+20 | FAIL | сверка упала с ошибкой: invalid input syntax for type numeric: ""
+21 | FAIL | 10. нет сумм у обеих сторон: строка «неполные данные»
+22 | FAIL | 10. нет сумм у обеих сторон: health не ok
+23 | FAIL | 11. пустая сумма в одной строке таблицы: «неполные данные»
+24 | PASS | 12. расхождение по весу при пропавшей сумме остаётся открытым
+25 | FAIL | 13. полные свежие данные: ok и пустой список
+8/25
 -- отпечаток функций (сравнить с рабочей базой):
 milk_check_fn e9e5e65ac036ca2978a6a20db226545e
 milk_check_refresh 7752387ada185aa533ac8c0e7f73da2d
+psql:/tmp/tmp.B9pkVsipDD/20261223_milk_check_state.sql:21: NOTICE:  column "incomplete" of relation "milk_check_state" already exists, skipping
 == after ==
 1 | PASS | 1. есть расхождение по весу — строка в списке
 2 | PASS | 2. пустая таблица: открытое расхождение не закрыто
@@ -36,11 +46,21 @@ milk_check_refresh 7752387ada185aa533ac8c0e7f73da2d
 14 | PASS | 6. checked_at = время последнего запуска
 15 | PASS | 7. без раздела производства — forbidden
 16 | PASS | 8. resolve закрывает строку
-16/16
+17 | PASS | 9. старые документы один-эс при свежей загрузке: health не ok
+18 | PASS | 9. причина: дата документа один-эс
+19 | PASS | 9. причина: стороны по разные даты
+20 | PASS | 10. нет сумм у обеих сторон: строка «неполные данные»
+21 | PASS | 10. нет сумм у обеих сторон: health не ok
+22 | PASS | 11. пустая сумма в одной строке таблицы: «неполные данные»
+23 | PASS | 12. расхождение по весу при пропавшей сумме остаётся открытым
+24 | PASS | 13. полные свежие данные: ok и пустой список
+24/24
 == откат ==
+psql:/tmp/tmp.B9pkVsipDD/20261223_milk_check_state.sql:21: NOTICE:  column "incomplete" of relation "milk_check_state" already exists, skipping
 milk_check_fn e9e5e65ac036ca2978a6a20db226545e
 milk_check_refresh 7752387ada185aa533ac8c0e7f73da2d
 state table: нет
+ИТОГ: все проверки после исправления прошли, откат вернул функции рабочей базы
 PASS | пусто, health ok → «нет»
 PASS | пусто, health empty → предупреждение, без «нет»
 PASS | пусто, stale → «нельзя считать пройденной»

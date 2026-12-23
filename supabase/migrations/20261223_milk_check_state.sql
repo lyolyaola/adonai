@@ -15,8 +15,10 @@ create table if not exists app_private.milk_check_state (
   src_last_day date,
   entry_rows int not null,         -- строк накладных сайта
   entry_last_day date,
-  skipped boolean not null default false  -- true: одна из сторон пуста, список не менялся
+  skipped boolean not null default false, -- true: одна из сторон пуста, список не менялся
+  incomplete int not null default 0       -- поставок, где у одной из сторон нет веса или суммы
 );
+alter table app_private.milk_check_state add column if not exists incomplete int not null default 0;
 revoke all on app_private.milk_check_state from public, anon, authenticated;
 
 create or replace function app_private.milk_check_health() returns jsonb
@@ -32,9 +34,17 @@ begin
   if s.src_rows + s.entry_rows = 0 then r := array_append(r, 'нет данных таблицы «Молоко» и накладных сайта'); end if;
   if s.onec_docs > 0 and (s.onec_last_at is null or s.onec_last_at < now() - interval '2 days') then
     r := array_append(r, 'один-эс не присылал документы больше 2 дней'); end if;
+  -- Ревью Дота 23.12: свежая загрузка старых документов не делает один-эс свежим — смотрим даты самих документов.
+  if s.onec_docs > 0 and s.onec_last_day < (now() at time zone 'Europe/Kyiv')::date - 3 then
+    r := array_append(r, 'последний документ один-эс старше 3 дней'); end if;
   last_day := greatest(s.src_last_day, s.entry_last_day);
   if s.src_rows + s.entry_rows > 0 and last_day < (now() at time zone 'Europe/Kyiv')::date - 3 then
     r := array_append(r, 'последние данные таблицы и сайта старше 3 дней'); end if;
+  -- Покрытие: стороны должны доходить примерно до одной даты, иначе свежие дни одной стороны сравнивать не с чем.
+  if s.onec_docs > 0 and s.src_rows + s.entry_rows > 0 and abs(s.onec_last_day - last_day) > 2 then
+    r := array_append(r, 'один-эс и таблица/сайт заполнены по разные даты'); end if;
+  if s.incomplete > 0 then
+    r := array_append(r, 'есть поставки без веса или суммы'); end if;
   return jsonb_build_object(
     'state', case when s.onec_docs = 0 or s.src_rows + s.entry_rows = 0 then 'empty'
                   when cardinality(r) > 0 then 'stale' else 'ok' end,
@@ -62,7 +72,7 @@ begin
   values (1, now(), v_onec, v_onec_at, v_onec_day, v_src, v_src_day, v_ent, v_ent_day, v_onec = 0 or v_src + v_ent = 0)
   on conflict (id) do update set ran_at=excluded.ran_at, onec_docs=excluded.onec_docs, onec_last_at=excluded.onec_last_at,
     onec_last_day=excluded.onec_last_day, src_rows=excluded.src_rows, src_last_day=excluded.src_last_day,
-    entry_rows=excluded.entry_rows, entry_last_day=excluded.entry_last_day, skipped=excluded.skipped;
+    entry_rows=excluded.entry_rows, entry_last_day=excluded.entry_last_day, skipped=excluded.skipped, incomplete=0;
 
   -- Одна из сторон пуста (обмен не дошёл, таблица не загрузилась): сравнивать не с чем, список не трогаем.
   if v_onec = 0 or v_src + v_ent = 0 then
@@ -76,7 +86,8 @@ begin
     select split_part(r.data->>'Контрагент',':',2) as p, (r.data->>'Дата')::date as d,
       string_agg(distinct r.data->>'Номер', ', ') as docs,
       min(split_part(r.data->>'ДоговорКонтрагента',':',2)) as contract,
-      round(sum((l->>'НатКГ')::numeric),3) as kg, round(sum((l->>'СуммаМолоко')::numeric),2) as sm
+      round(sum(nullif(l->>'НатКГ','')::numeric),3) as kg, round(sum(nullif(l->>'СуммаМолоко','')::numeric),2) as sm,
+      bool_or(coalesce(l->>'НатКГ','')='' or coalesce(l->>'СуммаМолоко','')='') as miss
     from public.onec_raw r, jsonb_array_elements(r.data->'ТЧ.Молоко') l
     where r.meta='Документ.ПоступлениеТоваровУслуг' and not r.removed
       and coalesce((r.data->>'Проведен')::boolean,false) and not coalesce((r.data->>'ПометкаУдаления')::boolean,false)
@@ -85,13 +96,15 @@ begin
   ta as (
     select coalesce(m.partner_1c, 'nm:'||btrim(s.cells->>2)) as p, s.day as d,
       round(sum(nullif(s.cells->>5,'')::numeric),3) as kg, round(sum(nullif(s.cells->>15,'')::numeric),2) as sm, 'таблица' as src,
+      bool_or(coalesce(s.cells->>5,'')='' or coalesce(s.cells->>15,'')='') as miss,
       min(btrim(s.cells->>2)) as nm
     from app_private.milk_source s left join app_private.milk_name_map m on m.name=btrim(s.cells->>2)
     where s.tab=0 and s.day>='2026-01-01' and coalesce(btrim(s.cells->>2),'')<>''
     group by 1,2),
   ts as (
     select coalesce(md.partner_1c, m.partner_1c, 'nm:'||btrim(e.cells->>2)) as p, e.day as d,
-      round(sum((e.cells->>5)::numeric),3) as kg, round(sum((e.cells->>15)::numeric),2) as sm, 'сайт' as src,
+      round(sum(nullif(e.cells->>5,'')::numeric),3) as kg, round(sum(nullif(e.cells->>15,'')::numeric),2) as sm, 'сайт' as src,
+      bool_or(coalesce(e.cells->>5,'')='' or coalesce(e.cells->>15,'')='') as miss,
       min(coalesce(md.partner_name, btrim(e.cells->>2))) as nm
     from app_private.milk_entry e
       left join app_private.milk_doc md on md.id=e.doc_id
@@ -99,21 +112,24 @@ begin
     where e.tab=0 and e.void_at is null and e.day>='2026-01-01'
     group by 1,2),
   t as (
-    select p, d, sum(kg) kg, sum(sm) sm, string_agg(distinct src, '+') src, min(nm) nm
-    from (select * from ta union all select * from ts) u group by 1,2),
+    select p, d, sum(kg) kg, sum(sm) sm, string_agg(distinct src, '+') src, min(nm) nm, bool_or(miss) miss
+    from (select p, d, kg, sm, src, nm, miss from ta union all select p, d, kg, sm, src, nm, miss from ts) u group by 1,2),
   j as (
-    select coalesce(c.p,t.p) p, coalesce(c.d,t.d) d, c.docs, c.contract, c.kg c_kg, c.sm c_sum, t.kg t_kg, t.sm t_sum, coalesce(t.src,'') src, t.nm
+    select coalesce(c.p,t.p) p, coalesce(c.d,t.d) d, c.docs, c.contract, c.kg c_kg, c.sm c_sum, t.kg t_kg, t.sm t_sum, coalesce(t.src,'') src, t.nm,
+      c.p is not null and t.p is not null and (coalesce(c.miss,false) or coalesce(t.miss,false)) miss, c.p is null c_none, t.p is null t_none
     from c full join t on t.p=c.p and t.d=c.d)
-  select j.*,
+  select j.p, j.d, j.docs, j.contract, j.c_kg, j.c_sum, j.t_kg, j.t_sum, j.src, j.nm,
     case
-      when j.c_kg is null then 'нет в один-эс'
-      when j.t_kg is null then case when arch is null or j.d>arch then 'нет на сайте' else 'нет в таблице' end
+      when j.miss then 'неполные данные'   -- ревью Дота 23.12: пустые вес или сумма — не «сходится»
+      when j.c_none then 'нет в один-эс'
+      when j.t_none then case when arch is null or j.d>arch then 'нет на сайте' else 'нет в таблице' end
       when abs(j.c_kg-j.t_kg)>0.5 then 'вес'
       when abs(j.c_sum-j.t_sum)>1 then 'цена'
     end kind
   from j;
 
   delete from _mc where kind is null or (kind='нет в один-эс' and d > current_date-2);
+  update app_private.milk_check_state set incomplete = (select count(*) from _mc where kind='неполные данные') where id = 1;
 
   insert into app_private.milk_check as k(key,partner_1c,partner_name,day,docs,contract_1c,c_kg,c_sum,t_kg,t_sum,t_src,kind,sig)
   select x.p||'|'||x.d, case when x.p like 'nm:%' then null else x.p end,

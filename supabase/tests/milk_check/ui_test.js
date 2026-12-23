@@ -10,4 +10,4 @@ const t=[['пусто, health ok → «нет»',list([],{state:'ok'}).includes(
 ['пусто, stale → «нельзя считать пройденной»',list([],{state:'stale',reasons:['x']}).includes('нельзя считать пройденной')],
 ['пусто, never → «не запускалась»',list([],{state:'never',reasons:['x']}).includes('не запускалась')],
 ['причина экранируется',list([],{state:'stale',reasons:['<b>']}).includes('&lt;b&gt;')]];
-let ok=0;for(const [n,r] of t){console.log((r?'PASS':'FAIL')+' | '+n);if(r)ok++}console.log(ok+'/'+t.length);
+let ok=0;for(const [n,r] of t){console.log((r?'PASS':'FAIL')+' | '+n);if(r)ok++}console.log(ok+'/'+t.length);if(ok!==t.length)process.exit(1);
