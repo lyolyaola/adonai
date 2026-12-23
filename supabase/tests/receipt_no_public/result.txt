@@ -1,0 +1,3 @@
+Копия: маска → права → молоко → документы v133 (main d3e8e00) → 20261223_receipt_no_public.sql.
+До: anon может вызвать receipt_doc, receipt_journal, receipt_filters (право PUBLIC). После: не может (permission denied), authenticated — может.
+run.py прав: 148 из 148 после правки. Откат (rollback.sql) возвращает PUBLIC — проверено.
