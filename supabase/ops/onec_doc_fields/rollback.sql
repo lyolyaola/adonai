@@ -71,7 +71,7 @@ end $function$
 -- v133 (20261223_onec_doc_access.sql): помощники receipt_doc с правами
 drop function if exists app_private.settle_doc_links(text, boolean);
 drop function if exists app_private.onec_link_access(text);
-drop function if exists app_private.acc_json(jsonb);
+drop function if exists app_private.acc_json(jsonb, boolean, boolean);
 drop function if exists app_private.mask_acc_json(jsonb);
 drop function if exists app_private.mask_acc_label(text);
 drop function if exists app_private.mask_acc_text(text);
