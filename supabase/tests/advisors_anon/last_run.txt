@@ -1,3 +1,11 @@
-PASS | до: anon/authenticated/search_path = 14 14 0
-PASS | после миграции: anon/authenticated/search_path = 0 14 0
-PASS | после отката: anon/authenticated/search_path = 14 14 0
+PASS | A до: anon/authenticated/other
+PASS | A после миграции: anon/authenticated/other
+PASS | A повторная миграция: снимок = права до миграции
+PASS | A после отката: права ровно как до миграции
+PASS | A после отката: anon/authenticated/other как до
+PASS | B до: anon/authenticated/other
+PASS | B после миграции: anon/authenticated/other
+PASS | B повторная миграция: снимок = права до миграции
+PASS | B после отката: права ровно как до миграции
+PASS | B после отката: anon/authenticated/other как до
+ИТОГ: 10 прошли, 0 не прошли
