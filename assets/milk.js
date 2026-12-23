@@ -58,7 +58,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  async function fetchView(){
  const target=$('#mk-view'),s=++seq;target.textContent='Загрузка…';
  try{if(tab===-4){const r=await Api.rpc('milk_check',{p:{action:'list',all:flags}});if(s!==seq||!root.isConnected)return;checks=r.rows||[];
- target.innerHTML=chkList(checks,r.checked_at);return}
+ target.innerHTML=chkList(checks,r.checked_at,r.health);return}
  if(tab===-2){const r=await Api.rpc('milk_doc',{p:{action:'list',a:from||null,b:to||null,q:term}});if(s!==seq||!root.isConnected)return;docs=r;
  target.innerHTML=r.length?`<p class="mk-muted">${r.length} накладных · ${fmt(r.filter(x=>!x.void).reduce((a,x)=>a+num(x.kg),0),3)} кг · ${fmt(r.filter(x=>!x.void).reduce((a,x)=>a+num(x.total),0))} ₴</p>`+r.map((x,i)=>`<button class="mk-row" data-doc="${i}"><span>${esc(x.no)}<small>${new Date(x.at).toLocaleString('ru-RU',{timeZone:'Europe/Kyiv',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}</small></span><span>${esc(x.partner)}<small>${x.void?'Аннулировано · '+esc(x.void):esc(x.contract||'')+' · '+esc(x.tariff)}</small></span><b>${fmt(x.kg,3)} кг<small>${fmt(x.total)} ₴</small></b></button>`).join(''):'<p>Накладных за эти дни нет.</p>';return}
  let r=tab<0?await call('day',{day}):await call('page',{tab,a:from||null,b:to||null,q:term,flags:flags?'yes':'',offset});
@@ -220,9 +220,11 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  // Сверка с один-эс (Оля, 22.12.2026): поступление молока горит красным, пока ответственный не перепроверит.
  const kindTxt={'вес':'Вес не сходится','цена':'Цена или сумма не сходится','нет в таблице':'Нет в таблице','нет на сайте':'Не внесено на сайте','нет в один-эс':'Нет в один-эс'};
  async function alarm(){try{const c=await Api.rpc('milk_check',{p:{action:'count'}});const b=$('#mk-alarm');if(!b)return;
-  b.innerHTML=c.open?`<button type="button" class="mk-alarm" data-do="alarm"><b>${c.open}</b> ${c.open%10===1&&c.open%100!==11?'поступление молока не сходится':'поступлений молока не сходятся'} с один-эс${c.mine?` · ваших: ${c.mine}`:''}<small>Нажмите, чтобы перепроверить</small></button>`:''}catch{}}
- const chkList=(r,at)=>{if(!r.length)return '<p>Расхождений с один-эс нет.</p>';
-  return `<p class="mk-muted">${r.filter(x=>x.status==='open').length} не проверено · один-эс сравнивается с таблицей «Молоко» и накладными сайта каждый час${at?' · проверено '+new Date(at).toLocaleString('ru-RU',{timeZone:'Europe/Kyiv',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):''}</p>`+
+  const hw=c.health&&c.health.state!=='ok'?`<button type="button" class="mk-alarm" data-do="alarm"><b>Сверка молока с один-эс</b> ${c.health.state==='stale'?'устарела':'не выполнена'}<small>${esc((c.health.reasons||[]).join('; '))}</small></button>`:'';
+  b.innerHTML=hw+(c.open?`<button type="button" class="mk-alarm" data-do="alarm"><b>${c.open}</b> ${c.open%10===1&&c.open%100!==11?'поступление молока не сходится':'поступлений молока не сходятся'} с один-эс${c.mine?` · ваших: ${c.mine}`:''}<small>Нажмите, чтобы перепроверить</small></button>`:'')}catch{}}
+ const chkHealth=h=>{if(!h||h.state==='ok')return '';const t=h.state==='empty'?'Сверка не выполнена':h.state==='never'?'Сверка ещё не запускалась':'Сверку нельзя считать пройденной';return `<p class="mk-alarm" role="alert"><b>${t}</b>: ${esc((h.reasons||[]).join('; '))}</p>`};
+ const chkList=(r,at,h)=>{const w=chkHealth(h);if(!r.length)return w||'<p>Расхождений с один-эс нет.</p>';
+  return w+`<p class="mk-muted">${r.filter(x=>x.status==='open').length} не проверено · один-эс сравнивается с таблицей «Молоко» и накладными сайта каждый час${at?' · проверено '+new Date(at).toLocaleString('ru-RU',{timeZone:'Europe/Kyiv',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):''}</p>`+
   r.map((x,i)=>{const d=(x.t_sum!=null&&x.c_sum!=null)?Number(x.t_sum)-Number(x.c_sum):null;return `<button class="mk-row ${x.status==='open'?'mk-bad':'mk-okrow'}" data-chk="${i}"><span>${date(x.day)}<small>${esc(x.docs||'—')}</small></span><span>${esc(x.partner)}<small>${x.status==='open'?esc(kindTxt[x.kind]||x.kind)+(x.mine?' · вы ответственный':''):'Проверено: '+esc(x.verdict||'')}</small></span><b>один-эс ${fmt(x.c_kg,3)} кг · ${fmt(x.c_sum)} ₴<small>${esc(x.src||'таблица')} ${fmt(x.t_kg,3)} кг · ${fmt(x.t_sum)} ₴${d!=null&&Math.abs(d)>=0.01?` · разница ${d>0?'+':''}${fmt(d)} ₴`:''}</small></b></button>`}).join('')};
  function chkView(x){const body=open(`<h2>${esc(x.partner)} · ${date(x.day)}</h2>
   <p class="${x.status==='open'?'mk-warning':''}">${esc(kindTxt[x.kind]||x.kind)}</p>
@@ -273,7 +275,7 @@ window.milkHome=async(box,{Api,esc})=>{
  const tn=x=>x==null?'—':t(x/1000,0)+' т';
  const COL=['#9aa7c7','#6c8ae4','#4943a5','#c8a23a','#2f9e6b','#d1603d'];
  box.className='card mh fade-in';box.innerHTML='<div class="mh-h"><b>Молоко: анализ по годам</b><small>Загрузка…</small></div>';
- let alarmHtml='';try{const c=await Api.rpc('milk_check',{p:{action:'count'}});if(c.open)alarmHtml=`<a class="mk-alarm" href="#/milk" data-mkchk>${c.open} ${c.open%10===1&&c.open%100!==11?'поступление молока не сходится':'поступлений молока не сходятся'} с один-эс${c.mine?` · ваших: ${c.mine}`:''}<small>Перепроверить</small></a>`}catch{}
+ let alarmHtml='';try{const c=await Api.rpc('milk_check',{p:{action:'count'}});if(c.health&&c.health.state!=='ok')alarmHtml=`<a class="mk-alarm" href="#/milk" data-mkchk>Сверка молока с один-эс ${c.health.state==='stale'?'устарела':'не выполнена'}<small>${esc((c.health.reasons||[]).join('; '))}</small></a>`;if(c.open)alarmHtml+=`<a class="mk-alarm" href="#/milk" data-mkchk>${c.open} ${c.open%10===1&&c.open%100!==11?'поступление молока не сходится':'поступлений молока не сходятся'} с один-эс${c.mine?` · ваших: ${c.mine}`:''}<small>Перепроверить</small></a>`}catch{}
  let r;try{r=await Api.rpc('milk_report',{p:{}})}catch{box.querySelector('small').textContent='Не получилось загрузить';return}
  if(!box.isConnected)return;
  const M=r.months||[],years=[...new Set(M.map(x=>+x.m.slice(0,4)))].sort();
