@@ -18,12 +18,25 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
     odo_less: t("Вечерний пробег меньше утреннего", "Вечірній пробіг менший за ранковий", "Evening reading is below the morning one"),
     shift_closed: t("Смена уже закрыта", "Зміну вже закрито", "Shift is closed"), bad_amount: t("Впишите сумму", "Впишіть суму", "Enter the amount"),
     not_allowed: t("Нет прав", "Немає прав", "Not allowed"), not_closed: t("Смена ещё не закрыта", "Зміну ще не закрито", "Shift not closed"),
-    already_accepted: t("Деньги уже приняты", "Гроші вже прийнято", "Already accepted"), bad_desk: t("Выберите кассу", "Оберіть касу", "Choose a desk")
+    already_accepted: t("Деньги уже приняты", "Гроші вже прийнято", "Already accepted"), bad_desk: t("Выберите кассу", "Оберіть касу", "Choose a desk"),
+    no_note: t("Чека нет — напишите в заметке, за что заплатили", "Чека немає — напишіть у примітці, за що заплатили", "No receipt — write what it was for"),
+    no_advance: t("У вас нет денег под отчётом. Выберите «Из выручки».", "У вас немає грошей під звітом. Оберіть «З виручки».", "You have no advance. Choose «From collected cash»."),
+    bad_vehicle: t("Выберите машину из списка", "Оберіть машину зі списку", "Choose a vehicle from the list"),
+    split_sum: t("Части на другие машины больше всего чека", "Частини на інші машини більші за весь чек", "Split parts exceed the receipt"),
+    bad_pay: t("Выберите, чем платили", "Оберіть, чим платили", "Choose how you paid")
   };
   const errText = (e) => { const m = String(e && e.message || e); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : t("Не сохранено. Проверьте интернет.", "Не збережено. Перевірте інтернет.", "Not saved. Check the connection."); };
   let D = null;
   // Сколько ещё под отчётом у экспедитора (выдано − вернул − отчитался), из кассы Адоная и один-эс.
-  const balLine = () => { const b = D && D.balance; return b && b.linked && Number(b.open) ? `<p class="tr-bal">${esc(t("Под отчётом: ", "Під звітом: ", "Advance to report: ") + money(b.open) + " ₴")}</p>` : ""; };
+  const PAY = { cash: t("из выручки", "з виручки", "from collected cash"), advance: t("из подотчёта", "з підзвіту", "from advance"), card: t("картой фирмы", "карткою фірми", "company card") };
+  const balLine = () => {
+    const b = D && D.balance; if (!(b && b.linked && Number(b.open))) return "";
+    const ops = (D.advances && D.advances.ops) || [];
+    const head = esc(t("Под отчётом: ", "Під звітом: ", "Advance to report: ") + money(b.open) + " ₴");
+    return ops.length ? `<details class="tr-bal"><summary>${head}</summary>${ops.map((o) => `<div class="tr-c"><span>${esc(dd(o.at) + (o.doc ? " · № " + o.doc : ""))}<small>${esc(t("выдано ", "видано ", "issued ") + money(o.amount))}</small></span><b>${money(o.open)}</b></div>`).join("")}</details>` : `<p class="tr-bal">${head}</p>`;
+  };
+  const costMarks = (s, c) => [c.vehicle_id && c.vehicle_id !== s.vehicle_id && c.vehicle ? c.vehicle : "", c.pay && c.pay !== "cash" ? PAY[c.pay] : "", c.no_receipt ? t("чека нет", "чека немає", "no receipt") : ""].filter(Boolean);
+  const otherSpent = (s) => { const a = [Number(s.spent_advance) ? PAY.advance + " " + money(s.spent_advance) : "", Number(s.spent_card) ? PAY.card + " " + money(s.spent_card) : "", Number(s.no_receipt) ? t("без чека ", "без чека ", "without receipt ") + money(s.no_receipt) : ""].filter(Boolean); return a.length ? `<p class="tr-hint">${esc(t("Ещё расходы: ", "Ще витрати: ", "Other costs: ") + a.join(", "))}</p>` : ""; };
 
   /* Накладные путевого листа: сайт запомнил их при старте смены. Пришла позже — «после выезда», изменилась в один-эс —
      показываем новое содержимое и метку, убрана в один-эс — не везём. Водителю без сумм. Места и вес как в погрузочном листе. */
@@ -115,7 +128,8 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
         <span class="tr-hand"><small>${Number(s.to_hand) < 0 ? t("Получить в кассе", "Отримати в касі", "To receive") : t("Сдать в кассу", "Здати в касу", "To the desk")}</small><b>${money(Math.abs(Number(s.to_hand)))}</b></span></div>
       ${loadBox(s, false)}
       ${s.status === "open" ? `<div class="tr-acts"><button class="btn tr-cost" data-cost="fuel">${t("Заправка", "Заправка", "Fuel")}</button><button class="btn tr-cost" data-cost="other">${t("Другой расход", "Інша витрата", "Other cost")}</button></div>` : ""}
-      ${s.costs.length ? `<div class="tr-list">${s.costs.map((c) => `<div class="tr-c"><span>${esc(KIND[c.kind] || c.kind)}${c.liters ? " · " + c.liters + " " + t("л", "л", "l") : ""}<small>${tm(c.at)}${c.note ? " · " + esc(c.note) : ""}</small></span><b>${money(c.amount)}</b>${s.status === "open" ? `<button class="tr-x" data-uncost="${c.id}" aria-label="${esc(t("Отменить", "Скасувати", "Cancel"))}">×</button>` : ""}</div>`).join("")}</div>` : ""}
+      ${otherSpent(s)}
+      ${s.costs.length ? `<div class="tr-list">${s.costs.map((c) => `<div class="tr-c"><span>${esc(KIND[c.kind] || c.kind)}${c.liters ? " · " + c.liters + " " + t("л", "л", "l") : ""}<small>${tm(c.at)}${esc(costMarks(s, c).map((m) => " · " + m).join(""))}${c.note ? " · " + esc(c.note) : ""}</small></span><b>${money(c.amount)}</b>${s.status === "open" ? `<button class="tr-x" data-uncost="${c.id}" aria-label="${esc(t("Отменить", "Скасувати", "Cancel"))}">×</button>` : ""}</div>`).join("")}</div>` : ""}
       <h2 class="tr-h2">${t("Точки", "Точки", "Stops")} <small>${done} / ${s.stops.length}</small></h2>
       <div class="tr-list">${s.stops.map((x) => `<div class="tr-s ${x.done_at ? "done" : ""}" data-stop="${x.id}">
           <span class="tr-sn"><b>${esc(x.name)}</b><small>${esc([x.code ? "№ " + x.code : "", x.planned ? t("по накладной ", "за накладною ", "invoice ") + money(x.planned) : "", x.extra ? t("лишняя точка", "зайва точка", "extra stop") : "", x.done_at ? t("был в ", "був о ", "at ") + tm(x.done_at) : ""].filter(Boolean).join(" · "))}</small></span>
@@ -145,25 +159,51 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
   }
 
   function costForm(s, kind) {
-    openDrawer(`<form class="tr-card" autocomplete="off"><h2>${esc(kind === "fuel" ? KIND.fuel : t("Расход из собранных денег", "Витрата з зібраних грошей", "Cost paid from collected cash"))}</h2>
+    const vs = (D && D.vehicles) || [];
+    const vopt = (cur) => vs.map((v) => `<option value="${v.id}"${String(v.id) === String(cur ?? "") ? " selected" : ""}>${esc([v.plate, v.name].filter(Boolean).join(" "))}</option>`).join("");
+    const adv = D && D.balance && Number(D.balance.open) > 0;
+    openDrawer(`<form class="tr-card" autocomplete="off"><h2>${esc(kind === "fuel" ? KIND.fuel : t("Расход", "Витрата", "Cost"))}</h2>
       ${photoField("trCost", t("Сфотографируйте чек", "Сфотографуйте чек", "Photo of the receipt"))}
+      <label class="tr-chk"><input type="checkbox" name="no_receipt"> ${t("Чека нет", "Чека немає", "No receipt")}</label>
       ${kind === "fuel" ? "" : `<label class="tr-f"><span>${t("Что купил", "Що купив", "What")}</span><select class="select input" name="kind" data-native>${Object.entries(KIND).filter(([k]) => k !== "fuel").map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>`}
       <label class="tr-f"><span>${t("Сумма, ₴", "Сума, ₴", "Amount, ₴")}</span><input class="input tr-big" name="amount" inputmode="decimal"></label>
       ${kind === "fuel" ? `<label class="tr-f"><span>${t("Литров", "Літрів", "Liters")}</span><input class="input tr-big" name="liters" inputmode="decimal"></label>` : ""}
+      <div class="tr-f"><span>${t("Чем платил", "Чим платив", "Paid with")}</span><div class="seg tr-pay">
+        <label><input type="radio" name="pay" value="cash" checked> ${t("Из выручки", "З виручки", "Collected cash")}</label>
+        ${adv ? `<label><input type="radio" name="pay" value="advance"> ${t("Из подотчёта", "З підзвіту", "Advance")}</label>` : ""}
+        <label><input type="radio" name="pay" value="card"> ${t("Картой фирмы", "Карткою фірми", "Company card")}</label></div></div>
+      ${vs.length ? `<label class="tr-f"><span>${t("Для какой машины", "Для якої машини", "For which vehicle")}</span><select class="select input" name="vehicle_id" data-native><option value="">—</option>${vopt(s.vehicle_id)}</select></label>
+      <div class="tr-split"></div><button type="button" class="btn tr-addsplit">+ ${t("Часть чека на другую машину", "Частина чека на іншу машину", "Part of receipt for another vehicle")}</button>` : ""}
       <label class="tr-f"><span>${t("Заметка, если нужно", "Примітка, якщо треба", "Note")}</span><input class="input" name="note" maxlength="200"></label>
       <button class="btn btn-primary tr-go" type="submit">${t("Сохранить", "Зберегти", "Save")}</button></form>`);
     const f = document.querySelector("#drawerBody form"); let photo = null, ai = null;
+    const split = f.querySelector(".tr-split");
+    const addBtn = f.querySelector(".tr-addsplit");
+    if (addBtn) addBtn.onclick = () => {
+      const row = document.createElement("div"); row.className = "tr-sprow";
+      row.innerHTML = `<select class="select input" data-sv data-native><option value="">—</option>${vopt(null)}</select><input class="input" data-sa inputmode="decimal" placeholder="${esc(t("Сумма ₴", "Сума ₴", "Amount ₴"))}"><button type="button" class="tr-x" aria-label="${esc(t("Убрать", "Прибрати", "Remove"))}">×</button>`;
+      row.querySelector(".tr-x").onclick = () => row.remove(); split.appendChild(row);
+    };
     f.querySelector("#trCost").onchange = async (e) => {
       const r = await takePhoto(e.target, "receipt"); if (!r) return; photo = r.path; ai = r.read;
       if (ai) { if (ai.total) f.elements.namedItem("amount").value = ai.total; if (f.elements.namedItem("liters") && ai.liters) f.elements.namedItem("liters").value = ai.liters; if (f.elements.namedItem("kind") && ai.kind && ai.kind !== "fuel") f.elements.namedItem("kind").value = ai.kind; }
     };
     f.onsubmit = async (e) => {
       e.preventDefault();
-      if (!photo) return toast(ERR.no_photo);
-      if (!(num(f.elements.namedItem("amount").value) > 0)) return toast(ERR.bad_amount);
+      const nr = f.elements.namedItem("no_receipt").checked;
+      if (!photo && !nr) return toast(ERR.no_photo);
+      if (nr && !f.elements.namedItem("note").value.trim()) return toast(ERR.no_note);
+      const amt = num(f.elements.namedItem("amount").value);
+      if (!(amt > 0)) return toast(ERR.bad_amount);
+      const parts = [...split.querySelectorAll(".tr-sprow")].map((r) => ({ vehicle_id: r.querySelector("[data-sv]").value, amount: String(num(r.querySelector("[data-sa]").value) ?? "") }));
+      if (parts.some((x) => !x.vehicle_id)) return toast(ERR.bad_vehicle);
+      if (parts.some((x) => !(Number(x.amount) > 0))) return toast(ERR.bad_amount);
+      if (parts.reduce((a, x) => a + Number(x.amount), 0) >= amt) return toast(ERR.split_sum);
+      const pay = (f.querySelector("[name=pay]:checked") || {}).value || "cash";
       const b = f.querySelector("[type=submit]"); b.disabled = true;
       try {
-        const r = await Api.rpc("fleet_cost_save", { p: { shift_id: s.id, kind: f.elements.namedItem("kind") ? f.elements.namedItem("kind").value : "fuel", amount: String(num(f.elements.namedItem("amount").value)), liters: f.elements.namedItem("liters") ? String(num(f.elements.namedItem("liters").value) ?? "") : "", photo, ai, note: f.elements.namedItem("note").value } });
+        const r = await Api.rpc("fleet_cost_save", { p: { shift_id: s.id, kind: f.elements.namedItem("kind") ? f.elements.namedItem("kind").value : "fuel", amount: String(amt), liters: f.elements.namedItem("liters") ? String(num(f.elements.namedItem("liters").value) ?? "") : "", photo, ai, note: f.elements.namedItem("note").value,
+          pay, no_receipt: nr, vehicle_id: f.elements.namedItem("vehicle_id") ? f.elements.namedItem("vehicle_id").value : "", split: parts } });
         closeDrawer(); shiftView(r);
       } catch (ex) { toast(errText(ex)); b.disabled = false; }
     };
@@ -251,7 +291,10 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
       return t("Сайт сам сделает: ", "Сайт сам зробить: ", "The site will make: ") + [
         pts.length ? t("ПКО по {n} точкам на {s}", "ПКО по {n} точках на {s}", "{n} receipts for {s}").replace("{n}", pts.length).replace("{s}", money(s.collected)) : "",
         Number(s.spent) > 0 ? t("РКО под отчёт {s} и авансовый отчёт по чекам", "ВКО під звіт {s} і авансовий звіт за чеками", "advance {s} with the expense report").replace("{s}", money(s.spent)) : "",
-        Number(s.pay_trip) > 0 ? t("РКО за рейс {s}", "ВКО за рейс {s}", "trip pay {s}").replace("{s}", money(s.pay_trip)) : ""].filter(Boolean).join(", ") + ".";
+        Number(s.pay_trip) > 0 ? t("РКО за рейс {s}", "ВКО за рейс {s}", "trip pay {s}").replace("{s}", money(s.pay_trip)) : "",
+        Number(s.spent_advance) > 0 ? t("расходы из подотчёта {s} — строками в авансовый отчёт его прошлой выдачи", "витрати з підзвіту {s} — рядками в авансовий звіт його минулої видачі", "advance costs {s} added to his earlier advance").replace("{s}", money(s.spent_advance)) : ""].filter(Boolean).join(", ") + "."
+        + (Number(s.no_receipt) > 0 ? " " + t("Расходы без чека на {s} в авансовый отчёт сами не попадут и останутся под отчётом, пока он не принесёт чек.", "Витрати без чека на {s} в авансовий звіт самі не потраплять і залишаться під звітом.", "Costs without receipt {s} stay unreported.").replace("{s}", money(s.no_receipt)) : "")
+        + (Number(s.spent_card) > 0 ? " " + t("Картой фирмы оплачено {s} — это не деньги водителя, в кассе ничего не делаем.", "Карткою фірми сплачено {s} — це не гроші водія, в касі нічого не робимо.", "Paid by company card {s} — no cash documents.").replace("{s}", money(s.spent_card)) : "");
     };
     const photos = [[t("Спидометр утром", "Спідометр зранку", "Odometer, morning"), s.start_photo], [t("Спидометр вечером", "Спідометр увечері", "Odometer, evening"), s.end_photo], ...s.costs.map((c) => [KIND[c.kind] + " " + money(c.amount), c.photo])].filter((x) => x[1]);
     box.innerHTML = `<h2>${esc(s.no)} · ${esc(s.driver)} <span class="fl-st st-${esc(s.status)}">${esc(STAT(s))}</span></h2><p class="fl-meta">${esc([dd(s.day), s.route, s.vehicle, s.start_odo != null ? s.start_odo + "–" + (s.end_odo ?? "…") + " " + t("км", "км", "km") : t("не наша машина", "не наша машина", "hired vehicle")].filter(Boolean).join(" · "))}</p>
@@ -260,7 +303,8 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
       ${loadBox(s, true)}
       <div class="tr-list">${s.stops.map((x) => `<div class="tr-s ${x.done_at ? "done" : ""}" data-fix="${x.id}"><span class="tr-sn"><b>${esc(x.name)}</b><small>${esc([x.code ? "№ " + x.code : "", x.planned ? t("по накладной ", "за накладною ", "invoice ") + money(x.planned) : "", x.done_at ? tm(x.done_at) : t("не был", "не був", "not visited")].filter(Boolean).join(" · "))}</small></span>
         ${fix ? `<input class="input tr-amt" inputmode="decimal" value="${x.amount ?? ""}" aria-label="${esc(t("Сумма", "Сума", "Amount"))}">` : `<b>${x.amount != null ? money(x.amount) : ""}</b>`}</div>`).join("")}</div>
-      ${s.costs.length ? `<div class="tr-list">${s.costs.map((c) => `<div class="tr-c"><span>${esc(KIND[c.kind] || c.kind)}${c.liters ? " · " + c.liters + " " + t("л", "л", "l") : ""}<small>${tm(c.at)}${c.note ? " · " + esc(c.note) : ""}</small></span><b>${money(c.amount)}</b></div>`).join("")}</div>` : ""}
+      ${otherSpent(s)}
+      ${s.costs.length ? `<div class="tr-list">${s.costs.map((c) => `<div class="tr-c"><span>${esc(KIND[c.kind] || c.kind)}${c.liters ? " · " + c.liters + " " + t("л", "л", "l") : ""}<small>${tm(c.at)}${esc([c.vehicle, c.pay && c.pay !== "cash" ? PAY[c.pay] : "", c.no_receipt ? t("чека нет", "чека немає", "no receipt") : ""].filter(Boolean).map((m) => " · " + m).join(""))}${c.note ? " · " + esc(c.note) : ""}</small></span><b>${money(c.amount)}</b></div>`).join("")}</div>` : ""}
       ${fix ? `<form class="tr-acc" autocomplete="off"><div class="tr-accrow">
           <label class="tr-f"><span>${t("Касса", "Каса", "Cash desk")}</span><select class="select input" name="desk">${desks.map((d) => `<option value="${esc(d.id)}"${d.id === deskId ? " selected" : ""}>${esc(d.name)}${d.ledger === "1c" ? " · " + t("в один-эс", "в один-ес", "in 1C") : ""}</option>`).join("")}</select></label>
           <label class="tr-f"><span>${neg ? t("Выдаю водителю, ₴", "Видаю водію, ₴", "Paying out, ₴") : t("Пересчитала, ₴", "Перерахувала, ₴", "Counted, ₴")}</span><input class="input tr-big" name="counted" inputmode="decimal" placeholder="${esc(money(Math.abs(Number(s.to_hand))))}"></label></div>
