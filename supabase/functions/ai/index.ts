@@ -3,7 +3,7 @@
 // so row-level security limits the answer to the sections that person may see.
 // One write: a remark the person asks to record goes into their own feedback, with their login.
 // Second write: charts on this person's own home page (Главная), added, changed or removed when their message asks.
-// v12 (22.12.2026): tool debts (дебиторка/кредиторка по договорам из один-эс, public.report_debts).
+// v13 (23.12.2026): tool debts (дебиторка/кредиторка по договорам из один-эс, public.report_debts).
 // v9 (20.12.2026, Оля «Да, включаем»): back on after the pause of 16.12; mode "chat" answers in the staff chat
 // with only the data that every reader of that room may see; own companies go to the model by name, without tax codes.
 // v8: limits dataset, charts checked for speed and emptiness. v7: chat on a stronger model, streamed to the browser; a generic read-only query tool (public.app_chart_query, run with the caller's login).
@@ -315,7 +315,7 @@ const TOOLS: { section: string[]; tool: Anthropic.Tool; run: (c: Ctx, i: Record<
     },
   },
   {
-    // v12 (22.12.2026): директор просил дебиторку и кредиторку, а у помощника не было данных о долгах. Читает public.report_debts с логином человека.
+    // v13 (23.12.2026): директор просил дебиторку и кредиторку, а у помощника не было данных о долгах. Читает public.report_debts с логином человека.
     section: ["reports"],
     tool: {
       name: "debts",
