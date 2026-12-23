@@ -38,6 +38,7 @@ check "после прав и молока: проверка права из м�
 check "после прав и молока: поле health на месте" "$($P -c "select (prosrc like '%''health''%')::text from pg_proc where oid='app_private.milk_check_fn(jsonb)'::regprocedure")" "true"
 $P -f "$d/$mf" 2>/dev/null; $P -f "$d/rollback.sql" 2>/dev/null
 check "откат молока (после повторной миграции): ровно версия миграции прав" "$($P -c "$FP")" "$access_fp"
+check "откат молока: таблицы снимков нет" "$($P -c "select coalesce(to_regclass('app_private.fn_snapshot')::text,'нет')")" "нет"
 check "откат молока: состояния сверки нет" "$($P -c "select coalesce(to_regclass('app_private.milk_check_state')::text,'нет')")" "нет"
 db t_wrong; $P -f "$d/access_version.sql"; $P -f "$d/$mf" 2>/dev/null; $P -f "$d/access_version.sql"
 echo "INFO | неверный порядок (права после молока): health в milk_check_fn = $($P -c "select (prosrc like '%''health''%')::text from pg_proc where oid='app_private.milk_check_fn(jsonb)'::regprocedure") — поэтому переносить только вместе и по порядку"

@@ -9,3 +9,8 @@ do $$ declare s record; begin
 end $$;
 drop function if exists app_private.milk_check_health();
 drop table if exists app_private.milk_check_state;
+-- Таблица снимков создана этой миграцией: если других снимков в ней нет, убрать и её (откат совпадает с базой до миграции).
+do $$ begin
+  if to_regclass('app_private.fn_snapshot') is not null and not exists (select 1 from app_private.fn_snapshot) then
+    drop table app_private.fn_snapshot; end if;
+end $$;
