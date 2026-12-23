@@ -2352,3 +2352,7 @@ body.jg-max .main.main-full { padding-top: 14px; }
   .jg th, .jg td { padding: 0 5px; height: 30px; }
   .jg-bar { padding: 6px 8px; font-size: 11.5px; }
 }
+/* v142: отборы журнала кассы поверх шапки таблицы; пока грузится новый период, строки бледнеют */
+#cFlt { position: relative; z-index: 6; }
+#cList.jg-busy .jg-card { opacity: .45; pointer-events: none; transition: opacity .15s; }
+#cList.jg-busy { cursor: progress; }

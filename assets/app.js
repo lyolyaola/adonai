@@ -4248,7 +4248,10 @@
     async function loadBank() { try { const r = await Api.rpc("cash_bank_info"); bank = { accounts: (r && r.accounts) || [], pending: (r && r.pending) || [] }; } catch (_) { bank = { accounts: bank.accounts, pending: [] }; } }
     async function reload() {
       if (isBook()) return loadBook();
+      // пока грузятся новые даты, старые строки бледнеют: не спутать вчерашние строки с новым периодом
+      const lb = $("#cList"); if (lb) lb.classList.add("jg-busy");
       try { const [ok] = await Promise.all([load(), loadBank()]); if (!ok) return; } catch (e) { data = null; toast(errText(e)); }
+      if (lb) lb.classList.remove("jg-busy");
       drawHead(); drawBank(); drawList();
       if (openAfter) { const id = openAfter; openAfter = null; openOp(id); }
     }
@@ -4636,6 +4639,8 @@
       closePick();
       const pop = document.createElement("div"); pop.className = "fpick"; pop.id = "cPick";
       btn.parentElement.appendChild(pop);
+      // у правого края окна список открывается влево, чтобы не уходил за край
+      if (pop.getBoundingClientRect().right > innerWidth - 8) { pop.style.left = "auto"; pop.style.right = "0"; }
       pickOff = (e) => { if (!pop.contains(e.target) && !btn.contains(e.target)) closePick(); };
       document.addEventListener("mousedown", pickOff, true);
       pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePick(); btn.focus(); } });
