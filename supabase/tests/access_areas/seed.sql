@@ -91,4 +91,8 @@ insert into storage.objects (bucket_id, name) select 'reconcile-files', a.id || 
 insert into public.audit_log (at, section, tbl, row_id, action, new_data) values
   (now(), 'bank', 'bank_transactions', 'AUD1', 'update', '{"owner_tax_id": "11111111", "amount": 111, "x": "АудитСвій"}'),
   (now(), 'bank', 'bank_transactions', 'AUD2', 'update', '{"owner_tax_id": "22222222", "amount": 555, "x": "АудитЧужий"}'),
-  (now(), 'staff', 'employees', '8102', 'update', '{"id": 8102, "company_id": "00000000-0000-0000-0000-00000000c002", "iban": "UA663052990000026006666666666"}');
+  (now(), 'staff', 'employees', '8102', 'update', '{"id": 8102, "company_id": "00000000-0000-0000-0000-00000000c002", "iban": "UA663052990000026006666666666"}'),
+  (now(), 'sales', 'sales_orders', 'AUD3', 'update', '{"no": "З-000077", "x": "АудитПродажі"}'),
+  (now(), 'production', 'milk_doc', 'AUD4', 'update', '{"no": "ПМ-000077", "x": "АудитМолоко"}'),
+  (now(), 'bank', 'bank_transactions', 'AUD5', 'update', '{"company_id": "00000000-0000-0000-0000-00000000c002", "owner_tax_id": "11111111", "x": "АудитСуперечить"}'),
+  (now(), 'bank', 'bank_transactions', 'AUD6', 'update', '{"company_id": "не-uuid", "owner_tax_id": "11111111", "x": "АудитКривий"}');

@@ -1,9 +1,9 @@
+база adeq_old
+база adeq_old
+база adeq_old
 база adeq_new
 база adeq_old
 база adeq_new
-база adeq_old
-база adeq_old
-база adeq_old
 база adeq_new
 база adeq_new
 Стало шире (не должно быть):
@@ -118,7 +118,7 @@
   - владелец: spend_requests было 2, стало -1
   - владелец: tasks было 0, стало -1
   - владелец: timesheet было 0, стало -1
-  - администратор: audit_log было 9, стало 0
+  - администратор: audit_log было 13, стало 0
   - администратор: bank_payroll_packets было 0, стало -1
   - администратор: bank_payroll_records было 0, стало -1
   - администратор: bank_transactions было 2, стало -1

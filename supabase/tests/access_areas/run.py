@@ -442,6 +442,15 @@ ok(G, 'п.4: делегированный админ не читает журн�
 r, e = rpc(ADMIN2, 'app_audit_list', {'limit': 500})
 ok(G, 'п.4: в журнале нет строк о чужой организации и чужих сотрудниках', 'АудитЧужий' not in txt(r) and '"amount": 555' not in txt(r) and 'UA663052990000026006666666666' not in txt(r) and '"8102"' not in txt(r), e or txt(r)[:300])
 ok(G, 'п.4: строка о своей организации в журнале есть', 'AUD1' in txt(r), e or txt(r)[:300])
+# проверка Дота 23.12 (audit_row_ok): продажи и молоко без организации, противоречивые и кривые признаки организации в банке
+owner_set(ADMIN2, {'sys.users': E, 'sys.journal': V, 'bank.journal': V, 'sales.orders': V, 'milk.docs': V}, {'company': [C1]})
+r, e = rpc(ADMIN2, 'app_audit_list', {'limit': 500})
+for m, label in (('АудитПродажі', 'продажи без организации — не видны при одной организации'), ('АудитМолоко', 'молоко без организации — не видно при одной организации'),
+                 ('АудитСуперечить', 'банк: чужая company_id при своём коде — не видна'), ('АудитКривий', 'банк: непонятная company_id — не видна')):
+    ok(G, 'п.4: ' + label, e is None and m not in txt(r), e or txt(r)[:300])
+owner_set(ADMIN2, {'sys.users': E, 'sys.journal': V, 'sales.orders': V, 'milk.docs': V}, {'company': ['*']})
+r, e = rpc(ADMIN2, 'app_audit_list', {'limit': 500})
+ok(G, 'п.4: при «все организации» продажи и молоко в журнале видны', e is None and 'AUD3' in txt(r) and 'AUD4' in txt(r), e or txt(r)[:300])
 rows, e = as_user(OWNER, "select count(*) from public.audit_log")
 ok(G, 'п.4: владелец читает журнал целиком', rows and rows[0][0] > 0, e)
 cur.execute("rollback to savepoint jr")
