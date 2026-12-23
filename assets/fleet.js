@@ -226,6 +226,8 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
     if (L.S && L.S.route && L.S.route.id === L.route && L.S.day === L.day) render(); else fetchSheet();
   }
 
+  const CK = { fuel: t("Заправка", "Заправка", "Fuel"), parts: t("Запчасти", "Запчастини", "Parts"), repair: t("Ремонт", "Ремонт", "Repair"), wash: t("Мойка", "Мийка", "Wash"), parking: t("Стоянка", "Стоянка", "Parking"), other: t("Другое", "Інше", "Other") };
+  const CP = { cash: t("из выручки", "з виручки", "from cash"), advance: t("из подотчёта", "з підзвіту", "from advance"), card: t("картой фирмы", "карткою фірми", "company card") };
   function vehicleCard(id) {
     const v = R.vehicles.find((x) => x.id === id); if (!v) return;
     openDrawer(`<form class="fl-card" autocomplete="off"><h2>${esc([v.name, v.model].filter(Boolean).join(" "))} <span class="fl-plate">${esc(v.plate || "")}</span></h2>
@@ -238,9 +240,23 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
       <div class="fl-two">${fld(t("Страховка до", "Страховка до", "Insurance until"), `<input class="input" type="date" name="insurance_until" value="${v.insurance_until || ""}"${dis()}>`)}
         ${fld(t("Техосмотр до", "Техогляд до", "Inspection until"), `<input class="input" type="date" name="inspection_until" value="${v.inspection_until || ""}"${dis()}>`)}</div>
       ${fld(t("Заметка", "Примітка", "Note"), `<input class="input" name="note" maxlength="300" value="${esc(v.note || "")}"${dis()}>`)}
-      ${foot()}</form>`);
+      ${foot()}
+      <h3>${t("Расходы машины за 30 дней", "Витрати машини за 30 днів", "Vehicle costs, 30 days")} <small>${t("из путевых листов; один чек — одна запись", "з подорожніх листів; один чек — один запис", "from trip sheets")}</small></h3>
+      <div class="fl-vc">…</div></form>`);
     const box = document.querySelector("#drawerBody .fl-card");
     box.onsubmit = (e) => { e.preventDefault(); const n = box.querySelector("[name=norm_l100]"); n.value = n.value.replace(",", ".").replace(/\s/g, ""); save("vehicle", id, box); };
+    const vc = box.querySelector(".fl-vc");
+    Api.rpc("fleet_vehicle_costs", { p: { vehicle_id: id } }).then((c) => {
+      if (!vc.isConnected) return;
+      if (!c) { vc.textContent = t("Нет прав", "Немає прав", "Not allowed"); return; }
+      const kinds = Object.entries(c.by_kind || {}).map(([k, a]) => (CK[k] || k) + " " + money(a)).join(" · ");
+      const pays = Object.entries(c.by_pay || {}).map(([k, a]) => (CP[k] || k) + " " + money(a)).join(" · ");
+      const fuel = c.liters ? t("Заправлено ", "Заправлено ", "Fuelled ") + c.liters + " " + t("л", "л", "l") + ". " + t("Расход л/100 км не считаю: нужны остатки в баке на начало и конец смены, их пока нет.", "Витрату л/100 км не рахую: потрібні залишки в баку, їх поки немає.", "No l/100 km without tank levels.") : "";
+      vc.innerHTML = `<div class="fl-info">${info(t("Всего", "Усього", "Total"), money(c.total))}${info(t("Пробег", "Пробіг", "Distance"), c.km ? c.km + " " + t("км", "км", "km") + " · " + c.trips + " " + t("рейс.", "рейс.", "trips") : "")}${info(t("На 1 км", "На 1 км", "Per km"), c.per_km != null ? money(c.per_km) : "")}${info(t("Норма", "Норма", "Norm"), c.norm_l100 != null ? c.norm_l100 + " " + t("л/100 км", "л/100 км", "l/100 km") : "")}</div>
+        ${kinds ? `<p class="fl-meta">${esc(kinds)}</p>` : ""}${pays ? `<p class="fl-meta">${esc(pays)}</p>` : ""}${fuel ? `<p class="fl-meta">${esc(fuel)}</p>` : ""}
+        ${c.rows.length ? `<div class="fl-pts">${c.rows.slice(0, 40).map((r) => `<div class="fl-pt fl-vcr"><span class="fl-code">${d(r.day)}</span><span><b>${esc((CK[r.kind] || r.kind) + (r.liters ? " · " + r.liters + " " + t("л", "л", "l") : ""))}</b><small>${esc([r.driver, r.no, r.pay !== "cash" ? CP[r.pay] : "", r.no_receipt ? t("чека нет", "чека немає", "no receipt") : "", r.note].filter(Boolean).join(" · "))}</small></span><b class="fl-num">${money(r.amount)}</b></div>`).join("")}</div>`
+          : `<p class="fl-empty">${esc(t("Расходов за 30 дней нет", "Витрат за 30 днів немає", "No costs in 30 days"))}</p>`}`;
+    }).catch(() => { if (vc.isConnected) vc.textContent = t("Не удалось загрузить расходы", "Не вдалося завантажити витрати", "Could not load costs"); });
   }
 
   function driverCard(id) {
@@ -255,12 +271,19 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
           + fld(t("Кому платить за рейс (наёмному)", "Кому платити за рейс (найманому)", "Payee for trips (hired)"), `<select class="select input" name="payee_id" data-ref="cp">${opt(x.payee_id ? [{ id: x.payee_id, name: x.payee }] : [], x.payee_id, (c) => c.name)}</select>`)
         : info(t("Физлицо в один-эс", "Фізособа в один-ес", "Person in 1C"), x.fiz) + info(t("Кому платить за рейс", "Кому платити за рейс", "Payee for trips"), x.payee)}
       ${x.balance && x.balance.linked ? `<div class="fl-info">${info(t("Выдано под отчёт", "Видано під звіт", "Advanced"), money(x.balance.issued))}${info(t("Отчитался и вернул", "Звітував і повернув", "Reported and returned"), money(Number(x.balance.reported) + Number(x.balance.returned)))}${info(t("Ещё под отчётом", "Ще під звітом", "Still to report"), money(x.balance.open))}</div>
-        <p class="fl-meta">${esc(t("С 01.01.2026, по кассе Адоная и авансовым отчётам один-эс.", "З 01.01.2026, за касою Адоная й авансовими звітами один-ес.", "Since 01.01.2026."))}</p>` : ""}
+        <p class="fl-meta">${esc(t("С 01.01.2026, по кассе Адоная и авансовым отчётам один-эс.", "З 01.01.2026, за касою Адоная й авансовими звітами один-ес.", "Since 01.01.2026."))}</p><div class="fl-adv"></div>` : ""}
       ${fld(t("Телефон", "Телефон", "Phone"), `<input class="input" name="phone" type="tel" maxlength="30" value="${esc(x.phone || "")}"${dis()}>`)}
       ${fld(t("Заметка", "Примітка", "Note"), `<input class="input" name="note" maxlength="300" value="${esc(x.note || "")}"${dis()}>`)}
       ${foot()}</form>`);
     const box = document.querySelector("#drawerBody .fl-card");
     box.onsubmit = (e) => { e.preventDefault(); save("driver", id, box); };
+    // Подотчёт по выдачам: что из каждой выдачи ещё не закрыто (возвраты и отчёты раскладываются на самые старые выдачи).
+    const adv = box.querySelector(".fl-adv");
+    if (adv) Api.rpc("fleet_driver_advances", { p_driver: id }).then((a) => {
+      if (!adv.isConnected || !a) return;
+      adv.innerHTML = a.ops.length ? `<p class="fl-meta">${esc(t("Не закрыто по выдачам:", "Не закрито по видачах:", "Open by advance:"))}</p><div class="fl-pts">${a.ops.map((o) => `<div class="fl-pt fl-vcr"><span class="fl-code">${d(o.at)}</span><span><b>${esc(o.doc ? "№ " + o.doc : t("выдача", "видача", "advance"))}</b><small>${esc(t("выдано ", "видано ", "issued ") + money(o.amount))}</small></span><b class="fl-num">${money(o.open)}</b></div>`).join("")}</div>`
+        : (a.over ? `<p class="fl-meta">${esc(t("Отчитался больше, чем выдано, на ", "Звітував більше, ніж видано, на ", "Over-reported by ") + money(a.over))}</p>` : "");
+    }).catch(() => {});
     // Контрагенты для оплаты за рейс — весь справочник, с поиском и «…», как в один-эс.
     const pay = box.querySelector("[name=payee_id]");
     if (pay && cps) cps().then((list) => {
