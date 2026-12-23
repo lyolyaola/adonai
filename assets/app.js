@@ -6727,8 +6727,20 @@
         } catch (ex) { b.disabled = false; toast(errText(ex)); }
       };
     }
+    // Доплата водителю за км: километры из путевых листов × ставка из карточки водителя (Оля 23.12). Вписанную руками премию не трогаем.
+    let KM = {};
+    const kmTip = (k) => t("Доплата за км: {km} км по путевым листам, {r}", { km: k.km, r: (k.rates || []).map((x) => x.km + " × " + money(Number(x.rate))).join(" + ") + " = " + money(Number(k.sum)) });
+    const bonusOf = (s) => Number(law() ? s.bonus_net : s.bonus) || 0;
+    const kmFree = (all) => all.filter((s) => KM[s.e] && Number(KM[s.e].sum) > 0 && !bonusOf(s));
+    function kmNote(all, edit) {
+      const rows = all.filter((s) => KM[s.e]); if (!rows.length) return "";
+      const free = kmFree(all);
+      return `<div class="ts-fleet fade-in"><div class="muted">${rows.map((s) => esc(s.full_name + ": " + kmTip(KM[s.e]) + (bonusOf(s) && Math.abs(bonusOf(s) - Number(KM[s.e].sum)) > 0.005 ? " · " + t("в премии уже {x}, не меняю", { x: money(bonusOf(s)) }) : ""))).join("<br>")}</div>
+        ${edit && free.length ? `<button type="button" class="btn btn-sm" data-kmset>${esc(t("Поставить доплату за км в премию: {n}", { n: free.length }))}</button>` : ""}</div>`;
+    }
     function drawPay(focus) {
       const box = $("#prBox"); if (!box || state.route !== "paysheet" || !pay) return;
+      KM = pay.km || {};
       drawBar();
       const st = (pay.sheet || {}).status || "draft", edit = can() && st === "draft";
       const all = pay.lines || [], w = refNorm(pq).split(" ").filter(Boolean);
@@ -6744,15 +6756,25 @@
         const k = c[0]; let v = s[k];
         const auto = k === "adv" && law() && !s.adv_set;
         if (law() && (k === "bonus" || k === "vacation") && edit) v = s[k + "_net"];
-        if (c[3] && edit) return `<td class="pr-c ed"><input class="pr-in num" data-e="${s.e}" data-f="${k}" inputmode="decimal" value="${esc(!auto && Number(v) ? String(Number(v)).replace(".", L.decimal) : "")}"${auto && Number(v) ? ` placeholder="${esc(money(Number(v)))}" title="${esc(t("Посчитано по табелю за 1–15 число"))}"` : ""} aria-label="${esc(t(c[1]) + ": " + s.full_name)}"></td>`;
+        const kp = k === "bonus" && KM[s.e] ? KM[s.e] : null, kt = kp ? kmTip(kp) : "";
+        if (c[3] && edit) return `<td class="pr-c ed${kp ? " km" : ""}"${kt ? ` title="${esc(kt)}"` : ""}><input class="pr-in num" data-e="${s.e}" data-f="${k}" inputmode="decimal" value="${esc(!auto && Number(v) ? String(Number(v)).replace(".", L.decimal) : "")}"${auto && Number(v) ? ` placeholder="${esc(money(Number(v)))}" title="${esc(t("Посчитано по табелю за 1–15 число"))}"` : kp && !Number(v) ? ` placeholder="${esc(money(Number(kp.sum)))}"` : ""} aria-label="${esc(t(c[1]) + ": " + s.full_name)}"></td>`;
         const tip = k === "tax" && Number(v) ? taxTip(s) : k === "esv" && s.esv_min ? t("С минимальной зарплаты: начислено меньше неё") : k === "base" && Number(s.topup) ? t("В том числе доплата до минимальной {x}", { x: money(Number(s.topup)) }) : "";
-        return `<td class="pr-c num${c[4] ? " " + c[4] : ""}${k === "rest" && Number(v) < 0 ? " neg" : ""}${tip && k !== "tax" ? " warn" : ""}"${tip ? ` title="${esc(tip)}"` : ""}>${m0(k === "base" ? Number(v) + Number(s.topup || 0) : v)}</td>`;
+        const tp = tip || kt;
+        return `<td class="pr-c num${c[4] ? " " + c[4] : ""}${k === "rest" && Number(v) < 0 ? " neg" : ""}${tip && k !== "tax" ? " warn" : ""}"${tp ? ` title="${esc(tp)}"` : ""}>${m0(k === "base" ? Number(v) + Number(s.topup || 0) : v)}</td>`;
       };
-      box.innerHTML = `<div class="card ts-wrap fade-in"><table class="ts pr${edit ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th><th title="${esc(t("Часы днём / ночью"))}">${t("Часы")}</th><th>${t("₴/ч")}</th>${C.map((c) => `<th${c[2] ? ` title="${esc(t(c[2]))}"` : ""} class="${c[3] ? "ed" : ""}${c[4] ? " " + c[4] : ""}">${esc(t(c[1]))}</th>`).join("")}</tr></thead>
+      box.innerHTML = kmNote(all, edit) + `<div class="card ts-wrap fade-in"><table class="ts pr${edit ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th><th title="${esc(t("Часы днём / ночью"))}">${t("Часы")}</th><th>${t("₴/ч")}</th>${C.map((c) => `<th${c[2] ? ` title="${esc(t(c[2]))}"` : ""} class="${c[3] ? "ed" : ""}${c[4] ? " " + c[4] : ""}">${esc(t(c[1]))}</th>`).join("")}</tr></thead>
         <tbody>${list.map((s) => `<tr><th class="ts-n"><a data-card="${s.e}" title="${esc([s.position, law() && s.fop ? t("ФОП по договору услуг: налоги платит сам") : ""].filter(Boolean).join(" · "))}">${esc(s.full_name)}</a>${law() && s.fop ? ` <span class="flag idle">${esc(t("ФОП"))}</span>` : ""}${law() && s.split ? ` <span class="flag idle" title="${esc(t("Официально {g} ₴, на карту {c} ₴. Как ФОП по акту {f} ₴", { g: money(Number(s.card_gross) || 0), c: money(Number(s.card) || 0), f: money(Number(s.fop_sum) || 0) }))}">${esc(t("Офиц. + ФОП"))}</span>` : ""}</th>
           <td class="pr-c num">${hrs(s.hours) || (Number(s.night) ? "0" : "")}${Number(s.night) ? `<i> / ${hrs(s.night)}</i>` : ""}</td><td class="pr-c num${(s.rate == null && (Number(s.hours) || Number(s.night))) || (law() && s.rate != null && Number(s.rate_gross) < minH) ? " warn" : ""}"${law() && s.rate != null ? ` title="${esc(Number(s.rate_gross) < minH ? t("Ниже минимальной {h} ₴/ч: сайт доплатит разницу", { h: money(minH) }) : t("На руки; с налогами {g} ₴/ч", { g: money(Number(s.rate_gross) || 0) }))}"` : ""}>${s.rate == null ? (Number(s.hours) || Number(s.night) ? "—" : "") : rateTxt(s.rate)}</td>${C.map((c) => cell(s, c)).join("")}</tr>`).join("")}</tbody>
         <tfoot><tr><th class="ts-n">${t("Итого")}</th><td class="pr-c num">${hrs(T.hours)}${Number(T.night) ? `<i> / ${hrs(T.night)}</i>` : ""}</td><td></td>${C.map((c) => `<td class="pr-c num${c[4] ? " " + c[4] : ""}">${m0(c[0] === "base" ? Number(T.base || 0) + Number(T.topup || 0) : T[c[0]])}</td>`).join("")}</tr></tfoot></table></div>`;
-      box.onclick = (e) => { const a = e.target.closest("[data-card]"); if (a) openCard(Number(a.dataset.card)); };
+      box.onclick = async (e) => {
+        const a = e.target.closest("[data-card]"); if (a) { openCard(Number(a.dataset.card)); return; }
+        const kb = e.target.closest("[data-kmset]"); if (!kb || !edit) return;
+        kb.disabled = true;
+        try {
+          for (const s of kmFree(all)) await Api.rpc("payroll_set", { p: { month: month + "-01", e: s.e, f: "bonus", v: Number(KM[s.e].sum) } });
+          toast(t("Доплата за км поставлена в премию")); await loadPay();
+        } catch (ex) { kb.disabled = false; toast(errText(ex)); }
+      };
       if (!edit) return;
       const ins = $$(".pr-in", box);
       const save = async (inp, go) => {
