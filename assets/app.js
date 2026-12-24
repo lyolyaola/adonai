@@ -4475,9 +4475,9 @@
         case "whos": { const s = o.entered_by_name || ""; return [esc(s), s]; }
         case "note": {
           const out = [];  // [html, text]
+          if (o.edited_at) { const s = editedTxt(o); out.push([`<span class="cf-chg-t">${esc(s)}</span>`, s]); }
           if (x) out.push([`<span class="out-text">${esc(t("отменена"))}</span>`, t("отменена")]);
           if (o.cp_del) out.push([`<span class="cj-del">${esc(t("контрагент помечен на удаление в один-эс"))}</span>`, t("контрагент помечен на удаление в один-эс")]);
-          if (o.edited_at) { const s = editedTxt(o); out.push([`<span class="cf-chg-t">${esc(s)}</span>`, s]); }
           if (handedDiff(o)) { const s = t("сдано точками {a}, расхождение {d}", { a: money(o.handed), d: (Number(o.amount) > Number(o.handed) ? "+" : "−") + money(Math.abs(Number(o.amount) - Number(o.handed))) }); out.push([`<span class="out-text">${esc(s)}</span>`, s]); }
           if (o.auto) {
             const unchk = !o.checked_at && !x;
@@ -4861,9 +4861,9 @@
       $$("[data-rcno]", $("#drawerBody")).forEach((b) => b.onclick = () => window.adonaiReceipts && window.adonaiReceipts.openDoc(rcCtx(), b.dataset.rck, null, { push: true, no: b.dataset.rcno, at: b.dataset.rcat || null }));
       const cpb = $("#opCopy"); if (cpb) cpb.onclick = () => copyOp(o);
       const ab = $("#opAdv"); if (ab) ab.onclick = () => openAdvance(o);
+      if (o.edited_at) drawHist(o);
       if (!move) glBlock($("#opGl"), { op: o.id }, ok, () => { refresh(); });
       if (o.auto) wireAuto(o);
-      if (o.edited_at) drawHist(o);
       if (!o.cancelled_at) { wireSigns(o); wirePhotos(o); }
       const pr = $("#opPrint"); if (pr) pr.onclick = async () => { let sg = []; try { sg = (await Api.rpc("cash_op_signs", { p: { ops: [o.id] } })) || []; } catch (_) { /* print without them */ } printDocs(orderHtml(o, sg)); };
       const ed = $("#opEdit"); if (ed) ed.onclick = () => move ? openForm(o.direction === "in" ? { ...o, desk_id: o.peer_desk_id, peer_desk_id: o.desk_id, direction: "out", kind: "to_desk" } : o, "out") : openForm(o, o.direction);

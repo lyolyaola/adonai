@@ -15,7 +15,7 @@ await until(() => pg.$eval('#cfBody tr td[data-k="kind"]', (e) => e.innerText.tr
 await (await pg.$('#cfBody tr[data-dr] td[data-k="comment"]')).click(); await K.type('аванс за январь'); await K.press('Enter'); await K.press('Escape'); await wait(700); await shot('3 строка заполнена');
 T('большое окно не открывалось', !(await pg.$('#drawer.show')), 0);
 const n0 = Number(await one('select count(*) from public.cash_ops')); await pg.click('#cfBar [data-cf-b="post"]'); await until(async () => /Проведено документов: 1/.test(await msg()));
-T('ордер создан строкой, с комментарием', Number(await one('select count(*) from public.cash_ops')) === n0 + 1 && await one("select amount || comment || counterparty_id from public.cash_ops order by id desc limit 1") === '650.00аванс за январь9004', await one('select row_to_json(o) from public.cash_ops o order by id desc limit 1')); await shot('4 проведено');
+T('ордер создан строкой, с комментарием', Number(await one('select count(*) from public.cash_ops')) === n0 + 1 && await one("select amount || comment || counterparty_id from public.cash_ops order by entered_at desc limit 1") === '650.00аванс за январь9004', await one('select row_to_json(o) from public.cash_ops o order by entered_at desc limit 1')); await shot('4 проведено');
 // правка в ячейке
 await (await td(5202, 'purpose')).click(); await wait(150); T('щелчок по ячейке открывает её, а не ордер', !!(await ed()) && !(await pg.$('#drawer.show')), await msg());
 await K.press('Escape'); await wait(150); T('Esc: как было', await txt(5202, 'purpose') === 'За топливо' && !(await ed()), await txt(5202, 'purpose'));
@@ -38,7 +38,7 @@ await (await td(5202, 'no')).click({ clickCount: 2 }); await until(() => pg.$('#
 T('ошибок на странице нет', !pg.errs.length, pg.errs); const se = S.log.filter((x) => x.s > 299 && !/cell_changed/.test(x.b)); T('сервер не отвечал ошибками', !se.length, se.slice(0, 3));
 // смотрящий и телефон
 const v = await S.open('a5'); await v.waitForSelector('#cGrid tr[data-op]', { timeout: 15000 }); await wait(400); await (await v.$('#cGrid tr[data-op="5203"] td[data-k="purpose"]')).click(); await wait(200); T('смотрящий: ячейка не открывается', !(await v.$('td.cf-ed')) && !v.errs.length, v.errs); await v.close();
-const m = await S.open('a3', { w: 390, h: 844, mobile: true }); await up(m); await shot('9 телефон, журнал', m); await (await m.$('#cfBody tr[data-dr] td[data-k="sum"]')).tap(); await m.waitForSelector('#cfSide', { timeout: 6000 }); await wait(500);
+const m = await S.open('a3', { w: 390, h: 844, mobile: true }); await up(m); await shot('9 телефон, журнал', m); await (await m.$('#cfBody tr[data-dr] td[data-k="u"]')).tap(); await m.waitForSelector('#cfSide', { timeout: 6000 }); await wait(500);
 T('телефон: строка открывается короткой формой, комментарий в ней есть', !!(await m.$('#cfs-comment')), 0); await shot('10 телефон, новая строка', m); T('телефон: страница не ездит вбок', await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 0);
 await m.evaluate(() => document.querySelector('[data-act="close"]').click()); await wait(400); await (await m.$('#cGrid tr[data-op="5203"] td[data-k="who"]')).tap(); await wait(700); T('телефон: касание открывает ордер, случайно не поменять', !!(await m.$('#drawer.show #opEdit')) && !(await m.$('td.cf-ed')), m.errs); await m.close();
 console.log(bad ? 'ИТОГ: FAIL ' + bad : 'ИТОГ: все проверки прошли'); S.stop(); await br.close(); process.exit(bad ? 1 : 0);
