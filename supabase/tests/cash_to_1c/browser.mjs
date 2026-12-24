@@ -31,7 +31,7 @@ await pg.$eval('[data-x1-list]', (e) => e.click()); await until(() => pg.$('#x1B
 // магазин
 await form('#cAddIn'); await setSel('#cfDesk', D(1)); await setSel('#cfKind', 'retail'); await until(() => pg.$('#cfShop')); await sum('900'); await setSel('#cfShop', 'w1'); await pg.screenshot({ path: out + '/один-эс — магазин в выручке.png' }); await submit();
 await until(async () => await one("select count(*) from public.cash_ops where shop_1c = 'w1'") === '1'); T('выручка с магазином', await one("select counterparty_name from public.cash_ops where shop_1c = 'w1'") === 'ТТ Ромашка', 0); await wait(600);
-await pg.click('#opEdit'); await until(() => pg.$('#cfShop')); T('при правке магазин на месте', await pg.$eval('#cfShop', (e) => e.value) === 'w1', 0); await shut(); await shut();
+await until(async () => (await pg.$eval('#opEdit', (e) => (e.click(), 1)), 1)); await until(() => pg.$('#cfShop')); T('при правке магазин на месте', await pg.$eval('#cfShop', (e) => e.value) === 'w1', 0); await shut(); await shut();
 // подотчёт: подсказка по имени
 await one("insert into public.cash_ops(desk_id, op_at, direction, kind, amount, counterparty_id, counterparty_name) values ('" + D(1) + "', now(), 'out', 'accountable', 60, 9004, 'Перевіркін Іван')");
 await one("select public.t_cash(false, 'x1', now(), 'ОплатаПоставщику', 'k1', 'Справочник.Контрагенты:p1', 'c1', 123.45)"); await one("select public.t_move('hm2', now(), 'k2', 'k1', 88), app_private.onec_cash_sync(3000)");
