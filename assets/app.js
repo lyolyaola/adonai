@@ -2938,7 +2938,7 @@
       logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"), mfa_on: t("Включил(а) код с телефона"), mfa_reset: t("Сбросил(а) код с телефона"), device_forget: t("Забыл(а) устройство"), code_on: t("Включил(а) код из письма для всех"), code_off: t("Выключил(а) код из письма"), mfa_off: t("Выключил(а) код с телефона"),
       reset_request: t("Просит сменить пароль"), reset_approved: t("Разрешил(а) сменить пароль"), reset_rejected: t("Отклонил(а) смену пароля"),
       reset_done: t("Задал(а) новый пароль после разрешения"), reset_mailed: t("Письмо владельцу для смены пароля") };
-    const KIND = { spend_requests: t("Заявка"), cash_ops: t("Касса"), cash_points: t("Точка"), cash_handovers: t("Сдача выручки"), counterparties: t("Контрагент"), counterparty_accounts: t("Счёт контрагента"), cash_desks: t("Касса"),
+    const KIND = { spend_requests: t("Заявка"), cash_ops: t("Касса"), cash_points: t("Точка"), cash_handovers: t("Сдача выручки"), shop_shifts: t("Смена продавца"), counterparties: t("Контрагент"), counterparty_accounts: t("Счёт контрагента"), cash_desks: t("Касса"),
       app_users: t("Пользователь"), expense_items: t("Статья расходов"), bank_companies: t("Организация"), bank_connections: t("Счёт в банке"), feedback: t("Замечание"), password_reset_requests: t("Смена пароля") };
     const FIELD = { status: t("Статус"), amount: t("Сумма"), purpose: t("Назначение"), recipient_name: t("Получатель"), recipient_code: t("Код ЕДРПОУ / ИНН"),
       recipient_iban: "IBAN", source_account: t("Счёт"), cash_desk_id: t("Касса"), source_kind: t("Откуда платим"), pay_by: t("Оплатить до"), urgent: t("Срочно"),
@@ -5943,6 +5943,30 @@
         </button>`;
       }).join("")}</div>`;
     }
+    // смена продавца: «Начать смену» и «Закончить смену»; часы сами встают в табель (Оля, 24.12.2026: «Часы пускай ставятся сами»)
+    const SH_ERR = { no_point: t("Вам ещё не назначена точка. Попросите владельца отметить её в «Пользователях»."), shift_open: t("Смена уже идёт. Обновите страницу."),
+      no_shift: t("Смена уже закрыта. Обновите страницу."), read_only: t("Директор только смотрит") };
+    const shTime = (iso) => new Date(iso).toLocaleString(L.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    async function drawShift() {
+      const box = $("#hShift"); if (!box) return;
+      let st = null;
+      try { st = await Api.rpc("shop_shift_state"); } catch (_) { st = null; }
+      if (!$("#hShift")) return;
+      if (!st || !st.point) { box.innerHTML = ""; return; }
+      const o = st.open, age = o ? (Date.now() - new Date(o.started_at)) / 36e5 : 0, old = o && age > 16, run = o && !old;
+      const lost = old ? o : st.lost;
+      const line = run ? t("Смена идёт с {t}, уже {h} ч", { t: new Date(o.started_at).toLocaleTimeString(L.locale, { hour: "2-digit", minute: "2-digit" }), h: String(Math.floor(age * 10) / 10).replace(".", L.decimal) })
+        : st.last ? t("Прошлая смена: {a} – {b}", { a: shTime(st.last.started_at), b: shTime(st.last.ended_at) }) : t("Смена не начата");
+      box.innerHTML = `<div class="card sh-bar fade-in${run ? " on" : ""}"><div class="sh-info"><b>${esc(st.point.name)}</b><span>${esc(line)}</span>
+          ${lost ? `<span class="sh-warn">${esc(t("Смена с {t} не закрыта. Время конца поставит бухгалтер.", { t: shTime(lost.started_at) }))}</span>` : ""}</div>
+        <button type="button" class="btn sh-btn${run ? " sh-stop" : ""}" id="shBtn">${run ? t("Закончить смену") : t("Начать смену")}</button></div>`;
+      $("#shBtn").onclick = async (e) => {
+        e.currentTarget.disabled = true;
+        try { await Api.rpc(run ? "shop_shift_end" : "shop_shift_start"); toast(run ? t("Смена закрыта, часы встали в табель") : t("Смена начата")); }
+        catch (ex) { const m = String((ex && ex.message) || ""), k = Object.keys(SH_ERR).find((x) => m.includes(x)); toast(k ? SH_ERR[k] : t("Не получилось. Попробуйте ещё раз.")); }
+        drawShift();
+      };
+    }
     function drawForm() {
       const box = $("#hForm");
       const pts = info.points.filter((p) => p.active);
@@ -6025,11 +6049,12 @@
     }
     async function render(main) {
       main.innerHTML = `<div class="page-head fade-in cash-head"><div><h1 class="page-title">${t("Сдача выручки")}</h1><div class="page-sub" id="hSub">${esc(t("Сколько денег точка передала инкассатору"))}</div></div></div>
-        <div id="hForm"></div>
+        <div id="hShift"></div><div id="hForm"></div>
         <div class="r-tot fade-in" id="hTot"></div>
         <div class="r-flt fade-in" id="hFlt"></div>
         <div id="hList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
       $("#hList").onclick = (e) => { const b = e.target.closest("[data-h]"); if (b) openH(Number(b.dataset.h)); };
+      drawShift();
       try { const r = await Api.rpc("cash_points_list"); info = { points: (r && r.points) || [], desks: (r && r.desks) || [], mine: r && r.mine, all: !!(r && r.all) }; }
       catch (_) { info = { points: [], desks: [], mine: null, all: false }; }
       drawForm(); drawFilters();
@@ -6655,7 +6680,7 @@
           ${can() ? `<a class="btn jb" href="#/staff">${I.users}${t("Сотрудники")}</a>` : ""}<a class="btn jb jb-wide" href="#/paysheet" aria-pressed="false" title="${esc(t("Ведомость за месяц: начислено, удержано, к выплате"))}">${I.clipboard}${t("Ведомость")}</a>${bankBtn(false)}</div></div>
         <div class="ts-lock" id="tsLock" hidden></div>
         <div class="st-tools fade-in"><label class="search">${I.search}<input class="input" id="tsQ" type="search" autocomplete="off" placeholder="${esc(t("ФИО или должность"))}" value="${esc(tq)}"></label>
-          <span class="ts-legend muted">${esc(t("В клетке: часы днём, под ними ночные."))}</span></div>
+          <span class="ts-legend muted">${esc(t("В клетке: часы днём, под ними ночные."))} <i class="ts-key auto"></i>${esc(t("поставлено само по смене"))} <i class="ts-key lost"></i>${esc(t("смена не закрыта"))}</span></div>
         <div id="tsBox"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
       $("#tsPrev").onclick = () => { month = shiftMonth(month, -1); loadSheet(); };
       $("#tsNext").onclick = () => { month = shiftMonth(month, 1); loadSheet(); };
@@ -6687,10 +6712,12 @@
       const tot = list.reduce((a, s) => [a[0] + Number(s.hours || 0), a[1] + Number(s.night || 0)], [0, 0]);
       const sub = $("#tsSub"); if (sub) sub.textContent = t("Сотрудников: {n}", { n: (sheet.staff || []).length }) + " · " + t("часов: {h}, из них ночных: {n}", { h: hrs(tot[0] + tot[1]) || "0", n: hrs(tot[1]) || "0" });
       if (!list.length) { box.innerHTML = `<div class="card empty"><p>${esc((sheet.staff || []).length ? t("Ничего не нашлось") : t("В этом месяце нет сотрудников. Добавьте их в «Справочники → Сотрудники»."))}</p></div>`; return; }
-      const FT = (sheet.fleet && sheet.fleet.trips) || {};
+      const FT = (sheet.fleet && sheet.fleet.trips) || {}, SH = sheet.shops || {};
       const cell = (s, d) => { const c = (s.cells || {})[d]; const h = c ? Number(c[0]) : 0, n = c ? Number(c[1]) : 0;
-        const tr = (FT[s.id] || {})[d], tt = tr ? tripsTitle(tr) : "";
-        return `<td class="ts-c${di[d - 1].off ? " off" : ""}${di[d - 1].today ? " now" : ""}${tr ? " trip" + (h || n ? "" : " todo") : ""}" data-e="${s.id}" data-d="${d}"${tt ? ` title="${esc(tt)}"` : ""}>${h || n ? `<b>${hrs(h)}</b>${n ? `<i>${hrs(n)}</i>` : ""}` : ""}</td>`; };
+        const tr = (FT[s.id] || {})[d], so = (SH[s.id] || {})[d], au = (s.auto || []).includes(d);
+        const tt = [tr ? tripsTitle(tr) : "", so ? shopLine(so) : "", au ? t("Поставлено само по смене. Если поправить, клетка станет ручной.") : ""].filter(Boolean).join("\n");
+        const st = so ? (Number(so.hours) > 16 ? " lost" : " run") : "";
+        return `<td class="ts-c${di[d - 1].off ? " off" : ""}${di[d - 1].today ? " now" : ""}${tr ? " trip" + (h || n ? "" : " todo") : ""}${au ? " auto" : ""}${st}" data-e="${s.id}" data-d="${d}"${tt ? ` title="${esc(tt)}"` : ""}>${h || n ? `<b>${hrs(h)}</b>${n ? `<i>${hrs(n)}</i>` : ""}` : so && Number(so.hours) > 16 ? "<b>?</b>" : ""}</td>`; };
       box.innerHTML = fleetNotes() + `<div class="card ts-wrap fade-in"><table class="ts${edit ? " edit" : ""}"><thead><tr><th class="ts-n">${t("Сотрудник")}</th>${D.map((d) => `<th class="${di[d - 1].off ? "off" : ""}${di[d - 1].today ? " now" : ""}"><b>${d}</b><i>${esc(di[d - 1].wd)}</i></th>`).join("")}<th class="ts-t">${t("Днём")}</th><th class="ts-t">${t("Ночью")}</th><th class="ts-t">${t("₴/ч")}</th></tr></thead>
         <tbody>${list.map((s) => `<tr data-row="${s.id}"><th class="ts-n"><a data-card="${s.id}" title="${esc(s.position || "")}">${esc(s.full_name)}</a></th>${D.map((d) => cell(s, d)).join("")}<td class="ts-t num" data-th>${hrs(s.hours)}</td><td class="ts-t num" data-tn>${hrs(s.night)}</td><td class="ts-t num${s.rate == null ? " warn" : ""}">${s.rate == null ? "—" : rateTxt(s.rate)}</td></tr>`).join("")}</tbody>
         <tfoot><tr><th class="ts-n">${t("Итого")}</th>${D.map((d) => { const x = list.reduce((a, s) => { const c = (s.cells || {})[d]; return c ? a + Number(c[0]) + Number(c[1]) : a; }, 0); return `<td class="${di[d - 1].off ? "off" : ""}">${hrs(x)}</td>`; }).join("")}<td class="ts-t num">${hrs(tot[0])}</td><td class="ts-t num">${hrs(tot[1])}</td><td></td></tr></tfoot></table></div>`;
@@ -6699,7 +6726,9 @@
         const c = e.target.closest("td[data-e]"); if (c && edit) editCell(c);
       };
     }
-    // Автопарк → табель: путевые листы только подсказывают часы, в табель их ставит человек
+    // Автопарк и смены продавцов → табель: часы своих рейсов и смен ставятся сами (Оля, 24.12.2026); записанное вручную не затирается
+    const shopLine = (x) => Number(x.hours) > 16 ? t("Смена продавца с {a} не закрыта ({p}). Нажмите, чтобы поставить время конца.", { a: x.from, p: x.point })
+      : t("Смена продавца идёт с {a} ({p})", { a: x.from, p: x.point });
     const tEnd = (x) => x.to === "00:00" && x.cross ? "24:00" : x.to;
     function tripLine(x) {
       if (x.open) return t("Путевой лист {no}: выехал в {a}, смена не закрыта", { no: x.no, a: x.from });
@@ -6720,7 +6749,7 @@
       if ((f.hired || []).length) L2.push(t("Наёмные рейсы у сотрудника из табеля: {l}. За такой рейс платят отдельно, проверьте, чтобы не заплатить дважды.", { l: f.hired.map((x) => x.driver + " (" + x.trips + ")").join(", ") }));
       const any = Object.keys(f.trips || {}).length;
       if (!L2.length && !any) return "";
-      return `<div class="ts-fleet fade-in">${any ? `<div class="muted">${esc(t("Синяя рамка: в этот день был рейс по путевому листу. Нажмите на клетку, чтобы увидеть время и поставить часы."))}</div>` : ""}${L2.map((x) => `<div class="warn">${esc(x)}</div>`).join("")}</div>`;
+      return `<div class="ts-fleet fade-in">${any ? `<div class="muted">${esc(t("Синяя рамка: в этот день был рейс по путевому листу. Часы своих рейсов ставятся сами, когда смена закрыта. Нажмите на клетку, чтобы увидеть время."))}</div>` : ""}${L2.map((x) => `<div class="warn">${esc(x)}</div>`).join("")}</div>`;
     }
     // a small box over the cell: day and night hours; Enter saves and goes to the next day
     function closePop() { const p = $("#tsPop"); if (p) p.remove(); $$(".ts-c.sel").forEach((x) => x.classList.remove("sel")); }
@@ -6728,6 +6757,18 @@
       const tr = (((sheet.fleet && sheet.fleet.trips) || {})[e] || {})[d]; if (!tr) return "";
       const own = tr.filter((x) => x.own && !x.open), h = own.reduce((a, x) => a + Number(x.h), 0), n = own.reduce((a, x) => a + Number(x.n), 0);
       return `<div class="ts-pop-t">${tr.map((x) => `<div>${esc(tripLine(x))}</div>`).join("")}${own.length ? `<button type="button" class="chip" data-q="${Math.round(h * 100) / 100},${Math.round(n * 100) / 100}" title="${esc(t("Время от начала до конца смены. Перерывы не вычтены, поправьте, если нужно."))}">${esc(t("Как в путевом: {h}", { h: hrs(h) + (n ? "+" + hrs(n) : "") }))}</button>` : ""}</div>`;
+    }
+    function shopBox(e, d) {
+      const so = ((sheet.shops || {})[e] || {})[d]; if (!so) return "";
+      return `<div class="ts-pop-t"><div>${esc(shopLine(so))}</div><div class="ts-pop-f"><label>${t("Конец смены")}<input class="input input-sm num" id="tpEnd" type="time" value="${esc(so.from)}"></label><button type="button" class="btn btn-sm" id="tpFix" data-sid="${esc(String(so.id))}" data-from="${esc(so.from)}">${t("Закрыть смену")}</button></div></div>`;
+    }
+    async function fixShift(btn, d) {
+      const v = ($("#tpEnd") || {}).value || ""; if (!/^\d\d:\d\d$/.test(v)) { toast(t("Укажите время конца смены")); return; }
+      const day = month + "-" + String(d).padStart(2, "0"), end = new Date(day + "T" + v + ":00");
+      if (v <= btn.dataset.from) end.setDate(end.getDate() + 1);   // конец после полуночи
+      btn.disabled = true;
+      try { await Api.rpc("shop_shift_fix", { p_id: Number(btn.dataset.sid), p_end: end.toISOString() }); toast(t("Смена закрыта, часы встали в табель")); closePop(); loadSheet(); }
+      catch (ex) { btn.disabled = false; const m = String((ex && ex.message) || ""); toast(m.includes("bad_end") ? t("Конец смены должен быть позже начала, не в будущем и не позже чем через сутки") : m.includes("locked") ? t("Ведомость за месяц утверждена. Табель закрыт для изменений.") : errText(ex)); }
     }
     function editCell(td) {
       closePop();
@@ -6739,7 +6780,7 @@
       pop.id = "tsPop"; pop.className = "ts-pop card";
       pop.innerHTML = `<div class="ts-pop-h"><b>${esc(s.full_name)}</b><span class="muted">${esc(new Date(month + "-" + String(d).padStart(2, "0") + "T12:00").toLocaleDateString(L.locale, { weekday: "short", day: "numeric", month: "long" }))}</span></div>
         <div class="ts-pop-f"><label>${t("Днём")}<input class="input input-sm num" id="tpH" inputmode="decimal" value="${esc(hrs(c[0]))}"></label><label>${t("Ночью")}<input class="input input-sm num" id="tpN" inputmode="decimal" value="${esc(hrs(c[1]))}"></label></div>
-        ${tripBox(e, d)}<div class="ts-pop-q">${[[8, 0], [12, 0], [16, 8], [24, 0], [0, 0]].map(([h, n]) => `<button type="button" class="chip" data-q="${h},${n}">${h || n ? h + (n ? "+" + n : "") : esc(t("Пусто"))}</button>`).join("")}</div>
+        ${tripBox(e, d)}${shopBox(e, d)}<div class="ts-pop-q">${[[8, 0], [12, 0], [16, 8], [24, 0], [0, 0]].map(([h, n]) => `<button type="button" class="chip" data-q="${h},${n}">${h || n ? h + (n ? "+" + n : "") : esc(t("Пусто"))}</button>`).join("")}</div>
         <div class="ts-pop-a"><button type="button" class="btn btn-sm" id="tpX">${t("Отмена")}</button><button type="button" class="btn btn-sm btn-primary" id="tpOk">${t("Записать")}</button></div>`;
       document.body.appendChild(pop);
       const r = td.getBoundingClientRect(), pw = pop.offsetWidth || 260, ph = pop.offsetHeight || 170;
@@ -6763,7 +6804,8 @@
       };
       pop.onclick = (ev) => { const qb = ev.target.closest("[data-q]"); if (qb) { const [h, n] = qb.dataset.q.split(","); H.value = h === "0" ? "" : h; N.value = n === "0" ? "" : n; save(false); } };
       $("#tpX").onclick = closePop; $("#tpOk").onclick = () => save(false);
-      pop.onkeydown = (ev) => { if (ev.key === "Escape") closePop(); if (ev.key === "Enter") { ev.preventDefault(); save(true); } };
+      if ($("#tpFix")) $("#tpFix").onclick = (ev) => fixShift(ev.currentTarget, d);
+      pop.onkeydown = (ev) => { if (ev.key === "Escape") closePop(); if (ev.key === "Enter") { ev.preventDefault(); if (ev.target.id === "tpEnd" && $("#tpFix")) fixShift($("#tpFix"), d); else save(true); } };
       if (window.matchMedia && matchMedia("(pointer: fine)").matches) { H.focus(); H.select(); }
     }
     /* ---------- Зарплата → ведомость за месяц: начислено, удержано, к выплате; согласование ---------- */
