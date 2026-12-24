@@ -2004,14 +2004,13 @@ table.ts { border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-
 
 /* Ведомость ↔ заявка один-эс ↔ РКО: две узкие строки над таблицей */
 .lk { margin: 0 0 8px; padding: 2px 0; font-size: 13px; }
-.lk-r { display: grid; grid-template-columns: 74px 92px minmax(0, 1.4fr) minmax(0, 1.3fr) 104px auto; gap: 4px 12px; align-items: center; padding: 5px 12px; }
+.lk-r { display: grid; grid-template-columns: 66px 92px minmax(0, 1.2fr) minmax(0, 1.5fr) 100px 132px; gap: 4px 12px; align-items: center; padding: 5px 12px; }
 .lk-r + .lk-r { border-top: 1px solid var(--line); }
 .lk-h { font-size: 11.5px; color: var(--text-3); padding-bottom: 2px; }
 .lk-r i { font-style: normal; color: var(--text-3); font-size: 12px; } .lk-r i.lk-ok { color: var(--in); } .lk-r em { font-style: normal; color: var(--warn); font-size: 12px; font-weight: 600; }
 .lk-r a { cursor: pointer; } .lk-r .neg { color: var(--out); } .lk-r .flag { justify-self: end; }
 @media (max-width: 760px) {
-  .lk-h { display: none; }
-  .lk-r { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+  .lk-r { display: flex; flex-wrap: wrap; gap: 2px 12px; } .lk-r.lk-h { display: none; }
   .lk-r > b:first-child { flex: 1; order: -2; } .lk-r > .flag { order: -1; }
   .lk-r > [data-l] { flex: 0 0 100%; display: flex; flex-wrap: wrap; gap: 0 6px; } .lk-r > [data-l]::before { content: attr(data-l); color: var(--text-3); font-size: 12px; font-weight: 400; flex: 0 0 112px; }
 }
