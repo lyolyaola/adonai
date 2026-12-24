@@ -94,6 +94,12 @@ T('неизвестное действие: отказ', 'unknown_action' in f('
 J = lambda u, **p: json.loads(sql(f"select public.cash_journal($j${json.dumps(p)}$j$)", u))
 q = J('a1', **{'from': '2026-12-20', 'to': TD, 'desk': D[1]}); r = q['rows']; T('по одной кассе остаток верхней строки = «На конец»', abs(float(r[0]['balance_after']) - float(q['closing'])) < .01, True)
 T('остаток складывается строка за строкой', all(abs(float(b['balance_after']) + (float(a['amount']) if a['direction'] == 'in' else -float(a['amount'])) - float(a['balance_after'])) < .01 for a, b in zip(r, r[1:])) and len(r) > 1, True)
+# итоги внизу: у владельца сходятся до копейки; у кассира расходятся ровно на ордер закрытой для него организации (250 в посеве)
+def gap(u):
+    q = J(u, **{'from': '2026-12-01', 'to': TD}); z = q['totals']; g = lambda k: float(z.get(k) or 0)
+    return round(float(q['opening']) + g('income') - g('expense') + g('moves_in') - g('moves_out') - float(q['closing']), 2)
+T('итоги внизу у владельца сходятся: на начало + приход − расход = на конец', gap('a1'), 0.0)
+T('у кассира разница итогов = ордер закрытой организации, другой разницы нет', gap('a3'), -250.0)
 # прежний путь
 o = sql(f"select public.cash_op_save('{json.dumps(dict(desk_id=D[2], direction='in', kind='other_in', amount=3))}')", 'a3'); T('обычная форма работает как раньше', o.isdigit(), True)
 sql(f"select public.cash_op_cancel({o1['op']}, 'тест')", 'a3'); T('отменённый ордер по той же строке снова не создаётся', f('a3', action='post', rows=[row(1, **{'in': 100})])['rows'][0]['op'], o1['op'])
