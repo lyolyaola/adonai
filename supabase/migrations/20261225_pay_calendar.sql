@@ -11,13 +11,16 @@ create or replace function app_private.pay_plan_1c()
 returns table(id text, no text, at date, due date, org text, company_id uuid, cash boolean, acc text, op text, state text, total numeric, paid numeric, cp text, who text, dept text, base text)
 language sql stable security definer set search_path to '' as $$
   with pay as materialized (
-    select case when r.data->>'ДокументОснование' like 'Документ.ЗаявкаНаРасходованиеСредств:%' then split_part(r.data->>'ДокументОснование', ':', 2)
-                else split_part(r.data#>>'{ТЧ.РасшифровкаПлатежа,0,ДокументПланированияПлатежа}', ':', 2) end req,
-           app_private.pay_num(r.data->>'СуммаДокумента') amt
-      from public.onec_raw r
+    -- строки расшифровки: один платёж может закрывать несколько заявок; если строк с заявкой нет — вся сумма по документу-основанию
+    select l.req, l.amt from public.onec_raw r cross join lateral (
+        with x as (select split_part(e->>'ДокументПланированияПлатежа', ':', 2) req, app_private.pay_num(e->>'СуммаПлатежа') amt
+            from jsonb_array_elements(case when jsonb_typeof(r.data->'ТЧ.РасшифровкаПлатежа') = 'array' then r.data->'ТЧ.РасшифровкаПлатежа' else '[]' end) e
+           where e->>'ДокументПланированияПлатежа' like 'Документ.ЗаявкаНаРасходованиеСредств:%')
+        select x.req, x.amt from x union all
+        select split_part(r.data->>'ДокументОснование', ':', 2), app_private.pay_num(r.data->>'СуммаДокумента')
+         where r.data->>'ДокументОснование' like 'Документ.ЗаявкаНаРасходованиеСредств:%' and not exists (select 1 from x)) l
      where r.meta in ('Документ.РасходныйКассовыйОрдер','Документ.ПлатежноеПоручениеИсходящее','Документ.ВыплатаЗарплатыВРознице')
        and not r.removed and r.data->>'Проведен' = 'true' and coalesce(r.data->>'ПометкаУдаления', '') <> 'true'
-       and (r.data->>'ДокументОснование' like 'Документ.ЗаявкаНаРасходованиеСредств:%' or r.data#>>'{ТЧ.РасшифровкаПлатежа,0,ДокументПланированияПлатежа}' like 'Документ.ЗаявкаНаРасходованиеСредств:%')
   ), done as (select p.req, sum(p.amt) amt from pay p group by 1)
   select z.id, z.data->>'Номер', left(z.data->>'Дата', 10)::date,
          case when z.data->>'ДатаРасхода' ~ '^\d{4}-\d\d-\d\d' and z.data->>'ДатаРасхода' not like '0001%' then left(z.data->>'ДатаРасхода', 10)::date end,
@@ -67,11 +70,14 @@ begin
       from public.spend_requests s left join public.cash_desks d on d.id = s.cash_desk_id
      where s.status in ('pending','approved','sent') and coalesce(s.bank_status, '') not in ('deleted','zabrakovan','canceled') and s.paid_at is null
        and case when s.source_kind = 'cash' then app_private.desk_ok(s.cash_desk_id) else app_private.co_ok(s.company_id) end
+  ), plan2 as materialized (
+    -- копеечный хвост почти оплаченной заявки (до 100 и до 5 % суммы) — не долг наравне с остальными: отдельной строкой, в дни и нехватку не входит
+    select q.*, coalesce(q.paid > 0 and q.rest <= 100 and q.rest <= q.total * 0.05, false) tiny from plan q
   ), f as materialized (
     -- «чей это карман»: касса — сама по себе, безнал — организация в одной валюте
     select x.*, case when x.cash then 'c:' || coalesce(x.desk_id::text, '') else 'b:' || coalesce(x.company_id::text, '') end || ':' || x.cur pot, x.zp and not see_zp hid,
-           case when x.due is null then null when x.due < today then case when over then today end else x.due end d
-      from plan x where (co is null or x.company_id = co) and (coalesce(p->>'kind', '') = '' or (p->>'kind' = 'cash') = x.cash)
+           case when x.due is null or x.tiny then null when x.due < today then case when over then today end else x.due end d
+      from plan2 x where (co is null or x.company_id = co) and (coalesce(p->>'kind', '') = '' or (p->>'kind' = 'cash') = x.cash)
   ), pots as materialized (
     select 'b:' || b.company_id || ':' || b.cur pot, 'bank' kind, b.company_id::text ref, b.cur, case when see_bank and count(b.bal) = count(*) then sum(b.bal) end bal, min(b.bal_at) bal_at,
            case when not see_bank then 'closed' when count(b.bal) < count(*) then 'none' when min(b.bal_at) < today - 3 then 'stale' when bool_and(b.fin) and min(b.bal_at) >= today - 1 then 'final' else 'pre' end st
@@ -104,7 +110,7 @@ begin
          'accs', (select jsonb_agg(jsonb_build_object('tail', right(a.account, 4), 'bal', b.bal, 'out', a.o)) from acc_out a join bank b on b.account = a.account where see_bank and a.pot = t.pot and b.bal < a.o)) order by q.g nulls last, q.n desc, t.pot), '[]')
        from pots t join (select r.pot, sum(r.o) o, sum(r.n) n, sum(r.q) q, min(r.e) filter (where r.d = last_day) e, min(r.d) filter (where r.e < 0) g, -min(r.e) filter (where r.e < 0) m from run r group by 1) q on q.pot = t.pot
       where q.n > 0 or t.bal < 0),
-    'rows', (select coalesce(jsonb_agg(jsonb_build_object('src', f.src, 'id', f.id, 'no', f.no, 'at', f.at, 'due', f.due, 'late', f.due < today, 'pot', f.pot, 'cash', f.cash, 'cur', f.cur,
+    'rows', (select coalesce(jsonb_agg(jsonb_build_object('src', f.src, 'id', f.id, 'no', f.no, 'at', f.at, 'due', f.due, 'late', f.due < today, 'tiny', f.tiny, 'odd', f.src = '1c' and f.due < f.at - 7, 'pot', f.pot, 'cash', f.cash, 'cur', f.cur,
          'company', (select c.name from public.bank_companies c where c.id = f.company_id), 'desk', (select d.name from public.cash_desks d where d.id = f.desk_id), 'tail', right(f.account, 4),
          'noacc', case when f.cash then f.desk_id is null else f.account is null end, 'sure', f.sure, 'op', f.op, 'hid', f.hid,
          'total', case when not f.hid then f.total end, 'paid', case when not f.hid then f.paid end, 'rest', case when not f.hid then f.rest end,

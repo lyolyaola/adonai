@@ -22,6 +22,7 @@ def req(id, due, amt, org='oa', acc='Справочник.БанковскиеС
     return raw(REQ, id, **{'Номер': 'З-' + id, 'Дата': DAY[-2] + 'T10:00:00', 'ДатаРасхода': (DAY[due] + 'T00:00:00') if due is not None else '0001-01-01T00:00:00', 'Организация': 'Справочник.Организации:' + org, 'СуммаДокумента': amt,
         'БанковскийСчетКасса': acc, 'ФормаОплаты': 'Перечисление.ВидыДенежныхСредств:' + ('Наличные' if cash else 'Безналичные'), 'ВидОперации': 'Перечисление.ВидыОперацийЗаявкиНаРасходование:' + op,
         'Состояние': 'Перечисление.СостоянияОбъектов:Подготовлен', 'Проведен': True, 'ПометкаУдаления': False, 'Контрагент': 'Справочник.Контрагенты:p1', 'ЦФО': 'Справочник.Подразделения:g1', **kw})
+def pay2(id, *L): return raw('Документ.РасходныйКассовыйОрдер', id, **{'Номер': id, 'СуммаДокумента': sum(a for _, a in L), 'Проведен': True, 'ПометкаУдаления': False, 'ДокументОснование': f'{REQ}:{L[0][0]}', 'ТЧ.РасшифровкаПлатежа': [{'ДокументПланированияПлатежа': f'{REQ}:{r}', 'СуммаПлатежа': a} for r, a in L]})
 def pay(id, r, amt, meta='Документ.ПлатежноеПоручениеИсходящее', ok=True, tch=False):
     return raw(meta, id, **{'Номер': id, 'СуммаДокумента': amt, 'Проведен': ok, 'ПометкаУдаления': False, 'ДокументОснование': '' if tch else f'{REQ}:{r}', 'ТЧ.РасшифровкаПлатежа': [{'ДокументПланированияПлатежа': f'{REQ}:{r}', 'СуммаПлатежа': amt}]})
 s = 'set session_replication_role = replica;\n'
@@ -53,6 +54,8 @@ s += req('rd', 3, 12, acc='')                                                   
 s += req('re', 3, 33, org='oc', acc='') + req('rf', 0, 5, org='od', acc=E2 + 's5') # нет остатка; старый остаток
 s += req('rg', 0, 120, acc=KS + '1', cash=True) + req('rh', 13, 250, acc=KS + '1', cash=True) + req('ri', 3, 21, acc=KS + '2', cash=True, org='ob')
 s += req('rj', 3, 44, acc=KS + '1', cash=True, op='ПеречислениеЗП', Контрагент='', Получатель='Справочник.ФизическиеЛица:f1') + pay('pj', 'rj', 4, meta='Документ.ВыплатаЗарплатыВРознице')
+s += req('t1', 3, 70) + req('t2', 3, 90) + req('t3', 60, 40, org='ob') + pay2('pm', ('t1', 70), ('t2', 90), ('t3', 10))             # один платёж на три заявки
+s += req('t4', -2, 1000) + pay('p5', 't4', 999.94) + req('t5', 3, 3000) + pay('p6', 't5', 2901) + req('t6', 60, 9000) + pay('p7', 't6', 8800)   # хвосты
 s += req('rk', 3, 999, ПометкаУдаления=True) + req('rl', 3, 999, Проведен=False) + req('rm', 3, '')
 for k, (st, bst, amt, src) in enumerate((('approved', None, 10, 'UA111111111111111111111111111'), ('sent', None, 20, 'UA111111111111111111111111111'), ('pending', None, 1, 'UA111111111111111111111111111'), ('sent', 'deleted', 999, 'UA111111111111111111111111111'), ('cancelled', None, 999, 'UA111111111111111111111111111'), ('paid', None, 999, 'UA111111111111111111111111111'), ('draft', None, 999, 'UA111111111111111111111111111'))):
     s += f"insert into public.spend_requests(status,source_kind,source_account,company_id,amount,recipient_name,purpose,pay_by,bank_status,paid_at) values ('{st}','bank','{src}','{A}',{amt},'Сайт {k}','тест','{DAY[1]}',{repr(bst) if bst else 'null'},{'now()' if st == 'paid' else 'null'});\n"
@@ -64,6 +67,9 @@ T('оплачено 60 из 100: в плане 40', (R['r1']['total'], R['r1']['
 T('оплаченной нет', 'r2' in R, False); T('непроведённый платёж заявку не закрывает', R['r3']['rest'], 30); T('связь из расшифровки платежа тоже закрывает', 'r4' in R, False)
 T('удалённая и непроведённая заявки не в плане', [x for x in ('rk', 'rl') if x in R], [])
 T('пустая сумма — неизвестна, не ноль', (R['rm']['rest'], a['miss']), (None, 1))
+T('один платёж на три заявки: закрыл две, у третьей осталось 30', ([x for x in ('t1', 't2') if x in R], cal(days='90', company=B)['rows'] and {x['id']: x['rest'] for x in cal(days='90')['rows']}['t3']), ([], 30))
+T('копеечные хвосты отмечены и не в днях', ({x['id'] for x in r['rows'] if x['tiny']}, R['t4']['rest'], {x['id']: x['tiny'] for x in cal(days='90')['rows']}['t6']), ({'t4', 't5'}, .06, False))
+T('дата раньше самой заявки отмечена', ([x['id'] for x in r['rows'] if x['odd']]), ['r9'])
 T('просроченные отдельно, со своей датой', (R['r8']['late'], R['r8']['due'], R['r9']['late']), (True, DAY[-2], True))
 T('заявка без даты видна, дата не придумана', R['ra']['due'], None); T('за пределами срока не показана', [x for x in ('rb', 'rc') if x in R], [])
 T('безнал первой: 200+50 минус 40, 30, 90, 12 и заявки сайта 31', (a['bal'], a['out'], a['end'], a['gap_day']), (250, 203, 47, None))
@@ -83,7 +89,7 @@ ok = True
 for key in {(x['kind'], x['cur']) for x in r['line']}:
     z = [x for x in r['line'] if (x['kind'], x['cur']) == key]; ok &= len(z) == 14 and all(abs(x['s'] - x['o'] + x['ou'] - x['e']) < .01 for x in z if x['s'] is not None) and all(abs(z[i]['e'] - z[i + 1]['s']) < .01 for i in range(13) if z[i]['e'] is not None)
 T('выплаты без известного остатка названы отдельно', L['bank', 'UAH', DAY[3]]['ou'], 33); T('каждый день: начало − выплаты = конец, следующий день с этого же', ok)
-T('суммы дней = суммы строк', round(sum(x['o'] for x in r['line']), 2), round(sum(x['rest'] or 0 for x in r['rows'] if x['due'] and not x['late']), 2))
+T('суммы дней = суммы строк', round(sum(x['o'] for x in r['line']), 2), round(sum(x['rest'] or 0 for x in r['rows'] if x['due'] and not x['late'] and not x['tiny']), 2))
 o = cal(over='true'); oa = {x['pot']: x for x in o['pots']}[f'b:{A}:UAH']; T('«считать просроченные сегодня»: ещё минус 22', oa['end'], 25)
 T('90 дней видят дальние', {x['id'] for x in cal(days='90')['rows']} >= {'rb', 'rc'}); T('чужое число дней не принимается', cal(days='5000')['days'], 14)
 T('отбор по организации', {x['company'] for x in cal(company=B)['rows']}, {'ТОВ Друге'}); T('отбор «касса»', {x['cash'] for x in cal(kind='cash')['rows']}, {True})
