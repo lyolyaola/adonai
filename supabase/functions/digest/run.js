@@ -1,22 +1,27 @@
-// Отправка очереди по одному письму. Почтовая служба — это функция send(letter) -> { id } ; пока есть только заглушка.
+// Отправка очереди по одному письму. Почтовая служба — это send(letter) -> { id } и, если нужен вход, open(). Для проверок есть заглушка stub.
 // next() и result() — функции базы digest_send_next / digest_send_result. Письмо нигде не сохраняется и не пишется в журнал.
 import { render } from "./render.js";
-export class Perm extends Error {}          // служба отказала навсегда (неверный адрес): не повторять
+export class Perm extends Error {}          // отказ навсегда (неверный адрес): не повторять
+export class Wait extends Error {}          // не работает сама почта (пароль, лимит): остановить всех, попытку не тратить
+export class Unknown extends Error {}       // письмо отдано, ответа нет: второй раз не слать
+const code = (e) => String((e && e.code) || (e && e.name) || "error");   // текст ошибки не сохраняем: в нём может быть адрес
 
-export async function run({ next, result, send, site, max = 50 }) {
-  const out = { sent: 0, retry: 0, failed: 0, stop: null };
+export async function run({ next, result, send, open, site, max = 50 }) {
+  const out = { sent: 0, retry: 0, failed: 0, unknown: 0, stop: null };
   for (let i = 0; i < max; i++) {
+    if (open) { try { await open(); } catch (e) { out.stop = code(e); break; } }   // сначала вход, потом письмо из очереди
     const b = await next();
     if (!b) break;
     if (b.stop) { out.stop = b.stop; break; }
-    let id = null, how = "sent", code = null;
+    let id = null, how = "sent", c = null;
     try {
       const m = render(b.data, b.lang, site);
-      const r = await send({ to: b.to, subject: m.subject, html: m.html, text: m.text, key: b.key });   // один получатель, без копий; key — защита от второй отправки у самой службы
+      const r = await send({ to: b.to, subject: m.subject, html: m.html, text: m.text, key: b.key });   // один получатель, без копий; key — номер письма, одинаковый при повторе
       id = r && r.id ? String(r.id) : null;
-    } catch (e) { how = e instanceof Perm ? "perm" : "temp"; code = String((e && e.code) || (e && e.name) || "error"); }   // текст ошибки не сохраняем: в нём может быть адрес
-    const st = await result(b.id, how, id, code);
-    if (st === "sent") out.sent++; else if (st === "queued") out.retry++; else out.failed++;
+    } catch (e) { how = e instanceof Perm ? "perm" : e instanceof Wait ? "wait" : e instanceof Unknown ? "unknown" : "temp"; c = code(e); }
+    const st = await result(b.id, how, id, c);
+    if (how === "wait") { out.stop = c; break; }
+    if (st === "sent") out.sent++; else if (st === "queued") out.retry++; else if (st === "unknown") out.unknown++; else out.failed++;
   }
   return out;
 }

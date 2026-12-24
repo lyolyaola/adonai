@@ -4,7 +4,7 @@ import os, re; from qalib import *
 H = os.path.dirname(os.path.abspath(__file__)); R = H + '/../..'; D = 'digest'; NOW = '2026-12-24 08:05+02'; DAY = '2026-12-23'
 clone(D, 'cashtpl')
 if psql(D, "select to_regclass('app_private.digest_outbox') is null") == 't': load(D, R + '/migrations/20261224_morning_digest.sql')
-T('после миграции рассылка выключена, пробный круг пуст', psql(D, 'select enabled, only_users from app_private.digest_settings'), 'f|{}')
+T('после миграции рассылка выключена, пробный круг пуст', psql(D, "select enabled, only_users, mail_user, send_url, (select count(*) from cron.job where command ilike '%digest%'), (select count(*) from vault.secrets where name ilike '%digest%') from app_private.digest_settings"), 'f|{}|||0|0')
 load(D, '/qa/tests/seed_stand.sql'); load(D, H + '/seed.sql')
 q = lambda s: psql(D, s); J = lambda s: json.loads(q(s) or 'null'); uid = lambda u: f"'{U(u)}'"
 data = lambda u: J(f"select app_private.digest_data({uid(u)}, '{DAY}', '{NOW}')")
@@ -83,7 +83,7 @@ q(f"update public.app_users set status = 'active' where user_id = {uid('e1')}; u
 # 6. Сбои отправителя
 only = lambda u: q(f"update app_private.digest_settings set only_users = array[{uid(u)}]::uuid[]")
 clean(); only('e1'); prep(); a = [send(mode='temp')['out'], box('e1'), send()['box'], send('2026-12-24 08:16+02', 'temp')['out']['retry'], send('2026-12-24 08:40+02', 'temp')['out']['failed'], box('e1'), send('2026-12-24 09:30+02')['box']]
-T('временный сбой: повтор через паузу, после трёх попыток — «не отправлено», больше не шлём', a, [{'sent': 0, 'retry': 1, 'failed': 0, 'stop': None}, 'queued|provider|1', [], 1, 1, 'failed|provider|3', []])
+T('временный сбой: повтор через паузу, после трёх попыток — «не отправлено», больше не шлём', a, [{'sent': 0, 'retry': 1, 'failed': 0, 'unknown': 0, 'stop': None}, 'queued|provider|1', [], 1, 1, 'failed|provider|3', []])
 T('в журнале сбоя только код, без адреса из текста ошибки', q("select string_agg(distinct code, ',') from app_private.digest_events where code is not null"), 'ETIMEDOUT')
 clean(); only('e1'); prep(); T('постоянный отказ: без повторов', [send(mode='perm')['out']['failed'], box('e1'), send('2026-12-24 09:00+02')['box']], [1, 'failed|provider|1', []])
 clean(); only('e1'); prep(); T('сбой, потом успех: одно письмо', [send(mode='second')['out']['retry'], len(send('2026-12-24 08:20+02')['box']), box('e1')], [1, 1, 'sent||2'])
@@ -96,6 +96,33 @@ T('после 12:00 вчерашнее уже не догоняем', [send('202
 clean(); prep(); ps = [subprocess.Popen(['node', H + '/send.mjs', D, NOW], stdout=subprocess.PIPE, text=True) for _ in range(3)]; bx = sum((json.loads(p.communicate()[0])['box'] for p in ps), []); T('три отправителя сразу: каждому человеку одно письмо', [len(bx) == len({m['to'] for m in bx}), len(bx) >= 7], [True, True])
 clean(); only('ea'); q('update app_private.digest_settings set send_empty = true'); prep(); s = send(); T('письмо «новых событий нет» — только если это включено', ['Новых событий нет.' in s['box'][0]['text']], [True])
 
+def drain(now=NOW):   # будильник зовёт отправителя раз в 5 минут, за раз не больше 10 писем
+    b = []
+    for _ in range(4):
+        s = send(now, 'mail:ok'); b += s['box']
+        if not s['box']: return b
+# 6а. Настоящий отправитель против выдуманного почтового сервера (tests/digest/fakemail.mjs)
+CONNECT = ('-v', 'mail_user=firma@test.invalid', '-v', 'site=https://site.invalid/adonai/', '-v', 'send_url=http://127.0.0.1:9/digest', '-f', R + '/ops/digest/connect.sql')
+q('update app_private.digest_settings set enabled = false'); psql(D, '', *CONNECT); psql(D, '', *CONNECT)
+T('подключение почты рассылку не включает; повторный запуск ничего не удваивает', q("select enabled, (select count(*) from vault.secrets where name = 'adonai_digest_key'), (select count(*) from cron.job where jobname like 'adonai-digest-%') from app_private.digest_settings"), 'f|1|2')
+T('пока выключена, отправитель очередь не трогает', send(mode='mail:ok')['out'], {'stop': 'off'})
+clean(); prep(); s = send(mode='mail:ok'); T('за один вызов не больше 10 писем', [s['out']['sent'], len(s['box']), s['out']['stop']], [10, 10, None]); s['box'] += drain()
+T('письма ушли через почту фирмы, каждому одно', [len({m['to'] for m in s['box']}) == len(s['box']), {m['from'] for m in s['box']}], [True, {'Адонай <firma@test.invalid>'}])
+T('номер письма сохранён; пропущены только пустые сводки', [q("select count(*) from app_private.digest_outbox where status = 'sent' and provider_id = '<digest-' || id || '@site.invalid>'"), q("select count(*) from app_private.digest_outbox where status not in ('sent') and reason is distinct from 'empty'")], [str(len(s['box'])), '0'])
+T('чужой ключ: закрыто', [send(mode='mail:alien')['status'], q("select public.digest_send_open('x') is null")], [401, 't'])
+clean(); prep(); n = q("select count(*) from app_private.digest_outbox where status = 'queued'"); s = send(mode='mail:login')
+T('пароль не подошёл: ни одно письмо не взято, попытки целы, причина записана', [s['out']['stop'], s['box'], q("select count(*) from app_private.digest_outbox where status = 'queued' and tries = 0") == n, q('select last_stop, last_run_at is not null from app_private.digest_settings')], ['login', [], True, 'login|t'])
+T('владелец видит, почему письма стоят', json.loads(as_user(D, 'a1', 'select public.digest_status()'))['stop'], 'login')
+s = send(mode='mail:drop'); lost = q("select user_id from app_private.digest_outbox where status = 'unknown'"); T('обрыв после письма: «неизвестно», остальные ушли', [s['out']['unknown'], q("select count(*), min(reason) from app_private.digest_outbox where status = 'unknown'"), s['out']['stop']], [1, '1|no_answer', None])
+T('и второй раз ему не шлём', [[m['to'] for m in drain('2026-12-24 09:30+02') if m['to'] == q(f"select email from public.app_users where user_id = '{lost}'")], q("select count(*) from app_private.digest_outbox where status = 'unknown'")], [[], '1'])
+clean(); prep(); s = send(mode='mail:limit'); T('лимит почты на втором письме: остановились, попытка не потрачена', [s['out']['stop'], s['out']['sent'], q("select count(*) from app_private.digest_events where ev = 'wait'"), q("select tries, reason from app_private.digest_outbox where status = 'queued' and next_try_at > '2026-12-24 08:50+02'")], ['limit', 1, '1', '0|provider'])
+s2 = {'box': drain('2026-12-24 09:30+02')}; T('через час ушли остальные, без повторов', [len(s2['box']) >= 6, not {m['to'] for m in s['box']} & {m['to'] for m in s2['box']}, q("select count(*) from app_private.digest_outbox where status = 'queued'")], [True, True, '0'])
+leak = q("select coalesce(string_agg(e.code, ' '), '') || (select coalesce(string_agg(concat_ws(' ', reason, provider_id), ' '), '') from app_private.digest_outbox) || (select coalesce(last_stop, '') from app_private.digest_settings) from app_private.digest_events e"); T('в журнале отправок нет адресов людей и почты фирмы', re.findall(r'test\.invalid|firma|nonono', leak), [])
+clean(); T('будильник: вне времени или без писем отправителя не будит', q('select app_private.digest_tick()') in ('off', 'empty'), True)
+q("update app_private.digest_settings set send_from = '00:00', send_to = '23:59:59'; insert into app_private.digest_outbox(user_id, day, addr_hash, rights_hash) select user_id, current_date - 1, 'x', 'x' from public.app_users limit 1")
+T('будильник: письмо есть, отправитель не отвечает — письмо остаётся в очереди', [q('select app_private.digest_tick()'), q('select status, tries from app_private.digest_outbox')], ['no_answer', 'queued|0'])
+q("update app_private.digest_settings set send_from = '08:00', send_to = '12:00'"); clean()
+
 # 7. Сайт: отписка и статус доставки
 my = lambda u, p: json.loads(psql(D, f"begin; select set_config('request.jwt.claims', '{json.dumps({'sub': U(u), 'role': 'authenticated'})}', true) \\g /dev/null\nset local role authenticated; select public.digest_my('{json.dumps(p)}'); commit"))   # с сохранением
 clean(); T('отписаться и вернуться может сам человек; чужое не меняется', [my('e1', {'enabled': False})['enabled'], q(f"select app_private.digest_block({uid('e1')})"), q(f"select app_private.digest_block({uid('e2')})"), my('e1', {'enabled': True})['enabled'], my('e1', {'enabled': 'x', 'user_id': U('e2')})], [False, 'unsubscribed', '', True, {'enabled': True, 'live': True, 'why': None}])
@@ -103,15 +130,14 @@ T('директор тоже может отписаться себе', rpc(D, '
 T('без входа и ожидающему доступа закрыто', [str(rpc(D, u, 'digest_my', {})).startswith('ERR') for u in (None, 'e6')], [True, True])
 prep(); send(); st = json.loads(as_user(D, 'a1', 'select public.digest_status()')); T('статус доставки у владельца: только люди и статусы', [sorted({k for r in st['rows'] for k in r}), next(r['status'] for r in st['rows'] if r['id'] == U('e2'))], [['at', 'day', 'id', 'name', 'reason', 'status', 'tries', 'why'], 'sent'])
 T('статус доставки остальным закрыт', [as_user(D, u, 'select public.digest_status()').startswith('ERR') for u in ('e1', 'e3', None)], [True, True, True])
-fs = ["public.digest_send_next()", "public.digest_send_result(1, 'sent')", "public.digest_send_event('x', 'bounced')", f"app_private.digest_data({uid('a1')}, '{DAY}')", f"app_private.dg_view({uid('a1')}, 'cash.journal')", "app_private.digest_prepare()"]
-T('функции отправителя и чужая сводка закрыты для вошедшего и без входа', [as_user(D, u, 'select ' + f).startswith('ERR') for u in ('a1', 'e1', None) for f in fs], [True] * 18)
+fs = ["public.digest_send_next()", "public.digest_send_result(1, 'sent')", "public.digest_send_event('x', 'bounced')", f"app_private.digest_data({uid('a1')}, '{DAY}')", f"app_private.dg_view({uid('a1')}, 'cash.journal')", "app_private.digest_prepare()", "public.digest_send_open('x')", "public.digest_send_done('x')", "app_private.digest_tick()"]
+T('функции отправителя и чужая сводка закрыты для вошедшего и без входа', [as_user(D, u, 'select ' + f).startswith('ERR') for u in ('a1', 'e1', None) for f in fs], [True] * 27)
 T('таблицы сводки закрыты', [as_user(D, u, f'select count(*) from app_private.{t}').startswith('ERR') for u in ('a1', 'e1', None) for t in ('digest_outbox', 'digest_prefs', 'digest_events', 'digest_settings')], [True] * 12)
-T('служебный ключ: только три функции отправителя', [q('set role service_role; select public.digest_send_next()').startswith('ERR'), q(f"set role service_role; select app_private.digest_data({uid('a1')}, '{DAY}')").startswith('ERR')], [False, True])
-T('расписания рассылки в миграции нет', q("select count(*) from cron.job where command ilike '%digest%'"), '0')
+T('служебный ключ: только функции отправителя', [q('set role service_role; select public.digest_send_next()').startswith('ERR'), q(f"set role service_role; select app_private.digest_data({uid('a1')}, '{DAY}')").startswith('ERR')], [False, True])
 T('выпуски: разделы и короткий текст переносятся в журнал', q("select pg_get_functiondef('app_private.site_releases_sync()'::regprocedure) ~ $x$'areas', e->'areas', 'news', e->'news'$x$"), 't')
 
 # 8. Откат
 T('откат не идёт при включённой рассылке', 'выключить' in psql(D, '', '-f', R + '/ops/digest/rollback.sql'), True); q('update app_private.digest_settings set enabled = false'); load(D, R + '/ops/digest/rollback.sql')
-T('откат убирает всё своё', [q("select count(*) from pg_proc where proname like 'digest\\_%' or proname like 'dg\\_%'"), q("select count(*) from pg_class where relname like 'digest%'"), q("select pg_get_functiondef('app_private.site_releases_sync()'::regprocedure) ~ 'areas'")], ['0', '0', 'f'])
+T('откат убирает всё своё', [q("select count(*) from pg_proc where proname like 'digest\\_%' or proname like 'dg\\_%'"), q("select count(*) from pg_class where relname like 'digest%'"), q("select pg_get_functiondef('app_private.site_releases_sync()'::regprocedure) ~ 'areas'"), q("select (select count(*) from cron.job where jobname like 'adonai-digest-%') + (select count(*) from vault.secrets where name = 'adonai_digest_key')")], ['0', '0', 'f', '0'])
 load(D, R + '/migrations/20261224_morning_digest.sql'); T('после отката миграция ставится снова', q('select enabled from app_private.digest_settings'), 'f')
 done()

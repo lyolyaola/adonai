@@ -1,5 +1,6 @@
 -- DIGEST-001: персональная утренняя сводка на почту. Подготовлено на стенде, НЕ выпущено.
--- После применения ничего не рассылается: digest_settings.enabled = false, расписания нет, отправителя нет (адаптер почты выбирается отдельно).
+-- После применения ничего не рассылается: digest_settings.enabled = false, расписания, ключа и адреса почты нет (их ставит ops/digest/connect.sql).
+-- Отправитель: supabase/functions/digest, почта фирмы (выбор Оли 24.12.2026); пароль только в секретах сервера.
 -- Права считаются на сервере по пользователю (у ночного задания нет сеанса) по тем же таблицам user_access / user_scope, что и на сайте;
 -- равенство с проверками сеанса закреплено тестом supabase/tests/digest. В письме только счётчики и статусы: без сумм, фамилий, назначений, реквизитов.
 -- Откат: supabase/ops/digest/rollback.sql
@@ -12,7 +13,9 @@ create table app_private.digest_settings (
   send_from time not null default '08:00', send_to time not null default '12:00',   -- окно отправки, Киев
   daily_limit int not null default 50 check (daily_limit between 1 and 300),        -- попыток отправки за сутки
   max_tries int not null default 3 check (max_tries between 1 and 5),
-  send_empty boolean not null default false        -- письмо «новых событий нет», если событий нет
+  send_empty boolean not null default false,       -- письмо «новых событий нет», если событий нет
+  mail_user text, site text, send_url text,        -- с какой почты слать, адрес сайта для ссылок, адрес отправителя; в репозитории их нет
+  last_run_at timestamptz, last_stop text          -- когда почта работала последний раз и почему остановилась
 );
 insert into app_private.digest_settings default values;
 
@@ -323,19 +326,20 @@ begin
   end loop;
 end $$;
 
--- Ответ отправителя: sent | temp (повторить позже) | perm (не повторять)
+-- Ответ отправителя: sent | temp (повторить позже) | perm (не повторять) | wait (не работает сама почта: через час, попытка не потрачена)
+-- | unknown (письмо отдано, ответа нет: второй раз не шлём)
 create or replace function app_private.digest_result(p_id bigint, p_result text, p_provider_id text default null, p_code text default null, p_now timestamptz default now()) returns text
 language plpgsql security definer set search_path to '' as $$
 declare b app_private.digest_outbox; mx int := (select max_tries from app_private.digest_settings where id = 1); st text;
 begin
   select * into b from app_private.digest_outbox where id = p_id for update;
-  if b.id is null or p_result not in ('sent', 'temp', 'perm') then raise exception using errcode = '22023', message = 'bad_result'; end if;
+  if b.id is null or p_result not in ('sent', 'temp', 'perm', 'wait', 'unknown') then raise exception using errcode = '22023', message = 'bad_result'; end if;
   if not (b.status = 'sending' or b.status = 'unknown' and p_result = 'sent') then return b.status; end if;   -- повторный или поздний ответ ничего не портит
-  st := case p_result when 'sent' then 'sent' when 'perm' then 'failed' else case when b.tries < mx then 'queued' else 'failed' end end;
+  st := case p_result when 'sent' then 'sent' when 'perm' then 'failed' when 'wait' then 'queued' when 'unknown' then 'unknown' else case when b.tries < mx then 'queued' else 'failed' end end;
   update app_private.digest_outbox set status = st, provider_id = coalesce(left(p_provider_id, 120), provider_id), lease_until = null, updated_at = p_now,
-    reason = case when st = 'sent' then null else 'provider' end, sent_at = case when st = 'sent' then p_now end,
-    next_try_at = case when st = 'queued' then p_now + make_interval(mins => 10 * b.tries) else next_try_at end where id = p_id;
-  perform app_private.digest_ev(p_id, case when st = 'queued' then 'retry' else st end, p_code);
+    reason = case st when 'sent' then null when 'unknown' then 'no_answer' else 'provider' end, tries = case when p_result = 'wait' then b.tries - 1 else b.tries end, sent_at = case when st = 'sent' then p_now end,
+    next_try_at = case when p_result = 'wait' then p_now + interval '1 hour' when st = 'queued' then p_now + make_interval(mins => 10 * b.tries) else next_try_at end where id = p_id;
+  perform app_private.digest_ev(p_id, case when p_result = 'wait' then 'wait' when st = 'queued' then 'retry' else st end, p_code);
   return st;
 end $$;
 
@@ -375,13 +379,39 @@ end $$;
 create or replace function public.digest_status() returns jsonb language plpgsql stable security definer set search_path to '' as $$
 begin
   if not (app_private.is_owner() or app_private.acc_edit('sys.users')) then raise exception using errcode = '42501', message = 'not_allowed'; end if;
-  return jsonb_build_object('live', (select enabled from app_private.digest_settings where id = 1),
+  return (select jsonb_build_object('live', enabled, 'run', last_run_at, 'stop', last_stop) from app_private.digest_settings where id = 1) || jsonb_build_object(
     'rows', coalesce((select jsonb_agg(jsonb_build_object('id', a.user_id, 'name', coalesce(nullif(a.full_name, ''), a.email), 'why', app_private.digest_block(a.user_id),
       'day', b.day, 'status', b.status, 'reason', b.reason, 'tries', b.tries, 'at', b.updated_at) order by coalesce(nullif(a.full_name, ''), a.email))
       from public.app_users a left join lateral (select * from app_private.digest_outbox o where o.user_id = a.user_id order by o.day desc limit 1) b on true where a.status = 'active'), '[]'));
 end $$;
 
--- ===== 6. Для будущего отправителя (Edge Function под служебным ключом) =====
+-- ===== 6. Для отправителя (Edge Function digest под служебным ключом) =====
+-- Ключ между базой и отправителем лежит в Vault; чужому ключу — null. Пароля почты в базе нет.
+create or replace function public.digest_send_open(p_key text) returns jsonb language plpgsql stable security definer set search_path to '' as $$
+declare k text;
+begin
+  select decrypted_secret into k from vault.decrypted_secrets where name = 'adonai_digest_key';
+  if k is null or p_key is distinct from k then return null; end if;
+  return (select jsonb_build_object('enabled', enabled, 'user', mail_user, 'site', site) from app_private.digest_settings where id = 1);
+end $$;
+create or replace function public.digest_send_done(p_stop text default null) returns void language sql security definer set search_path to '' as $$
+  update app_private.digest_settings set last_run_at = now(), last_stop = left(regexp_replace(p_stop, '[^a-zA-Z0-9_.-]', '', 'g'), 60) where id = 1 $$;
+-- Разбудить отправителя, только если есть готовые письма. Подготовка очереди (digest_prepare) — отдельное задание: отправитель видит только сохранённое.
+create or replace function app_private.digest_tick() returns text language plpgsql security definer set search_path to '' as $$
+declare s app_private.digest_settings; k text; r extensions.http_response; tm time := (now() at time zone 'Europe/Kyiv')::time;
+begin
+  select * into s from app_private.digest_settings where id = 1;
+  if not s.enabled or s.send_url is null or tm < s.send_from or tm >= s.send_to then return 'off'; end if;
+  if not exists (select 1 from app_private.digest_outbox where status = 'queued' and next_try_at <= now() or status = 'sending' and lease_until < now()) then return 'empty'; end if;
+  select decrypted_secret into k from vault.decrypted_secrets where name = 'adonai_digest_key';
+  if k is null then return 'no_key'; end if;
+  perform extensions.http_set_curlopt('CURLOPT_TIMEOUT', '100');
+  begin
+    r := extensions.http(('POST', s.send_url, array[extensions.http_header('x-adonai-digest', k)], 'application/json', '{}')::extensions.http_request);
+  exception when others then return 'no_answer';   -- отправитель сам записывает каждый итог; пропавшее письмо станет «неизвестно», а не повтором
+  end;
+  return r.status::text;
+end $$;
 create or replace function public.digest_send_next() returns jsonb language sql security definer set search_path to '' as $$ select app_private.digest_next() $$;
 create or replace function public.digest_send_result(p_id bigint, p_result text, p_provider_id text default null, p_code text default null) returns text language sql security definer set search_path to '' as $$
   select app_private.digest_result(p_id, p_result, p_provider_id, p_code) $$;
@@ -392,7 +422,7 @@ do $$ declare f regprocedure; begin
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f); end loop;
 end $$;
 grant execute on function public.digest_my(jsonb), public.digest_status() to authenticated;
-grant execute on function public.digest_send_next(), public.digest_send_result(bigint, text, text, text), public.digest_send_event(text, text) to service_role;
+grant execute on function public.digest_send_next(), public.digest_send_result(bigint, text, text, text), public.digest_send_event(text, text), public.digest_send_open(text), public.digest_send_done(text) to service_role;
 
 -- ===== 7. Выпуски сайта: разделы и короткий текст для «Что нового» =====
 do $$

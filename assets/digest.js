@@ -15,6 +15,12 @@
     bounced: t("вернулось", "повернулося", "bounced"), failed: t("не отправлено", "не надіслано", "failed"), skipped: t("не отправлялось", "не надсилалося", "skipped"), unknown: t("неизвестно", "невідомо", "unknown")
   });
 
+  const stop = (t) => ({
+    login: t("почта не пустила: нужен новый пароль приложения", "пошта не пустила: потрібен новий пароль програми", "mailbox sign-in refused: a new app password is needed"),
+    not_configured: t("пароль почты ещё не вписан", "пароль пошти ще не вписано", "mailbox password is not set yet"), limit: t("дневной лимит почты исчерпан", "денний ліміт пошти вичерпано", "mailbox daily limit reached"),
+    daily_limit: t("наш дневной лимит писем исчерпан", "наш денний ліміт листів вичерпано", "our daily letter limit reached"), refused: t("почта отказалась отправлять", "пошта відмовилася надсилати", "mailbox refused to send"),
+    other: t("почта не отвечает, попробую позже", "пошта не відповідає, спробую пізніше", "mailbox is not answering, will retry") });
+
   // профиль: включить или отключить себе письма; пока рассылка не запущена, строки нет
   async function profileRow(host, { Api, esc, lang, toast }) {
     const t = trOf(lang); if (!host) return;
@@ -38,7 +44,8 @@
     if (!d || !host.isConnected) return;
     const day = (s) => s ? s.slice(8, 10) + "." + s.slice(5, 7) : "", bad = (r) => ["bounced", "failed", "unknown"].includes(r.status) || ["bounced", "email_unconfirmed", "email_mismatch", "no_email"].includes(r.why);
     const txt = (r) => [r.status ? `${t("за", "за", "for")} ${day(r.day)}: ${stat(t)[r.status]}${r.reason && why(t)[r.reason] ? " (" + why(t)[r.reason] + ")" : ""}` : "", r.why && r.why !== r.reason ? why(t)[r.why] || "" : ""].filter(Boolean).join(" · ") || t("ещё не отправлялось", "ще не надсилалося", "nothing sent yet");
-    host.innerHTML = `<details class="card fade-in dg-box"><summary><b>${esc(t("Утренняя сводка: доставка", "Ранкове зведення: доставка", "Morning summary: delivery"))}</b> <span class="muted">${esc(d.live ? t("включена", "увімкнено", "on") : t("рассылка выключена", "розсилку вимкнено", "mailing is off"))}</span></summary>
+    const st = d.live && d.stop ? stop(t)[d.stop] || stop(t).other : "";
+    host.innerHTML = `<details class="card fade-in dg-box"${st ? " open" : ""}><summary><b>${esc(t("Утренняя сводка: доставка", "Ранкове зведення: доставка", "Morning summary: delivery"))}</b> <span class="muted">${esc(d.live ? t("включена", "увімкнено", "on") : t("рассылка выключена", "розсилку вимкнено", "mailing is off"))}</span></summary>${st ? `<div class="prof-row dg-bad">${esc(st)}</div>` : ""}
       ${(d.rows || []).map((r) => `<div class="prof-row"><span>${esc(r.name)}</span><span class="${bad(r) ? "dg-bad" : "muted"}">${esc(txt(r))}</span></div>`).join("")}</details>`;
   }
   window.AdonaiDigest = { profileRow, statusBox };
