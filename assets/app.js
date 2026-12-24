@@ -371,7 +371,7 @@
     let lp = null, sx = 0, sy = 0, lpAt = 0, touching = false;
     const show = (target, x, y) => {
       const row = target.closest && target.closest(rowSel); if (!row || !box.contains(row)) return false;
-      const list = items(row, target.closest("[data-cf]")); if (!list || !list.length) return false;
+      const list = items(row, target.closest("[data-cf]"), target); if (!list || !list.length) return false;
       cmenuOpen(x, y, list); return true;
     };
     const stop = () => { clearTimeout(lp); lp = null; };
@@ -4109,7 +4109,7 @@
   const Cash = (() => {
     const PER = [["today", t("Сегодня")], ["7d", t("7 дней")], ["month", t("Этот месяц")], ["prev", t("Прошлый месяц")], ["all", t("Всё время")]];
     const BPER = PER.filter(([k]) => k !== "all");
-    const flt = { period: "today", from: "", to: "", dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [] };
+    const flt = { def: true, period: "today", from: "", to: "", dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [] };
     // one chosen desk works as «this desk» (its currency, its new orders); several, or none, is the whole journal
     const syncDesk = () => { desk = flt.desks.length === 1 ? flt.desks[0] : ""; };
     let desks = [], allDesks = [], desk = "", data = null, rid = 0, companies = [], points = [], bank = { accounts: [], pending: [] };
@@ -4146,6 +4146,7 @@
     };
     const errText = (e) => { const g = glErr(e); if (g) return g; const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
     const num = (v) => { const s = String(v || "").replace(/\s/g, "").replace(",", "."); return s === "" ? null : Number(s); };
+    Object.assign(ERR, { need_cp: t("Выберите контрагента."), bad_row: t("Проверьте сумму и дату в строке."), bad_dept: t("Такого подразделения больше нет в один-эс."), desk_1c: t("Касса ведётся в один-эс, документ придёт оттуда сам."), use_form: t("Банк и перемещение вносятся кнопкой «Приход» или «Расход»."), too_many_drafts: t("Слишком много непроведённых строк. Проведите или удалите лишние.") });
     Object.assign(ERR, { bad_bills: t("Количество купюр — целое число."), no_bills: t("Впишите купюры или сумму.") });
     // «Покупюрно»: how many notes of each kind; the sum counts itself. Optional: a plain sum is enough.
     const DENOMS = ["1000", "500", "200", "100", "50", "20", "10", "5", "2", "1"];
@@ -4235,6 +4236,7 @@
       return p;
     }
     const isBook = () => state.route === "cashbook";
+    const defPer = () => (isBook() ? "today" : "month");
     async function load() {
       const my = ++rid;
       const p = fltArgs();
@@ -4252,6 +4254,7 @@
       const lb = $("#cList"); if (lb) lb.classList.add("jg-busy");
       try { const [ok] = await Promise.all([load(), loadBank()]); if (!ok) return; } catch (e) { data = null; toast(errText(e)); }
       if (lb) lb.classList.remove("jg-busy");
+      fltRemember();
       drawHead(); drawBank(); drawList();
       if (openAfter) { const id = openAfter; openAfter = null; openOp(id); }
     }
@@ -4311,7 +4314,7 @@
       const nU = un.reduce((a, x) => a + Number(x.unchecked), 0);
       if (nU) {
         pb.insertAdjacentHTML("beforeend", `<button type="button" class="cash-pend cash-unchk" id="cUnchk">${I.bank}<span>${esc(t("Из банка, автоматически: не проверено"))}</span><b>${nU}</b><em>${esc(un.map((x) => x.name).join(", "))}</em></button>`);
-        $("#cUnchk").onclick = () => { flt.kinds = ["from_bank"]; flt.desks = un.length === 1 ? [un[0].id] : flt.desks; setPer("all"); drawFilters(); reload(); };
+        $("#cUnchk").onclick = () => { flt.kinds = ["from_bank"]; flt.desks = un.length === 1 ? [un[0].id] : flt.desks; flt.def = false; setPer("all"); drawFilters(); reload(); };
       }
     }
     // «как в банке»: one row per desk for the period, with the filters applied; a click opens that desk's documents
@@ -4369,52 +4372,47 @@
     const copyable = (o) => !!o && can() && !fromBank(o) && (o.kind !== "from_desk" || desks.some((x) => x.id === o.peer_desk_id));
     function copyOp(o) {
       if (!copyable(o)) return;
+      const F = fast(); if (F && F.canCopy(o)) { closeDrawer(); F.copyOp(o); return; }  // простой ордер копируется новой строкой журнала; перемещение и банк — формой
       const s = o.kind === "from_desk" ? { ...o, desk_id: o.peer_desk_id, peer_desk_id: o.desk_id, direction: "out", kind: "to_desk" } : o;
       openForm(null, s.direction, null, { ...s, copy_of: noOf(o) });
     }
-    // right-click (a long press on a phone) on a cell: «Отбор» by its value, as in 1С; the cell's own value comes first
-    function rowMenu(el, cell) {
-      const o = ((data && data.rows) || []).find((x) => x.id === Number(el.dataset.op)); if (!o) return [];
-      const go = () => { closePick(); drawFilters(); reload(); };
-      const push = (k, v) => { if (!flt[k].includes(v)) flt[k] = [...flt[k], v]; };
-      const day = kyiv(o.op_at).d, mv = ["to_desk", "from_desk"].includes(o.kind);
-      const opts = [
-        ["tm", t("Дата"), fmtD(day), () => { flt.period = "custom"; flt.from = day; flt.to = day; }],
-        ["no", t("Вид документа"), o.direction === "in" ? t("Приход") : t("Расход"), () => { flt.dir = o.direction; }],
-        ["who", t("Контрагент"), mv ? "" : o.counterparty, () => { flt.cp = o.counterparty_id ? { t: "cp", id: o.counterparty_id, name: o.counterparty } : { t: "name", id: null, name: o.counterparty }; }],
-        ["kind", t("Вид операции"), CASH_KIND[o.kind] || "", () => push("kinds", o.kind)],
-        ["whos", t("Ответственный"), o.entered_by_name, () => push("whos", o.entered_by_name)],
-        ["desk", t("Касса"), o.desk_name, () => push("desks", o.desk_id)],
-        ["co", t("Организация"), o.internal ? "" : o.company || t("МК"), () => push("cos", o.company_id || "none")],
-        ["sum", t("Сумма"), money(o.amount), () => { flt.amin = String(o.amount); flt.amax = String(o.amount); }],
-        ["acc", t("Учёт"), o.acc && ACC_N[o.acc] ? ACC_N[o.acc]() : "", () => { flt.acc = o.acc; }]
-      ].filter((x) => x[2]);
-      const f = cell && cell.dataset.cf, i = opts.findIndex((x) => x[0] === f);
-      if (i > 0) opts.unshift(opts.splice(i, 1)[0]);
-      const list = [{ head: t("Отобрать по значению") }, ...opts.map(([k, l, v, run], n) => ({ label: l, val: v, main: n === 0 && i >= 0, run: () => { run(); go(); } }))];
-      if (anyFlt()) list.push({ label: t("Снять все отборы"), run: reset });
-      list.push({ sep: true });
-      if (copyable(o)) list.push({ label: t("Копировать"), val: "F9", run: () => copyOp(o) });
-      list.push({ label: t("Открыть"), run: () => openOp(o.id) });
-      return list;
+    // «Отбор по ячейке», как в один-эс: по значению той ячейки, на которой стоят. null — по этой колонке отбирать нечего
+    function valFilter(o, k) {
+      const push = (n, v) => { if (!flt[n].includes(v)) flt[n] = [...flt[n], v]; };
+      const day = kyiv(o.op_at).d, mv = ["to_desk", "from_desk"].includes(o.kind), sum = () => { flt.amin = String(o.amount); flt.amax = String(o.amount); };
+      const acc = [t("Учёт"), o.acc && ACC_N[o.acc] ? ACC_N[o.acc]() : "", () => { flt.acc = o.acc; }], doc = [t("Вид документа"), o.direction === "in" ? t("Приход") : t("Расход"), () => { flt.dir = o.direction; }];
+      const f = { tm: [t("Дата"), fmtD(day), () => { flt.period = "custom"; flt.from = day; flt.to = day; }], no: doc, doc, u: acc, b: acc, [o.direction]: [t("Сумма"), money(o.amount), sum],
+        who: [t("Контрагент"), mv ? "" : o.counterparty, () => { flt.cp = o.counterparty_id ? { t: "cp", id: o.counterparty_id, name: o.counterparty } : { t: "name", id: null, name: o.counterparty }; }],
+        kind: [t("Вид операции"), CASH_KIND[o.kind] || "", () => push("kinds", o.kind)], whos: [t("Ответственный"), o.entered_by_name, () => push("whos", o.entered_by_name)],
+        desk: [t("Касса"), o.desk_name, () => push("desks", o.desk_id)], co: [t("Организация"), o.internal ? "" : o.company || t("МК"), () => push("cos", o.company_id || "none")], item: [t("Статья"), o.item_name, () => push("items", o.item_name)] }[k];
+      return f && f[1] ? { label: f[0], val: f[1], run: () => { f[2](); drawFilters(); reload(); } } : null;
+    }
+    function rowMenu(el, cell, target) {
+      const F = fast(), td = target && target.closest("td[data-k]"); if (!F || !td) return [];
+      F.select(el.dataset.dr || "o" + el.dataset.op, td.dataset.k); return F.menu(td);
     }
     // Журнал как в один-эс (Оля, 23.12.2026): ровная таблица, у каждой ячейки своё место, длинный текст прячется внутри ячейки
     // (полностью — в подсказке). Ширину колонки меняют, потянув край заголовка; порядок — перетащив заголовок или в «Колонки».
     // Ширина, порядок и скрытые колонки запоминаются в этом браузере для каждого человека.
     const JG = [
+      { k: "st", n: () => "", tip: () => t("Состояние: проведён, черновик, отменён"), w: 28, al: "c" },
       { k: "u", n: () => t("У"), tip: () => t("Управленческий учёт"), w: 30, al: "c", cf: "acc" },
       { k: "b", n: () => t("Б"), tip: () => t("Бухгалтерский учёт"), w: 30, al: "c", cf: "acc" },
       { k: "tm", n: () => t("Дата"), w: 118, cf: "tm" },
       { k: "no", n: () => t("Номер"), w: 112, cf: "no" },
       { k: "doc", n: () => t("Вид документа"), w: 66, cf: "no" },
-      { k: "kind", n: () => t("Вид операции"), w: 150, cf: "kind" },
       { k: "desk", n: () => t("Касса"), w: 105, cf: "desk" },
-      { k: "sum", n: () => t("Сумма"), w: 104, al: "r", cf: "sum" },
-      { k: "bal", n: () => t("Остаток"), tip: () => t("Остаток после"), w: 100, al: "r" },
-      { k: "who", n: () => t("Контрагент"), w: 240, cf: "who" },
+      { k: "in", n: () => t("Приход"), w: 100, al: "r", cf: "sum" },
+      { k: "out", n: () => t("Расход"), w: 100, al: "r", cf: "sum" },
+      { k: "who", n: () => t("Контрагент"), w: 220, cf: "who" },
+      { k: "kind", n: () => t("Вид операции"), w: 170, cf: "kind" },
+      { k: "co", n: () => t("Организация"), w: 130, cf: "co" },
+      { k: "dept", n: () => t("Подразделение"), w: 120 },
+      { k: "item", n: () => t("Статья"), w: 130, cf: "item" },
       { k: "purpose", n: () => t("Назначение"), w: 220 },
-      { k: "co", n: () => t("Организация"), w: 120, cf: "co" },
       { k: "whos", n: () => t("Ответственный"), w: 140, cf: "whos" },
+      { k: "src", n: () => t("Источник"), w: 80 },
+      { k: "bal", n: () => t("Остаток"), tip: () => t("Остаток после"), w: 100, al: "r" },
       { k: "note", n: () => t("Отметки"), w: 230 }
     ];
     // a phone keeps its own settings: there the sum and the counterparty come first, the narrow marks are hidden
@@ -4424,18 +4422,44 @@
       let s = null; try { s = JSON.parse(localStorage.getItem(jgKey()) || "null"); } catch (_) { s = null; }
       s = s && typeof s === "object" ? s : {};
       const all = JG.map((c) => c.k);
-      const base = jgPhone() ? ["tm", "no", "sum", "who", "kind", "desk", "bal", "purpose", "co", "whos", "note", "u", "b", "doc"] : all;
+      const base = jgPhone() ? ["st", "in", "out", "who", "tm", "no", "kind", "desk", "bal", "purpose", "co", "dept", "item", "whos", "src", "note", "u", "b", "doc"] : all;
+      // настройки до v143 знали одну колонку «Сумма»: на её месте теперь «Приход» и «Расход»
+      const old = (l) => Array.isArray(l) && l.includes("sum") ? l.flatMap((k) => k === "sum" ? ["in", "out"] : [k]) : l;
+      s.order = old(s.order); s.hide = old(s.hide);
       const order = (Array.isArray(s.order) ? s.order : base).filter((k) => all.includes(k));
       base.forEach((k, i) => { if (!order.includes(k)) order.splice(Math.min(i, order.length), 0, k); });
       const hide = Array.isArray(s.hide) ? s.hide : jgPhone() ? ["u", "b", "doc"] : [];
       return { order, w: s.w && typeof s.w === "object" ? s.w : {}, hide: hide.filter((k) => all.includes(k)) };
     }
     const jgSave = (c) => { try { localStorage.setItem(jgKey(), JSON.stringify(c)); } catch (_) { /* the browser forgets, the journal still works */ } };
+    // ввод строками (assets/cash-fast.js): что ему нужно от журнала
+    let fastX = null;
+    const fast = () => isBook() || !window.adonaiCashFast ? null : fastX || (fastX = window.adonaiCashFast({
+      t, esc, money, Api, KINDS: CASH_KINDS, KIND_NAME: CASH_KIND, isoToday, fmtD, decimal: L.decimal, errText, can, noOf, refresh, miniSug, openForm, openOp, copyOp, cancelOp, anyFlt, valFilter,
+      desks: () => desks, companies: () => companies, items: () => items || [], itemName, oneDesk: () => desk, ops: () => (data && data.rows) || [], copyable,
+      accFix: (k) => ACC_FIX[k] ? ACC_FIX[k]() : "", openDrawer, closeDrawer: (force) => { if (force) drawerDirty = false; closeDrawer(); }, drawerOpen: () => $("#drawer").classList.contains("show"), menuOpen: cmenuOpen,
+      findCp: async (q) => ((await Api.rpc("spend_recipients", { q })) || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) })),
+      history: () => fltHist.map((h) => ({ label: h.label, run: () => { Object.assign(flt, JSON.parse(h.s)); drawFilters(); reload(); } })),
+      offFlt: () => { dropAll(); drawFilters(); reload(); }
+    }));
+    // «История отборов»: последние шесть за это посещение
+    const FK = ["dir", "kind", "acc", "q", "cp", "head", "amin", "amax", "desks", "cos", "kinds", "whos", "items"];
+    let fltHist = [];
+    function fltRemember() {
+      if (!anyFlt()) return; const s = JSON.stringify(Object.fromEntries(FK.map((k) => [k, flt[k]])));
+      const label = [...(flt.dir ? [flt.dir === "in" ? t("Приход") : t("Расход")] : []), ...(flt.q ? [flt.q] : []), ...chips().map((c) => c[2])].join(" + ");
+      fltHist = [{ s, label }, ...fltHist.filter((h) => h.s !== s)].slice(0, 6);
+    }
+    const dropAll = () => Object.assign(flt, { dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [] });
     const jgCols = (c) => c.order.filter((k) => !c.hide.includes(k)).map((k) => JG.find((x) => x.k === k));
     const jgW = (c, col) => Math.max(24, Math.min(900, Number(c.w[col.k]) || col.w));
     // what each cell shows: [html, plain text for the hint]
     function jgCell(o, k) {
       const inc = o.direction === "in", x = !!o.cancelled_at;
+      if (k === "st") { const s = x ? t("отменена") : t("Проведён"); return [`<span class="cf-st ${x ? "x" : "ok"}"></span>`, s]; }
+      if (k === "dept") return [esc(o.onec_dept || ""), o.onec_dept || ""];
+      if (k === "item") return [esc(o.item_name || ""), o.item_name || ""];
+      if (k === "src") { const s = o.onec_no ? t("один-эс") : fromBank(o) ? t("Банк") : t("Адонай"); return [`<span class="cf-src${o.onec_no || fromBank(o) ? "" : " a"}">${esc(s)}</span>`, s]; }
       const curTxt = (() => { const d = deskOf(o.desk_id); return d && d.currency && d.currency !== "UAH" ? " " + cur(d.currency) : ""; })();
       switch (k) {
         case "u": return x ? ["", t("отменена")] : ["<span class=\"jg-ok\">✓</span>", t("Управленческий учёт")];
@@ -4445,7 +4469,7 @@
         case "doc": { const s = inc ? t("ПКО") : t("РКО"); return [esc(s), s]; }
         case "kind": { const s = CASH_KIND[o.kind] || ""; return [esc(s), s]; }
         case "desk": { const s = o.desk_name || ""; return [esc(s), s]; }
-        case "sum": { const s = (inc ? "+" : "−") + money(o.amount) + curTxt; return [`<b class="${inc ? "in-text" : ""}">${esc(s)}</b>`, s]; }
+        case "in": case "out": { if ((k === "in") !== inc) return ["", ""]; const s = money(o.amount) + curTxt; return [`<b class="${inc ? "in-text" : "out-text"}">${esc(s)}</b>`, s]; }
         case "bal": { const s = x ? "" : money(o.balance_after); return [esc(s), s]; }
         case "who": { const s = who(o); return [esc(s), s]; }
         case "purpose": { const s = o.purpose || ""; return [esc(s), s]; }
@@ -4473,7 +4497,7 @@
       const cls = ["jg-row", o.direction === "in" ? "jg-in" : "jg-out", x ? "jg-x" : "", o.auto ? "jg-auto" : "", unchk ? "jg-new" : "", o.cp_del ? "jg-cpdel" : ""].filter(Boolean).join(" ");
       return `<tr class="${cls}" data-op="${o.id}" tabindex="-1">${cols.map((c) => {
         const [h, txt] = jgCell(o, c.k);
-        return `<td class="jg-${c.k}${c.al ? " jg-" + c.al : ""}"${c.cf ? ` data-cf="${c.cf}"` : ""}${txt ? ` title="${esc(txt)}"` : ""}>${h}</td>`;
+        return `<td class="jg-${c.k}${c.al ? " jg-" + c.al : ""}"${c.cf ? ` data-cf="${c.cf}"` : ""} data-k="${c.k}"${txt ? ` title="${esc(txt)}"` : ""}>${h}</td>`;
       }).join("")}<td class="jg-fill"></td></tr>`;
     }
     function drawList() {
@@ -4481,7 +4505,9 @@
       if (!data) { box.innerHTML = `<div class="card empty"><p>${t("Не получилось. Попробуйте ещё раз.")}</p></div>`; return; }
       const rows = data.rows || [];
       const on = anyFlt();
-      if (!rows.length) {
+      const F = fast();
+      if (F) F.stop();
+      if (!rows.length && !can()) {
         box.innerHTML = `<div class="card empty"><div class="big">${I.cash}</div><h3>${on ? t("Нет записей по этим отборам.") : t("За этот период записей нет")}</h3><p>${on ? `<button type="button" class="btn" data-reset>${t("Сбросить")}</button>` : t("Нажмите «Приход» или «Расход», чтобы внести запись.")}</p></div>`;
         const r = $("[data-reset]", box); if (r) r.onclick = reset;
         return;
@@ -4491,27 +4517,30 @@
       const days = new Map();
       rows.forEach((o) => { const k = kyiv(o.op_at).d; if (!days.has(k)) days.set(k, []); days.get(k).push(o); });
       let body = "";
+      // строка дня: приход, расход и остаток на конец дня (Оля, 24.12.2026). Считает сервер: на экране не больше 500 документов
+      const dayT = new Map((data.days || []).map((d) => [d.d, d]));
       days.forEach((list, day) => {
-        if (days.size > 1) {
-          const net = list.reduce((s, o) => s + (o.cancelled_at ? 0 : (o.direction === "in" ? 1 : -1) * Number(o.amount)), 0);
-          body += `<tr class="jg-day"><td colspan="${cols.length + 1}"><span>${esc(dayLabel(day))}</span><b class="num">${net >= 0 ? "+" : "−"}${money(Math.abs(net))}</b></td></tr>`;
-        }
+        const d = dayT.get(day);
+        body += `<tr class="jg-day"><td colspan="${cols.length + 1}"><div class="jg-dl"><b>${esc(dayLabel(day))}</b>${d ? `<span>${esc(t("Приход"))} <i class="in-text">${money(d.in)}</i></span><span>${esc(t("Расход"))} <i class="out-text">${money(d.out)}</i></span>${Number(d.mi) || Number(d.mo) ? `<span title="${esc(t("Перемещения и банк: не оборот"))}">${esc(t("перемещения"))} <i>+${money(d.mi)} / −${money(d.mo)}</i></span>` : ""}${d.end != null ? `<span>${esc(day === isoToday() ? t("Остаток сейчас") : t("Остаток на конец дня"))} <i class="jg-end">${money(d.end)}</i></span>` : ""}` : ""}</div></td></tr>`;
         body += list.map((o) => jgRow(o, cols)).join("");
       });
       const tt = data.totals || {}, c = esc(cur(dCur()));
+      if (!rows.length) body = `<tr class="jg-day"><td colspan="${cols.length + 1}"><span>${esc(on ? t("Нет записей по этим отборам.") : t("За {p} документов нет", { p: perName() }))}</span>${on ? ` <button type="button" class="link-btn" data-reset>${esc(t("Сбросить"))}</button>` : ""}</td></tr>`;
+      const dr = F && F.sums();
       const foot = [
         `<span>${esc(nf0.format(Number(tt.count) || rows.length))} ${esc(pl("документ|документа|документов", Number(tt.count) || rows.length))}</span>`,
         !data.filtered && data.opening != null ? `<span>${esc(t("На начало"))} <b class="num">${money(data.opening)}</b></span>` : "",
         `<span>${esc(t("Приход"))} <b class="num in-text">+${money(tt.income || 0)}</b></span>`,
         `<span>${esc(t("Расход"))} <b class="num out-text">−${money(tt.expense || 0)}</b></span>`,
         Number(tt.moves_in) || Number(tt.moves_out) ? `<span class="faint" title="${esc(t("Перемещения и банк: не оборот"))}">${esc(t("перемещения"))} <b class="num">+${money(tt.moves_in || 0)} / −${money(tt.moves_out || 0)}</b></span>` : "",
-        !data.filtered && data.closing != null ? `<span>${esc(t("На конец"))} <b class="num">${money(data.closing)}</b> ${c}</span>` : ""
+        !data.filtered && data.closing != null ? `<span>${esc(t("На конец"))} <b class="num">${money(data.closing)}</b> ${c}</span>` : "",
+        dr ? `<span>${esc(t("Не проведено строк: {n}", { n: dr.n }))} <b class="num">${money(dr.s)}</b></span>` : ""
       ].filter(Boolean).join("");
       box.innerHTML = `<div class="card jg-card">
         <div class="jg-wrap" id="cGrid"><table class="jg">
           <colgroup>${cols.map((col) => `<col data-k="${col.k}">`).join("")}<col></colgroup>
           <thead><tr>${cols.map((col) => `<th class="${col.al ? "jg-" + col.al : ""}" data-k="${col.k}" draggable="true" title="${esc((col.tip ? col.tip() + ". " : "") + t("Потяните заголовок, чтобы переставить колонку, а его край — чтобы изменить ширину"))}">${esc(col.n())}<span class="jg-rs" data-rs="${col.k}"></span></th>`).join("")}<th class="jg-fill"></th></tr></thead>
-          <tbody>${body}</tbody>
+          ${F ? F.html(cols) : ""}<tbody>${body}</tbody>
         </table></div>
         <div class="jg-bar"><div class="jg-tot">${foot}</div>
           <span class="fadd"><button type="button" class="link-btn jg-colbtn" id="cCols" aria-haspopup="true">${esc(t("Колонки"))}</button></span></div>
@@ -4520,6 +4549,8 @@
       cols.forEach((col) => { const el = $(`col[data-k="${col.k}"]`, box); if (el) el.style.width = jgW(cfg, col) + "px"; });
       $(".jg", box).style.width = `max(100%, ${sum}px)`;
       jgWire(box, cfg);
+      const rs = $("[data-reset]", box); if (rs) rs.onclick = reset;
+      if (F) F.wire();
       jgFit();
     }
     // the table takes the rest of the window, as a 1С journal; the page itself does not scroll past it
@@ -4559,17 +4590,6 @@
           c.order = o; jgSave(c); drawList();
         });
       });
-      // строки: стрелки вверх и вниз, Enter открывает документ, как в один-эс
-      const trs = () => $$("tr[data-op]", tbl);
-      tbl.addEventListener("keydown", (e) => {
-        const r = e.target.closest && e.target.closest("tr[data-op]"); if (!r) return;
-        if (e.key === "Enter") { e.preventDefault(); openOp(Number(r.dataset.op)); return; }
-        if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") return;
-        e.preventDefault();
-        const l = trs(), i = l.indexOf(r), n = e.key === "Home" ? l[0] : e.key === "End" ? l[l.length - 1] : l[i + (e.key === "ArrowDown" ? 1 : -1)];
-        if (n) { n.focus(); }
-      });
-      tbl.addEventListener("focusin", (e) => { const r = e.target.closest && e.target.closest("tr[data-op]"); trs().forEach((x) => x.classList.toggle("jg-sel", x === r)); });
       $("#cCols").onclick = (e) => { if ($("#cPick")) closePick(); else jgColsMenu(e.currentTarget); };
       if (wrap) wrap.scrollLeft = jgScroll;
       wrap.addEventListener("scroll", () => { jgScroll = wrap.scrollLeft; }, { passive: true });
@@ -4702,7 +4722,7 @@
       if (step && STEP[step]) STEP[step](); else menu();
     }
     // the filters people use most, one tap each, on the same line as the period (as in 1С)
-    const QUICK = [["desk", t("Касса")], ["cp", t("Контрагент")], ["item", t("Статья")], ["kind", t("Вид")]];
+    const QUICK = [["company", t("Организация")], ["desk", t("Касса")], ["cp", t("Контрагент")], ["item", t("Статья")], ["kind", t("Вид")]];
     function drawFilters() {
       closePick();
       const opt = (v, l, c) => `<option value="${esc(v)}"${String(c) === String(v) ? " selected" : ""}>${esc(l)}</option>`;
@@ -4714,7 +4734,7 @@
         ${QUICK.filter(([k]) => k !== "desk" || desks.length > 1).map(([k, n]) => `<span class="fadd"><button type="button" class="fq-btn" data-fq="${k}" aria-haspopup="true">${esc(n)} ▾</button></span>`).join("")}
         <span class="fadd"><button type="button" class="fadd-btn" id="cAdd" aria-haspopup="true">${I.plus}${t("Отбор")}</button></span>
         ${ch.map(([k, l, v]) => `<span class="fchip" title="${esc(l + ": " + v)}"><i>${esc(l)}:</i><b>${esc(v)}</b><button type="button" data-drop="${k}" aria-label="${esc(t("Убрать отбор"))}">×</button></span>`).join("")}
-        <button type="button" class="link-btn ${anyFlt() || flt.period !== "today" ? "" : "hidden"}" id="cReset">${t("Сбросить")}</button>`;
+        <button type="button" class="link-btn ${anyFlt() || flt.period !== defPer() ? "" : "hidden"}" id="cReset">${t("Сбросить")}</button>`;
       $("#cDir").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b) return; flt.dir = b.dataset.k; drawFilters(); reload(); };
       $("#cAdd").onclick = (e) => { if ($("#cPick")) closePick(); else openPick(e.currentTarget); };
       document.querySelectorAll("#cFlt [data-fq]").forEach((b) => { b.onclick = (e) => { if ($("#cPick")) closePick(); else openPick(e.currentTarget, b.dataset.fq); }; });
@@ -4722,11 +4742,11 @@
       const q = $("#cQ"); q.value = flt.q; let qt;
       q.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { const v = q.value.trim(); if (v !== flt.q) { flt.q = v; $("#cReset").classList.remove("hidden"); reload(); } }, 350); };
       $("#cReset").onclick = reset;
-      $("#cPer").onchange = (e) => { setPer(e.target.value); drawFilters(); reload(); };
-      wireRange("cDates", (k, v) => { flt[k] = v; flt.period = "custom"; $("#cPer").value = "custom"; const r = $("#cReset"); if (r) r.classList.remove("hidden"); reload(); });
+      $("#cPer").onchange = (e) => { flt.def = false; setPer(e.target.value); drawFilters(); reload(); };
+      wireRange("cDates", (k, v) => { flt[k] = v; flt.def = false; flt.period = "custom"; $("#cPer").value = "custom"; const r = $("#cReset"); if (r) r.classList.remove("hidden"); reload(); });
     }
     function reset() {
-      Object.assign(flt, { dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [] }); setPer("today");
+      Object.assign(flt, { dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [] }); flt.def = true; setPer(defPer());
       drawFilters(); reload();
     }
 
@@ -4756,25 +4776,23 @@
         <div id="cPend"></div>
         <div id="cBank"></div>
         <div class="r-flt fade-in" id="cFlt"></div>
+        ${fast() ? fast().bar() : ""}
         <div id="cList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
       const ai = $("#cAddIn"); if (ai) ai.onclick = () => openForm(null, "in");
       const ao = $("#cAddOut"); if (ao) ao.onclick = () => openForm(null, "out");
       const cc = $("#cCount"); if (cc) cc.onclick = () => openCount();
       $("#cList").onclick = (e) => {
         const k = e.target.closest("[data-chk]"); if (k) { e.preventDefault(); e.stopPropagation(); markChecked(Number(k.dataset.chk)); return; }
-        const b = e.target.closest("[data-op]"); if (b) openOp(Number(b.dataset.op));
       };
-      $("#cList").onkeydown = (e) => {
-        if (e.key !== "F9") return;
-        const b = e.target.closest("[data-op]"); if (!b) return;
-        e.preventDefault(); copyOp(((data && data.rows) || []).find((x) => x.id === Number(b.dataset.op)));
-      };
-      cellMenu($("#cList"), "[data-op]", rowMenu);
+      cellMenu($("#cList"), "tr[data-op], tr[data-dr]", rowMenu);
       jgMaxWire();
       if (!jgFitOn) { jgFitOn = true; addEventListener("resize", () => jgFit()); }
-      try { await Promise.all([loadDesks(), loadPoints()]); } catch (e) { desks = []; toast(errText(e)); }
+      // журнал кассы открывается за этот месяц, кассовая книга — за сегодня; выбранный человеком период не трогаем
+      if (flt.def) setPer("month");
+      try { await Promise.all([loadDesks(), loadPoints(), loadItems()]); } catch (e) { desks = []; toast(errText(e)); }
       flt.desks = flt.desks.filter((id) => allDesks.some((x) => x.id === id)); syncDesk();
       drawFilters();
+      if (fast()) await fast().load();
       await reload();
       drawFilters();
     }
@@ -4848,13 +4866,14 @@
       const pr = $("#opPrint"); if (pr) pr.onclick = async () => { let sg = []; try { sg = (await Api.rpc("cash_op_signs", { p: { ops: [o.id] } })) || []; } catch (_) { /* print without them */ } printDocs(orderHtml(o, sg)); };
       const ed = $("#opEdit"); if (ed) ed.onclick = () => move ? openForm(o.direction === "in" ? { ...o, desk_id: o.peer_desk_id, peer_desk_id: o.desk_id, direction: "out", kind: "to_desk" } : o, "out") : openForm(o, o.direction);
       const cn = $("#opCancel");
-      if (cn) cn.onclick = async () => {
-        const why = prompt(move ? t("Почему отменяете перемещение? Оба ордера останутся в журналах зачёркнутыми.") : t("Почему отменяете {no}? Запись останется в журнале зачёркнутой.", { no: noOf(o) }), "");
-        if (why === null) return;
-        cn.disabled = true;
-        try { await Api.rpc("cash_op_cancel", { p_id: o.id, p_reason: why }); closeDrawer(); toast(t("Запись отменена")); await refresh(); }
-        catch (e) { cn.disabled = false; toast(errText(e)); }
-      };
+      if (cn) cn.onclick = () => cancelOp(o, cn);
+    }
+    async function cancelOp(o, btn) {
+      const why = prompt(["to_desk", "from_desk"].includes(o.kind) ? t("Почему отменяете перемещение? Оба ордера останутся в журналах зачёркнутыми.") : t("Почему отменяете {no}? Запись останется в журнале зачёркнутой.", { no: noOf(o) }), "");
+      if (why === null) return;
+      if (btn) btn.disabled = true;
+      try { await Api.rpc("cash_op_cancel", { p_id: o.id, p_reason: why }); if (btn) closeDrawer(); toast(t("Запись отменена")); await refresh(); }
+      catch (e) { if (btn) btn.disabled = false; toast(errText(e)); }
     }
 
     /* ---------- auto ПКО from the bank: checked by the cashier, moved to another desk ---------- */
@@ -5076,7 +5095,7 @@
     // From a report: open one cash document in its desk's journal
     let openAfter = null;
     function goDoc(id, deskId, no) {
-      Object.assign(flt, { dir: "", kind: "", cp: null, head: null, amin: "", amax: "", cos: [], kinds: [], whos: [], desks: deskId ? [deskId] : [], q: no ? String(no) : "" }); setPer("all");
+      Object.assign(flt, { dir: "", kind: "", cp: null, head: null, amin: "", amax: "", cos: [], kinds: [], whos: [], desks: deskId ? [deskId] : [], q: no ? String(no) : "" }); flt.def = false; setPer("all");
       openAfter = id;
       const h = "#/cash";
       if (location.hash === h) reload(); else location.hash = h;
@@ -5502,7 +5521,7 @@
       return `<span class="cb-sg">${o.signs.map((x) => esc(nm[x.role] || x.role)).join(", ")}</span>`;
     };
     async function renderBook(main) {
-      if (flt.period === "all") setPer("month");
+      if (flt.def) setPer("today"); else if (flt.period === "all") setPer("month");
       if (flt.desks.length > 1) flt.desks = [flt.desks[0]];
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
