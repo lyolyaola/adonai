@@ -74,7 +74,9 @@ begin
           'item', coalesce(q.item_id, (select i.id from public.expense_items i where i.name_ru = q.onec->>'item' order by i.id limit 1)),
           'dept', coalesce(q.dept_1c, (select w.id from public.onec_raw w where w.meta = D and not w.removed and w.data->>'Наименование' = q.onec->>'dept' order by w.id limit 1)),
           -- назначение берём только из ордеров сайта: в документах один-эс там номера старых накладных
-          'purp', case when q.onec_id is null then nullif(q.purpose, '') end))
+          -- ключ «purpose»: по нему общая маска ответа закрывает текст тем, у кого нет права на назначения (Дот, 24.12.2026).
+          -- номер счёта в назначении без права на полные номера: такое назначение не подставляем совсем, чтобы в новый ордер не ушли звёздочки
+          'purpose', case when q.onec_id is null and app_private.acc_view('data.free_text') and (app_private.see_iban() or app_private.mask_acc_text(q.purpose) = q.purpose) then nullif(q.purpose, '') end))
         from public.cash_ops q where q.counterparty_id = v_cp and q.direction = s.dir and q.cancelled_at is null
           and q.kind not in ('from_bank', 'to_bank', 'from_desk', 'to_desk') and app_private.cash_ok(q.desk_id, q.company_id)
         order by q.op_at desc, q.id desc limit 1), '{}'::jsonb)) from (values ('in'), ('out')) s(dir));

@@ -77,7 +77,7 @@ window.adonaiCashFast = (ctx) => {
     const k = fits(h.kind, d) ? h.kind : (BY_CP[d][r.cpk] || "");
     put(r, "kind", k); if (!fits(r.kind, d)) { r.kind = k; r.auto.kind = 1; }
     if (h.dept && deptName(h.dept)) put(r, "dept", h.dept);
-    if (h.purp) put(r, "purp", h.purp);
+    if (h.purpose) put(r, "purp", h.purpose);
     if (ITEM_KINDS.includes(r.kind)) { if (h.item) put(r, "item", h.item); } else if (r.item) { r.item = ""; delete r.auto.item; }
   }
   async function hint(r) {

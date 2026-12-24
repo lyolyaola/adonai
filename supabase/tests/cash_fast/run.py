@@ -19,7 +19,16 @@ ops = lambda: int(one('select count(*) from public.cash_ops')); err = lambda r, 
 bal = lambda k: float(one(f"select app_private.cash_balance('{D[k]}')"))
 # подсказка до любых новых ордеров: в истории только посев
 T('подсказка по истории один-эс: вид, статья, подразделение; чужой номер накладной не берётся', f('a3', action='hint', cp=9003), {'in': {}, 'out': {'kind': 'supplier', 'item': 5, 'dept': 'G2'}})
-T('подсказка не выдаёт чужую организацию', (f('a3', action='hint', cp=9004), f('a1', action='hint', cp=9004)['in'].get('purp')), ({'in': {}, 'out': {}}, 'Чужа організація'))
+T('подсказка не выдаёт чужую организацию', (f('a3', action='hint', cp=9004), f('a1', action='hint', cp=9004)['in'].get('purpose')), ({'in': {}, 'out': {}}, 'Чужа організація'))
+# назначение платежа в подсказке: только с правом «Видит комментарии и назначения платежей» (Дот, 24.12.2026)
+acc = lambda area: one(f"insert into public.user_access(user_id, area, can_view, can_edit) values ('{U('a3')}','{area}',true,false) returning area")
+H = lambda: f('a3', action='hint', cp=9001)
+T('подсказка без права: вид операции есть, назначения нет', (H()['in'].get('kind'), 'Выручка за день' in json.dumps(H(), ensure_ascii=False)), ('retail', False))
+acc('data.free_text'); T('подсказка с правом: назначение есть', H()['in'].get('purpose'), 'Выручка за день')
+one("update public.cash_ops set purpose='За товар UA213223130000026007233566001' where id=5002 returning id")
+T('подсказка: назначение с полным номером счёта без права на номера не подставляется', ('purpose' in H()['in'], '26007233566001' in json.dumps(H())), (False, False))
+acc('data.iban_full'); T('подсказка: с правом на номера подставляется целиком', H()['in'].get('purpose'), 'За товар UA213223130000026007233566001')
+one("update public.cash_ops set purpose='Выручка за день' where id=5002 returning id"); one(f"delete from public.user_access where user_id='{U('a3')}' and area like 'data.%' returning area")
 # черновики
 b0, n0 = bal(1), ops()
 T('черновик сохраняется', f('a3', action='save', rows=[row(1, **{'in': 100})]), {'posted': []})
@@ -76,7 +85,7 @@ r = f('a3', action='post', rows=[row(43, **{'in': 500}), row(44, out=100, cp=900
 y = str(datetime.date.fromisoformat(TD) - datetime.timedelta(1)); r = f('a3', action='post', rows=[row(45, **{'in': 7}, dt=y)])
 T('вчерашняя дата остаётся вчерашней', one(f"select (op_at at time zone 'Europe/Kyiv')::date from public.cash_ops where id={r['rows'][0]['op']}"), y)
 # подсказки
-h = f('a1', action='hint', cp=9001)['in']; T('подсказка по истории сайта', (h['kind'], bool(h['purp'])), ('retail', True))
+h = f('a1', action='hint', cp=9001)['in']; T('подсказка по истории сайта', (h['kind'], bool(h['purpose'])), ('retail', True))
 T('нового контрагента подсказка не выдумывает', f('a3', action='hint', cp=9006), {'in': {}, 'out': {}})
 # права
 T('смотрящий: справочники да, запись нет', ('rows' in f('a5', action='refs'), 'not_allowed' in f('a5', action='save', rows=[row(60, **{'in': 5})]), 'not_allowed' in f('a5', action='post', rows=[row(60, **{'in': 5})])), (True, True, True))
