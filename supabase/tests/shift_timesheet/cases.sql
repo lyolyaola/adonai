@@ -8,7 +8,8 @@ create or replace function pg_temp.ts(e bigint) returns text language sql as
 create or replace function pg_temp.as_user(u uuid) returns void language sql as
   $$ select set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, false) $$;
 
--- люди и места
+-- люди и места (без триггеров заполнения: это только данные для проверки)
+set session_replication_role = replica;
 insert into auth.users(id, email) values ('00000000-0000-0000-0000-00000000aa01', 'seller1@test.invalid'), ('00000000-0000-0000-0000-00000000aa02', 'seller2@test.invalid'),
   ('00000000-0000-0000-0000-00000000aa03', 'acc@test.invalid'), ('00000000-0000-0000-0000-00000000aa04', 'nopoint@test.invalid');
 insert into public.persons(id, full_name) overriding system value values (900001, 'Тест Продавчиня Перша');
@@ -21,6 +22,7 @@ insert into public.app_users(user_id, role, full_name, status, email, sections, 
   on conflict (user_id) do update set role = excluded.role, full_name = excluded.full_name, status = excluded.status, point_id = excluded.point_id, person_id = excluded.person_id, is_director = false;
 insert into public.employees(id, full_name, dept, person_id) overriding system value values (900101, 'Тест Продавчиня Перша', 'Магазины', 900001), (900102, 'Тест Водій', 'Производство', null);
 insert into public.fleet_drivers(id, name, employee_id) overriding system value values (900201, 'Тест Водій', 900102), (900202, 'Тест Водій без карточки', null);
+set session_replication_role = origin;
 
 -- 1. Продавец: начать и закончить смену
 select pg_temp.as_user('00000000-0000-0000-0000-00000000aa01');
