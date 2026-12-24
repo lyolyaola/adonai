@@ -2420,3 +2420,20 @@ body.jg-max .main.main-full { padding-top: 14px; }
 .jf-err:empty { display: none; }
 .jg-ar { color: var(--accent); margin-left: 3px; }
 .jf-s .btn { white-space: nowrap; height: 32px; min-height: 0; padding: 0 10px; font-size: 12.5px; flex: none; }
+
+/* Расшифровка платежа в форме ПКО (assets/cash-split.js): строка на накладную, справа сумма */
+.cs-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 6px; }
+.cs-tools select { flex: 1 1 140px; min-width: 0; max-width: none; background: var(--bg-elev); border: 1px solid var(--line-strong); color: var(--text); padding: 0 6px; }
+.cs-list { border: 1px solid var(--line); border-radius: 10px; max-height: 300px; overflow-y: auto; }
+.cs-r { display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 10px; border-top: 1px solid var(--line); font-size: 13px; }
+.cs-r:first-child { border-top: 0; }
+.cs-r > span { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cs-r b { font-weight: 600; } .cs-r i { font-style: normal; font-size: 11.5px; color: var(--text-3); } .cs-r u { text-decoration: none; color: var(--text-2); }
+.cs-r .input { width: 104px; flex: none; text-align: right; }
+.cs-r.on { background: var(--accent-soft); } .cs-r.over .input { border-color: var(--out); color: var(--out); } .cs-r.over u { color: var(--out); font-weight: 700; }
+.cs-off { color: var(--text-3); } .cs-off b { text-decoration: line-through; font-weight: 500; }
+.cs-r select { height: 26px; font-size: 12px; max-width: 170px; background: var(--bg-elev); border: 1px solid var(--line-strong); color: var(--text); padding: 0 4px; }
+.cs-x { flex: none; width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; color: var(--text-2); font-size: 16px; line-height: 1; }
+.cs-x:hover { background: var(--line); color: var(--text); }
+.cs-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 6px; font-size: 12.5px; color: var(--text-2); }
+.cs-tools .btn { height: 32px; min-height: 0; padding: 0 10px; font-size: 12.5px; }

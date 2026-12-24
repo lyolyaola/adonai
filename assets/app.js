@@ -4218,8 +4218,11 @@
 
     // ордера сайта и один-эс: assets/cash-1c.js
     let x1 = null;
+    let csX = null; const csp = () => csX || (csX = window.adonaiCashSplit({ t, esc, money, Api, toast, fmtD, errText, decimal: L.decimal }));  // расшифровка платежа (assets/cash-split.js)
     const x1c = () => x1 || (x1 = window.adonaiCash1c({ t, esc, money, Api, toast, isoToday, stamp, errText, goDoc, refresh, openDrawer, closeDrawer, desks: () => desks }));
     Object.assign(ERR, { desk_1c: t("Эта касса пока ведётся в один-эс: ордер вносят там, сюда он придёт сам."), salary_1c: t("Зарплату выдают ведомостью в один-эс, на сайт она придёт сама."),
+      split_sum: t("Сумма строк расшифровки не равна сумме ордера."), split_dup: t("Одна накладная записана в расшифровке дважды."), split_doc: t("Эту накладную сейчас выбрать нельзя: она изменилась или закрыта для вас. Откройте расшифровку заново."), bad_split: t("Проверьте строки расшифровки."),
+      split_stale: t("У ордера есть расшифровка по накладным. Откройте его форму и поправьте строки."), split_cur: t("Расшифровка работает только для гривневой кассы."), split_over: t("Накладная уже оплачена."),
       bad_contract: t("Этот договор не подходит контрагенту. Выберите другой."), bad_shop: t("Такого магазина в один-эс больше нет."), need_base: t("Впишите имя базы один-эс."),
       not_same: t("Это другой документ: не совпадает касса, вид или сумма."), already_sent: t("Этот ордер уже ушёл в один-эс своим документом."), taken: t("Этот документ уже учтён. Обновите страницу."),
       bad_choice: t("Выберите из списка."), no_source: t("Откройте ордер и заполните это поле.") });
@@ -4383,7 +4386,12 @@
     const copyable = (o) => !!o && can() && !fromBank(o) && (o.kind !== "from_desk" || desks.some((x) => x.id === o.peer_desk_id));
     function copyOp(o) {
       if (!copyable(o)) return;
-      const F = fast(); if (F && F.canCopy(o)) { closeDrawer(); F.copyOp(o); return; }  // простой ордер копируется новой строкой журнала; перемещение и банк — формой
+      const F = fast(); if (F && F.canCopy(o)) {
+        // оплата покупателя с расшифровкой копируется формой: в ней видны накладные и сегодняшний долг по каждой
+        if (o.kind === "buyer") Api.rpc("cash_split", { p: { action: "copy", op: o.id } }).then((L) => L && L.length, () => false).then((x) => { closeDrawer(); if (x) openForm(null, o.direction, null, { ...o, copy_of: noOf(o) }); else F.copyOp(o); });
+        else { closeDrawer(); F.copyOp(o); }
+        return;
+      }  // простой ордер копируется новой строкой журнала; перемещение и банк — формой
       const s = o.kind === "from_desk" ? { ...o, desk_id: o.peer_desk_id, peer_desk_id: o.desk_id, direction: "out", kind: "to_desk" } : o;
       openForm(null, s.direction, null, { ...s, copy_of: noOf(o) });
     }
@@ -4903,7 +4911,7 @@
         ${o.bank_account ? `<dl class="kv"><dt>${esc(t("Счёт"))}</dt><dd><span>${accLink(o.bank_account)}</span></dd></dl>` : ""}
         ${o.bank_tx_id ? kv(t("Выписка"), t("строка банка {no}", { no: o.bank_doc || "" })) : ["from_bank", "to_bank"].includes(o.kind) && !o.cancelled_at ? kv(t("Выписка"), t("в выписке такой строки пока нет")) : ""}
         ${kv(t("Заявка"), o.spend_request_id ? docNo("spend", o.spend_request_id) : "")}
-        ${onecBox(o, c)}${x1c().box(o)}
+        ${onecBox(o, c)}<div id="opSplit"></div>${x1c().box(o)}
         ${o.kind === "accountable" ? advView(o, c) : ""}
         ${o.auto ? autoBox(o) : ""}
         ${kv(t("Внесено"), stamp(o.entered_at) + (o.entered_by_name ? ", " + o.entered_by_name : ""))}
@@ -4916,7 +4924,7 @@
       const ab = $("#opAdv"); if (ab) ab.onclick = () => openAdvance(o);
       if (!move) glBlock($("#opGl"), { op: o.id }, ok, () => { refresh(); });
       if (o.auto) wireAuto(o);
-      x1c().wire($("#drawerBody"));
+      x1c().wire($("#drawerBody")); if (o.kind === "buyer" && !o.onec_no) csp().box($("#opSplit"), o.id);
       if (!o.cancelled_at) { wireSigns(o); wirePhotos(o); }
       const pr = $("#opPrint"); if (pr) pr.onclick = async () => { let sg = []; try { sg = (await Api.rpc("cash_op_signs", { p: { ops: [o.id] } })) || []; } catch (_) { /* print without them */ } printDocs(orderHtml(o, sg)); };
       const ed = $("#opEdit"); if (ed) ed.onclick = () => move ? openForm(o.direction === "in" ? { ...o, desk_id: o.peer_desk_id, peer_desk_id: o.desk_id, direction: "out", kind: "to_desk" } : o, "out") : openForm(o, o.direction);
@@ -5189,7 +5197,7 @@
           <div class="field hidden" id="cfAdvBox"><label class="check-row adv-on"><input type="checkbox" id="cfAdvOn"${o && o.advance && o.advance.length ? " checked" : ""}> <span>${esc(t("Отчитался сразу"))}</span></label><div id="cfAdv" class="hidden"></div></div>
           <div class="field two"><div><label for="cfDate">${t("Дата")}</label><input class="input" type="date" id="cfDate" value="${esc(now.d)}"></div><div><label for="cfTime">${t("Время")}</label><input class="input" type="time" id="cfTime" value="${esc(now.tm)}"></div></div>
           <div class="field" id="cfWhoBox"><label for="cfWho"><span id="cfWhoLbl"></span>${openBtn("cfWhoOpen")}</label><div class="cp-pick cp-drop"><input class="input" id="cfWho" maxlength="200" value="${f ? esc(f.counterparty || "") : ""}" placeholder="${esc(t("Имя или контрагент из справочника"))}">${refBtn("cfWhoRef")}</div></div>
-          <div id="cf1c"></div>
+          <div id="cf1c"></div><div id="cfSplit"></div>
           ${companies.length ? `<div class="field"><label for="cfCo">${t("Организация")}${openBtn("cfCoOpen")}</label><select class="select input" id="cfCo" data-ref="co"><option value="" data-show>${t("МК")}</option>${companies.map((c) => `<option value="${esc(c.id)}"${c.id === coSel ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>` : ""}
           <div class="field" id="cfAccSegBox"><label>${t("Учёт")}</label><div class="seg seg-sm" id="cfAccSeg">${["both", "mgmt"].map((k) => `<button type="button" data-k="${k}" class="${(f ? f.acc || "mgmt" : "mgmt") === k ? "on" : ""}">${esc(ACC_N[k]())}</button>`).join("")}</div><div class="field-note" id="cfAccSegNote"></div></div>
           <div class="field"><label for="cfPur">${t("Назначение")}</label><textarea class="input" id="cfPur" rows="2" maxlength="500">${f ? esc(f.purpose || "") : ""}</textarea></div>
@@ -5315,9 +5323,9 @@
       whoIn.addEventListener("input", () => { clearTimeout(st); cfOpen(); });
       // Arrows that open the card of who and which company is picked, over this form.
       const whoNow = () => { const n = whoIn.value.trim(); return sug.find((c) => c.name === n) || (pickedCp && pickedCp.name === n ? pickedCp : null); };
-      let f1c = null;  // договор и магазин: для долга и для один-эс (assets/cash-1c.js)
+      let csUpd = null, f1c = null;  // договор и магазин: для долга и для один-эс (assets/cash-1c.js)
       const cfOpen = () => {
-        if (f1c) f1c.upd();
+        if (f1c) { f1c.upd(); if (csUpd) csUpd(); }
         $("#cfWhoOpen").classList.toggle("hidden", !whoNow());
         const co = $("#cfCo"), b = $("#cfCoOpen"); if (b) b.classList.toggle("hidden", !(co && co.value));
       };
@@ -5336,7 +5344,11 @@
       $("#cfAccOpen").onclick = () => { const a = $("#cfAcc").value; if (a) { closeDrawer(); location.hash = "#/bank/" + encodeURIComponent(a); } };
       cfOpen();
       f1c = x1c().form($("#cf1c"), () => ({ desk: fromNow(), kind: kindNow(), day: $("#cfDate").value, company: $("#cfCo") ? $("#cfCo").value : (f ? f.company_id || "" : d0.company_id || ""), cp: NO_WHO.includes(kindNow()) ? null : (whoNow() || {}).id || null }), f && !f.onec_no ? f : null);
-      f1c.upd(); $("#cForm").addEventListener("change", () => setTimeout(f1c.upd, 0));
+      const cs = inc && !(o && o.onec_no) ? csp().form($("#cfSplit"), () => ({ desk: fromNow(), kind: kindNow(), company: $("#cfCo") ? $("#cfCo").value : (f ? f.company_id || "" : d0.company_id || ""), cp: (whoNow() || {}).id || null, amount: num(amtIn.value) || 0 }),
+        { op: o ? o.id : null, copy: src && src.kind === "buyer" ? src.id : null }, (list) => $("#cf1c").classList.toggle("hidden", list)) : null;
+      const deps = () => { if (!$("#cfKind")) return; f1c.upd(); if (cs) cs.upd(); }, saveKey = o ? null : crypto.randomUUID ? crypto.randomUUID() : null;
+      if (cs) { csUpd = cs.upd; cs.upd(); amtIn.addEventListener("input", cs.foot); $("#cfKind").addEventListener("change", cs.upd); }
+      f1c.upd(); $("#cForm").addEventListener("change", () => setTimeout(deps, 0));
       // bills: an empty amount takes their sum; a different amount shows in red
       let billsNow = { bills: {}, sum: 0, any: false }, billsAuto = null;
       const billsDiff = () => {
@@ -5397,11 +5409,23 @@
         };
         if (accNow === "both" && !p.company_id) { toast(t("Для бухучёта выберите организацию.")); return; }
         Object.assign(p, f1c.value());
-        if (!f1c.ask()) return;
+        const sp = cs ? cs.value() : null; if (sp && sp.err) { toast(sp.err); return; }
+        if (sp) p.split = sp.split;
+        if (sp && sp.split.length) delete p.contract_1c; else if (!f1c.ask()) return;
+        if (saveKey) p.key = saveKey;
         if (k === "accountable" && (ar || (o && o.advance && o.advance.length))) p.advance = ar ? ar.lines : [];
         const b = $("button[type=submit]", e.target); b.disabled = true;
         try {
-          const id = Number(await Api.rpc("cash_op_save", { p }));
+          const send = async (q, again) => {
+            try { return await Api.rpc("cash_op_save", { p: q }); }
+            catch (ex) {
+              if (!again && ex.code === "40P01") return send(q, true);  // двое записывали одно и то же: повтор тем же ключом
+              if (ex.message === "split_over" && !q.split_over) return csp().overAsk(ex) ? send({ ...q, split_over: true }) : null;
+              throw ex;
+            }
+          };
+          const res = await send(p); if (res === null) { b.disabled = false; return; }
+          const id = Number(res);
           closeDrawer();
           if (!o && desk && p.desk_id !== desk) { flt.desks = [p.desk_id]; drawFilters(); }
           await refresh();

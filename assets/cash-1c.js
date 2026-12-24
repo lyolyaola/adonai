@@ -5,7 +5,7 @@ window.adonaiCash1c = (ctx) => {
   const { t, esc, money, Api, toast } = ctx;
   const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
   const WHY = {
-    contract: () => t("не выбран договор"), contract_org: () => t("договор другой организации"), cp: () => t("контрагент вписан словами, выберите его из справочника"),
+    contract: () => t("не выбран договор"), contract_org: () => t("договор другой организации"), split: () => t("в расшифровке несколько договоров: такой ордер внесите в один-эс сами"), cp: () => t("контрагент вписан словами, выберите его из справочника"),
     partner: () => t("этого контрагента нет в один-эс"), shop: () => t("не выбран магазин"), shop_new: () => t("у этого магазина в один-эс ещё не было выручки: первый ордер внесите там"),
     person: () => t("неясно, кто это в один-эс"), item: () => t("неясна статья для один-эс"), desk: () => t("у второй кассы нет пары в один-эс"), org: () => t("организации нет в один-эс"),
     sample: () => t("такого ордера в один-эс ещё не было: внесите там первый и нажмите «Это он»"), issue: () => t("в один-эс нет выдачи этому человеку"), kind: () => t("этот вид не отправляется")
@@ -83,19 +83,21 @@ window.adonaiCash1c = (ctx) => {
 
   /* ---------- форма ордера: договор и магазин ---------- */
   function form(el, get, o) {
-    let res = null, seq = 0, was = "", chosen = o ? o.contract_1c || "" : "", touched = false, shopT = false, shop = o && o.x1 && o.x1.shop || "";
+    let res = null, seq = 0, was = "", last = "", chosen = o ? o.contract_1c || "" : "", touched = false, shopT = false, shop = o && o.x1 && o.x1.shop || "";
     async function upd() {
       const p = get(), key = JSON.stringify(p); if (key === was) return; const cpNew = was && JSON.parse(was).cp !== p.cp; was = key;
       if (cpNew) { chosen = ""; touched = false; }
       const my = ++seq; let r = null;
       if (p.kind !== "to_desk") { try { r = await Api.rpc("cash_1c", { p: { action: "refs", ...p } }); } catch (_) { r = null; } }
       if (my !== seq || !el.isConnected) return; res = r;
-      if (!r || !r.on) { el.innerHTML = r && r.ledger === "1c" && !o ? `<div class="field-note cf-diff bad">${esc(t("Эта касса пока ведётся в один-эс: ордер вносят там, сюда он придёт сам."))}</div>` : ""; return; }
+      if (!r || !r.on) { last = ""; el.innerHTML = r && r.ledger === "1c" && !o ? `<div class="field-note cf-diff bad">${esc(t("Эта касса пока ведётся в один-эс: ордер вносят там, сюда он придёт сам."))}</div>` : ""; return; }
       const L = r.contracts || [], cur = L.some((c) => c.id === chosen) ? chosen : touched ? "" : r.def || "";
-            el.innerHTML = r.contracts ? (!p.cp ? "" : L.length ? `<div class="field"><label for="cfCt">${esc(t("Договор"))}</label><select class="select input" id="cfCt" data-native><option value="">${esc(t("Выберите договор"))}</option>${L.map((c) => `<option value="${esc(c.id)}"${c.id === cur ? " selected" : ""}>${esc([c.name, c.code].filter(Boolean).join(" · "))}</option>`).join("")}</select>
+            const html = r.contracts ? (!p.cp ? "" : L.length ? `<div class="field"><label for="cfCt">${esc(t("Договор"))}</label><select class="select input" id="cfCt" data-native><option value="">${esc(t("Выберите договор"))}</option>${L.map((c) => `<option value="${esc(c.id)}"${c.id === cur ? " selected" : ""}>${esc([c.name, c.code].filter(Boolean).join(" · "))}</option>`).join("")}</select>
           <div class="field-note">${esc(cur ? t("От договора зависит, чей долг изменится.") : t("Без договора ордер не изменит долг и не уйдёт в один-эс."))}</div></div>`
         : `<div class="field-note cf-diff bad">${esc(t("У контрагента нет договора в один-эс: ордер не изменит долг и не уйдёт туда."))}</div>`)
         : r.shops && r.in_1c ? `<div class="field"><label for="cfShop">${esc(t("Магазин"))}</label><select class="select input" id="cfShop"><option value="">${esc(t("Выберите магазин"))}</option>${r.shops.map((c) => `<option value="${esc(c.id)}"${c.id === shop ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>` : "";
+      // то же самое не перерисовываем: иначе поле меняется под рукой и выбор теряется
+      const h0 = $("#cfCt, #cfShop", el); if (html && html === last && h0 && h0.value === (r.contracts ? cur : shop)) return; last = html; el.innerHTML = html;
       const s = $("#cfCt", el); if (s) s.onchange = () => { chosen = s.value; touched = true; }; const h = $("#cfShop", el); if (h) h.addEventListener("change", () => { shopT = true; shop = h.value; });
     }
     const value = () => { const c = $("#cfCt", el), s = $("#cfShop", el), p = {}; if (c) p.contract_1c = c.value; if (s && (s.value || shopT)) p.shop_1c = s.value; return p; };
