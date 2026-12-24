@@ -11,8 +11,8 @@ MIG_FIX="$ROOT/supabase/migrations/20261224_abank_pilot.sql"
 OPS="$ROOT/supabase/ops/abank_pilot"
 PS="psql -h $H -p $PT -U $U -d $DB -qAtX"
 pass=0; fail=0
-ok()  { pass=$((pass + 1)); echo "ok   $1"; }
-bad() { fail=$((fail + 1)); echo "FAIL $1${2:+ — $2}"; }
+ok()  { pass=$((pass + 1)); echo "PASS | $1"; }
+bad() { fail=$((fail + 1)); echo "FAIL | $1${2:+ | $2}"; }
 q()   { $PS -v ON_ERROR_STOP=1 -c "$1" 2>&1; }
 is()  { got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1" "ждали «$3», получили «$got»"; }
 run() { $PS -v ON_ERROR_STOP=1 "$@" 2>&1; }   # psql-файл, вывод вместе с ошибками
