@@ -21,7 +21,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
  const title=(t,j)=>fields[t]?.[j-2]||meta.tabs[t].headers.at(-1)?.[j]||String.fromCharCode(65+j);
  const open=(html)=>{openDrawer('<section class="mk mk-dialog">'+html+'</section>');return document.querySelector('#drawerBody .mk-dialog')};
  const info=()=>open(`<h2>От сырья до остатков</h2>
- <p>Архив таблицы «Молоко» по 20.12.2026 включительно. С 21.12.2026 приёмку, выпуск и утренние замеры вносят здесь, на сайте. В сводке архив и записи Adonai складываются. Данные пока не попадают в банк, проводки или склад один-эс.</p>
+ <p>Таблица «Молоко» — по ${date(meta?.last)} включительно. Приёмку, выпуск и утренние замеры можно вносить и здесь, на сайте. В сводке таблица и записи Adonai складываются. Если поставка есть и там, и там, она считается один раз, по записи сайта. Данные пока не попадают в банк, проводки или склад один-эс.</p>
  <h3>Приёмка и реализация</h3><p>Жироединицы = натуральная масса × жирность в процентах. Базис по жиру = жироединицы / 3,4. Базис по жиру и белку = 40% базиса по жиру + 60% массы × белок / 3. Сумма = выбранный базис или натура × цена. В остаток идёт только натуральная масса. Цена для В.Г. хранится отдельно.</p>
  <h3>Производство</h3><p>Потребность в жироединицах = вес выпуска × жирность продукта. Молоко в кг = потребность / жирность танка. Обрат = молоко − выпуск + наполнитель. Плюс добавляет обрат, минус его расходует. К расходу жира добавляется обрат × 0,05. Формула взята из таблицы.</p>
  <p>Фасовка = сумма количества упаковок × 1, 0,4, 0,5, 0,9, 0,35 и 1. Вес без наполнителей = фасовка − наполнитель. Жир фасовки = фасовка × жирность продукта. Применены коэффициенты листа без дополнительной поправки плотности.</p>
@@ -62,7 +62,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
  async function fetchView(){
  const target=$('#mk-view'),s=++seq;target.textContent='Загрузка…';
  try{if(tab===-4){const r=await Api.rpc('milk_check',{p:{action:'list',all:flags}});if(s!==seq||!root.isConnected)return;checks=r.rows||[];
- target.innerHTML=chkList(checks,r.checked_at,r.health);return}
+ target.innerHTML='<div id="mk-sheet"></div>'+chkList(checks,r.checked_at,r.health);sheetBox(s);return}
  if(tab===-2){let r;try{r=await Api.rpc('milk_docs',{p:{action:'journal',a:from,b:to,q:term,...jf,lim:100,off:offset}})}
  catch(ex){if(s!==seq||!root.isConnected)return;if(!/bad_period/.test(ex.message))throw ex;target.innerHTML='<p>Проверьте даты: «С» раньше «По», и не больше года за раз.</p>';return}
  if(s!==seq||!root.isConnected)return;docs=r.rows;drawFacets(r.facets);target.innerHTML=docJournal(r);return}
@@ -71,7 +71,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
  if(tab<0){target.innerHTML=balance(r);return}
  rows=r.rows;target.innerHTML=`<p class="mk-muted">${r.total} строк · архив и записи Adonai · до 50 на странице</p>${rows.map((x,i)=>{
  let c=x.cells,who=[c[2],c[3],c[2],c[9],'Жиробаланс','Баланс обрата','Масло',c[1],'Отчёт','ТМЦ'][tab],weight=c[[5,5,6,8,2,2,2][tab]],sum=c[[15,7,14][tab]];
- return `<button class="mk-row" data-line="${i}"><span>${date(x.day)}<small>${x.fresh?'Adonai · '+esc(x.doc):'Строка '+x.id}</small></span><span>${esc(who||meta.tabs[tab].name)}<small>${x.void?'Аннулировано':x.flags?.length?'На проверку':tab===1?esc(c[2]):tab===0?esc(c[12]):''}</small></span><b>${weight!=null?cell(weight)+' кг':''}<small>${sum!=null?fmt(sum)+' ₴':''}</small></b></button>`}).join('')}
+ return `<button class="mk-row" data-line="${i}"><span>${date(x.day)}<small>${x.fresh?'Adonai · '+esc(x.doc):'Строка '+x.id}</small></span><span>${esc(who||meta.tabs[tab].name)}<small>${x.void?'Аннулировано':x.over?over[x.over]:x.flags?.length?'На проверку':tab===1?esc(c[2]):tab===0?esc(c[12]):''}</small></span><b>${weight!=null?cell(weight)+' кг':''}<small>${sum!=null?fmt(sum)+' ₴':''}</small></b></button>`}).join('')}
  <div class="mk-tools">${offset?btn('back','Назад'):''}${offset+50<r.total?btn('more','Дальше'):''}</div>`
  }catch{if(s===seq)target.innerHTML='Не удалось открыть записи. '+btn('reload','Повторить')}
  }
@@ -249,6 +249,41 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
     try{await Api.rpc('milk_doc',{p:{action:'void',id,reason}});closeDrawer();if(root.isConnected)fetchView()}catch{v.disabled=false;toast('Не удалось аннулировать')}}
   }catch{body.textContent='Не удалось открыть накладную.'}
  }
+ // Свежесть таблицы Google «Молоко» (MILK-SYNC-001, 24.12.2026): отдельно от сверки, потому что сверка по старой копии ничего не доказывает.
+ const over={same:'Есть на сайте, здесь не считаем',diff:'Расходится с сайтом, считаем сайт',date:'Возможно, та же поставка на сайте'};
+ const stamp=v=>v?new Date(v).toLocaleString('ru-RU',{timeZone:'Europe/Kyiv',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
+ const kgs=(k,s)=>(k==null?'без веса':fmt(k,1)+' кг')+(s==null?'':' · '+fmt(s)+' ₴');
+ async function sheetBox(s){let r;try{r=await Api.rpc('milk_sync',{p:{action:'state'}})}catch{r=null}
+  const b=$('#mk-sheet');if(!b||s!==seq)return;
+  if(!r){b.innerHTML='<p class="mk-alarm" role="alert"><b>Свежесть таблицы неизвестна</b>: сайт не получил ответа. Нажмите «Обновить»</p>';return}
+  const h=r.health,m=r.tabs?.[0],l=m?.last,own=r.owner?btn('sheet','Настроить'):'';
+  const head=h.mode==='closed'?'Таблицу «Молоко» больше не ведут, считаем записи сайта':h.mode==='manual'?'Таблица «Молоко» сама не обновляется':h.fresh?`Таблица «Молоко» свежая: прочитана ${stamp(h.seen_at)}`:`Копия таблицы отстаёт. Последняя удачная загрузка: ${stamp(h.ok_at)}`;
+  const chg=r.changes||[],con=r.conflicts||[];
+  b.innerHTML=`<div class="mk-sheet ${h.fresh?'':'bad'}"><span><b>${head}</b><small>${h.rows?`${h.rows.toLocaleString('ru-RU')} строк, по ${date(h.day)}`:''}${l&&h.rows?` · в последней загрузке добавлено ${l.added}, исправлено ${l.changed}, удалено ${l.removed}`:''}</small></span>${own}</div>
+  ${(r.tabs||[]).filter(x=>x.hold).map(x=>`<p class="mk-warning">«${esc(x.name)}»: ${esc(x.hold)}. Копия осталась прежней.${r.owner?` <button type="button" class="btn" data-accept="${x.tab}">Всё верно, принять</button>`:''}</p>`).join('')}
+  ${con.length?`<details class="mk-conf" open><summary>Записано и в таблице, и на сайте: ${con.length}</summary>${con.map(x=>`<div class="mk-row mk-bad"><span>${date(x.day)}<small>Строка ${x.rn}</small></span><span>${esc(x.partner)}<small>${x.kind==='date'?`На сайте ${date(x.site_day)}. Возможно, это одна поставка`:'Считаем сайт'}</small></span><b>таблица ${kgs(x.t_kg,x.t_sum)}<small>${esc(x.doc||'сайт')} ${kgs(x.s_kg,x.s_sum)}</small></b></div>`).join('')}</details>`:''}
+  ${chg.length?`<details class="mk-conf"><summary>Правки старых строк за 30 дней: ${chg.length}</summary>${chg.map(x=>`<div class="mk-row"><span>${date(x.day)}<small>Строка ${x.rn}</small></span><span>${esc(x.partner)}<small>${x.kind==='removed'?'Удалена':'Исправлена'} · ${stamp(x.at)}</small></span><b>${x.now?kgs(x.now.kg,x.now.sum):'—'}<small>было ${x.was?.day&&x.was.day!==x.now?.day&&x.now?date(x.was.day)+' · ':''}${kgs(x.was?.kg,x.was?.sum)}</small></b></div>`).join('')}</details>`:''}`;
+  b.querySelectorAll('[data-accept]').forEach(e=>e.onclick=async()=>{if(!confirm('Принять новую версию таблицы? Пропавшие строки уйдут из копии.'))return;e.disabled=true;
+   try{await Api.rpc('milk_sync',{p:{action:'accept',tab:+e.dataset.accept}});toast('Примем при следующей загрузке, в течение часа')}catch{e.disabled=false;toast('Не сохранено')}});
+  const o=b.querySelector('[data-do=sheet]');if(o)o.onclick=e=>{e.stopPropagation();sheetSet(r)}}
+ function sheetSet(r){const body=open(`<h2>Таблица «Молоко»</h2>
+  <p>Скрипт в вашем Google раз в час читает таблицу и присылает сюда новые строки. Изменить таблицу он не может. Открывать доступ по ссылке не нужно.</p>
+  ${r.key_at?`<p class="mk-muted">Подключено ${stamp(r.key_at)}. Если сделать новый код, старый перестанет работать.</p>`:''}
+  <ol class="mk-steps"><li>Нажмите ${btn('mkey',r.key_at?'Сделать новый код':'Подготовить код')}</li>
+  <li>Откройте script.google.com и нажмите «Новый проект». Вставьте туда код: <button type="button" class="btn" data-copy="0" disabled>Скопировать код</button></li>
+  <li>Слева шестерёнка «Настройки проекта». Отметьте «Показывать файл манифеста appsscript.json»</li>
+  <li>Вернитесь в редактор, откройте appsscript.json и замените текст: <button type="button" class="btn" data-copy="1" disabled>Скопировать настройки</button></li>
+  <li>Сохраните, выберите сверху функцию start и нажмите «Выполнить». Google спросит разрешение читать таблицы</li></ol><p role="alert"></p>
+  <p>${r.health.mode==='closed'?'':btn('mclose','Таблицу больше не ведём')}${r.health.mode==='auto'?btn('mstop','Остановить загрузку'):''}</p>`);
+  const say=t=>body.querySelector('[role=alert]').textContent=t,txt=[];
+  body.querySelector('[data-do=mkey]').onclick=async e=>{const b=e.target;b.disabled=true;
+   try{if(!window.milkSheetCode)await new Promise((ok,no)=>{const x=document.createElement('script');x.src='assets/milk-sheet.js?v=147';x.onload=ok;x.onerror=no;document.head.append(x)});const [gs,man]=window.milkSheetCode;
+    const k=await Api.rpc('milk_sync',{p:{action:'key'}});txt[0]=gs.replace('__URL__',()=>window.ADONAI_CONFIG.supabaseUrl+'/functions/v1/milk-sheet').replace('__KEY__',()=>k.key).replace('__FILE__',()=>k.file).replace('__TABS__',()=>JSON.stringify(k.tabs));txt[1]=man;
+    body.querySelectorAll('[data-copy]').forEach(x=>x.disabled=false);say('Код готов. Он показывается один раз: скопируйте его сейчас и никому не пересылайте.')}
+   catch{b.disabled=false;say('Не получилось, попробуйте ещё раз')}};
+  body.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(txt[+b.dataset.copy]);toast('Скопировано')}catch{say('Браузер не дал скопировать')}});
+  const mode=(k,q,v)=>{const b=body.querySelector(`[data-do=${k}]`);if(b)b.onclick=async()=>{if(!confirm(q))return;b.disabled=true;try{await Api.rpc('milk_sync',{p:{action:'mode',mode:v}});closeDrawer();fetchView()}catch{b.disabled=false;say('Не сохранено')}}};
+  mode('mclose','Таблицу больше не ведут, всё вносят на сайте. Загрузка остановится. Верно?','closed');mode('mstop','Остановить загрузку таблицы? Копия перестанет обновляться.','manual')}
  // Сверка с один-эс (Оля, 22.12.2026): поступление молока горит красным, пока ответственный не перепроверит.
  const kindTxt={'вес':'Вес не сходится','цена':'Цена или сумма не сходится','нет в таблице':'Нет в таблице','нет на сайте':'Не внесено на сайте','нет в один-эс':'Нет в один-эс','неполные данные':'Нет веса или суммы'};
  async function alarm(){try{const c=await Api.rpc('milk_check',{p:{action:'count'}});const b=$('#mk-alarm');if(!b)return;
