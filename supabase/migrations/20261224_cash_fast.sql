@@ -29,24 +29,12 @@ comment on table app_private.cash_draft is 'Строки кассы, котор�
 alter table public.cash_ops add column if not exists dept_1c text;
 
 do $do$
-declare d text := pg_get_functiondef('app_private.cash_journal(jsonb)'::regprocedure); a text := $q$o.onec->>'dept' onec_dept$q$; b text := $q$'totals', (select json_build_object($q$;
+declare d text := pg_get_functiondef('app_private.cash_journal(jsonb)'::regprocedure); a text := $q$o.onec->>'dept' onec_dept$q$;
 begin
   if position('o.dept_1c' in d) > 0 then return; end if;
-  if (length(d) - length(replace(d, a, ''))) / length(a) <> 1 or (length(d) - length(replace(d, b, ''))) / length(b) <> 1 then
-    raise exception 'cash_fast: cash_journal изменилась, место для подразделения и остатка дня не найдено'; end if;
-  d := replace(d, a, $q$coalesce(o.onec->>'dept', case when o.dept_1c is not null then app_private.onec_ref_name('Справочник.Подразделения:' || o.dept_1c) end) onec_dept$q$);
-  -- остаток на конец каждого дня (Оля, 24.12.2026). Он по кассам целиком, поэтому при отборе по контрагенту, виду, организации и т. п. пуст
-  execute replace(d, b, $days$'days', case when v_from is null and v_to is null then null else (select json_agg(json_build_object('d', g.d, 'in', g.i, 'out', g.o, 'mi', g.mi, 'mo', g.mo, 'end', case
-          when v_co is not null or v_cp <> '' or v_dir is not null or v_q <> '' or v_kind is not null or v_point is not null or v_head is not null or v_acc is not null or v_amin is not null or v_amax is not null
-            or v_who <> '' or cardinality(v_kinds) + cardinality(v_cos) + cardinality(v_whos) + cardinality(v_items) > 0 or e.cur > 1 then null else v_open + e.s end) order by g.d desc)
-        from (select (f.op_at at time zone 'Europe/Kyiv')::date d, coalesce(sum(f.amount) filter (where f.direction = 'in' and not f.internal and f.cancelled_at is null), 0) i,
-                coalesce(sum(f.amount) filter (where f.direction = 'out' and not f.internal and f.cancelled_at is null), 0) o,
-                coalesce(sum(f.amount) filter (where f.direction = 'in' and f.internal and f.cancelled_at is null), 0) mi, coalesce(sum(f.amount) filter (where f.direction = 'out' and f.internal and f.cancelled_at is null), 0) mo from f group by 1) g
-        join (select h.d, sum(sum(h.v)) over (order by h.d) s, (select count(distinct k5.currency) from public.cash_desks k5 where ((v_desk is null and app_private.desk_ok(k5.id)) or k5.id = v_desk) and (cardinality(v_desks) = 0 or k5.id = any(v_desks))) cur
-                from (select (y.op_at at time zone 'Europe/Kyiv')::date d, case when y.cancelled_at is not null then 0 when y.direction = 'in' then y.amount else -y.amount end v from public.cash_ops y
-                       where y.desk_id in (select k6.id from public.cash_desks k6 where ((v_desk is null and app_private.desk_ok(k6.id)) or k6.id = v_desk) and (cardinality(v_desks) = 0 or k6.id = any(v_desks)))
-                         and (t_from is null or y.op_at >= t_from) and (t_to is null or y.op_at < t_to)) h group by h.d) e on e.d = g.d) end,
-      $days$ || b);
+  if (length(d) - length(replace(d, a, ''))) / length(a) <> 1 then
+    raise exception 'cash_fast: cash_journal изменилась, место для подразделения не найдено'; end if;
+  execute replace(d, a, $q$coalesce(o.onec->>'dept', case when o.dept_1c is not null then app_private.onec_ref_name('Справочник.Подразделения:' || o.dept_1c) end) onec_dept$q$);
 end $do$;
 
 -- только известные поля и разумная длина: остальное, что прислал браузер, не хранится

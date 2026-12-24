@@ -4395,24 +4395,23 @@
     // (полностью — в подсказке). Ширину колонки меняют, потянув край заголовка; порядок — перетащив заголовок или в «Колонки».
     // Ширина, порядок и скрытые колонки запоминаются в этом браузере для каждого человека.
     const JG = [
-      { k: "st", n: () => "", tip: () => t("Состояние: проведён, черновик, отменён"), w: 28, al: "c" },
       { k: "u", n: () => t("У"), tip: () => t("Управленческий учёт"), w: 30, al: "c", cf: "acc" },
       { k: "b", n: () => t("Б"), tip: () => t("Бухгалтерский учёт"), w: 30, al: "c", cf: "acc" },
       { k: "tm", n: () => t("Дата"), w: 118, cf: "tm" },
       { k: "no", n: () => t("Номер"), w: 112, cf: "no" },
       { k: "doc", n: () => t("Вид документа"), w: 66, cf: "no" },
+      { k: "kind", n: () => t("Вид операции"), w: 150, cf: "kind" },
       { k: "desk", n: () => t("Касса"), w: 105, cf: "desk" },
-      { k: "sum", n: () => t("Сумма"), tip: () => t("Приход зелёный, расход красный с минусом"), w: 110, al: "r", cf: "sum" },
-      { k: "who", n: () => t("Контрагент"), w: 220, cf: "who" },
-      { k: "kind", n: () => t("Вид операции"), w: 170, cf: "kind" },
-      { k: "co", n: () => t("Организация"), w: 130, cf: "co" },
-      { k: "dept", n: () => t("Подразделение"), w: 120 },
-      { k: "item", n: () => t("Статья"), w: 130, cf: "item" },
-      { k: "purpose", n: () => t("Назначение"), w: 220 },
-      { k: "whos", n: () => t("Ответственный"), w: 140, cf: "whos" },
-      { k: "src", n: () => t("Источник"), w: 80 },
+      { k: "sum", n: () => t("Сумма"), w: 104, al: "r", cf: "sum" },
       { k: "bal", n: () => t("Остаток"), tip: () => t("Остаток после"), w: 100, al: "r" },
-      { k: "note", n: () => t("Отметки"), w: 230 }
+      { k: "who", n: () => t("Контрагент"), w: 240, cf: "who" },
+      { k: "purpose", n: () => t("Назначение"), w: 220 },
+      { k: "co", n: () => t("Организация"), w: 120, cf: "co" },
+      { k: "item", n: () => t("Статья"), w: 130, cf: "item" },
+      { k: "dept", n: () => t("Подразделение"), w: 120 },
+      { k: "whos", n: () => t("Ответственный"), w: 140, cf: "whos" },
+      { k: "note", n: () => t("Отметки"), w: 230 },
+      { k: "src", n: () => t("Источник"), w: 80 }
     ];
     // a phone keeps its own settings: there the sum and the counterparty come first, the narrow marks are hidden
     const jgPhone = () => innerWidth <= 640;
@@ -4421,10 +4420,11 @@
       let s = null; try { s = JSON.parse(localStorage.getItem(jgKey()) || "null"); } catch (_) { s = null; }
       s = s && typeof s === "object" ? s : {};
       const all = JG.map((c) => c.k);
-      const base = jgPhone() ? ["st", "sum", "who", "tm", "no", "kind", "desk", "bal", "purpose", "co", "dept", "item", "whos", "src", "note", "u", "b", "doc"] : all;
+      const base = jgPhone() ? ["u", "tm", "sum", "who", "no", "kind", "desk", "bal", "purpose", "co", "item", "dept", "whos", "note", "b", "doc", "src"] : all;
       const order = (Array.isArray(s.order) ? s.order : base).filter((k) => all.includes(k));
       base.forEach((k, i) => { if (!order.includes(k)) order.splice(Math.min(i, order.length), 0, k); });
-      const hide = Array.isArray(s.hide) ? s.hide : jgPhone() ? ["u", "b", "doc"] : ["doc"];  // «Вид документа» виден по цвету и минусу суммы, колонка есть в «Колонки»
+      const hide = Array.isArray(s.hide) ? s.hide : jgPhone() ? ["b", "doc"] : [];
+      if (!Array.isArray(s.order) || !s.order.includes("src")) hide.push("src");  // «Источник» есть в «Колонки», сам не показывается
       return { order, w: s.w && typeof s.w === "object" ? s.w : {}, hide: hide.filter((k) => all.includes(k)) };
     }
     const jgSave = (c) => { try { localStorage.setItem(jgKey(), JSON.stringify(c)); } catch (_) { /* the browser forgets, the journal still works */ } };
@@ -4448,11 +4448,10 @@
     }
     const dropAll = () => Object.assign(flt, { dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [] });
     const jgCols = (c) => c.order.filter((k) => !c.hide.includes(k)).map((k) => JG.find((x) => x.k === k));
-    const jgW = (c, col) => Math.max(24, Math.min(900, Number(c.w[col.k]) || col.w));
+    const jgW = (c, col) => Math.max(24, Math.min(900, Number(c.w[col.k]) || (jgPhone() && { tm: 74, who: 190 }[col.k]) || col.w));
     // what each cell shows: [html, plain text for the hint]
     function jgCell(o, k) {
       const inc = o.direction === "in", x = !!o.cancelled_at;
-      if (k === "st") { const s = x ? t("отменена") : t("Проведён"); return [`<span class="cf-st ${x ? "x" : "ok"}"></span>`, s]; }
       if (k === "dept") return [esc(o.onec_dept || ""), o.onec_dept || ""];
       if (k === "item") return [esc(o.item_name || ""), o.item_name || ""];
       if (k === "src") { const s = o.onec_no ? t("один-эс") : fromBank(o) ? t("Банк") : t("Адонай"); return [`<span class="cf-src${o.onec_no || fromBank(o) ? "" : " a"}">${esc(s)}</span>`, s]; }
@@ -4460,12 +4459,12 @@
       switch (k) {
         case "u": return x ? ["", t("отменена")] : ["<span class=\"jg-ok\">✓</span>", t("Управленческий учёт")];
         case "b": return o.acc === "both" && !x ? ["<span class=\"jg-ok\">✓</span>", t("Бухгалтерский и управленческий учёт")] : ["", ""];
-        case "tm": { const z = kyiv(o.op_at); const s = fmtD(z.d) + " " + z.tm; return [esc(s), s]; }
+        case "tm": { const z = kyiv(o.op_at); const s = fmtD(z.d) + " " + z.tm; return [esc(jgPhone() ? fmtD(z.d) : s), s]; }
         case "no": { const s = noOf(o); return [`<span class="${inc ? "in-text" : "out-text"}">${esc(s)}</span>`, s]; }
         case "doc": { const s = inc ? t("ПКО") : t("РКО"); return [esc(s), s]; }
         case "kind": { const s = CASH_KIND[o.kind] || ""; return [esc(s), s]; }
         case "desk": { const s = o.desk_name || ""; return [esc(s), s]; }
-        case "sum": { const s = (inc ? "" : "−") + money(o.amount) + curTxt; return [`<b class="${inc ? "in-text" : "out-text"}">${esc(s)}</b>`, s]; }
+        case "sum": { const s = (inc ? "+" : "−") + money(o.amount) + curTxt; return [`<b class="${inc ? "in-text" : "out-text"}">${esc(s)}</b>`, s]; }
         case "bal": { const s = x ? "" : money(o.balance_after); return [esc(s), s]; }
         case "who": { const s = who(o); return [esc(s), s]; }
         case "purpose": { const s = o.purpose || ""; return [esc(s), s]; }
@@ -4510,16 +4509,7 @@
       }
       const cfg = jgCfg(), cols = jgCols(cfg);
       const sum = cols.reduce((a, c) => a + jgW(cfg, c), 0);
-      const days = new Map();
-      rows.forEach((o) => { const k = kyiv(o.op_at).d; if (!days.has(k)) days.set(k, []); days.get(k).push(o); });
-      let body = "";
-      // строка дня: приход, расход и остаток на конец дня (Оля, 24.12.2026). Считает сервер: на экране не больше 500 документов
-      const dayT = new Map((data.days || []).map((d) => [d.d, d]));
-      days.forEach((list, day) => {
-        const d = dayT.get(day);
-        body += `<tr class="jg-day"><td colspan="${cols.length + 1}"><div class="jg-dl"><b>${esc(dayLabel(day))}</b>${d ? `<span>${esc(t("Приход"))} <i class="in-text">${money(d.in)}</i></span><span>${esc(t("Расход"))} <i class="out-text">${money(d.out)}</i></span>${Number(d.mi) || Number(d.mo) ? `<span title="${esc(t("Перемещения и банк: не оборот"))}">${esc(t("перемещения"))} <i>+${money(d.mi)} / −${money(d.mo)}</i></span>` : ""}${d.end != null ? `<span>${esc(day === isoToday() ? t("Остаток сейчас") : t("Остаток на конец дня"))} <i class="jg-end">${money(d.end)}</i></span>` : ""}` : ""}</div></td></tr>`;
-        body += list.map((o) => jgRow(o, cols)).join("");
-      });
+      let body = rows.map((o) => jgRow(o, cols)).join("");  // без строк по дням: место дороже, остаток виден в колонке (Оля, 24.12.2026)
       const tt = data.totals || {}, c = esc(cur(dCur()));
       if (!rows.length) body = `<tr class="jg-day"><td colspan="${cols.length + 1}"><span>${esc(on ? t("Нет записей по этим отборам.") : t("За {p} документов нет", { p: perName() }))}</span>${on ? ` <button type="button" class="link-btn" data-reset>${esc(t("Сбросить"))}</button>` : ""}</td></tr>`;
       const dr = F && F.sums();

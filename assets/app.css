@@ -2380,12 +2380,9 @@ body.jg-max .main.main-full { padding-top: 14px; }
 .jg td.cf-ed input { width: 100%; height: 25px; border: 0; margin: 0; padding: 0 7px; background: #fff; color: var(--text); font: inherit; outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
 .jg td.jg-r.cf-ed input { text-align: right; }
 .cf-st { display: inline-block; width: 11px; height: 11px; border-radius: 3px; border: 1.5px solid #cbb96a; vertical-align: -1px; }
-.cf-st.dr { background: #fff; } .cf-st.rdy { background: #f3d775; } .cf-st.ok { background: var(--in); border-color: var(--in); } .cf-st.x { border-color: var(--text-3); }
+.cf-st.dr { background: #fff; } .cf-st.rdy { background: #f3d775; }
 .cf-src { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--bg-soft); color: var(--text-2); }
 .cf-src.a { background: var(--accent-soft); color: var(--accent-text); }
-.jg-dl { position: sticky; left: 0; display: inline-flex; flex-wrap: wrap; gap: 0 16px; font-weight: 600; }
-.jg .jg-day td .jg-dl span { margin: 0; } .jg-dl b { min-width: 62px; color: var(--text); } .jg-dl i { font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; } .jg-dl .jg-end { color: var(--text); }
-.jg-dl .in-text { color: var(--in); } .jg-dl .out-text { color: var(--out); }
 .jg .cf-r td.jg-sum { font-variant-numeric: tabular-nums; }
 #cfSide .cf-sum { display: flex; gap: 8px; } #cfSide .cf-sum .input { flex: 1; min-width: 0; } #cfSide .cf-sum .on[data-d="in"] { color: var(--in); } #cfSide .cf-sum .on[data-d="out"] { color: var(--out); }
 .cf-pop { position: fixed; z-index: 90; min-width: 230px; max-width: min(440px, 96vw); max-height: min(330px, 60vh); overflow-y: auto; padding: 4px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg-elev); box-shadow: var(--shadow-md); }
@@ -2397,5 +2394,4 @@ body.jg-max .main.main-full { padding-top: 14px; }
   .cf-bar .btn { height: 40px; min-height: 40px; } .cf-bar kbd, .cf-sep { display: none; }
   .cf-bar [data-cf-b="val"]:disabled, .cf-bar [data-cf-b="hist"]:disabled, .cf-bar [data-cf-b="off"]:disabled { display: none; }
   .jg .cf-r td { height: 40px; } .jg td.cf-ed input { height: 39px; font-size: 16px; }
-  .jg-dl { display: flex; left: 5px; gap: 1px 10px; width: calc(100vw - 44px); } .jg .jg-day td { height: auto; padding: 4px 5px; white-space: normal; }
 }

@@ -90,15 +90,10 @@ T('право отозвали: сразу нельзя', 'not_allowed' in f('a3
 one(f"update public.user_access set can_edit=true where user_id='{U('a3')}' and area='cash.journal'")
 T('больше 100 строк за раз: отказ', 'bad_lines' in f('a3', action='save', rows=[row(100 + i, **{'in': 1}) for i in range(101)]), True)
 T('неизвестное действие: отказ', 'unknown_action' in f('a3', action='zzz'), True)
-# остаток на конец дня
+# остаток после каждой операции: по нему виден и остаток на конец дня, отдельных строк по дням нет
 J = lambda u, **p: json.loads(sql(f"select public.cash_journal($j${json.dumps(p)}$j$)", u))
-q = J('a1', **{'from': '2026-12-20', 'to': TD}); d = {x['d']: x for x in q['days']}
-T('остаток дня: первый день = на начало + приход − расход', d['2026-12-20']['end'], q['opening'] - 300)
-k = [x for x in reversed(q['days'])]; T('остаток дня складывается день за днём', all(abs(a['end'] + b['in'] + b['mi'] - b['out'] - b['mo'] - b['end']) < .01 for a, b in zip(k, k[1:])), True)
-T('последний день = «На конец»', abs(q['days'][0]['end'] - q['closing']) < .01, True)
-q = J('a1', **{'from': '2026-12-20', 'to': TD, 'desk': D[2]}); T('по одной кассе свой остаток', (q['days'][-1]['d'], q['days'][-1]['end']), ('2026-12-22', 750))
-q = J('a1', **{'from': '2026-12-20', 'to': TD, 'desks': [D[1], D[2]]}); T('по нескольким кассам остаток есть', abs(q['days'][0]['end'] - q['closing']) < .01, True)
-T('при отборе по контрагенту остатка нет', {x['end'] for x in J('a1', **{'from': '2026-12-20', 'to': TD, 'cp': '9001'})['days']}, {None})
+q = J('a1', **{'from': '2026-12-20', 'to': TD, 'desk': D[1]}); r = q['rows']; T('по одной кассе остаток верхней строки = «На конец»', abs(float(r[0]['balance_after']) - float(q['closing'])) < .01, True)
+T('остаток складывается строка за строкой', all(abs(float(b['balance_after']) + (float(a['amount']) if a['direction'] == 'in' else -float(a['amount'])) - float(a['balance_after'])) < .01 for a, b in zip(r, r[1:])) and len(r) > 1, True)
 # прежний путь
 o = sql(f"select public.cash_op_save('{json.dumps(dict(desk_id=D[2], direction='in', kind='other_in', amount=3))}')", 'a3'); T('обычная форма работает как раньше', o.isdigit(), True)
 sql(f"select public.cash_op_cancel({o1['op']}, 'тест')", 'a3'); T('отменённый ордер по той же строке снова не создаётся', f('a3', action='post', rows=[row(1, **{'in': 100})])['rows'][0]['op'], o1['op'])

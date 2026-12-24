@@ -117,13 +117,13 @@ window.adonaiCashFast = (ctx) => {
     : [["", t("без статьи"), ""], ...ctx.items().filter((i) => i.active).map((i) => [String(i.id), ctx.itemName(i), ""])];
   function cell(r, k) {
     switch (k) {
-      case "st": { const s = !used(r) ? t("Новая строка") : ready(r) ? t("Готова к проведению") : t("Черновик"); return [`<span class="cf-st${used(r) ? ready(r) ? " rdy" : " dr" : ""}"></span>`, s]; }
-      case "u": return used(r) ? [`<span class="jg-ok">✓</span>`, t("Управленческий учёт")] : ["", ""];
+      case "u": {  // у черновика вместо галочки значок: заполнен или нет
+        const s = !used(r) ? t("Новая строка") : ready(r) ? t("Готова к проведению") : t("Черновик"); return [`<span class="cf-st${used(r) ? ready(r) ? " rdy" : " dr" : ""}"></span>`, s]; }
       case "b": return r.b ? [`<span class="jg-ok">✓</span>`, t("Бухгалтерский и управленческий учёт")] : ["", ""];
       case "tm": { const s = ctx.fmtD(r.dt); return [esc(s), s]; }
       case "no": return used(r) ? [esc(t("черновик")), t("Номер появится при проведении")] : ["", ""];
       case "doc": { const s = r.in ? t("ПКО") : r.out ? t("РКО") : ""; return [esc(s), s]; }
-      case "sum": { const s = r.in ? money(r.in) : r.out ? "−" + money(r.out) : ""; return [`<b class="${r.out ? "out-text" : "in-text"}">${esc(s)}</b>`, s]; }
+      case "sum": { const s = r.in ? "+" + money(r.in) : r.out ? "−" + money(r.out) : ""; return [`<b class="${r.out ? "out-text" : "in-text"}">${esc(s)}</b>`, s]; }
       default: { const s = k === "desk" ? (deskOf(r.desk) || {}).name || "" : k === "who" ? r.cpn || "" : k === "kind" ? KIND_NAME[r.kind] || "" : k === "co" ? coName(r.co) : k === "dept" ? deptName(r.dept) : k === "item" ? itemName(r.item) : k === "purpose" ? r.purp || "" : k === "note" ? r.err || "" : ""; return [esc(s), s]; }
     }
   }
@@ -134,7 +134,7 @@ window.adonaiCashFast = (ctx) => {
       return `<td class="jg-${c.k}${c.al ? " jg-" + c.al : ""}${nd.includes(c.k) ? " cf-need" : ""}${cf === c.k ? " cf-conf" : ""}${(r.auto || {})[AUTO[c.k] || c.k] && txt ? " cf-auto" : ""}${act && act.id === r.id && act.k === c.k ? " cf-act" : ""}" data-k="${c.k}"${txt ? ` title="${esc(txt)}"` : ""}>${h}</td>`;
     }).join("")}<td class="jg-fill"></td></tr>`;
   };
-  const body = () => `<tr class="jg-day"><td colspan="${cols.length + 1}"><span>${esc(t("Новые строки: в остаток не входят, пока не проведены"))}</span></td></tr>${rows.map(tr).join("")}`;
+  const body = () => rows.map(tr).join("");
   const html = (c) => { cols = c; return ctx.can() ? `<tbody id="cfBody">${body()}</tbody>` : ""; };
   // перерисовать только черновики; открытую правку не трогаем
   function draw() { if (ed) return tools(); const b = $("#cfBody"); if (b) b.innerHTML = body(); marks(); tools(); say(); }
