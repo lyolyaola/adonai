@@ -3,6 +3,8 @@ import { site } from './site.mjs';
 const [root, db, out] = process.argv.slice(2), { launch, wait } = await import(process.env.BR); const br = await launch(), S = await site({ root, db, br }); let bad = 0, n = 0;
 const T = (name, ok, got) => { n++; if (!ok) bad++; console.log((ok ? 'PASS' : 'FAIL') + ' | ' + name + (ok ? '' : ' | ' + JSON.stringify(got))); };
 const one = async (q) => (await S.psql(q)).o, until = async (f, ms = 8000) => { const t0 = Date.now(); for (;;) { const v = await f().catch(() => null); if (v || Date.now() - t0 > ms) return v; await wait(80); } };
+// страница дорисовывается по ответам: элемент мог смениться под мышкой — ждём и щёлкаем настоящей мышью ещё раз
+const open0 = S.open; S.open = async (...a) => { const p = await open0(...a), c = p.click.bind(p); p.click = async (s, o) => { for (let i = 0; ; i++) { try { await p.waitForSelector(s, { timeout: 5000 }); return await c(s, o); } catch (e) { if (i > 5) throw e; await wait(200); } } }; return p; };
 const pg = await S.open('a3'); let ans = true, asked = []; pg.on('dialog', (d) => { asked.push(d.message()); ans ? d.accept() : d.dismiss(); });
 const D = (k) => '00000000-0000-0000-0000-00000000d00' + k, tx = (s, p = pg) => p.$eval(s, (e) => e.innerText).catch(() => ''), up = async (p) => { await p.waitForFunction(() => { const l = document.querySelector('#cList'); return l && !l.querySelector('.sk') && !l.classList.contains('jg-busy'); }, { timeout: 20000, polling: 150 }); await wait(300); };
 const pick = async (name) => { await pg.click('#cfWho', { clickCount: 3 }); await pg.type('#cfWho', name, { delay: 15 }); await until(async () => (await pg.$$('.cp-sug button, .cp-list button, .cp-drop button')).length > 1); await pg.evaluate((nm) => { const b = [...document.querySelectorAll('#cForm button, .cp-sug *, .cp-list *')].find((x) => x.matches('button,[data-i],li') && x.innerText.includes(nm)); if (b) { b.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); b.click(); } }, name); };
@@ -31,7 +33,7 @@ await pg.$eval('[data-x1-list]', (e) => e.click()); await until(() => pg.$('#x1B
 // магазин
 await form('#cAddIn'); await setSel('#cfDesk', D(1)); await setSel('#cfKind', 'retail'); await until(() => pg.$('#cfShop')); await sum('900'); await setSel('#cfShop', 'w1'); await pg.screenshot({ path: out + '/один-эс — магазин в выручке.png' }); await submit();
 await until(async () => await one("select count(*) from public.cash_ops where shop_1c = 'w1'") === '1'); T('выручка с магазином', await one("select counterparty_name from public.cash_ops where shop_1c = 'w1'") === 'ТТ Ромашка', 0); await wait(600);
-await until(async () => (await pg.$eval('#opEdit', (e) => (e.click(), 1)), 1)); await until(() => pg.$('#cfShop')); T('при правке магазин на месте', await pg.$eval('#cfShop', (e) => e.value) === 'w1', 0); await shut(); await shut();
+await pg.click('#opEdit'); await until(() => pg.$('#cfShop')); T('при правке магазин на месте', await pg.$eval('#cfShop', (e) => e.value) === 'w1', 0); await shut(); await shut();
 // подотчёт: подсказка по имени
 await one("insert into public.cash_ops(desk_id, op_at, direction, kind, amount, counterparty_id, counterparty_name) values ('" + D(1) + "', now(), 'out', 'accountable', 60, 9004, 'Перевіркін Іван')");
 await one("select public.t_cash(false, 'x1', now(), 'ОплатаПоставщику', 'k1', 'Справочник.Контрагенты:p1', 'c1', 123.45)"); await one("select public.t_move('hm2', now(), 'k2', 'k1', 88), app_private.onec_cash_sync(3000)");
