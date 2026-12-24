@@ -17,7 +17,7 @@
 .pc-x select[data-native], .pc-x > input, .pc-p input, .pc-q { height: 32px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--bg-elev); color: var(--text); font: inherit; font-size: 12.5px; padding: 0 8px; } .pc-x select[data-native] { width: 118px; }
 .pc-p { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-3); } .pc-p input { width: 82px; text-align: right; } .pc-nt { width: 120px; flex: 1 1 110px; max-width: 220px; }
 .pc-r .link-btn, .pc-bar .link-btn { padding: 0 6px; font-size: 12.5px; } .pc-more { margin: 8px 12px; } .pc-note { font-size: 12px; padding: 2px 12px 6px; }
-.pc-g { display: grid; grid-template-columns: minmax(120px, 2fr) repeat(3, minmax(80px, 1fr)); gap: 10px; padding: 6px 12px; border-top: 1px solid var(--line); font-size: 13px; } .pc-g .num { text-align: right; }
+.pc-g { display: grid; grid-template-columns: minmax(120px, 2fr) repeat(3, minmax(80px, 1fr)); gap: 10px; padding: 6px 12px; border-top: 1px solid var(--line); font-size: 13px; } .pc-g .num { text-align: right; } .pc-kv { grid-template-columns: 1fr 1.6fr; } .pc-bar #pcJCard + .combo { width: 190px; }
 .pc-rest { padding: 6px 12px; font-size: 12.5px; color: var(--text-2); } .pc-map { padding: 14px; max-width: 460px; } .pc-map .field { margin: 10px 0; } .pc-del { color: var(--out); margin-top: 10px; }
 @media (max-width: 760px) {
   .pc-hd.pc-r { display: none; }

@@ -161,7 +161,7 @@
     pdf: "PDF не подходит. Скачайте выписку в формате Excel (xlsx) или CSV.", too_big: "Файл слишком большой. Скачайте выписку за меньший период.", empty: "В файле нет операций в гривне.", need_refs: "Выберите организацию и статью.", need_note: "У операции нет названия: напишите, за что оплата.",
     doc_busy: "Этот документ один-эс уже привязан или отменён.", has_refund: "Сначала уберите возврат по этой покупке.", bad_refund: "Сумма возврата больше покупки.", not_found: "Операция уже удалена. Обновите страницу.", bad_period: "Период слишком большой." };
   const say = (e) => { const m = String((e && (e.code && ERR[e.code] ? e.code : e.message)) || e); return ERR[m] || (Object.keys(ERR).find((k) => m.includes(k)) ? ERR[Object.keys(ERR).find((k) => m.includes(k))] : /fetch|network/i.test(m) ? "Нет связи с сервером. Проверьте интернет." : "Не получилось. Попробуйте ещё раз."); };
-  const per = { from: "", to: "" }; let view = "ops";
+  const per = { from: "", to: "", card: null }; let view = "ops"; // card: null — ещё не выбрана, "" — все карты
 
   function page(main, ctx) {
     const { Api, esc, isoToday, toast, openDrawer, closeDrawer, dateRange, wireRange } = ctx;
@@ -177,28 +177,47 @@
     $("#pcFile").onclick = () => $("#pcInp").click();
     $("#pcInp").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) open(f); };
 
-    /* ---------- журнал внесённых ---------- */
+    /* ---------- журнал: внесённое с карты и платёжки один-эс по этой карте ---------- */
     async function journal() {
       const my = ++rid; S = null; $("#pcBody").innerHTML = `<div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`;
-      try { const r = await load(per.from, per.to); if (my !== rid || !alive()) return; D = r; drawJ(); }
+      try { const r = await load(per.from, per.to); if (my !== rid || !alive()) return; D = r;
+        // сначала открывается «Карта основная»: это личная карта владельца
+        if (per.card === null || per.card && !D.cards.some((c) => c.ref === per.card)) per.card = (D.cards.find((c) => /основн/i.test(c.name)) || {}).ref || "";
+        const day = isoToday(), y = day.slice(0, 4) + "-01-01"; D.year = null;
+        if (!rows1().length && per.from === day && per.to === day) { const all = await load(y, day); if (my !== rid || !alive()) return; D.year = totals(rows1(all, y, day)); }
+        drawJ(); }
       catch (e) { if (my === rid && alive()) $("#pcBody").innerHTML = `<div class="card empty"><p>${esc(say(e))}</p></div>`; }
     }
     const cts = (x) => Math.round(Number(x) * 100), live = (o) => !!(o.doc && o.doc.live);
     const signed = (o) => o.kind === "transfer" ? 0 : (o.kind === "refund" ? -1 : 1) * cts(o.amount); // расход +, возврат −, перевод не считается
     function nearOf(o) { return o.doc || o.kind === "transfer" && !D.docs.some((d) => d.transfer) ? null : D.docs.find((d) => d.card === o.card && d.dir === o.dir && Number(d.covered) === 0 && cts(d.amt) === cts(o.amount) && Math.abs(days(d.day, o.at)) <= 3 && !(o.not_docs || []).includes(d.doc)); }
     const tag1c = (o) => o.doc ? (o.doc.live ? `<span class="pc-t ok num" title="${esc(docT(o.doc) + (o.doc.cp ? " · " + o.doc.cp : ""))}">${esc(o.doc.no)} · ${esc(dm(o.doc.day))}</span>` : `<span class="pc-t bad">${esc(docT(o.doc))}: отменён в один-эс</span>`) : nearOf(o) ? `<span class="pc-t warn">похоже: ${esc(docT(nearOf(o)))}</span>` : `<span class="pc-t">нет</span>`;
+    // платёжка один-эс, к которой операция карты не привязана (или остаток привязанной частично): только просмотр
+    const KIND = (d) => d.transfer ? "move" : /Подотчет/i.test(d.op) ? "acc" : d.dir === "out" ? "pay" : /Возврат/i.test(d.op) ? "ret" : "in", KN = { move: "перевод", acc: "подотчёт", ret: "возврат", in: "приход" };
+    const doc1 = (d) => ({ one: d, at: d.day + "T00:00:00", dir: d.dir, kind: KIND(d), left: cts(d.amt) - cts(d.covered), dept: d.dept });
+    const rows1 = (r = D, from = per.from, to = per.to) => r.ops.filter((o) => !per.card || o.card === per.card).concat(r.docs.filter((d) => d.day >= from && d.day <= to && (!per.card || d.card === per.card) && cts(d.amt) > cts(d.covered)).map(doc1)).sort((a, b) => b.at.localeCompare(a.at));
+    const val = (o) => !o.one ? signed(o) : o.kind === "pay" ? o.left : o.kind === "ret" ? -o.left : 0; // перевод, подотчёт и приход — не расход
+    const totals = (l) => { const s = (f, v = val) => l.filter(f).reduce((a, o) => a + v(o), 0), mv = (k) => s((o) => o.one && o.kind === k, (o) => o.left); return { n: l.length, card: s((o) => !o.one && !live(o)), one: s((o) => o.one || live(o)), move: s((o) => o.kind === "move" || o.kind === "transfer", (o) => o.one ? o.left : cts(o.amount)), acc: mv("acc"), in: mv("in") }; };
+    const extra = (t) => [t.move ? `переводы ${m2(t.move)}` : "", t.acc ? `подотчёт ${m2(t.acc)}` : "", t.in ? `приход ${m2(t.in)}` : ""].filter(Boolean).join(" · ");
     function drawJ() {
-      const ops = D.ops, sum = (f) => ops.filter(f).reduce((a, o) => a + signed(o), 0), warn = ops.filter((o) => o.doc && !o.doc.live || nearOf(o)).length, noco = ops.filter((o) => o.kind !== "transfer" && !o.co).length;
+      const list = rows1(), ops = list.filter((o) => !o.one), sm = totals(list), warn = ops.filter((o) => o.doc && !o.doc.live || nearOf(o)).length, noco = ops.filter((o) => o.kind !== "transfer" && !o.co).length;
       const seg = [["ops", "Операции"], ["co", "По организациям"], ["dept", "По подразделениям"], ["item", "По статьям"]];
-      const grp = () => { const key = view, src = { co: D.cos, dept: D.depts, item: D.items }[key], g = new Map(); ops.filter((o) => o.kind !== "transfer").forEach((o) => { const k = o[key] || "", x = g.get(k) || { a: 0, b: 0 }; x[live(o) ? "b" : "a"] += signed(o); g.set(k, x); });
+      const grp = () => { const key = view, src = { co: D.cos, dept: D.depts, item: D.items }[key], g = new Map(); list.filter((o) => o.one ? o.kind === "pay" || o.kind === "ret" : o.kind !== "transfer").forEach((o) => { const k = o[key] || "", x = g.get(k) || { a: 0, b: 0 }; x[o.one || live(o) ? "b" : "a"] += val(o); g.set(k, x); });
         return `<div class="pc-g pc-hd"><span></span><span class="num">Только с карты</span><span class="num">Есть в один-эс</span><span class="num">Всего</span></div>` + [...g].map(([k, x]) => [nameOf(src, k) || "Не распределено", x]).sort((p, q) => q[1].a + q[1].b - p[1].a - p[1].b).map(([n, x]) => `<div class="pc-g"><span>${esc(n)}</span><span class="num">${m2(x.a)}</span><span class="num">${m2(x.b)}</span><b class="num">${m2(x.a + x.b)}</b></div>`).join(""); };
       const row = (o) => `<button type="button" class="pc-r pc-j" data-id="${o.id}"><span class="num pc-d">${dm(o.at)} <i>${hm(o.at)}</i></span><span class="pc-n">${esc(o.title || o.note || "Без названия")}${o.part ? ` <i class="pc-k">часть чека</i>` : ""}${o.kind === "refund" ? ` <i class="pc-k">возврат</i>` : o.kind === "transfer" ? ` <i class="pc-k" title="Перевод между своими счетами: не расход">перевод</i>` : ""}</span>
         <b class="num pc-s ${o.dir}">${o.dir === "out" ? "−" : "+"}${m2(cts(o.amount))}</b><span class="pc-c">${esc(nameOf(D.cos, o.co) || (o.kind === "transfer" ? "" : "не распределено"))}</span><span class="pc-c">${esc(nameOf(D.depts, o.dept))}</span><span class="pc-c">${esc(nameOf(D.items, o.item))}</span>${tag1c(o)}</button>`;
-      $("#pcBody").innerHTML = `<div class="card pc-bar">${dateRange("pcPer", per.from, per.to)}<div class="seg seg-sm" id="pcSeg">${seg.map(([k, n]) => `<button type="button" data-k="${k}" class="${view === k ? "on" : ""}">${n}</button>`).join("")}</div>
-          <span>Только с карты <b class="num">${m2(sum((o) => !live(o)))}</b></span><span>Есть в один-эс <b class="num">${m2(sum(live))}</b></span>${noco ? `<span class="pc-w">не распределено: ${noco}</span>` : ""}${warn ? `<span class="pc-w">проверить: ${warn}</span>` : ""}</div>
-        <div class="card pc-tab">${!ops.length ? `<div class="empty"><p>За эти дни рабочих операций с карты нет.</p></div>` : view === "ops" ? `<div class="pc-r pc-j pc-hd"><span>Дата</span><span>Операция</span><span class="num">Сумма</span><span>Организация</span><span>Подразделение</span><span>Статья</span><span>Один-эс</span></div>${ops.map(row).join("")}` : grp()}</div>
+      const row1 = (o) => `<button type="button" class="pc-r pc-j" data-doc="${esc(o.one.doc)}"><span class="num pc-d">${dm(o.at)}</span><span class="pc-n">${esc(o.one.cp || "Без контрагента")}${KN[o.kind] ? ` <i class="pc-k">${KN[o.kind]}</i>` : ""}${o.left < cts(o.one.amt) ? ` <i class="pc-k">остаток</i>` : ""}</span>
+        <b class="num pc-s ${o.dir}">${o.dir === "out" ? "−" : "+"}${m2(o.left)}</b><span class="pc-c"></span><span class="pc-c">${esc(nameOf(D.depts, o.dept))}</span><span class="pc-c"></span><span class="pc-t ok num">${esc(o.one.no)}</span></button>`;
+      const empty = `<div class="empty"><p>За эти дни по карте ничего нет.</p>${D.year && D.year.n ? `<p>С начала года в один-эс: расход <b class="num">${m2(D.year.one)}</b>${extra(D.year) ? " · " + extra(D.year) : ""}</p><button type="button" class="btn btn-sm" id="pcYear">Показать с начала года</button>` : ""}</div>`;
+      $("#pcBody").innerHTML = `<div class="card pc-bar">${D.cards.length > 1 ? `<select class="sel-sm" id="pcJCard" aria-label="Карта">${opt(D.cards.map((c) => ({ id: c.ref, name: c.name })), per.card, "Все карты", 1)}</select>` : ""}${dateRange("pcPer", per.from, per.to)}<div class="seg seg-sm" id="pcSeg">${seg.map(([k, n]) => `<button type="button" data-k="${k}" class="${view === k ? "on" : ""}">${n}</button>`).join("")}</div>
+          <span>Только с карты <b class="num">${m2(sm.card)}</b></span><span>Есть в один-эс <b class="num">${m2(sm.one)}</b></span>${extra(sm) ? `<span class="muted num">${extra(sm)}</span>` : ""}${noco ? `<span class="pc-w">не распределено: ${noco}</span>` : ""}${warn ? `<span class="pc-w">проверить: ${warn}</span>` : ""}</div>
+        <div class="card pc-tab">${!list.length ? empty : view === "ops" ? `<div class="pc-r pc-j pc-hd"><span>Дата</span><span>Операция</span><span class="num">Сумма</span><span>Организация</span><span>Подразделение</span><span>Статья</span><span>Один-эс</span></div>${list.slice(0, 500).map((o) => o.one ? row1(o) : row(o)).join("")}${list.length > 500 ? `<p class="muted pc-note">Показаны последние 500. Выберите меньший период.</p>` : ""}` : grp()}</div>
         <p class="muted pc-note">Это управленческий учёт: бухгалтерских проводок и документов раздел не создаёт. Расход, который уже есть в один-эс, второй раз не считается. Полная выписка, остаток и личные покупки не хранятся.</p>`;
       wireRange("pcPer", (k, v) => { if (!v) return; per[k] = v; if (per.from > per.to) per[k === "from" ? "to" : "from"] = v; journal(); });
+      const jc = $("#pcJCard"), yb = $("#pcYear"); if (jc) jc.onchange = () => { per.card = jc.value; journal(); };
+      if (yb) yb.onclick = () => { per.from = isoToday().slice(0, 4) + "-01-01"; per.to = isoToday(); journal(); };
+      main.querySelectorAll(".pc-j[data-doc]").forEach((b) => b.onclick = () => { const d = D.docs.find((x) => x.doc === b.dataset.doc), k = KIND(d), ln = (n, v) => v ? `<div class="pc-g pc-kv"><span>${n}</span><b>${esc(v)}</b></div>` : "";
+        openDrawer(`<div class="d-hero"><div class="d-amount num">${d.dir === "out" ? "−" : "+"}${m2(cts(d.amt))} грн</div><div class="d-sub">${esc(docT(d))}</div></div>${ln("Контрагент", d.cp)}${ln("Вид", k === "pay" ? "оплата" : KN[k])}${ln("Карта", nameOf(D.cards.map((c) => ({ id: c.ref, name: c.name })), d.card))}${ln("Подразделение", nameOf(D.depts, d.dept))}${cts(d.covered) ? ln("Уже привязано с карты", m2(cts(d.covered))) : ""}<p class="muted pc-note">Документ один-эс, здесь только просмотр.${k === "pay" || k === "ret" ? "" : " В расходы не входит."}</p>`); });
       $("#pcSeg").onclick = (e) => { const b = e.target.closest("[data-k]"); if (b) { view = b.dataset.k; drawJ(); } };
       main.querySelectorAll(".pc-j[data-id]").forEach((b) => b.onclick = () => card(D.ops.find((o) => String(o.id) === b.dataset.id)));
     }
@@ -248,24 +267,27 @@
       const bought = new Set(r.ops.filter((o) => o.dir === "out").map((o) => shopOf(o.raw)));
       r.ops.forEach((o, i) => { o.i = i; o.title = clean(o.raw); o.own = byTail(o.tail); o.saved = was.has(o.key); o.rule = rule.get(low(o.title)) || null; o.part = o.sum;
         o.kind = o.dir === "in" ? (RET.test(o.raw) || !MOVE.test(o.raw) && bought.has(shopOf(o.raw)) ? "refund" : "transfer") : MOVE.test(o.raw) ? "transfer" : "expense"; });
-      S = { ops: r.ops, skip: r.skip, noSign: r.noSign, from, to, card: D.cards.length === 1 ? D.cards[0].ref : "", f: "all", q: "", shown: 150 };
-      rematch(true); drawF();
+      S = { ops: r.ops, skip: r.skip, noSign: r.noSign, from, to, card: D.cards.length === 1 ? D.cards[0].ref : new Set(r.ops.filter((o) => !o.own).map((o) => o.tail)).size <= 1 ? per.card || "" : "", f: "new", q: "", shown: 150 };
+      rematch(true); if (!S.ops.some((o) => o.hit || o.saved) || !S.ops.some(fits.new)) S.f = "all"; drawF();
     }
+    // ФОП владельца стоит сразу; возврат берёт организацию у своей покупки, другую организацию сайт не угадывает
+    function defCo(o) { if (o.on && !o.co && !o.coHand && o.kind !== "transfer" && (o.kind !== "refund" || o.confirm)) o.co = D.def_co || ""; }
     function rematch(tick) {
       S.ops.forEach((o) => { o.card = o.own || S.card; }); S.rest = match(S.ops, D.docs);
       S.ops.forEach((o) => { if (o.hit && o.on == null && tick) { o.on = true; } if (o.hit && o.dept == null) o.dept = o.hit.dept; if (o.hit && o.hit.transfer) o.kind = "transfer"; });
     }
     const link = (o) => o.hit && !o.other && (o.bound || cts(o.hit.amt) === o.part) ? o.hit : null;
-    const fits = { all: () => true, hit: (o) => o.hit && !o.saved, maybe: (o) => !o.saved && !o.hit && (o.near || o.rule), on: (o) => o.on && !o.saved, saved: (o) => o.saved };
+    const fits = { all: () => true, new: (o) => !o.hit && !o.saved, hit: (o) => o.hit && !o.saved, maybe: (o) => !o.saved && !o.hit && (o.near || o.rule), on: (o) => o.on && !o.saved, saved: (o) => o.saved };
     function drawF() {
+      S.ops.forEach(defCo);
       const n = (k) => S.ops.filter(fits[k]).length, on = S.ops.filter(fits.on), list = S.ops.filter((o) => fits[S.f](o) && (!S.q || low(o.title).includes(low(S.q)))), needCard = S.ops.some((o) => !o.own) && D.cards.length > 1;
       const info = [S.skip.foreign ? `не в гривне, пропущено: ${S.skip.foreign}` : "", S.skip.bad ? `строк не прочитано: ${S.skip.bad}` : "", S.noSign ? "в файле нет минусов: все операции показаны как расход" : ""].filter(Boolean).join(" · ");
       $("#pcBody").innerHTML = `<div class="card pc-bar"><span class="num">${dm(S.from)} – ${dm(S.to)}</span>${D.cards.length ? (needCard ? `<label class="pc-card">Карта <select class="sel-sm" id="pcCard">${opt(D.cards.map((c) => ({ id: c.ref, name: c.name })), S.card, "Выберите карту")}</select></label>` : "") : `<span class="pc-w">В один-эс нет счёта с названием «Карта»: сохранить нельзя</span>`}
-          <div class="seg seg-sm" id="pcF">${[["all", "Все"], ["hit", "Есть в один-эс"], ["maybe", "Возможно рабочие"], ["on", "Отмечено"], ["saved", "Уже внесено"]].map(([k, t]) => `<button type="button" data-k="${k}" class="${S.f === k ? "on" : ""}">${t} ${n(k)}</button>`).join("")}</div>
+          <div class="seg seg-sm" id="pcF">${[["new", "Нет в один-эс"], ["all", "Все"], ["hit", "Есть в один-эс"], ["maybe", "Возможно рабочие"], ["on", "Отмечено"], ["saved", "Уже внесено"]].map(([k, t]) => `<button type="button" data-k="${k}" class="${S.f === k ? "on" : ""}">${t} ${n(k)}</button>`).join("")}</div>
           <input type="search" class="sel-sm pc-q" id="pcQ" placeholder="Название" value="${esc(S.q)}"><button type="button" class="link-btn" id="pcX">Закрыть</button></div>
         ${info ? `<p class="muted pc-note">${esc(info)}</p>` : ""}
         ${on.length ? `<div class="card pc-bar pc-bulk"><b>Отмечено ${on.length}</b><select class="sel-sm" id="pcBCo">${opt(D.cos, S.bco, "Организация")}</select><select class="sel-sm" id="pcBDept">${opt(D.depts, S.bdept, "Подразделение")}</select><select class="sel-sm" id="pcBItem">${opt(D.items, S.bitem, "Статья")}</select>
-          <button type="button" class="btn btn-sm" id="pcFill">Заполнить пустые</button><button type="button" class="btn btn-sm pc-go" id="pcGo">Сохранить отмеченные</button></div>` : ""}
+          <button type="button" class="btn btn-sm" id="pcFill">Подставить</button><button type="button" class="btn btn-sm pc-go" id="pcGo">Сохранить отмеченные</button></div>` : ""}
         <div class="card pc-tab"><div class="pc-r pc-i pc-hd"><span></span><span>Дата</span><span>Операция</span><span class="num">Сумма</span><span>Один-эс</span></div>
         ${list.slice(0, S.shown).map(rowF).join("") || `<div class="empty"><p>Здесь пусто.</p></div>`}${list.length > S.shown ? `<button type="button" class="btn btn-sm pc-more" id="pcMore">Показать ещё (${list.length - S.shown})</button>` : ""}</div>
         ${S.rest.length ? `<details class="pc-rest"><summary>В один-эс есть, а в этой выписке нет: ${S.rest.filter((d) => d.day >= S.from && d.day <= S.to).length}</summary>${S.rest.filter((d) => d.day >= S.from && d.day <= S.to).map((d) => `<div class="num">${esc(docT(d))} · ${d.dir === "out" ? "−" : "+"}${m2(cts(d.amt))}${d.cp ? " · " + esc(d.cp) : ""}</div>`).join("")}</details>` : ""}
@@ -276,16 +298,16 @@
       const mb = $("#pcMore"); if (mb) mb.onclick = () => { S.shown += 150; drawF(); };
       if (on.length) {
         [["#pcBCo", "bco"], ["#pcBDept", "bdept"], ["#pcBItem", "bitem"]].forEach(([s, k]) => { $(s).onchange = (e) => { S[k] = e.target.value; }; });
-        $("#pcFill").onclick = () => { on.filter((o) => o.kind !== "transfer").forEach((o) => { if (!o.co) o.co = S.bco; if (!o.dept) o.dept = S.bdept; if (!o.item) o.item = S.bitem; if (o.co && o.item) o.bad = ""; }); drawF(); };
+        $("#pcFill").onclick = () => { on.filter((o) => o.kind === "expense" || o.kind === "refund" && o.confirm).forEach((o) => { if (S.bco && !o.coHand) o.co = S.bco; if (!o.dept) o.dept = S.bdept; if (!o.item) o.item = S.bitem; if (o.co && o.item) o.bad = ""; }); drawF(); };
         $("#pcGo").onclick = save;
       }
       main.querySelectorAll(".pc-i[data-i]").forEach((el) => {
         const o = S.ops[Number(el.dataset.i)];
         el.onchange = (e) => {
           const k = e.target.dataset.f; if (!k) return;
-          if (k === "on") { o.on = e.target.checked; o.hand = true; o.bad = ""; if (o.on && o.rule) { o.co = o.co || o.rule.co; o.dept = o.dept || o.rule.dept; o.item = o.item || o.rule.item; } drawF(); }
+          if (k === "on") { o.on = e.target.checked; o.hand = true; o.bad = ""; if (o.on && o.rule) { o.dept = o.dept || o.rule.dept; o.item = o.item || o.rule.item; } drawF(); }
           else if (k === "part") { const v = cents(e.target.value); if (v > 0 && v <= o.sum) o.part = v; drawF(); }
-          else { o[k] = e.target.value; o.bad = ""; if (k === "kind") drawF(); }
+          else { o[k] = e.target.value; if (k === "co") o.coHand = true; o.bad = ""; if (k === "kind") drawF(); }
         };
         el.onclick = (e) => { const b = e.target.closest("[data-a]"); if (!b) return;
           if (b.dataset.a === "is") { o.hit = o.near; o.near = null; o.on = true; o.hand = true; o.dept = o.dept || o.hit.dept; if (o.hit.transfer) o.kind = "transfer"; }
@@ -300,7 +322,7 @@
       const c1 = o.saved ? `<span class="pc-t ok">уже внесено</span>` : l ? `<span class="pc-t ok" title="${esc(l.cp || "")}">${esc(docT(l))}${l.cp ? " · " + esc(l.cp) : ""}</span>` : o.near ? `<span class="pc-t warn">похоже: ${esc(docT(o.near))}</span><button type="button" class="link-btn" data-a="is">Это она</button>` : o.rule && !o.on ? `<span class="pc-t">раньше было рабочим</span>` : "";
       const sel = (k, list, ph) => `<select class="sel-sm" data-f="${k}" aria-label="${ph}">${opt(list, o[k], ph)}</select>`;
       const more = o.on && !o.saved ? `<div class="pc-x">${`<select class="sel-sm" data-native data-f="kind" aria-label="Вид">${(out ? [["expense", "Расход"], ["transfer", "Перевод"]] : [["refund", "Возврат"], ["transfer", "Перевод"]]).map(([k, n]) => `<option value="${k}"${o.kind === k ? " selected" : ""}>${n}</option>`).join("")}</select>`}
-          ${o.kind === "transfer" ? "" : sel("co", D.cos, "Организация") + sel("dept", D.depts, "Подразделение") + sel("item", D.items, "Статья") + (out ? `<label class="pc-p" title="Если в чеке была и личная покупка, впишите только рабочую сумму">рабочее <input class="sel-sm num" data-f="part" inputmode="decimal" value="${m2(o.part)}"></label>` : "")}
+          ${o.kind === "transfer" ? "" : (o.kind === "refund" && !o.confirm ? sel("co", D.cos, "Организация покупки") + sel("dept", D.depts, "Подразделение покупки") + sel("item", D.items, "Статья покупки") : sel("co", D.cos, "Организация") + sel("dept", D.depts, "Подразделение") + sel("item", D.items, "Статья")) + (out ? `<label class="pc-p" title="Если в чеке была и личная покупка, впишите только рабочую сумму">рабочее <input class="sel-sm num" data-f="part" inputmode="decimal" value="${m2(o.part)}"></label>` : "")}
           <input class="sel-sm pc-nt" data-f="note" maxlength="200" placeholder="За что, номер чека" value="${esc(o.note || "")}"></div>` : "";
       const ask = o.ask ? `<div class="pc-ask">${o.ask.why === "no_purchase" ? "Сама покупка не отмечена как рабочая. Возврат личной покупки в учёт не идёт." : o.ask.why === "doc_busy" ? esc(ERR.doc_busy) : "Похожая оплата уже есть:"} ${(o.ask.list || []).map((x) => `<span class="num">${esc(docT(x))} · ${m2(cts(x.amt))}${x.cp ? " · " + esc(x.cp) : ""}</span>${x.why === "card" ? ` <button type="button" class="link-btn" data-a="bind" data-d="${esc(x.doc)}">Привязать</button>` : ""}`).join("; ")}
           <button type="button" class="link-btn" data-a="off">Не вносить</button><button type="button" class="link-btn" data-a="other">${o.ask.why === "no_purchase" ? "Всё равно внести" : "Это другая оплата"}</button></div>` : o.bad ? `<div class="pc-ask">${esc(o.bad)}</div>` : "";
@@ -319,7 +341,7 @@
         if (!alive() || !S) return;
         S.ops.forEach((o) => { if (done.has(o.key)) { o.saved = true; o.on = false; } o.ask = ask.get(o.key) || null; });
         toast(`Сохранено: ${saved}`);
-        if (ask.size) { S.f = "on"; drawF(); } else { per.from = S.from; per.to = S.to; view = "ops"; journal(); }
+        if (ask.size) { S.f = "on"; drawF(); } else { per.from = S.from; per.to = S.to; const cs = new Set(S.ops.filter((o) => o.saved).map((o) => o.card)); per.card = cs.size === 1 ? [...cs][0] : ""; view = "ops"; journal(); }
       } catch (e) { if (alive()) { b.disabled = false; toast(say(e)); } }
     }
     // возврат ищет свою покупку по названию: берём то же название, что у покупки в этой выписке или внесённой раньше
