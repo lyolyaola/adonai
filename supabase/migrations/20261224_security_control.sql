@@ -102,10 +102,11 @@ end $$;
 create or replace function app_private.sec_ban_sync() returns void language plpgsql security definer set search_path to '' as $f$
 declare lk boolean := exists (select 1 from app_private.sec_lock where on_at is not null);
 begin
-  with s as (select u.user_id from public.app_users u where u.role <> 'owner' and (lk or exists (select 1 from app_private.sec_blocks b where b.user_id = u.user_id))),
+  -- роль может быть пустой (заявка ещё не одобрена), а строки в app_users может не быть вовсе: закрываем всех, кроме владельца
+  with s as (select a.id as user_id from auth.users a where not exists (select 1 from public.app_users u where u.user_id = a.id and u.role = 'owner') and (lk or exists (select 1 from app_private.sec_blocks b where b.user_id = a.id))),
     ins as (insert into app_private.sec_bans(user_id, prev) select s.user_id, a.banned_until from s join auth.users a on a.id = s.user_id on conflict do nothing returning user_id)
   update auth.users set banned_until = now() + interval '100 years' where id in (select user_id from ins);
-  with del as (delete from app_private.sec_bans x where not (lk and exists (select 1 from public.app_users u where u.user_id = x.user_id and u.role <> 'owner'))
+  with del as (delete from app_private.sec_bans x where not (lk and not exists (select 1 from public.app_users u where u.user_id = x.user_id and u.role = 'owner'))
       and not exists (select 1 from app_private.sec_blocks b where b.user_id = x.user_id) returning user_id, prev)
   update auth.users a set banned_until = del.prev from del where a.id = del.user_id;
 end $f$;

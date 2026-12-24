@@ -41,6 +41,7 @@ insert into public.counterparties(id, code, name, kind) overriding system value 
 insert into public.cash_desks(id, name, currency, balance, active) values ('{U('d1')}','Каса 1','UAH',0,true);
 insert into public.cash_ops(id, desk_id, op_at, direction, amount, company_id, purpose, kind, doc_no) overriding system value values (5001,'{U('d1')}',now(),'in',50,'{U('c1')}','Виручка','other_in',901);
 insert into public.audit_log(at, user_id, user_name, section, action) values (now() - interval '1 day', '{U('b1')}', 'Перший', 'login', 'login');
+insert into auth.users(id, email) values ('{U('bb')}', 'bb@test.invalid'); insert into public.app_users(user_id, role, full_name, status, email, sections) values ('{U('bb')}',null,'Заявка','pending','bb@test.invalid','{{}}');
 insert into auth.users(id, email, banned_until) values ('{U('b9')}', 'b9@test.invalid', '2027-05-05');
 insert into public.app_users(user_id, role, full_name, status, email, sections) values ('{U('b9')}','member','Раніше закритий','active','b9@test.invalid','{{}}');
 set session_replication_role = origin;
@@ -107,7 +108,7 @@ sessions(); ctl('a1', '01', action='block', user=U('b2')); T('остановит
 psql(f"insert into auth.sessions(id, user_id) values ('{S('15')}','{U('b1')}'); insert into app_private.sec_trusted_sessions(session_id, user_id) values ('{S('15')}','{U('b1')}')")
 T('никто из сотрудников не читает, новый сеанс тоже', [sees('b1', '15'), sees('b5', '51'), sees('b7', '71')], [NO] * 3)
 T('причина — общая остановка', q('b1', '15', 'select public.security_session()'), '{"why": "lock"}')
-T('вход запрещён всем, кроме владельца', psql(f"select count(*) filter (where banned_until > now() + interval '10 years') || '/' || count(*) || ' ' || bool_or(id = '{U('a1')}' and banned_until is not null) from auth.users"), '6/7 false')
+T('вход запрещён всем, кроме владельца', psql(f"select count(*) filter (where banned_until > now() + interval '10 years') || '/' || count(*) || ' ' || bool_or(id = '{U('a1')}' and banned_until is not null) from auth.users"), '7/8 false')
 T('владелец работает', sees('a1', '01').split(',')[0], '1'); T('уведомления чата не идут никому из сотрудников', push(), [])
 T('банк, обмен и расписание (без человека) не тронуты', psql("select app_private.sec_live() and app_private.aal_ok()"), 't')
 T('снять без свежего пароля нельзя', 'need_password' in str(ctl('a1', '01', action='unlock', fresh=False)))
