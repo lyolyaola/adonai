@@ -12,7 +12,7 @@ pg "-d $db -f $mig"; pg "-d $db -f $mig"   # повтор миграции ни�
 pg "-d $db -f $here/seed.sql" >/dev/null; pg "-d ${db}_was -f $here/seed.sql" >/dev/null
 python3 "$here/run.py" "$db" || rc=1
 was=$(python3 "$here/run.py" "${db}_was" || true)
-if [[ "$was" =~ FAIL\ \|[^$'\n']*причина\ не\ видна && "$was" =~ FAIL\ \|[^$'\n']*закрытой\ реализации && "$was" =~ FAIL\ \|[^$'\n']*пустые\ поля ]]; then echo "PASS | на нынешней версии эти же проверки ловят обе утечки и падение на пустом поле ($(grep -c '^FAIL' <<<"$was") FAIL)"; else echo 'FAIL | проверки не ловят утечку'; rc=1; fi
+if [[ "$was" =~ FAIL\ \|[^$'\n']*причина\ не\ видна && "$was" =~ FAIL\ \|[^$'\n']*закрытой\ реализации && "$was" =~ FAIL\ \|[^$'\n']*пустые\ поля && "$was" =~ FAIL\ \|[^$'\n']*чужих\ названий && "$was" =~ FAIL\ \|[^$'\n']*смена\ открывается ]]; then echo "PASS | на нынешней версии эти же проверки ловят утечки (молоко, погрузка, касса) и падения на пустом поле (погрузка, рейсы) ($(grep -c '^FAIL' <<<"$was") FAIL)"; else echo 'FAIL | проверки не ловят утечку'; rc=1; fi
 pg "-d ${db}_rb -f $mig"; pg "-d ${db}_rb -f $back"
 if [ "$(echo "$sig" | pg "-At -d ${db}_rb")" = "$before" ]; then echo 'PASS | откат: функции, таблицы и права ровно как до миграции'; else echo 'FAIL | откат'; rc=1; fi
 exit $rc

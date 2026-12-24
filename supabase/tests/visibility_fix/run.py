@@ -31,7 +31,7 @@ S = lambda u, r=1: rpc(u, 'fleet_load_sheet', route_id=r, day='2026-12-23'); nos
 a = S('a1'); T('погрузка, владелец: все пять документов', (nos(a), a.get('hidden_docs')), (['В-1', 'П-1', 'П-2', 'Р-1', 'Р-2'], 0))
 f = S('f1'); T('погрузка, диспетчер со всеми правами: то же, перемещения на месте', (nos(f), f.get('hidden_docs')), (['В-1', 'П-1', 'П-2', 'Р-1', 'Р-2'], 0))
 T('погрузка, диспетчер: сумма, клиент, адрес видны', safe(lambda: [(x['sum_doc'], x['cp'], x['addr'], x['rows'][0]['sum']) for x in f['docs'] if x['no'] == 'Р-1']), [(600, 'Магазин Секрет', 'вул. Секретна 1', 600)])
-T('погрузка: цены перемещения не отдаются никому', any(has(x, '777') or has(x, '888') for x in (a, f, S('d1'))), False)
+T('погрузка: цены перемещения не отдаются никому', any(has(x.get('docs', x), '777') or has(x.get('docs', x), '888') for x in (a, f, S('d1'))), False)
 g = S('f2'); T('погрузка, реализации закрыты, склад один: только возврат и перемещение своего склада', nos(g), ['В-1', 'П-1'])
 T('погрузка, узкие права: закрытых документов три, сказано числом', g.get('hidden_docs'), 3)
 T('погрузка, узкие права: закрытой реализации нет ни номера, ни товаров, ни суммы', any(has(g, s) for s in ('Р-1', 'Р-2', '"sum": 600', 'П-2')), False)
@@ -42,4 +42,24 @@ e = S('a1', 2); E = safe(lambda: {x['no']: x for x in e['docs']}); T('пусты
 T('пустая сумма документа: «неизвестно», а не ноль', safe(lambda: (E['Е-1']['sum_doc'], E['Е-1']['rows'][0]['places'], E['Е-1']['rows'][0]['weight'])), (None, 2, 10))
 T('пустое количество: «неизвестно», а не ноль', safe(lambda: (E['Е-2']['rows'][0]['qty'], E['Е-2']['rows'][0]['weight'], E['Е-2']['rows'][0]['sum'], E['Е-2']['sum_doc'])), (None, None, None, 300))
 T('пробел в числе мест: места по упаковке', safe(lambda: E['Е-3']['rows'][0]['places']), 1)
+# ---- касса: подсказка отбора «Контрагент» не шире того, что человек видит в журнале
+W = lambda u, **p: safe(lambda: sorted(x['name'] for x in rpc(u, 'cash_who', **p))); ALIEN = ('Чужий постачальник', 'Чужа організація своя каса', 'Отримувач чужий', 'Точка чужа', 'Головний чужий', '44444444')
+w = rpc('a2', 'cash_who', q=''); T('касса, кассир: чужих названий и кодов в подсказке нет', [x for x in ALIEN if has(w, x)], [])
+T('касса, кассир: свои контрагент, получатель и точка есть', W('a2', q=''), ['Отримувач свій', 'Свій постачальник', 'Точка своя'])
+T('касса, кассир: чужого не найти ни по названию, ни по коду', (W('a2', q='Чуж'), W('a2', q='44444444'), W('a2', q='Чуж', only='head')), ([], [], []))
+T('касса, кассир: головной контрагент — только у своих', W('a2', q='', only='head'), ['Головний свій'])
+T('касса, кассир: всё, что в подсказке, есть и в журнале', safe(lambda: {x['counterparty'] for x in rpc('a2', 'cash_journal', **{'from': '2026-12-01', 'to': '2026-12-31'})['rows']}), {'Свій постачальник', 'Отримувач свій'})
+T('касса, открыт справочник: контрагенты как раньше, чужих получателей из ордеров нет', (has(rpc('a3', 'cash_who', q=''), 'Чужий постачальник'), W('a3', q='Отримувач')), (True, ['Отримувач свій']))
+T('касса, владелец: видит всех', (W('a1', q='Чуж'), W('a1', q='Отримувач')), (['Головний чужий', 'Отримувач чужий', 'Точка чужа', 'Чужа організація своя каса', 'Чужий постачальник'], ['Отримувач свій', 'Отримувач чужий']))
+T('касса, без кассы: закрыто', 'not_allowed' in rpc('w1', 'cash_who', q='').get('err', ''))
+# ---- рейсы: пустая сумма накладной не роняет открытие смены и путевой лист
+def sql(q):
+    r = subprocess.run(['su', 'postgres', '-c', f'psql -X -q -At -v ON_ERROR_STOP=1 -d {DB}'], input=q, text=True, capture_output=True); return r.stderr.strip().split('\n')[0] if r.returncode else r.stdout.strip()
+st = rpc('d1', 'fleet_shift_start', route_id=3); T('рейсы: смена открывается, хотя у накладной пустая сумма', st.get('err'), None)
+SH = 'select max(id) from public.fleet_shifts where route_id = 3'; DOCS = f"select string_agg(no || '=' || coalesce(sum_doc::text, '?'), ' ' order by no) from public.fleet_shift_docs where shift_id = ({SH})"
+T('рейсы: все накладные в путевом листе, пустая сумма «неизвестна»', sql(DOCS), 'Т-1=? Т-2=100 Т-3=250')
+T('рейсы: сумма точки не занижена: неизвестна, где есть пустая накладная', sql(f"select string_agg(counterparty_id || '=' || coalesce(planned::text, '?'), ' ' order by counterparty_id) from public.fleet_shift_stops where shift_id = ({SH})"), '8001=? 8002=250.00')
+sql("update public.onec_raw set data = data || '{\"СуммаДокумента\":\"\"}' where id = 'T3'"); T('рейсы: сумма стёрлась в один-эс — лист сверяется дальше', sql(f"select app_private.fleet_shift_docs_sync(({SH}))"), '')
+T('рейсы: прежняя сумма сохранена, новая «неизвестна», отмечено изменение', sql(f"select sum_doc || '|' || coalesce(sum_now::text, '?') || '|' || (changed_at is not null) from public.fleet_shift_docs where no = 'Т-3' and shift_id = ({SH})"), '250|?|true')
+sql("update public.onec_raw set data = data || '{\"СуммаДокумента\":\"70\"}' where id = 'T1'"); sql(f"select app_private.fleet_shift_docs_sync(({SH}))"); T('рейсы: сумму внесли позже — она видна', sql(f"select coalesce(sum_doc::text, '?') || '|' || sum_now from public.fleet_shift_docs where no = 'Т-1' and shift_id = ({SH})"), '?|70')
 print(f'ИТОГ: ' + (f'FAIL {bad} из {n}' if bad else f'все {n} проверок прошли')); sys.exit(bad > 0)

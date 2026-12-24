@@ -38,7 +38,7 @@ export async function site({ root, db, br }) {
     r.setHeader('content-type', TYPE[path.extname(f)] || 'application/octet-stream'); r.end(fs.readFileSync(f));
   });
   await new Promise((k) => srv.listen(0, k)); const base = `http://localhost:${srv.address().port}`;
-  const net = { down: false, dropReply: '' };
+  const net = { down: false, dropReply: '' };  // pg.patch = { функция: готовый ответ } — подменить ответ сервера
   async function open(u, { w = 1440, h = 860, mobile = false, hash = '#/cash', keep = null, lang = 'ru' } = {}) {
     const cx = keep ? keep.cx : await br.createBrowserContext(), pg = await cx.newPage(); pg.cx = cx; pg.errs = [];
     pg.on('pageerror', (e) => pg.errs.push(e.message)); pg.on('console', (m) => { if (m.type() === 'error' && /Content Security|Refused/.test(m.text())) pg.errs.push(m.text()); });
@@ -48,7 +48,7 @@ export async function site({ root, db, br }) {
       const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'content-type': 'application/json' };
       if (q.method() === 'OPTIONS') return q.respond({ status: 200, headers: H, body: '' });
       if (net.down) return q.abort('connectionfailed');
-      const r = await api(u, q.method(), x, q.postData());
+      const f = x.pathname.slice(13); const r = pg.patch && pg.patch[f] ? { status: 200, body: JSON.stringify(pg.patch[f]) } : await api(u, q.method(), x, q.postData());
       if (net.dropReply && (q.postData() || '').includes(net.dropReply)) { net.dropReply = ''; return q.abort('connectionreset'); }
       q.respond({ status: r.status, headers: H, body: r.body }).catch(() => {});
     });

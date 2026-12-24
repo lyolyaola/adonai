@@ -39,6 +39,28 @@ insert into public.fleet_shifts(id, no, day, driver_id, route_id, status) overri
 insert into public.onec_raw(meta, id, kind, doc_at, removed, data) select meta, 'E' || n, kind, doc_at, false, data || jsonb_build_object('Номер', 'Е-' || n, 'PRO1C_Регион', 'Справочник.Регионы:R2', 'СуммаДокумента', tot, 'ТЧ.Товары', pg_temp.l(q, pl, s))
  from public.onec_raw, (values (1,'','20','','600'),(2,'300','','','')
   ,(3,'100','10',' ','100')) z(n, tot, q, pl, s) where id = 'S1';
+-- рейс сегодня, маршрут 3: у одной накладной клиента Мара сумма пустая, у клиента Зоря всё заполнено
+insert into public.fleet_routes(id, code_1c, code, name) overriding system value values (3,'R3','03','Маршрут 3');
+insert into public.counterparties(id, code, name, kind, last_op) overriding system value values (8001,'30000001','Клієнт Мара','buyer','2026-12-20'),(8002,'30000002','Клієнт Зоря','buyer','2026-12-20'),
+ (8003,'30000003','Свій постачальник','supplier','2026-12-20'),(8004,'44444444','Чужий постачальник','supplier','2026-12-21'),(8005,'30000005','Головний свій','supplier','2026-12-20'),(8006,'30000006','Головний чужий','supplier','2026-12-20'),
+ (8007,'30000007','Чужа організація своя каса','supplier','2026-12-20');
+update public.counterparties set parent_id = 8005 where id = 8003; update public.counterparties set parent_id = 8006 where id = 8004;
+insert into public.onec_partners(code_1c, code, name, counterparty_id, deleted) values ('Q1','1','Клієнт Мара',8001,false),('Q2','2','Клієнт Зоря',8002,false);
+insert into public.onec_raw(meta, id, kind, doc_at, removed, data) select meta, 'T' || n, kind, now(), false, data || jsonb_build_object('Номер', 'Т-' || n, 'PRO1C_Регион', 'Справочник.Регионы:R3', 'Контрагент', 'Справочник.Контрагенты:' || q, 'СуммаДокумента', tot)
+ from public.onec_raw, (values (1,'Q1',''),(2,'Q1','100'),(3,'Q2','250')) z(n, q, tot) where id = 'S1';
+-- касса: a2 кассир (одна касса, одна организация), a3 то же и открыт справочник «Контрагенты»
+insert into auth.users(id, email) select ('00000000-0000-0000-0000-0000000000' || x)::uuid, x || '@test' from unnest(array['a2','a3']) x;
+insert into public.app_users(user_id, role, full_name, status, email, sections, is_director) values ('00000000-0000-0000-0000-0000000000a2','member','Касирка','active','a2@test','{}',false),('00000000-0000-0000-0000-0000000000a3','member','Касирка з довідником','active','a3@test','{}',false);
+insert into public.user_access(user_id, area, can_view, can_edit) select ('00000000-0000-0000-0000-0000000000' || z.u)::uuid, a, true, false from (values ('a2','cash.journal'),('a3','cash.journal'),('a3','ref.cps')) z(u, a);
+insert into public.cash_desks(id, name, currency, balance, active, company_id) values ('00000000-0000-0000-0000-00000000d001','Каса 1','UAH',0,true,null),('00000000-0000-0000-0000-00000000d002','Каса 2','UAH',0,true,null);
+insert into public.user_scope(user_id, kind, ref) select ('00000000-0000-0000-0000-0000000000' || z.u)::uuid, k, r from (values ('a2','desk','00000000-0000-0000-0000-00000000d001'),('a2','company','00000000-0000-0000-0000-00000000c001'),
+ ('a3','desk','00000000-0000-0000-0000-00000000d001'),('a3','company','00000000-0000-0000-0000-00000000c001')) z(u, k, r);
+insert into public.cash_points(id, name, city, desk_id, active) values ('00000000-0000-0000-0000-00000000e001','Точка своя','Місто','00000000-0000-0000-0000-00000000d001',true),('00000000-0000-0000-0000-00000000e002','Точка чужа','Місто','00000000-0000-0000-0000-00000000d002',true);
+insert into public.cash_ops(id, desk_id, op_at, direction, kind, amount, counterparty_id, counterparty_name, company_id, entered_by_name) overriding system value values
+ (7001,'00000000-0000-0000-0000-00000000d001','2026-12-20 10:00+02','out','supplier',10,8003,null,'00000000-0000-0000-0000-00000000c001','т'),(7002,'00000000-0000-0000-0000-00000000d002','2026-12-20 10:00+02','out','supplier',10,8004,null,'00000000-0000-0000-0000-00000000c002','т'),
+ (7003,'00000000-0000-0000-0000-00000000d001','2026-12-20 10:00+02','out','supplier',10,8007,null,'00000000-0000-0000-0000-00000000c002','т'),
+ (7004,'00000000-0000-0000-0000-00000000d001','2026-12-20 10:00+02','out','other_out',10,null,'Отримувач свій',null,'т'),(7005,'00000000-0000-0000-0000-00000000d002','2026-12-20 10:00+02','out','other_out',10,null,'Отримувач чужий',null,'т');
+select setval(pg_get_serial_sequence('public.fleet_shifts', 'id'), 100);
 -- молоко: действующая и аннулированная накладная, в причине номер карты
 insert into app_private.milk_sheet(tab, source_file, source_gid, source_at, title, formulas, expected, verified) select g, 'тест', g, now(), (array['Приёмка','Обрат','Реализация','Производство','Жиробаланс','Баланс обрата','Масло','Отчёт','Отчёт 2','ТМЦ'])[g + 1], '[]', 0, true from generate_series(0, 9) g;
 insert into app_private.milk_doc(id, no, at, day, partner_1c, partner_name, tariff, grade, form, comment, total, author, token, void_at, void_by, void_note) values
