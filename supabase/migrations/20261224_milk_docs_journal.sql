@@ -25,6 +25,18 @@ comment on table app_private.milk_doc_link is 'Связь накладной с�
 create or replace function app_private.milk_num(v text) returns numeric language sql immutable set search_path to '' as $f$
   select case when btrim(v) ~ '^-?[0-9]+([.][0-9]+)?$' then btrim(v)::numeric end $f$;
 
+-- причина аннулирования — свободный текст: общая маска ответа закрывает её без права на комментарии (Дот, 24.12.2026).
+-- То же делает 20261224_visibility_fix.sql; порядок выпуска не важен.
+do $do$
+declare d text; o text;
+begin
+  if not app_private.out_mask_keys('free') @> array['void_note'] then
+    o := pg_get_functiondef('app_private.out_mask_keys(text)'::regprocedure);
+    d := replace(o, '''bank_error'']', '''bank_error'',''void_note'',''void'']');
+    if d = o then raise exception 'milk_docs_journal: out_mask_keys изменилась'; end if; execute d;
+  end if;
+end $do$;
+
 create or replace function app_private.milk_docs_fn(p jsonb) returns jsonb
 language plpgsql security definer set search_path to '' as $f$
 declare
@@ -123,7 +135,7 @@ begin
       'wh', (select coalesce(jsonb_agg(jsonb_build_object('id', v, 'name', coalesce(app_private.onec_ref_name('Справочник.Склады:' || v), (select h.name from public.onec_warehouses h where h.code_1c = v limit 1))) order by v), '[]') from (select distinct wh v from c where wh is not null) z)) end,
     'rows', (select coalesce(jsonb_agg(case when pg.s = '1c' and not can_doc
         then jsonb_build_object('src', '1c', 'id', pg.id, 'no', pg.no, 'at', pg.at, 'locked', true)
-        else jsonb_strip_nulls(jsonb_build_object('src', pg.s, 'id', pg.id, 'no', pg.no, 'at', pg.at, 'status', pg.st, 'void', pg.void, 'lines', pg.n, 'miss', nullif(pg.miss, false),
+        else jsonb_strip_nulls(jsonb_build_object('src', pg.s, 'id', pg.id, 'no', pg.no, 'at', pg.at, 'status', pg.st, 'void_note', pg.void, 'lines', pg.n, 'miss', nullif(pg.miss, false),
           'partner', coalesce(pg.pn, app_private.onec_cp_name('Справочник.Контрагенты:' || pg.cp)), 'cp_del', nullif(pg.s = '1c' and app_private.onec_cp_del('Справочник.Контрагенты:' || pg.cp), false),
           'org', app_private.onec_ref_name('Справочник.Организации:' || pg.org),
           'dept', (select app_private.onec_ref_name(z.data->>'Подразделение') from c0 z where pg.s = '1c' and z.id = pg.id),

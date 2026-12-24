@@ -1,5 +1,6 @@
-# Последний прогон, 24.12.2026. База: копия устройства, данные выдуманные.
-## SQL (run.sh)
+psql:/home/claude/milkwt/supabase/migrations/20261224_milk_docs_journal.sql:17: NOTICE:  relation "milk_doc_link" already exists, skipping
+psql:/home/claude/milkwt/supabase/migrations/20261224_milk_docs_journal.sql:18: NOTICE:  relation "milk_doc_link_doc" already exists, skipping
+psql:/home/claude/milkwt/supabase/migrations/20261224_milk_docs_journal.sql:19: NOTICE:  relation "milk_doc_link_onec" already exists, skipping
 PASS | сайт пуст, накладные один-эс видны (раньше список был пуст)
 PASS | поступление без молока и исчезнувшее из один-эс не показаны
 PASS | все строки помечены источником
@@ -58,13 +59,15 @@ PASS | связь снимается
 PASS | история связи осталась
 PASS | отзыв права действует сразу
 PASS | аннулированная накладная сайта: видна, в итог не входит
+PASS | причина аннулирования без права на комментарии не видна, признак остался
+PASS | причина аннулирования с правом видна
 PASS | аннулировать накладную один-эс через сайт нельзя
 PASS | документы один-эс не менялись и не копировались
 PASS | прежний список сайта работает как раньше
 ИТОГ: все проверки прошли
 PASS | откат: функции, таблицы и права ровно как до миграции
+psql:/home/claude/milkwt/supabase/ops/milk_docs_journal/rollback.sql:20: NOTICE:  milk_doc_link оставлена: в ней есть подтверждённые связи
 PASS | откат не теряет подтверждённые связи
-## Браузер (browser.mjs)
 PASS | накладные один-эс видны в журнале
 PASS | у каждой строки есть источник
 PASS | пустая сумма подписана «нет», не 0
