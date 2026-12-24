@@ -15,9 +15,10 @@
   const DOC_KIND = Object.assign({ "Документ.РеализацияТоваровУслуг": "sale", "Документ.ВозвратТоваровОтПокупателя": "ret",
     "Документ.ВозвратТоваровПоставщику": "retsup", "Документ.ВозвратТоваровПоставщикуИзНТТ": "retntt" }, RECEIPT_KIND);
   const TITLES = Object.assign(Object.fromEntries(KINDS), { sale: "Реализация товаров и услуг", ret: "Возврат товаров от покупателя",
-    retsup: "Возврат товаров поставщику", retntt: "Возврат товаров поставщику из НТТ", order: "Заказ покупателя", move: "Перемещение товаров" });
+    retsup: "Возврат товаров поставщику", retntt: "Возврат товаров поставщику из НТТ", order: "Заказ покупателя", move: "Перемещение товаров", writeoff: "Списание товаров", gain: "Оприходование товаров", count: "Инвентаризация товаров", prod: "Выпуск продукции за смену", invoice: "Счёт на оплату покупателю",
+    spend: "Заявка на расходование", advance: "Авансовый отчёт" });
   const SALE = { sale: 1, ret: 1, order: 1 };
-  const NODEBT = { order: 1, move: 1 };  // долга не создают: блок расчётов и оплаты не показываем
+  const NODEBT = { order: 1, move: 1, writeoff: 1, gain: 1, count: 1, prod: 1, invoice: 1, spend: 1, advance: 1 }, STOCK = { move: 1, writeoff: 1, gain: 1, count: 1, prod: 1 }, MONEY = { spend: 1, advance: 1 }, NOPOST = { count: 1, invoice: 1 }, NOSUM = { count: 1, prod: 1 };  // долга не создают: блок расчётов и оплаты не показываем
   const nf = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const nq = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
   const m2 = (x) => x == null || x === "" ? "" : nf.format(Number(x));
@@ -79,9 +80,9 @@
     const s = d.settle || {}, debt = debtText(s.balance), pays = s.links || [];
     const tabs = [];
     const tabsData = d.tabs || {};
-    tabs.push(["goods", `Товары (${(d.goods || []).length} поз.)`]);
+    if ((d.goods || []).length || !(MONEY[d.kind] || d.kind === "prod")) tabs.push(["goods", `Товары (${(d.goods || []).length} поз.)`]);
     if (d.kind === "main") tabs.push(["milk", `Молоко (${(tabsData["Молоко"] || []).length} поз.)`]);
-    tabs.push(["serv", `Услуги (${(tabsData["Услуги"] || []).length} поз.)`]);
+    if (!(MONEY[d.kind] || STOCK[d.kind] || d.kind === "invoice") || (tabsData["Услуги"] || []).length) tabs.push(["serv", `Услуги (${(tabsData["Услуги"] || []).length} поз.)`]);
     if (d.kind === "main" || (tabsData["ВозвратнаяТара"] || []).length) tabs.push(["tara", `Тара (${(tabsData["ВозвратнаяТара"] || []).length} поз.)`]);
     Object.keys(tabsData).filter((k) => !["Молоко", "Услуги", "ВозвратнаяТара", "ДокументыРасчетовСКонтрагентом"].includes(k) && (tabsData[k] || []).length)
       .forEach((k) => tabs.push(["x:" + k, k.replace(/([а-яё])([А-ЯЁ])/g, "$1 $2") + ` (${tabsData[k].length})`]));
@@ -101,14 +102,17 @@
     // пометка удаления самого документа — отдельно от пометки контрагента
     const delTag = d.deleted ? `<span class="od-tag out" title="Документ помечен на удаление в один-эс">Помечен на удаление</span>` : "";
     document.querySelector("#drawerBody").innerHTML = `<div class="od-doc${d.cp_del || d.deleted ? " od-doc-del" : ""}">
-      <div class="od-top"><h2 class="od-title">${esc(TITLES[d.kind] || "Документ")}: ${esc([d.op, d.vp, d.posted ? "Проведен" : "Не проведен"].filter(Boolean).join(". "))}</h2>${delTag}${status}</div>
+      <div class="od-top"><h2 class="od-title">${esc(TITLES[d.kind] || "Документ")}: ${esc([d.op, d.vp, NOPOST[d.kind] ? "" : d.posted ? "Проведен" : "Не проведен", d.state].filter(Boolean).join(". "))}</h2>${delTag}${status}</div>
       ${pairs([
         field("Номер", `<span class="num od-b">${esc(d.no)}</span><span class="od-code">от</span><span class="num">${esc(kyiv(d.at, true))}</span>`),
-        `<span class="od-l">Отразить в:</span><div class="od-v od-chks"><label class="od-chk"><input type="checkbox" disabled ${d.u ? "checked" : ""}> упр. учёте</label><label class="od-chk"><input type="checkbox" disabled ${d.b ? "checked" : ""}> бух. учёте</label></div>`,
+        !NOPOST[d.kind] && d.kind !== "spend" && `<span class="od-l">Отразить в:</span><div class="od-v od-chks"><label class="od-chk"><input type="checkbox" disabled ${d.u ? "checked" : ""}> упр. учёте</label><label class="od-chk"><input type="checkbox" disabled ${d.b ? "checked" : ""}> бух. учёте</label></div>`,
         field("Организация", d.org_id ? link(d.org, `data-co="${esc(d.org_id)}"`) : esc(d.org)),
-        d.kind !== "move" && field("Контрагент", cpVal),
-        field(d.kind === "move" ? "Склад-отправитель" : d.vp === "На склад" || !d.vp ? "Склад" : d.vp, esc(d.wh || "")),
-        d.kind === "move" ? field("Склад-получатель", esc(d.wh_to || "")) : field("Договор", esc(d.contract || "") + code(d.contract_code)),
+        !STOCK[d.kind] && (d.kind !== "advance" || d.cp) && field("Контрагент", cpVal),
+        MONEY[d.kind] && field(d.kind === "spend" ? "Получатель" : "Подотчётное лицо", esc(d.person || "")),
+        d.kind === "spend" && field("Дата расхода", `<span class="num">${esc(d.due ? d.due.split("-").reverse().join(".") : "не указана")}</span>`),
+        d.kind === "spend" && field("Откуда платить", esc([d.payform, d.from].filter(Boolean).join(", "))),
+        (!MONEY[d.kind] || d.wh) && field(d.kind === "move" ? "Склад-отправитель" : d.vp === "На склад" || !d.vp ? "Склад" : d.vp, esc(d.wh || "")),
+        d.kind === "move" ? field("Склад-получатель", esc(d.wh_to || "")) : !STOCK[d.kind] && (!MONEY[d.kind] || d.contract) && field("Договор", esc(d.contract || "") + code(d.contract_code)),
         !NODEBT[d.kind] && field(SALE[d.kind] ? "Заказ покупателя" : "Заказ поставщику", esc(d.order || "")),
         field("Подразделение", esc(d.dept || "")),
         (d.kind === "sale" || d.kind === "ret" || d.route) && field("Маршрут", esc(d.route || ""))
@@ -117,9 +121,9 @@
       <div class="od-tabs" role="tablist">${tabs.map(([k, n], i) => `<button type="button" role="tab" class="od-tab${i ? "" : " on"}" data-tab="${esc(k)}">${esc(n)}</button>`).join("")}</div>
       <div class="od-pane" id="rcPane"></div>
       <div class="od-foot">
-        <div class="od-p od-pt">${field("Тип цен", esc(d.price_type || "не заполнен"))}</div>
+        <div class="od-p od-pt">${MONEY[d.kind] || NOSUM[d.kind] ? "" : field("Тип цен", esc(d.price_type || "не заполнен"))}</div>
         <div class="od-tot">
-          <span class="od-l">Всего (${esc(d.cur)}):</span><b class="od-v od-sum num">${m2(d.sum)}</b>
+          ${d.sum == null || NOSUM[d.kind] ? "" : `<span class="od-l">Всего (${esc(d.cur)}):</span><b class="od-v od-sum num">${m2(d.sum)}</b>`}
           ${d.vat_on ? `<span class="od-l">НДС${d.vat_in ? " (в т. ч.)" : " (сверху)"}:</span><b class="od-v od-sum num">${m2(d.vat)}</b>` : ""}
         </div>
       </div>
@@ -177,7 +181,7 @@
     box.querySelectorAll(".od-tab").forEach((b) => b.onclick = () => { box.querySelectorAll(".od-tab").forEach((x) => x.classList.toggle("on", x === b)); draw(b.dataset.tab); });
     box.querySelectorAll("[data-cp]").forEach((b) => b.onclick = () => ctx.cpPeek && ctx.cpPeek(Number(b.dataset.cp)));
     box.querySelectorAll("[data-co]").forEach((b) => b.onclick = () => ctx.coPeek && ctx.coPeek(b.dataset.co));
-    draw(opts.tab || "goods");
+    draw(opts.tab && tabs.some(([k]) => k === opts.tab) ? opts.tab : tabs[0][0]);
     if (opts.tab) box.querySelectorAll(".od-tab").forEach((x) => x.classList.toggle("on", x.dataset.tab === opts.tab));
   }
 

@@ -3,18 +3,23 @@
 // документ один-эс открывается только для просмотра, заказ сайта — своей карточкой. Названия и отборы в браузере не хранятся.
 (() => {
   "use strict";
-  const GROUPS = { receipts: ["main", "ntt", "proc", "retsup", "retntt"], sales: ["order", "sale", "ret"], transfers: ["move"] };
+  const GROUPS = { receipts: ["main", "ntt", "proc", "retsup", "retntt"], sales: ["order", "sale", "ret", "invoice"], transfers: ["move", "writeoff", "gain", "count", "prod"], money: ["spend", "advance"] };
   const COLS = {
     receipts: ["st", "u", "b", "tm", "no", "src", "cp", "contract", "wh", "org", "dept", "sum", "paid", "in_no", "resp", "op", "comment"], order: ["st", "tm", "no", "src", "cp", "contract", "wh", "org", "sum", "agent", "route", "resp", "comment"],
-    sales: ["st", "u", "b", "tm", "no", "src", "cp", "contract", "wh", "org", "sum", "paid", "agent", "route", "dept", "resp", "comment"], transfers: ["st", "u", "b", "tm", "no", "src", "wh", "wh2", "org", "dept", "route", "resp", "op", "comment"] };
-  const PHONE = ["tm", "sum", "cp", "wh", "wh2", "no", "src", "paid", "org", "contract", "agent", "route", "dept", "resp", "in_no", "comment", "st"];
+    sales: ["st", "u", "b", "tm", "no", "src", "cp", "contract", "wh", "org", "sum", "paid", "agent", "route", "dept", "resp", "comment"], transfers: ["st", "u", "b", "tm", "no", "src", "wh", "wh2", "org", "dept", "route", "resp", "op", "comment"],
+    writeoff: ["st", "u", "b", "tm", "no", "wh", "org", "dept", "sum", "op", "resp", "comment"], gain: ["st", "u", "b", "tm", "no", "wh", "org", "dept", "sum", "op", "resp", "comment"], count: ["st", "tm", "no", "wh", "org", "resp", "comment"],
+    prod: ["st", "u", "b", "tm", "no", "wh", "org", "dept", "resp", "comment"], invoice: ["st", "tm", "no", "cp", "contract", "wh", "org", "dept", "sum", "resp", "comment"],
+    spend: ["st", "tm", "no", "due", "cp", "agent", "org", "dept", "sum", "op", "resp", "comment"], advance: ["st", "u", "tm", "no", "agent", "org", "dept", "sum", "resp", "comment"] };
+  const NOSUM = ["move", "count", "prod"];
+  const PHONE = ["tm", "due", "sum", "cp", "wh", "wh2", "no", "src", "paid", "org", "contract", "agent", "route", "dept", "resp", "in_no", "comment", "st"];
   const keep = {};  // выбранное на время работы: период и отборы каждого раздела, пока страница открыта
 
   window.adonaiDocs = async function (main, ctx, group) {
     const { t, esc, money, Api, isoToday, fmtD, errText } = ctx, $ = (s, r) => (r || main).querySelector(s), $$ = (s, r) => [...(r || main).querySelectorAll(s)];
     const phone = () => innerWidth <= 640, day = isoToday();
-    const KIND = { main: t("Поступление"), ntt: t("Поступление в НТТ"), proc: t("Из переработки"), retsup: t("Возврат поставщику"), retntt: t("Возврат поставщику из НТТ"), order: t("Заказы"), sale: t("Реализация"), ret: t("Возврат от покупателя"), move: t("Перемещения") };
-    const TITLE = { ...KIND, main: t("Поступление товаров и услуг"), order: t("Заказы покупателей"), sale: t("Реализация товаров и услуг"), move: t("Перемещение товаров") };
+    const KIND = { main: t("Поступление"), ntt: t("Поступление в НТТ"), proc: t("Из переработки"), retsup: t("Возврат поставщику"), retntt: t("Возврат поставщику из НТТ"), order: t("Заказы"), sale: t("Реализация"), ret: t("Возврат от покупателя"), move: t("Перемещения"), writeoff: t("Списания"), gain: t("Оприходования"), count: t("Инвентаризации"), prod: t("Выпуск продукции"), invoice: t("Счета"), spend: t("Заявки один-эс"), advance: t("Авансовые отчёты") };
+    const TITLE = { ...KIND, main: t("Поступление товаров и услуг"), order: t("Заказы покупателей"), sale: t("Реализация товаров и услуг"), move: t("Перемещение товаров"), writeoff: t("Списание товаров"), gain: t("Оприходование товаров"), count: t("Инвентаризация товаров"), prod: t("Выпуск продукции за смену"), invoice: t("Счета на оплату покупателям"), spend: t("Заявки на расходование из один-эс") };
+    const who = () => st.kind === "spend" ? t("Получатель") : st.kind === "advance" ? t("Подотчётное лицо") : t("Торговый агент");
     const ST = { ok: t("Проведён"), draft: t("Не проведён"), del: t("Помечен на удаление"), new: t("Новый"), accepted: t("Принят"), shipped: t("Отгружен"), cancelled: t("Отменён") };
     const PAID = { yes: t("Оплачено"), part: t("Частично"), no: t("Не оплачено") }, B = { both: t("Бух и упр"), mgmt: t("Только упр"), buh: t("Только бух") }, SRC = { "1c": t("один-эс"), site: t("Адонай") };
     let kinds = []; try { kinds = ((await Api.rpc("docs_flt", { p: { action: "kinds" } })) || []).filter((k) => GROUPS[group].includes(k)); } catch (e) { main.innerHTML = `<div class="card empty"><p>${esc(errText(e))}</p></div>`; return; }
@@ -27,24 +32,26 @@
     const FLD = () => {
       const k = st.kind, has = colsOf(), F = [{ k: "tm", n: t("Дата"), ty: "date", full: true, desc: true }, { k: "no", n: t("Номер"), ty: "text" },
         { k: "src", n: t("Источник"), ty: "id", full: true, opts: () => Object.entries(SRC) }, { k: "cp", n: t("Контрагент"), ty: "id", like: true, find: vals("cp") }, { k: "contract", n: t("Договор"), ty: "id", find: vals("contract"), sort: false },
-        { k: "wh", n: group === "transfers" ? t("Склад-отправитель") : t("Склад"), ty: "id", find: vals("wh") }, { k: "wh2", n: t("Склад-получатель"), ty: "id", find: vals("wh2") },
+        { k: "wh", n: st.kind === "move" ? t("Склад-отправитель") : t("Склад"), ty: "id", find: vals("wh") }, { k: "wh2", n: t("Склад-получатель"), ty: "id", find: vals("wh2") },
         { k: "org", n: t("Организация"), ty: "id", opts: () => orgs.map((o) => [o.id, o.name]) }, { k: "dept", n: t("Подразделение"), ty: "text", find: vals("dept") }, { k: "sum", n: t("Сумма"), ty: "num", full: true, desc: true },
-        { k: "paid", n: t("Оплата"), ty: "id", opts: () => Object.entries(PAID) }, { k: "agent", n: t("Торговый агент"), ty: "text", find: vals("agent") }, { k: "route", n: t("Маршрут"), ty: "text", find: vals("route") },
-        { k: "resp", n: t("Ответственный"), ty: "text", find: vals("resp") }, { k: "in_no", n: t("Входящий номер"), ty: "text" }, { k: "op", n: t("Вид операции"), ty: "text", find: vals("op") },
+        { k: "paid", n: t("Оплата"), ty: "id", opts: () => Object.entries(PAID) }, { k: "agent", n: who(), ty: "text", find: vals("agent") }, { k: "route", n: t("Маршрут"), ty: "text", find: vals("route") },
+        { k: "resp", n: t("Ответственный"), ty: "text", find: vals("resp") }, { k: "in_no", n: t("Входящий номер"), ty: "text" }, { k: "due", n: t("Дата расхода"), ty: "date" }, { k: "op", n: t("Вид операции"), ty: "text", find: vals("op") },
         ...(ctx.free ? [{ k: "comment", n: t("Комментарий"), ty: "text" }] : [])];
-      return [...F.filter((f) => has.includes(f.k)), ...(k === "order" ? [] : [{ k: "b", n: t("Учёт"), ty: "id", full: true, opts: () => Object.entries(B) }]),
+      return [...F.filter((f) => has.includes(f.k)), ...(!has.includes("b") ? [] : [{ k: "b", n: t("Учёт"), ty: "id", full: true, opts: () => Object.entries(B) }]),
         { k: "st", n: t("Состояние"), ty: "id", full: true, opts: () => Object.entries(ST).filter(([x]) => k === "order" || ["ok", "draft", "del"].includes(x)) }];
     };
     function colsOf() { const L = (COLS[st.kind] || COLS[group]).filter((k) => k !== "comment" || ctx.free); return phone() ? PHONE.filter((k) => L.includes(k)) : L; }
-    const HEAD = { st: ["", 28, "c", t("Состояние")], u: [t("У."), 26, "c", t("Управленческий учёт")], b: [t("Б."), 26, "c", t("Бухгалтерский учёт")], tm: [t("Дата"), 124], no: [t("Номер"), 104], src: [t("Источник"), 84], cp: [t("Контрагент"), 210], contract: [t("Договор"), 130],
+    const HEADS = { st: ["", 28, "c", t("Состояние")], u: [t("У."), 26, "c", t("Управленческий учёт")], b: [t("Б."), 26, "c", t("Бухгалтерский учёт")], tm: [t("Дата"), 124], no: [t("Номер"), 104], src: [t("Источник"), 84], cp: [t("Контрагент"), 210], contract: [t("Договор"), 130],
       wh: [group === "transfers" ? t("Откуда") : t("Склад"), group === "transfers" ? 190 : 140], wh2: [t("Куда"), 190], org: [t("Организация"), 130], dept: [t("Подразделение"), 120], sum: [t("Сумма"), 100, "r"], paid: [t("Оплата"), 110], agent: [t("Торговый агент"), 130], route: [t("Маршрут"), 120],
-      resp: [t("Ответственный"), 120], in_no: [t("Входящий номер"), 110], op: [t("Вид операции"), 130], comment: [t("Комментарий"), 220] };
+      resp: [t("Ответственный"), 120], in_no: [t("Входящий номер"), 110], op: [t("Вид операции"), 130], comment: [t("Комментарий"), 220], due: [t("Дата расхода"), 108] };
+    const HEAD = new Proxy(HEADS, { get: (o, k) => k === "agent" ? [who(), 150] : k === "wh" ? [st.kind === "move" ? t("Откуда") : t("Склад"), st.kind === "move" ? 190 : 140] : o[k] });
     const kyiv = (s) => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kyiv", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(s)).map((x) => [x.type, x.value])); return { d: `${p.year}-${p.month}-${p.day}`, tm: `${p.hour}:${p.minute}` }; };
     const paid = (r) => !r.settle ? "" : Math.abs(Number(r.open) || 0) < 0.005 ? "yes" : Math.abs(r.open) >= Math.abs(Number(r.sum) || 0) - 0.005 ? "no" : "part", acc = (r) => r.u && r.b ? "both" : r.b ? "buh" : "mgmt";
     function cell(r, k) {  // [html, подсказка]
       if (k === "st") return r.src === "site" ? [`<span class="dj-s dj-${r.st}"></span>`, ST[r.st]] : [r.st === "ok" ? '<span class="jg-ok">✓</span>' : r.st === "del" ? "✕" : "", ST[r.st]];
       if (k === "u" || k === "b") return [r[k] ? '<span class="jg-ok">✓</span>' : "", ""];
       if (k === "tm") { const z = kyiv(r.at), s = fmtD(z.d) + " " + z.tm; return [esc(phone() ? fmtD(z.d) : s), s]; }
+      if (k === "due") { const s = r.in_at ? fmtD(r.in_at.slice(0, 10)) : ""; return [esc(s), s]; }
       if (k === "src") return [`<span class="cf-src${r.src === "site" ? " a" : ""}">${esc(SRC[r.src])}</span>`, r.src === "site" ? SRC.site + ", " + ST[r.st] : SRC[r.src]];
       if (k === "sum") { const s = r.sum == null ? "" : money(r.sum) + (r.cur && !/^(грн|UAH|грн\.)$/i.test(r.cur) ? " " + r.cur : ""); return [`<b>${esc(s)}</b>`, s]; }
       if (k === "paid") { const p = paid(r), s = p === "part" ? t("осталось {x}", { x: money(Math.abs(r.open)) }) : p === "yes" ? PAID.yes : p === "no" ? PAID.no : ""; return [`<span class="${p === "yes" ? "in-text" : p ? "out-text" : ""}">${esc(s)}</span>`, s]; }
@@ -54,7 +61,7 @@
     // «Отбор по ячейке»: условие по значению той ячейки, на которой стоят
     function byCell(r, k) {
       const f = FLD().find((x) => x.k === (k === "u" ? "b" : k)), one = (v, n) => v ? { f: f.k, op: "in", v: [String(v)], n: [String(n || v)] } : { f: f.k, op: "empty" }; if (!f) return null;
-      const c = k === "tm" ? { f: "tm", op: "btw", a: kyiv(r.at).d, b: kyiv(r.at).d } : k === "sum" ? r.sum == null ? { f: "sum", op: "empty" } : { f: "sum", op: "btw", a: String(r.sum), b: String(r.sum) } : k === "u" || k === "b" ? one(acc(r), B[acc(r)]) : k === "src" ? one(r.src, SRC[r.src]) : k === "st" ? one(r.st, ST[r.st])
+      const c = k === "tm" ? { f: "tm", op: "btw", a: kyiv(r.at).d, b: kyiv(r.at).d } : k === "due" ? r.in_at ? { f: "due", op: "btw", a: r.in_at.slice(0, 10), b: r.in_at.slice(0, 10) } : { f: "due", op: "empty" } : k === "sum" ? r.sum == null ? { f: "sum", op: "empty" } : { f: "sum", op: "btw", a: String(r.sum), b: String(r.sum) } : k === "u" || k === "b" ? one(acc(r), B[acc(r)]) : k === "src" ? one(r.src, SRC[r.src]) : k === "st" ? one(r.st, ST[r.st])
         : k === "paid" ? one(paid(r), PAID[paid(r)]) : k === "cp" ? one(r.cp_key, r.cp) : k === "contract" ? one(r.contract_1c, r.contract) : k === "wh" || k === "wh2" ? one(r[k + "_1c"], r[k]) : k === "org" ? one(r.org_1c, r.org) : one(r[k]);
       return { label: f.n, val: jr.text(c, f), run: () => { setC(c); go(); } };
     }
@@ -77,8 +84,8 @@
     const acts = $(".dj-act"); if (ctx.actions) ctx.actions(acts, () => load());
 
     function top() {
-      $("#djT").textContent = TITLE[st.kind]; $(".dj-kinds").innerHTML = kinds.length < 2 ? "" : `<div class="seg seg-sm" role="tablist">${kinds.map((k) => `<button type="button" role="tab" aria-selected="${k === st.kind}" data-k="${k}" class="${k === st.kind ? "on" : ""}">${esc(KIND[k])}</button>`).join("")}</div>`;
-      $("#djPer").value = st.per; $(".dj-flt").classList.toggle("dj-own", st.per === "own"); $("#djA").value = st.from; $("#djB").value = st.to; const q = $("#djQ"); if (document.activeElement !== q) q.value = st.q; q.placeholder = group === "transfers" ? t("Номер") : t("Номер, контрагент, код");
+      $("#djT").textContent = group === "money" ? "" : TITLE[st.kind]; $("#djT").classList.toggle("hidden", group === "money"); $(".dj-kinds").innerHTML = kinds.length < 2 ? "" : `<div class="seg seg-sm" role="tablist">${kinds.map((k) => `<button type="button" role="tab" aria-selected="${k === st.kind}" data-k="${k}" class="${k === st.kind ? "on" : ""}">${esc(KIND[k])}</button>`).join("")}</div>`;
+      $("#djPer").value = st.per; $(".dj-flt").classList.toggle("dj-own", st.per === "own"); $("#djA").value = st.from; $("#djB").value = st.to; const q = $("#djQ"); if (document.activeElement !== q) q.value = st.q; q.placeholder = colsOf().includes("cp") ? t("Номер, контрагент, код") : t("Номер");
       const pick = (f, L, all) => { const c = conds().find((x) => x.f === f), v = c && c.op === "in" && c.v.length === 1 ? c.v[0] : ""; return `<option value="">${esc(c && !v ? t("по отбору") : all)}</option>` + L.map(([id, n]) => `<option value="${esc(id)}"${id === v ? " selected" : ""}>${esc(n)}</option>`).join(""); };
       $("#djOrg").innerHTML = pick("org", orgs.map((o) => [o.id, o.name]), t("Все организации")); $("#djSrc").innerHTML = pick("src", Object.entries(SRC), t("Все источники")); $("#djSrc").classList.toggle("hidden", st.kind !== "order");
       const F = FLD(); $(".dj-chips").innerHTML = [...conds().map((c) => { const f = F.find((x) => x.k === c.f) || { k: c.f, n: c.f, ty: "text" }; return ["c:" + c.f, f.n, jr.text(c, f)]; }), ...(sort().length ? [["sort", t("Порядок"), sortTxt()]] : [])]
@@ -94,7 +101,7 @@
       const box = $("#djList"); if (err) { box.innerHTML = `<div class="card empty"><p>${esc(err)}</p><button type="button" class="btn" data-again>${esc(t("Повторить"))}</button></div>`; return; }
       const cols = colsOf(), L = rows(), tt = data.total || {}, w = (k) => phone() && { tm: 74, cp: 180, wh: 150, wh2: 150 }[k] || HEAD[k][1], sm = cols.reduce((a, k) => a + w(k), 0);
       const tr = (r) => `<tr class="jg-row${r.st === "del" || r.st === "cancelled" ? " jg-x" : ""}${r.cp_del ? " jg-cpdel" : ""}" data-id="${esc(key(r))}" tabindex="-1">${cols.map((k) => { const [h, s] = cell(r, k); return `<td class="jg-${k === "cp" ? "who" : k}${HEAD[k][2] ? " jg-" + HEAD[k][2] : ""}" data-k="${k}" data-cf="${k}"${s ? ` title="${esc(s)}"` : ""}>${h}</td>`; }).join("")}<td class="jg-fill"></td></tr>`;
-      const foot = [`<span>${esc(t("Документов: {n}", { n: tt.n || 0 }))}</span>`, tt.site && tt.site !== tt.n ? `<span>${esc(SRC["1c"])} <b class="num">${tt.n - tt.site}</b> · ${esc(SRC.site)} <b class="num">${tt.site}</b></span>` : "", group === "transfers" ? "" : `<span>${esc(t("Сумма"))} <b class="num">${money(tt.sum || 0)}</b></span>`,
+      const foot = [`<span>${esc(t("Документов: {n}", { n: tt.n || 0 }))}</span>`, tt.site && tt.site !== tt.n ? `<span>${esc(SRC["1c"])} <b class="num">${tt.n - tt.site}</b> · ${esc(SRC.site)} <b class="num">${tt.site}</b></span>` : "", NOSUM.includes(st.kind) || !cols.includes("sum") ? "" : `<span>${esc(t("Сумма"))} <b class="num">${money(tt.sum || 0)}</b></span>`,
         Number(tt.open) ? `<span>${esc(t("Не оплачено"))} <b class="num out-text">${money(Math.abs(tt.open))}</b></span>` : "", tt.off ? `<span class="faint">${esc(t("не в сумме: {n}", { n: tt.off }))}</span>` : ""].filter(Boolean).join("");
       const none = `<tr class="jg-day"><td colspan="${cols.length + 1}"><span>${esc(anyFlt() ? t("Нет документов по этим отборам.") : t("За эти дни документов нет. Выберите другой период."))}</span></td></tr>`;
       const G = $("#djG"), sl = G ? G.scrollLeft : 0;

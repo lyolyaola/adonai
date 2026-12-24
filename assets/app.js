@@ -326,7 +326,7 @@
     if (id === "receipts") return role === "owner" || ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.retsup", "doc.retntt"].some(accView);
     // Заказы, реализации и возвраты покупателей — в одном журнале «Продаж»; перемещения — своей строкой прав (JOURNALS-001)
     if (id === "sales") return role === "owner" || ["sales.orders", "doc.sale", "doc.ret"].some(accView);
-    if (id === "transfers") return role === "owner" || accView("doc.move");
+    if (id === "transfers") return role === "owner" || ["doc.move", "doc.writeoff", "doc.gain", "doc.count", "doc.prod"].some(accView);
     // Молочное сырьё: Оля 21.12.2026 «чтобы девочки смогли не с таблицей работать, а уже тут» — всем с «Производство».
     if (id === "milk") return role === "owner" || (state.view || []).includes("production");
     const sec = allSections.find((x) => x.id === id);
@@ -3541,13 +3541,13 @@
 
     /* ---------- page ---------- */
     async function render(main) {
-      const pay = seeAll(), cal = pay && !!window.adonaiPayCal && /^#\/spend\/calendar/.test(location.hash);
+      const pay = seeAll(), cal = pay && !!window.adonaiPayCal && /^#\/spend\/calendar/.test(location.hash), dj = !!window.adonaiDocs && (accView("doc.spend") || accView("doc.advance")), docs = dj && /^#\/spend\/docs/.test(location.hash);
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
           <div><h1 class="page-title">${t("Заявки на расходы")}</h1>${pay ? "" : `<div class="page-sub">${t("Ваши заявки на оплату")}</div>`}</div>
-          ${pay && window.adonaiPayCal ? `<div class="seg" id="rView"><button data-v=""${cal ? "" : ' class="on"'}>${t("Заявки")}</button><button data-v="1"${cal ? ' class="on"' : ""}>${t("Календарь")}</button></div>` : ""}
+          ${pay && window.adonaiPayCal || dj ? `<div class="seg" id="rView">${[["", t("Заявки"), !cal && !docs], ...(pay && window.adonaiPayCal ? [["calendar", t("Календарь"), cal]] : []), ...(dj ? [["docs", t("Из один-эс"), docs]] : [])].map(([v, n, on]) => `<button data-v="${v}"${on ? ' class="on"' : ""}>${n}</button>`).join("")}</div>` : ""}
         </div>
-        ${cal ? '<section class="section" id="pcRoot"></section>' : ""}<section class="section${cal ? " hidden" : ""}">
+        ${cal ? '<section class="section" id="pcRoot"></section>' : docs ? '<section class="section" id="djRoot"></section>' : ""}<section class="section${cal || docs ? " hidden" : ""}">
           <div class="r-tot fade-in" id="rTot"></div>
           <div class="r-flt fade-in" id="rFlt"></div>
           <div class="seg r-tabs fade-in" id="rTabs" role="tablist"></div>
@@ -3558,13 +3558,15 @@
       fab.title = t("Нажмите, чтобы создать заявку. Кнопку можно перетащить.");
       fab.innerHTML = I.plus + `<span>${esc(t("Новая заявка"))}</span>`;
       document.body.appendChild(fab);
-      if (state.director || cal) fab.remove(); else floatBtn(fab, "adonai.fab.spend", () => openForm(null));
-      if ($("#rView")) $("#rView").onclick = (e) => { const b = e.target.closest("[data-v]"); if (b) location.hash = b.dataset.v ? "#/spend/calendar" : "#/spend"; };
+      if (state.director || cal || docs) fab.remove(); else floatBtn(fab, "adonai.fab.spend", () => openForm(null));
+      if ($("#rView")) $("#rView").onclick = (e) => { const b = e.target.closest("[data-v]"); if (b) location.hash = "#/spend" + (b.dataset.v ? "/" + b.dataset.v : ""); };
+      if (docs) window.adonaiDocs($("#djRoot"), docsCtx("money"), "money");
       if (cal) window.adonaiPayCal($("#pcRoot"), { Api, esc, isoToday, lang: L.lang, openDrawer, openReq: (id) => openDetail(id) });
       $("#rTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; drawList(); } };
       $("#rList").onclick = (e) => { const c = e.target.closest("[data-rq]"); if (c) openDetail(Number(c.dataset.rq)); };
       try { await loadAll(); }
       catch (_) { $("#rList").innerHTML = `<div class="card empty"><div class="big">${I.clipboard}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; return; }
+      if (!main.isConnected || !$("#rFlt")) return;  // человек уже ушёл со страницы, пока сервер отвечал
       if (!tab) tab = pay ? (list.some((r) => r.status === "pending") ? "pending" : "topay") : "active";
       drawFilters(); drawList();
       const m = location.hash.match(/^#\/spend\/(\d+)/);
