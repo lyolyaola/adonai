@@ -3,13 +3,13 @@
 const L = {
   ru: { loc: "ru-RU", subj: "Адонай: сводка за {d}", hi: "Сводка за {d}", a: "Требует внимания", y: "Вчера", n: "Что нового", none: "Новых событий нет.", calm: "Срочных дел нет.",
     part: "данные неполные", nodata: "нет данных: источник ещё не обновился", foot: "Подробности открываются на сайте после входа.", off: "Отключить письма", open: "Открыть Адонай",
-    warn: "Часть данных за вчера ещё не дошла, такие строки помечены.", fop: "ФОП ({c})", late: "просрочено {n}", cash: "приход {in}, расход {out}, перемещения {move}" },
+    warn: "Часть данных за вчера ещё не дошла, такие строки помечены.", fop: "все ФОП", late: "просрочено {n}", cash: "приход {in}, расход {out}, перемещения {move}" },
   uk: { loc: "uk-UA", subj: "Адонай: зведення за {d}", hi: "Зведення за {d}", a: "Потребує уваги", y: "Учора", n: "Що нового", none: "Нових подій немає.", calm: "Термінових справ немає.",
     part: "дані неповні", nodata: "немає даних: джерело ще не оновилося", foot: "Подробиці відкриваються на сайті після входу.", off: "Вимкнути листи", open: "Відкрити Адонай",
-    warn: "Частина даних за вчора ще не надійшла, такі рядки позначено.", fop: "ФОП ({c})", late: "прострочено {n}", cash: "прихід {in}, витрата {out}, переміщення {move}" },
+    warn: "Частина даних за вчора ще не надійшла, такі рядки позначено.", fop: "усі ФОП", late: "прострочено {n}", cash: "прихід {in}, витрата {out}, переміщення {move}" },
   en: { loc: "en-GB", subj: "Adonai: summary for {d}", hi: "Summary for {d}", a: "Needs attention", y: "Yesterday", n: "What's new", none: "No new events.", calm: "Nothing urgent.",
     part: "data incomplete", nodata: "no data: the source has not updated yet", foot: "Details open on the site after you sign in.", off: "Turn off these emails", open: "Open Adonai",
-    warn: "Some of yesterday's data has not arrived yet; those lines are marked.", fop: "FOP ({c})", late: "{n} overdue", cash: "in {in}, out {out}, transfers {move}" }
+    warn: "Some of yesterday's data has not arrived yet; those lines are marked.", fop: "all FOPs", late: "{n} overdue", cash: "in {in}, out {out}, transfers {move}" }
 };
 // строка: [раздел сайта (null — журнала на сайте нет, строка без ссылки), есть ли там отбор за день, ru, uk, en]
 const K = {
@@ -20,8 +20,8 @@ const K = {
   "doc.retntt": [null, 0, "Возврат поставщику из НТТ", "Повернення постачальнику з НТТ", "Shop returns to suppliers"], milk: ["milk", 0, "Накладные на молоко", "Накладні на молоко", "Milk waybills"],
   doc_wait: [null, 0, "Ещё не пришли из один-эс, видов документов", "Ще не надійшли з один-ес, видів документів", "Not yet received from 1C, document types"],
   trips: ["trips", 1, "Путевые листы", "Шляхові листи", "Trip sheets"], trips_my: ["trips", 0, "Мои рейсы", "Мої рейси", "My trips"], orders: ["sales", 1, "Заказы", "Замовлення", "Orders"],
-  spend_new: ["spend", 0, "Новые заявки на расходы", "Нові заявки на витрати", "New spend requests"], spend_my_ok: ["spend", 0, "Мои заявки: одобрено", "Мої заявки: схвалено", "My requests approved"],
-  spend_my_no: ["spend", 0, "Мои заявки: отклонено", "Мої заявки: відхилено", "My requests declined"], tasks_new: ["tasks", 0, "Новые задания мне", "Нові завдання мені", "New tasks for me"],
+  spend_new: ["spend", 0, "Новые заявки на расходы", "Нові заявки на витрати", "New spend requests"], spend_my_ok: ["spend", 0, "Моих заявок одобрено", "Моїх заявок схвалено", "My requests approved"],
+  spend_my_no: ["spend", 0, "Моих заявок отклонено", "Моїх заявок відхилено", "My requests declined"], tasks_new: ["tasks", 0, "Новые задания мне", "Нові завдання мені", "New tasks for me"],
   bank_stale: ["bank", 0, "Выписки не обновились, организаций", "Виписки не оновилися, організацій", "Statements not updated, companies"], token: ["bank", 0, "Нужен токен банка", "Потрібен токен банку", "Bank token needed"],
   limit: ["bank", 0, "ФОП у лимита (95% и выше)", "ФОП біля ліміту (95% і вище)", "FOPs near the limit (95%+)"], recon: ["reconcile", 0, "Несогласованные акты сверок", "Непогоджені акти звірок", "Unagreed reconciliation acts"],
   ledger: ["ledger", 0, "Расхождения утренней сверки", "Розбіжності ранкової звірки", "Morning ledger discrepancies"], cash_auto: ["cash", 0, "Непроверенные автооперации кассы", "Неперевірені автооперації каси", "Unchecked automatic cash entries"],
@@ -46,14 +46,14 @@ export function render(data, lang, site) {
     if (x.stale && !x.n) return [w.nodata, true];
     let v = String(x.n);
     if (x.k === "cash") v = fill(w.cash, x);
-    if (x.k === "bank" && Array.isArray(x.by) && x.by.length > 1) v += " (" + x.by.map((b) => (b.fop ? fill(w.fop, { c: b.fop }) : line1(b.name)) + " " + b.n).join(", ") + ")";
+    if (x.k === "bank" && Array.isArray(x.by) && x.by.length > 1) v += " (" + x.by.map((b) => (b.fop ? w.fop : line1(b.name)) + " " + b.n).join(", ") + ")";
     if (x.late) v += ", " + fill(w.late, { n: x.late });
     return [v + (x.stale ? ", " + w.part : ""), !!x.stale];
   };
   const known = (a) => (a || []).filter((x) => K[x.k]);        // незнакомая строка не попадёт в письмо
   const ys = known(data.y), as = known(data.a), ns = (data.n || []).map((x) => line1(x[l] || x.ru || "")).filter(Boolean);
   const stale = ys.concat(as).some((x) => x.stale), empty = !ys.length && !as.length && !ns.length;
-  const row = (x) => { const [v, s] = val(x); return `<tr><td style="padding:5px 12px 5px 0;border-bottom:1px solid #eceff3">${K[x.k][0] ? `<a href="${esc(href(x.k))}" style="color:#1f4fd8;text-decoration:none">${esc(K[x.k][at])}</a>` : esc(K[x.k][at])}</td><td align="right" style="padding:5px 0;border-bottom:1px solid #eceff3;color:${s ? "#9a5b00" : "#17202e"}">${esc(v)}</td></tr>`; };
+  const row = (x) => { const [v, s] = val(x); return `<tr><td style="padding:5px 12px 5px 0;border-bottom:1px solid #eceff3">${K[x.k][0] ? `<a href="${esc(href(x.k))}" style="color:#1f4fd8;text-decoration:none">${esc(K[x.k][at])}</a>` : esc(K[x.k][at])}</td><td align="right" style="padding:5px 0;border-bottom:1px solid #eceff3;${v.length < 24 ? "white-space:nowrap;" : ""}color:${s ? "#9a5b00" : "#17202e"}">${esc(v)}</td></tr>`; };
   const box = (t, inner) => `<h2 style="margin:16px 0 4px;font-size:14px;color:#17202e">${esc(t)}</h2>${inner}`;
   const tbl = (r) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px;line-height:1.35">${r.map(row).join("")}</table>`;
   const p = (t, c) => `<p style="margin:4px 0;font-size:14px;color:${c || "#5b6675"}">${esc(t)}</p>`;

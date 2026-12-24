@@ -22,7 +22,7 @@
     if (!d || !d.live || !host.isConnected) return;
     const draw = () => {
       host.innerHTML = `<div class="prof-row"><span>${esc(t("Утренняя сводка на почту", "Ранкове зведення на пошту", "Morning summary by email"))}${d.why ? `<br><small class="muted">${esc(why(t)[d.why] || "")}</small>` : ""}</span>
-        <div class="seg" role="group"><button type="button" data-dg="1" class="${d.enabled ? "on" : ""}" aria-pressed="${d.enabled}">${esc(t("Да", "Так", "On"))}</button><button type="button" data-dg="0" class="${d.enabled ? "" : "on"}" aria-pressed="${!d.enabled}">${esc(t("Нет", "Ні", "Off"))}</button></div></div>`;
+        <div class="seg lang-sw" role="group"><button type="button" data-dg="1" class="${d.enabled ? "on" : ""}" aria-pressed="${d.enabled}">${esc(t("Да", "Так", "On"))}</button><button type="button" data-dg="0" class="${d.enabled ? "" : "on"}" aria-pressed="${!d.enabled}">${esc(t("Нет", "Ні", "Off"))}</button></div></div>`;
       host.querySelectorAll("[data-dg]").forEach((b) => { b.onclick = async () => {
         try { d = await Api.rpc("digest_my", { p: { enabled: b.dataset.dg === "1" } }); draw(); toast(d.enabled ? t("Сводка включена", "Зведення увімкнено", "Summary is on") : t("Сводка отключена", "Зведення вимкнено", "Summary is off")); }
         catch (_) { toast(t("Не сохранено. Попробуйте ещё раз.", "Не збережено. Спробуйте ще раз.", "Not saved. Try again.")); }
