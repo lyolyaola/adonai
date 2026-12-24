@@ -40,7 +40,7 @@ T('табель: забытая смена подсвечена', await cell.get
 T('табель: клетки, поставленные сами, помечены', await pg.locator(`td.ts-c.auto[data-e="${emp}"]`).count().then((n) => n >= 1), true);
 await cell.click(); await pg.waitForSelector('#tpFix', { timeout: 5000 }).catch(() => {});
 await pg.screenshot({ path: `${OUT}/shift-timesheet-lost.png` });
-await pg.fill('#tpEnd', '17:00'); await pg.click('#tpFix'); await pg.waitForTimeout(2500);
+T('табель: время конца по умолчанию через 8 часов', await pg.inputValue('#tpEnd').catch(() => ''), '16:00'); await pg.fill('#tpEnd', '17:00'); await pg.click('#tpFix'); await pg.waitForTimeout(2500);
 T('бухгалтер закрыл забытую смену: 9 часов в табеле за тот день', sql(`select hours::numeric(5,2) || '|' || src from public.timesheet where employee_id = ${emp} and day = '${day}'`), '9.00|auto');
 T('табель: после закрытия подсветки забытой смены нет', await cell.getAttribute('class').then((c) => /\blost\b/.test(c || '')).catch(() => true), false);
 await pg.screenshot({ path: `${OUT}/shift-timesheet-fixed.png` });

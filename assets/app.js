@@ -6758,9 +6758,10 @@
       const own = tr.filter((x) => x.own && !x.open), h = own.reduce((a, x) => a + Number(x.h), 0), n = own.reduce((a, x) => a + Number(x.n), 0);
       return `<div class="ts-pop-t">${tr.map((x) => `<div>${esc(tripLine(x))}</div>`).join("")}${own.length ? `<button type="button" class="chip" data-q="${Math.round(h * 100) / 100},${Math.round(n * 100) / 100}" title="${esc(t("Время от начала до конца смены. Перерывы не вычтены, поправьте, если нужно."))}">${esc(t("Как в путевом: {h}", { h: hrs(h) + (n ? "+" + hrs(n) : "") }))}</button>` : ""}</div>`;
     }
+    const plus8 = (hm) => { const [h, m] = String(hm).split(":").map(Number); return String((h + 8) % 24).padStart(2, "0") + ":" + String(m || 0).padStart(2, "0"); };
     function shopBox(e, d) {
       const so = ((sheet.shops || {})[e] || {})[d]; if (!so) return "";
-      return `<div class="ts-pop-t"><div>${esc(shopLine(so))}</div><div class="ts-pop-f"><label>${t("Конец смены")}<input class="input input-sm num" id="tpEnd" type="time" value="${esc(so.from)}"></label><button type="button" class="btn btn-sm" id="tpFix" data-sid="${esc(String(so.id))}" data-from="${esc(so.from)}">${t("Закрыть смену")}</button></div></div>`;
+      return `<div class="ts-pop-t"><div>${esc(shopLine(so))}</div><div class="ts-pop-f"><label>${t("Конец смены")}<input class="input input-sm num" id="tpEnd" type="time" value="${esc(plus8(so.from))}"></label><button type="button" class="btn btn-sm" id="tpFix" data-sid="${esc(String(so.id))}" data-from="${esc(so.from)}">${t("Закрыть смену")}</button></div></div>`;
     }
     async function fixShift(btn, d) {
       const v = ($("#tpEnd") || {}).value || ""; if (!/^\d\d:\d\d$/.test(v)) { toast(t("Укажите время конца смены")); return; }
