@@ -3526,12 +3526,13 @@
 
     /* ---------- page ---------- */
     async function render(main) {
-      const pay = seeAll();
+      const pay = seeAll(), cal = pay && !!window.adonaiPayCal && /^#\/spend\/calendar/.test(location.hash);
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
           <div><h1 class="page-title">${t("Заявки на расходы")}</h1>${pay ? "" : `<div class="page-sub">${t("Ваши заявки на оплату")}</div>`}</div>
+          ${pay && window.adonaiPayCal ? `<div class="seg" id="rView"><button data-v=""${cal ? "" : ' class="on"'}>${t("Заявки")}</button><button data-v="1"${cal ? ' class="on"' : ""}>${t("Календарь")}</button></div>` : ""}
         </div>
-        <section class="section">
+        ${cal ? '<section class="section" id="pcRoot"></section>' : ""}<section class="section${cal ? " hidden" : ""}">
           <div class="r-tot fade-in" id="rTot"></div>
           <div class="r-flt fade-in" id="rFlt"></div>
           <div class="seg r-tabs fade-in" id="rTabs" role="tablist"></div>
@@ -3542,7 +3543,9 @@
       fab.title = t("Нажмите, чтобы создать заявку. Кнопку можно перетащить.");
       fab.innerHTML = I.plus + `<span>${esc(t("Новая заявка"))}</span>`;
       document.body.appendChild(fab);
-      if (state.director) fab.remove(); else floatBtn(fab, "adonai.fab.spend", () => openForm(null));
+      if (state.director || cal) fab.remove(); else floatBtn(fab, "adonai.fab.spend", () => openForm(null));
+      if ($("#rView")) $("#rView").onclick = (e) => { const b = e.target.closest("[data-v]"); if (b) location.hash = b.dataset.v ? "#/spend/calendar" : "#/spend"; };
+      if (cal) window.adonaiPayCal($("#pcRoot"), { Api, esc, isoToday, lang: L.lang, openDrawer, openReq: (id) => openDetail(id) });
       $("#rTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; drawList(); } };
       $("#rList").onclick = (e) => { const c = e.target.closest("[data-rq]"); if (c) openDetail(Number(c.dataset.rq)); };
       try { await loadAll(); }
