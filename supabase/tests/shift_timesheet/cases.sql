@@ -82,7 +82,7 @@ reset request.jwt.claims;
 update public.shop_shifts set started_at = now() - interval '20 hours' where user_id = '00000000-0000-0000-0000-00000000aa02' and ended_at is null;
 select pg_temp.as_user('00000000-0000-0000-0000-00000000aa02');
 select public.shop_shift_end() is not null;
-select pg_temp.ok('смену старше 16 часов продавец не закрывает, она ждёт бухгалтера', ((public.shop_shift_state()->'lost'->>'id') is not null and (public.shop_shift_state()->'open') is null)::text, 'true');
+select pg_temp.ok('смену старше 16 часов продавец не закрывает, она ждёт бухгалтера', ((public.shop_shift_state()->'lost'->>'id') is not null and jsonb_typeof(public.shop_shift_state()->'open') = 'null')::text, 'true');
 select pg_temp.ok('забытая смена осталась без конца', (select count(*)::text from public.shop_shifts where user_id = '00000000-0000-0000-0000-00000000aa02' and lost and ended_at is null), '1');
 select pg_temp.ok('после забытой смены можно начать новую', ((public.shop_shift_start()->'open'->>'id') is not null)::text, 'true');
 reset request.jwt.claims;
