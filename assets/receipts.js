@@ -84,9 +84,9 @@
     if (d.kind === "main") tabs.push(["milk", `Молоко (${(tabsData["Молоко"] || []).length} поз.)`]);
     if (!(MONEY[d.kind] || STOCK[d.kind] || d.kind === "invoice") || (tabsData["Услуги"] || []).length) tabs.push(["serv", `Услуги (${(tabsData["Услуги"] || []).length} поз.)`]);
     if (d.kind === "main" || (tabsData["ВозвратнаяТара"] || []).length) tabs.push(["tara", `Тара (${(tabsData["ВозвратнаяТара"] || []).length} поз.)`]);
-    Object.keys(tabsData).filter((k) => !["Молоко", "Услуги", "ВозвратнаяТара", "ДокументыРасчетовСКонтрагентом"].includes(k) && (tabsData[k] || []).length)
+    Object.keys(tabsData).filter((k) => !["Молоко", "Услуги", "ВозвратнаяТара", "ДокументыРасчетовСКонтрагентом"].includes(k) && (tabsData[k] || []).length).sort((a, b) => (b === "Продукция") - (a === "Продукция"))
       .forEach((k) => tabs.push(["x:" + k, k.replace(/([а-яё])([А-ЯЁ])/g, "$1 $2") + ` (${tabsData[k].length})`]));
-    tabs.push(["more", "Дополнительно"]);
+    if (!MONEY[d.kind] || !tabs.length || extraList(d.extra).length) tabs.push(["more", "Дополнительно"]);
     if (!NODEBT[d.kind]) { tabs.push(["pre", "Предоплата"]); tabs.push(["pay", `Оплата (${pays.length})`]); }
     /* Шапка как в один-эс (Оля, 22.12.2026: «точно такой же, как в 1С»): пары «Подпись: [поле]» в две колонки,
        на узком экране в одну; под шапкой вкладки и таблица строк, внизу итоги справа, комментарий и ответственный. */
@@ -160,11 +160,11 @@
       } else if (k === "milk") pane.innerHTML = gen(pick(tabsData["Молоко"] || [], ["НомерСтроки", "Сорт", "НатКГ", "Жирность", "Белок", "БазКГ", "Цена", "СуммаМолоко"]));
       else if (k === "serv") pane.innerHTML = gen(pick(tabsData["Услуги"] || [], ["НомерСтроки", "Номенклатура", "Содержание", "Количество", "Цена", "Сумма", "СтатьяЗатрат", "Подразделение"]));
       else if (k === "tara") pane.innerHTML = gen(tabsData["ВозвратнаяТара"] || []);
-      else if (k.startsWith("x:")) pane.innerHTML = gen(tabsData[k.slice(2)] || []);
+      else if (k.startsWith("x:")) pane.innerHTML = gen(pick(tabsData[k.slice(2)] || [], ["НомерСтроки", "Номенклатура", "Содержание", "ЕдиницаИзмерения", "Количество", "Цена", "Сумма"]));
       else if (k === "pre") pane.innerHTML = (tabsData["ДокументыРасчетовСКонтрагентом"] || []).length ? gen(tabsData["ДокументыРасчетовСКонтрагентом"]) : `<p class="od-muted">Предоплата не зачитывалась.</p>`;
       else if (k === "more") pane.innerHTML = pairs([
           field("Входящий номер", esc(d.in_no || "")), field("Входящая дата", esc(dateOnly(d.in_at))),
-          field("Грузоотправитель", esc(d.shipper || "")), field("Грузополучатель", esc(d.consignee || "")),
+          !MONEY[d.kind] && !STOCK[d.kind] && field("Грузоотправитель", esc(d.shipper || "")), !MONEY[d.kind] && !STOCK[d.kind] && field("Грузополучатель", esc(d.consignee || "")),
           SALE[d.kind] && field("Торговый агент", esc(d.agent || "")), SALE[d.kind] && field("Получил", esc(d.got || "")),
           SALE[d.kind] && field("Адрес доставки", esc(d.addr || ""))]
           .concat(extraList(d.extra).map((e) => field(label(e.k), esc(e.v === true ? "да" : e.v)))));
