@@ -2356,3 +2356,8 @@ body.jg-max .main.main-full { padding-top: 14px; }
 #cFlt { position: relative; z-index: 6; }
 #cList.jg-busy .jg-card { opacity: .45; pointer-events: none; transition: opacity .15s; }
 #cList.jg-busy { cursor: progress; }
+
+/* утренняя сводка: доставка (assets/digest.js) */
+.dg-box { padding: 10px 14px; margin-bottom: 10px; }
+.dg-box summary { cursor: pointer; font-size: 13px; }
+.dg-bad { color: var(--red, #d33); }

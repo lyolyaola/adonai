@@ -1509,6 +1509,7 @@
           <button type="button" class="link-btn${Photos.has(Api.user && Api.user.id) ? "" : " hidden"}" data-ph="del">${t("Удалить фото")}</button></div>
       </div>
       <div class="prof-row"><span>${t("Язык")}</span>${langSwitch()}</div>
+      <div id="dgProf"></div>
       <${FORM} class="pw-form" id="pwForm" novalidate>
         <div class="d-section">${t("Сменить пароль")}</div>
         <p class="muted pw-note">${t("Новый пароль вводится только здесь. Никому его не отправляйте.")}</p>
@@ -1532,6 +1533,7 @@
       const file = k === "shot" ? await takePhoto("user") : await pickFile("image/*");
       if (file && await Photos.save(file)) del.classList.remove("hidden");
     });
+    if (window.AdonaiDigest) window.AdonaiDigest.profileRow($("#dgProf"), { Api, esc, lang: L.lang, toast });
     const p1 = $("#pw1"), p2 = $("#pw2"), err = $("#pwError"), btn = $("#pwSave");
     $$("[data-eye]").forEach((b) => b.onclick = () => flipEye($("#" + b.dataset.eye)));
     const check = () => {
@@ -1664,6 +1666,9 @@
   // «Поступление товаров и услуг» (assets/receipts.js): что ему нужно от сайта
   const rcCtx = () => ({ Api, esc, isoToday, toast, openDrawer, pushDrawer, closeDrawer, cpPeek: (id) => Cps.peek(id), coPeek: (id) => Cps.peekCompany(id) });
   let pageTimer = null;
+  // ссылка из письма: #/cash?d=2026-12-23 — журнал за этот день (права проверяются при открытии, как всегда)
+  const linkDay = () => { const m = location.hash.match(/[?&]d=(\d{4}-\d{2}-\d{2})(?:&|$)/); return m && m[1] <= isoToday() ? m[1] : ""; };
+  const linkKind = () => (location.hash.match(/[?&]k=([a-z]+)(?:&|$)/) || [])[1] || "";
   function route() {
     clearInterval(pageTimer);
     $$(".fab").forEach((b) => b.parentNode.removeChild(b));
@@ -1677,6 +1682,7 @@
     const first = agentFirst || driverFirst || (seller && allSections.find((s) => s.id === "handover")) || allSections.find((s) => canSee(state.role, s.id) && s.ready) || allSections.find((s) => canSee(state.role, s.id));
     if (!first) { renderNothing($("#main")); return; }
     const sid = id === "cashbook" ? "cash" : id === "paysheet" || id === "privpay" ? "payroll" : id;
+    if (id === "profile") { history.replaceState(null, "", "#/" + first.id); route(); openProfile(); return; }   // «Отключить письма» из сводки
     if (!id || !allSections.some((s) => s.id === sid) || !canSee(state.role, sid)) { location.replace("#/" + first.id); return; }
     if (id === "feedback" && state.route !== "feedback") state.fromRoute = state.route;
     state.route = id;
@@ -1696,10 +1702,10 @@
     if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:accEdit("milk.docs")&&!state.director,openDrawer,closeDrawer,toast,openOnec:(id,push)=>window.adonaiReceipts.openDoc(rcCtx(),"main",id,{push,tab:"milk"})});
     if (id === "crm") return window.adonaiCRM(main,{Api,esc,money,isoToday,lang:L.lang,edit:state.role==="owner",card:Cps.peek,openDrawer,closeDrawer,toast});
     if (id === "counterparties") return Cps.render(main);
-    if (id === "receipts") return window.adonaiReceipts(main, rcCtx());
-    if (id === "trips") return window.adonaiTrips(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, shrink: Ai.shrink, b64: Ai.b64, card: (cid) => Cps.peek(cid) });
+    if (id === "receipts") return window.adonaiReceipts(main, Object.assign(rcCtx(), { day: linkDay(), kind: linkKind() }));
+    if (id === "trips") return window.adonaiTrips(main, { day: linkDay(), Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, shrink: Ai.shrink, b64: Ai.b64, card: (cid) => Cps.peek(cid) });
     if (id === "fleet") return window.adonaiFleet(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast, card: (cid) => Cps.peek(cid), cps: () => Cps.list(), shrink: Ai.shrink });
-    if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, view: id === "items" ? "items" : "orders" });
+    if (id === "sales" || id === "items") return window.adonaiOrders(main, { day: linkDay(), Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, view: id === "items" ? "items" : "orders" });
     if (id === "home") return Home.render(main);
     if (id === "audit") return Audit.render(main);
     if (id === "cash") return Cash.render(main);
@@ -1799,6 +1805,7 @@
       listCo = sub.startsWith("co/") ? sub.slice(3) : "";
       mode = !sub || listCo ? "list" : sub === "all" ? "all" : "acc";
       if (mode === "list") return renderList(main);
+      const ld = linkDay(); if (ld) { jf.period = "custom"; jf.from = jf.to = ld; }
       return renderJournal(main, mode === "acc" ? sub : "");
     }
 
@@ -2892,12 +2899,14 @@
           <button class="btn btn-primary" id="copyLink">${I.copy}${t("Копировать")}</button>
         </div>
         <div id="uResets"></div>
+        <div id="uDigest"></div>
         <div class="seg u-tabs fade-in" id="uTabs" role="tablist"></div>
         <div class="u-list stagger" id="uList"><div class="card sk sk-line"></div><div class="card sk sk-line"></div></div>`;
       $("#copyLink").onclick = () => copyText(signupLink());
       $("#uTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; draw(); } };
       $("#uList").onclick = (e) => { touched = Date.now(); const b = e.target.closest("[data-do]"); if (b) act(b); };
       $("#uList").onchange = (e) => { touched = Date.now(); const dr = e.target.closest("[data-director]"); if (dr) setDirector(dr); const pt = e.target.closest("[data-point]"); if (pt) setPoint(pt); };
+      if (window.AdonaiDigest) window.AdonaiDigest.statusBox($("#uDigest"), { Api, esc, lang: L.lang });
       $("#uResets").onclick = (e) => { const b = e.target.closest("[data-rs]"); if (b) decideReset(b); };
       try { await load(); draw(); }
       catch (_) { $("#uList").innerHTML = `<div class="card empty"><div class="big">${I.users}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; }
@@ -4747,6 +4756,7 @@
       const sub = subPath();
       if (sub) { flt.desks = [sub]; location.replace("#/cash"); return; }  // old links to one desk: the same journal, filtered
       syncDesk();
+      const ld = linkDay(); if (ld) { flt.period = "custom"; flt.from = flt.to = ld; }
       const c = can();
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
