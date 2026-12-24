@@ -6917,10 +6917,10 @@
       const rows = (link && link.on && link.rows) || [];
       if (!rows.length) { box.innerHTML = ""; return; }
       const old = link.fresh ? t("Заявки и ордера приходят из один-эс сами. Последняя заявка пришла {d}.", { d: whenTxt(link.fresh) }) : "";
-      box.innerHTML = `<div class="card lk fade-in" title="${esc(old)}"><div class="lk-r lk-h"><span></span><span>${t("По ведомости")}</span><span>${t("Заявка один-эс")}</span><span>${t("Выдано из кассы")}</span><span>${t("Осталось выдать")}</span><span></span></div>
+      box.innerHTML = `<div class="card lk fade-in" title="${esc(old)}"><div class="lk-r lk-h"><span></span><span>${t("По ведомости")}</span><span>${t("Заявка один-эс")}</span><span>${t("Выдано из кассы")}</span><span>${t("Осталось")}</span><span></span></div>
         ${rows.map((x, i) => { const st = lkState(x), df = lkDiff(x), left = cents(x.need) - cents(x.paid), one = x.pays.length === 1 ? x.pays[0] : null;
           return `<div class="lk-r"><b>${esc(lkName(x.k))}</b><span class="num" data-l="${esc(t("По ведомости"))}">${money(Number(x.need) || 0)}</span>
-          <span data-l="${esc(t("Заявка один-эс"))}">${x.reqs.length ? x.reqs.map((q, j) => `<a data-rq="${i}:${j}" title="${esc(t("Открыть заявку"))}">${esc(q.no)}</a> <i>${esc(lkDay(q.at))}</i>`).join(", ") + (df ? ` <em>${esc(df)}</em>` : ` <i class="lk-ok">✓ ${esc(t("сумма сошлась"))}</i>`) : `<i>${esc(t("нет"))}</i>`}</span>
+          <span data-l="${esc(t("Заявка один-эс"))}">${x.reqs.length ? x.reqs.map((q, j) => `<a data-rq="${i}:${j}" title="${esc(t("Открыть заявку"))}">${esc(q.no)}</a> <i>${esc(lkDay(q.at))}</i>`).join(", ") + (df ? ` <em>${esc(df)}</em>` : ` <i class="lk-ok">✓ ${esc(t("сошлось"))}</i>`) : `<i>${esc(t("нет"))}</i>`}</span>
           <span data-l="${esc(t("Выдано из кассы"))}"><b class="num">${money(Number(x.paid) || 0)}</b>${one ? ` <i>${esc(one.desk || "")},</i> <a data-op="${i}:0">${esc(one.no)}</a> <i>${esc(lkDay(one.at))}</i>` : x.pays.length ? ` <a data-all="${i}">${esc(t("ордеров: {n}", { n: x.pays.length }))}</a>` : ""}</span>
           <b class="num${left < 0 ? " neg" : ""}" data-l="${esc(t("Осталось выдать"))}">${money(left / 100)}</b><span class="flag ${st[0]}">${esc(st[1])}</span></div>`; }).join("")}</div>`;
       const at = (v) => { const [i, j] = String(v).split(":").map(Number); return [rows[i], j]; };

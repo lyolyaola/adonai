@@ -8,8 +8,9 @@ const rows = (pg) => pg.$$eval('.lk-r:not(.lk-h)', (l) => l.map((x) => x.innerTe
 let pg = await login('a1', '#/paysheet', { viewport: { width: 1280, height: 860 } });
 await nov(pg); let r = await rows(pg);
 T('две строки: аванс и зарплата', r.length, 2);
-T('аванс: заявка, ордер, выплачено', /Аванс 300,00 З-АВ .*сошлась 300,00 .*РК-АВ .* 0,00 Выплачено$/.test(r[0]) || r[0], true);
-T('зарплата: заявка сошлась, ждёт выплаты, осталось 1 000', /Зарплата 1 000,00 З-11 24\.12 ✓ сумма сошлась 0,00 1 000,00 Ждёт выплаты$/.test(r[1]) || r[1], true);
+T('аванс: заявка, ордер, выплачено', /Аванс 300,00 З-АВ .*сошлось 300,00 .*РК-АВ .* 0,00 Выплачено$/.test(r[0]) || r[0], true);
+T('зарплата: заявка сошлась, ждёт выплаты, осталось 1 000', /Зарплата 1 000,00 З-11 24\.12 ✓ сошлось 0,00 1 000,00 Ждёт выплаты$/.test(r[1]) || r[1], true);
+T('строки узкие, в одну линию', await pg.$$eval('.lk-r:not(.lk-h)', (l) => l.every((x) => x.offsetHeight <= 36)), true);
 T('колонки двух строк стоят ровно', await pg.$$eval('.lk-r', (l) => new Set(l.map((x) => [...x.children].map((c) => Math.round(getComputedStyle(x).gridTemplateColumns.split(' ').length)).join())).size === 1 && new Set(l.map((x) => getComputedStyle(x).gridTemplateColumns)).size === 1), true);
 await pg.screenshot({ path: `${OUT}/payroll-pays-wait.png` });
 await pg.locator('.lk-r a[data-rq="1:0"]').click(); await pg.waitForTimeout(500);

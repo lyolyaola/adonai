@@ -2004,7 +2004,7 @@ table.ts { border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-
 
 /* Ведомость ↔ заявка один-эс ↔ РКО: две узкие строки над таблицей */
 .lk { margin: 0 0 8px; padding: 2px 0; font-size: 13px; }
-.lk-r { display: grid; grid-template-columns: 66px 92px minmax(0, 1.2fr) minmax(0, 1.5fr) 100px 132px; gap: 4px 12px; align-items: center; padding: 5px 12px; }
+.lk-r { display: grid; grid-template-columns: 62px 82px minmax(0, 1.3fr) minmax(0, 1.65fr) 82px 124px; gap: 4px 10px; align-items: center; padding: 5px 12px; }
 .lk-r + .lk-r { border-top: 1px solid var(--line); }
 .lk-h { font-size: 11.5px; color: var(--text-3); padding-bottom: 2px; }
 .lk-r i { font-style: normal; color: var(--text-3); font-size: 12px; } .lk-r i.lk-ok { color: var(--in); } .lk-r em { font-style: normal; color: var(--warn); font-size: 12px; font-weight: 600; }
