@@ -12,7 +12,7 @@ const TRUNCATE_SIZES = new Set([50, 100, 200, 250, 500, 1000, 2000, 5000]); // �
 
 // Коды, которые можно показывать и хранить. Всё прочее — bank_other (текст и статус банка не храним).
 const KNOWN = new Set(["network", "internal", "time_limit", "path_not_allowed", "bad_token_from_bank", "no_payments_list",
-  "no_accounts_list", "no_own_accounts", "foreign_accounts", "incomplete_rows", "maybe_truncated", "new_token_not_active",
+  "no_accounts_list", "no_own_accounts", "foreign_accounts", "incomplete_rows", "maybe_truncated", "missing_rows", "new_token_not_active",
   "busy", "disabled", "bank_other", "system_error", "token_not_active", "no_accounts", "new_token_check_failed"]);
 export const safeCode = (s: unknown) => typeof s === "string" && (KNOWN.has(s) || /^http_[0-9]{3}(_not_json)?$/.test(s)) ? s : "bank_other";
 
@@ -172,7 +172,7 @@ export async function sync(deps: { rpc: Rpc; base: string }, maxMs = 110000, onl
             const s = await deps.rpc("abank_save_payments", { p_connection: a.connection_id, p_from: day, p_to: day, p_items: d.payments,
               p_truncated: TRUNCATE_SIZES.has(d.payments.length) });
             rep.days++; rep.received += s.received; rep.saved += s.saved; rep.rejected += s.rejected;
-            if (!s.complete) { rep.complete = false; complete = false; const c = s.rejected ? "incomplete_rows" : "maybe_truncated"; if (!rep.errors.includes(c)) rep.errors.push(c); }
+            if (!s.complete) { rep.complete = false; complete = false; const c = s.missing ? "missing_rows" : s.rejected ? "incomplete_rows" : "maybe_truncated"; if (!rep.errors.includes(c)) rep.errors.push(c); }
           } catch (e) {
             if (e instanceof OffError) throw e;
             const c = e instanceof BankError ? e.code : "internal";
