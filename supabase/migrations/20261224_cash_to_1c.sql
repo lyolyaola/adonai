@@ -24,6 +24,7 @@ create table if not exists app_private.cash_1c (
   err text, err_info text, err_ver int,
   no_1c text, linked boolean not null default false,
   sent_at timestamptz, acked_at timestamptz, made_at timestamptz not null default now());
+alter table app_private.cash_1c add column if not exists draft boolean not null default false;  -- в один-эс записан черновиком, проводит человек
 create index if not exists cash_1c_todo on app_private.cash_1c (op_id) where acked <> ver;
 create table if not exists app_private.cash_1c_cfg (id int primary key default 1 check (id = 1), send boolean not null default false, base text, asked_at timestamptz);
 insert into app_private.cash_1c_cfg(id) values (1) on conflict do nothing;
@@ -638,8 +639,8 @@ begin
   foreach l in array string_to_array(replace(coalesce(p_text, ''), E'\r', ''), E'\n') loop
     a := string_to_array(btrim(l, E' \t\uFEFF'), '|');
     continue when coalesce(cardinality(a), 0) < 3 or a[2] !~ '^\d{1,9}$';
-    if a[3] = 'ok' then
-      update app_private.cash_1c set acked = least(greatest(acked, a[2]::int), ver), acked_at = now(), no_1c = coalesce(nullif(left(btrim(a[4]), 40), ''), no_1c),
+    if a[3] in ('ok', 'draft') then
+      update app_private.cash_1c set draft = (a[3] = 'draft'), acked = least(greatest(acked, a[2]::int), ver), acked_at = now(), no_1c = coalesce(nullif(left(btrim(a[4]), 40), ''), no_1c),
         err = case when a[2]::int >= ver then null else err end, err_info = case when a[2]::int >= ver then null else err_info end, err_ver = null where uid = a[1];
     else
       update app_private.cash_1c set err = '1c', err_info = left(array_to_string(a[4:], ' '), 300), err_ver = a[2]::int where uid = a[1] and a[2]::int = ver and acked <> ver;
@@ -662,7 +663,7 @@ begin
       elsif o.cancelled_at is not null and not r.removed then k := 'alive';
       elsif o.cancelled_at is null and (r.data->>'СуммаДокумента')::numeric is distinct from o.amount then k := 'sum'; end if;
     end if;
-    return jsonb_strip_nulls(jsonb_build_object('st', case when k is null then 'ok' else 'changed' end, 'no', z.no_1c, 'at', z.acked_at, 'why', k, 'sum', case when k = 'sum' then (r.data->>'СуммаДокумента')::numeric end));
+    return jsonb_strip_nulls(jsonb_build_object('st', case when k is not null then 'changed' when z.draft and r.id is null and o.cancelled_at is null then 'draft' else 'ok' end, 'no', z.no_1c, 'at', z.acked_at, 'why', k, 'sum', case when k = 'sum' then (r.data->>'СуммаДокумента')::numeric end));
   end if;
   if o.cancelled_at is not null and z.sent_at is null then return null; end if;
   return jsonb_strip_nulls(jsonb_build_object('st', case when z.err is not null and (z.err <> '1c' or z.err_ver = z.ver) and o.cancelled_at is null or z.err = '1c' and z.err_ver = z.ver then 'bad' else 'wait' end,

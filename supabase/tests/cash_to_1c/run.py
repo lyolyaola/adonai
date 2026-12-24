@@ -29,7 +29,7 @@ sync = lambda: json.loads(one('select app_private.onec_cash_sync(3000)')); settl
 
 class Onec:
     """Выдуманная один-эс: ищет документ по ключу, создаёт или меняет, помечает на удаление, отвечает. Копия возвращается обычным обменом."""
-    def __init__(s): s.docs = {}; s.fail = {}; s.lose_ack = False; s.created = 0
+    def __init__(s): s.docs = {}; s.fail = {}; s.lose_ack = False; s.created = 0; s.draft = False
     def run(s, base='КОПИЯ', echo=True):
         t = one(f"select public.exchange_cash_queue('{base}', 50)"); s.text = t
         if not t.endswith(f"done={t.count(chr(10) + 'end=') + (1 if t.startswith('end=') else 0)}") and 'done=' in t: raise Exception('очередь обрезана')
@@ -43,18 +43,20 @@ class Onec:
         for d in got:
             if d['uid'] in s.fail: ack.append(f"{d['uid']}|{d['ver']}|err|{s.fail[d['uid']]}"); continue
             old = s.docs.get(d['uid'])
+            if s.draft and old and old['posted']: ack.append(f"{d['uid']}|{d['ver']}|err|Документ в один-эс уже проведён"); continue
             if d['del'] == '1':
                 if old: old['deleted'] = True
             else:
                 if not old: s.created += 1
-                s.docs[d['uid']] = {**d, 'no': old['no'] if old else f"МК-{900 + s.created}", 'deleted': False}
-            ack.append(f"{d['uid']}|{d['ver']}|ok|{s.docs.get(d['uid'], {}).get('no', '')}")
+                s.docs[d['uid']] = {**d, 'no': old['no'] if old else f"МК-{900 + s.created}", 'deleted': False, 'posted': not s.draft}
+            ack.append(f"{d['uid']}|{d['ver']}|{'draft' if s.draft and d['del'] != '1' else 'ok'}|{s.docs.get(d['uid'], {}).get('no', '')}")
         if ack and not s.lose_ack: one("select public.exchange_cash_ack($t$" + '\n'.join(ack) + "$t$)")
         if echo: s.echo([d['uid'] for d in got])
         return got
     def echo(s, ids=None):
         for u in ids if ids is not None else list(s.docs):
             d = s.docs.get(u)
+            if d and not d.get('posted', True): continue  # непроведённые обмен не присылает
             if not d or d['meta'].endswith('Средств'):
                 if d: one(f"select public.t_move('{u}', now(), '{d['kassa'].split(':')[1]}', '{d['kassa2'].split(':')[1]}', {d['sum']}, {str(d['deleted']).lower()})")
                 continue
@@ -135,6 +137,14 @@ T('поправили, пока один-эс записывала: старый
 k4 = save(amount=18); X.fail = {z(k4)['uid']: 'Период закрыт | для изменений'}; X.run(); T('один-эс отказала: видна её причина', (st(k4), mark(k4)['why'], mark(k4)['info']), ('bad', '1c', 'Период закрыт   для изменений'))
 X.fail = {}; X.run(); T('в следующий раз прошло: отметка снялась', st(k4), 'ok')
 one(f"select public.exchange_cash_ack('nonsense'), public.exchange_cash_ack('{z(k4)['uid']}|x|ok|1'), public.exchange_cash_ack(null)"); T('мусор вместо ответа ничего не меняет', st(k4), 'ok')
+# черновиками: непроведённый документ в учёт не идёт, проводит человек
+X.draft = True; kd = save(amount=19); dd = debt('c1'); X.run(); T('черновик: на сайте видно, что он не проведён', (st(kd), mark(kd)['no'][:3], X.docs[z(kd)['uid']]['posted']), ('draft', 'МК-', False))
+sync(); settle(); T('черновик не меняет долг второй раз', debt('c1') - dd, 0.0); T('второй раз черновик не отправляется', len(X.run()), 0)
+save(id=kd, desk_id=None, amount=20, contract_1c='c1'); c2 = X.created; X.run(); T('правка меняет тот же черновик', (X.docs[z(kd)['uid']]['sum'], X.created - c2, st(kd)), ('20.00', 0, 'draft'))
+X.docs[z(kd)['uid']]['posted'] = True; X.echo([z(kd)['uid']]); n = ALL(); sync(); settle(); T('человек провёл: отметка «в один-эс», второй записи нет, долг тот же', (st(kd), ALL() - n, debt('c1') - dd), ('ok', 0, -1.0 if debt('c1') < dd else 1.0))
+save(id=kd, desk_id=None, amount=21, contract_1c='c1'); X.run(); T('проведённый в один-эс документ черновиком не меняется, причина видна', (X.docs[z(kd)['uid']]['sum'], st(kd), mark(kd)['why']), ('20.00', 'bad', '1c'))
+kx = save(amount=22); X.run(); cancel(kx); X.run(); T('отменили на сайте: черновик помечен на удаление', (X.docs[z(kx)['uid']]['deleted'], st(kx)), (True, 'ok'))
+X.draft = False; X.run(); T('обычная отправка потом довела правку', (X.docs[z(kd)['uid']]['sum'], st(kd)), ('21.00', 'ok'))
 k5 = save(amount=1.5, purpose='Рядок\nкінець=1\tі | риска'); X.run(); T('перенос строки в назначении не ломает обмен', X.docs[z(k5)['uid']]['basis'], 'Рядок кінець=1 і | риска')
 X.docs[z(k5)['uid']]['sum'] = '2.00'; X.echo([z(k5)['uid']]); T('сумму поправили в самой один-эс: на сайте видно расхождение', (st(k5), mark(k5)['why'], mark(k5)['sum'], op(k5)['amount']), ('changed', 'sum', 2, 1.5))
 F(action='again', op=k5); X.run(); T('«Отправить ещё раз» возвращает сумму сайта', (X.docs[z(k5)['uid']]['sum'], st(k5)), ('1.50', 'ok'))
