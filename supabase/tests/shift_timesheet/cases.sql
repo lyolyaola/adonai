@@ -17,7 +17,8 @@ insert into public.app_users(user_id, role, full_name, status, email, sections, 
   ('00000000-0000-0000-0000-00000000aa01', 'member', 'Тест Продавчиня Перша', 'active', 'seller1@test.invalid', '{}', false, '00000000-0000-0000-0000-0000000000c1', 900001),
   ('00000000-0000-0000-0000-00000000aa02', 'member', 'Тест Продавець Другий', 'active', 'seller2@test.invalid', '{}', false, '00000000-0000-0000-0000-0000000000c1', null),
   ('00000000-0000-0000-0000-00000000aa03', 'owner', 'Тест Власниця', 'active', 'acc@test.invalid', '{}', false, null, null),
-  ('00000000-0000-0000-0000-00000000aa04', 'member', 'Тест Без Точки', 'active', 'nopoint@test.invalid', '{}', false, null, null);
+  ('00000000-0000-0000-0000-00000000aa04', 'member', 'Тест Без Точки', 'active', 'nopoint@test.invalid', '{}', false, null, null)
+  on conflict (user_id) do update set role = excluded.role, full_name = excluded.full_name, status = excluded.status, point_id = excluded.point_id, person_id = excluded.person_id, is_director = false;
 insert into public.employees(id, full_name, dept, person_id) overriding system value values (900101, 'Тест Продавчиня Перша', 'Магазины', 900001), (900102, 'Тест Водій', 'Производство', null);
 insert into public.fleet_drivers(id, name, employee_id) overriding system value values (900201, 'Тест Водій', 900102), (900202, 'Тест Водій без карточки', null);
 
