@@ -1318,7 +1318,7 @@
     setTabTitle();
     Photos.load();
     root.addEventListener("click", onShellClick);
-    const markDirty = (e) => { if (e.isTrusted && e.target.closest && e.target.closest("#drawerBody") && e.target.matches("input, textarea, select")) drawerDirty = true; };
+    const markDirty = (e) => { if (e.isTrusted && e.target.closest && e.target.closest("#drawerBody") && !e.target.closest("#jfWin") && e.target.matches("input, textarea, select")) drawerDirty = true; };
     root.addEventListener("input", markDirty); root.addEventListener("change", markDirty);
     root.addEventListener("keydown", onNameKey);
     root.addEventListener("focusout", (e) => { if (e.target.matches("[data-name-in]")) saveName(e.target); });
@@ -4109,7 +4109,7 @@
   const Cash = (() => {
     const PER = [["today", t("Сегодня")], ["7d", t("7 дней")], ["month", t("Этот месяц")], ["prev", t("Прошлый месяц")], ["all", t("Всё время")]];
     const BPER = PER.filter(([k]) => k !== "all");
-    const flt = { def: true, period: "today", from: "", to: "", dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [] };
+    const flt = { def: true, period: "today", from: "", to: "", dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [], c: [], sort: [] };
     // one chosen desk works as «this desk» (its currency, its new orders); several, or none, is the whole journal
     const syncDesk = () => { desk = flt.desks.length === 1 ? flt.desks[0] : ""; };
     let desks = [], allDesks = [], desk = "", data = null, rid = 0, companies = [], points = [], bank = { accounts: [], pending: [] };
@@ -4233,6 +4233,7 @@
       ["cos", "kinds", "whos", "items"].forEach((k) => { if (flt[k].length) p[k] = flt[k]; });
       if (flt.cp) { if (flt.cp.t === "point") p.point = flt.cp.id; else p.cp = flt.cp.t === "cp" ? flt.cp.id : flt.cp.name; }
       if (flt.head) p.head = flt.head.id;
+      if (flt.c.length) p.conds = flt.c.map(jrf().strip);
       return p;
     }
     const isBook = () => state.route === "cashbook";
@@ -4242,6 +4243,7 @@
       const p = fltArgs();
       syncDesk();
       if (desk) p.desk = desk; else if (flt.desks.length) p.desks = flt.desks;
+      if (flt.sort.length) p.sort = flt.sort;
       const res = await Api.rpc("cash_journal", { p });
       if (my !== rid) return false;
       data = res; companies = (res && res.companies) || companies;
@@ -4376,17 +4378,86 @@
       const s = o.kind === "from_desk" ? { ...o, desk_id: o.peer_desk_id, peer_desk_id: o.desk_id, direction: "out", kind: "to_desk" } : o;
       openForm(null, s.direction, null, { ...s, copy_of: noOf(o) });
     }
-    // «Отбор по ячейке», как в один-эс: по значению той ячейки, на которой стоят. null — по этой колонке отбирать нечего
-    function valFilter(o, k) {
-      const push = (n, v) => { if (!flt[n].includes(v)) flt[n] = [...flt[n], v]; };
-      const day = kyiv(o.op_at).d, mv = ["to_desk", "from_desk"].includes(o.kind), sum = () => { flt.amin = String(o.amount); flt.amax = String(o.amount); };
-      const acc = [t("Учёт"), o.acc && ACC_N[o.acc] ? ACC_N[o.acc]() : "", () => { flt.acc = o.acc; }], doc = [t("Вид документа"), o.direction === "in" ? t("Приход") : t("Расход"), () => { flt.dir = o.direction; }];
-      const f = { tm: [t("Дата"), fmtD(day), () => { flt.period = "custom"; flt.from = day; flt.to = day; }], no: doc, doc, u: acc, b: acc, sum: [t("Сумма"), money(o.amount), sum],
-        who: [t("Контрагент"), mv ? "" : o.counterparty, () => { flt.cp = o.counterparty_id ? { t: "cp", id: o.counterparty_id, name: o.counterparty } : { t: "name", id: null, name: o.counterparty }; }],
-        kind: [t("Вид операции"), CASH_KIND[o.kind] || "", () => push("kinds", o.kind)], whos: [t("Ответственный"), o.entered_by_name, () => push("whos", o.entered_by_name)],
-        desk: [t("Касса"), o.desk_name, () => push("desks", o.desk_id)], co: [t("Организация"), o.internal ? "" : o.company || t("МК"), () => push("cos", o.company_id || "none")], item: [t("Статья"), o.item_name, () => push("items", o.item_name)] }[k];
-      return f && f[1] ? { label: f[0], val: f[1], run: () => { f[2](); drawFilters(); reload(); } } : null;
+    /* ---------- отбор и сортировка, как в один-эс (окно — assets/jr-filter.js, считает сервер) ---------- */
+    let jrfX = null;
+    const jrf = () => jrfX || (jrfX = window.adonaiJrFilter({ t, esc, money, fmtD, errText, openDrawer, closeDrawer }));
+    const vals = (field) => async (q) => ((await Api.rpc("cash_flt", { p: { action: "values", field, q } })) || []).map((x) => ({ v: x.v, n: x.n, sub: x.sub || "" }));
+    // «ПКО-12» на любом языке → как хранит сервер
+    const noKey = (o) => o.doc_no != null ? (o.direction === "in" ? "ПКО-" : "РКО-") + o.doc_no : o.onec_no || o.bank_doc || "";
+    const noIn = (c) => c.f !== "no" || !c.v ? c : { ...c, n: c.n || c.v, v: c.v.flatMap((v) => {
+      const m = String(v).trim().match(/^(ПКО|РКО|ВКО|CR|CP)?\s*[-–]?\s*(\d+)$/i); if (!m) return [v];
+      const k = m[1] ? (/^(ПКО|CR)$/i.test(m[1]) ? ["ПКО-"] : ["РКО-"]) : ["ПКО-", "РКО-"]; return [...k.map((x) => x + Number(m[2])), ...(m[1] ? [] : [m[2]])];
+    }) };
+    const FLD = () => {
+      const curs = [...new Set(desks.map((d) => d.currency))], kinds = [...CASH_KINDS.in, ...CASH_KINDS.out, ["from_desk", CASH_KIND.from_desk], ["to_desk", CASH_KIND.to_desk]];
+      return [
+        { k: "tm", n: t("Дата"), ty: "date", full: true, desc: true }, { k: "no", n: t("Номер"), ty: "text" },
+        { k: "doc", n: t("Вид документа"), ty: "id", full: true, opts: () => [["in", t("ПКО")], ["out", t("РКО")]] }, { k: "kind", n: t("Вид операции"), ty: "id", full: true, opts: () => kinds },
+        ...(desks.length > 1 ? [{ k: "desk", n: t("Касса"), ty: "id", full: true, opts: () => desks.map((d) => [d.id, d.name]) }] : []),
+        { k: "co", n: t("Организация"), ty: "id", full: true, opts: () => [["none", t("МК")], ...companies.map((c) => [c.id, c.name])] },
+        { k: "sum", n: t("Сумма"), ty: "num", full: true, desc: true }, ...(curs.length > 1 ? [{ k: "cur", n: t("Валюта"), ty: "id", full: true, opts: () => curs.map((c) => [c, c]) }] : []),
+        { k: "who", n: t("Контрагент"), ty: "id", like: true, find: vals("who") }, { k: "contract", n: t("Договор"), ty: "id", find: vals("contract"), sort: false },
+        { k: "pers", n: t("Кому выдано, от кого принято"), ty: "text", find: vals("pers") }, { k: "item", n: t("Статья"), ty: "text", find: vals("item") }, { k: "dept", n: t("Подразделение"), ty: "text", find: vals("dept") },
+        ...(accView("data.free_text") ? [{ k: "purpose", n: t("Назначение"), ty: "text" }] : []), { k: "whos", n: t("Ответственный"), ty: "text", find: vals("whos") },
+        { k: "b", n: t("Учёт"), ty: "id", full: true, opts: () => ["both", "mgmt"].map((k) => [k, ACC_N[k]()]) },
+        { k: "src", n: t("Источник"), ty: "id", full: true, opts: () => [["site", t("Адонай")], ["1c", t("один-эс")], ["bank", t("Банк")]] },
+        { k: "st", n: t("Состояние"), ty: "id", full: true, opts: () => [["ok", t("Проведён")], ["off", t("отменена")]] }
+      ];
+    };
+    const fldOf = (k) => k === "link" ? { k, n: t("Связанные с"), ty: "id" } : FLD().find((x) => x.k === k) || { k, n: k, ty: "text" };
+    // прежние быстрые отборы и условия окна — одно и то же: список «поле → условие»
+    function curConds() {
+      const L = [...flt.c], F = FLD(), nm = (k, v) => { const f = F.find((x) => x.k === k), o = f && f.opts && f.opts().find((x) => x[0] === v); return o ? o[1] : v; };
+      const put = (f, v) => { if (v.length) L.push({ f, op: "in", v, n: v.map((x) => nm(f, x)) }); };
+      if (flt.from || flt.to) L.push({ f: "tm", op: "btw", ...(flt.from ? { a: flt.from } : {}), ...(flt.to ? { b: flt.to } : {}) });
+      put("desk", flt.desks); put("co", flt.cos); put("doc", flt.dir ? [flt.dir] : []); put("b", flt.acc ? [flt.acc] : []); put("item", flt.items); put("whos", flt.whos);
+      put("kind", [...new Set([...flt.kinds, ...(flt.kind ? [flt.kind] : [])].flatMap((k) => k === "internal" ? CASH_INTERNAL : [k]))]);
+      if (flt.amin || flt.amax) L.push({ f: "sum", op: "btw", ...(flt.amin ? { a: flt.amin } : {}), ...(flt.amax ? { b: flt.amax } : {}) });
+      if (flt.cp && flt.cp.t !== "point") L.push(flt.cp.t === "cp" ? { f: "who", op: "in", v: [String(flt.cp.id)], n: [flt.cp.name] } : { f: "who", op: "has", a: flt.cp.name });
+      return L;
     }
+    function offCond(f) {
+      const z = { desk: ["desks", []], co: ["cos", []], doc: ["dir", ""], b: ["acc", ""], item: ["items", []], whos: ["whos", []] }[f]; if (z) flt[z[0]] = z[1];
+      if (f === "kind") { flt.kind = ""; flt.kinds = []; }
+      if (f === "sum") flt.amin = flt.amax = "";
+      if (f === "who") { flt.cp = null; flt.head = null; }
+      if (f === "tm") { setPer("all"); flt.def = false; }
+      flt.c = flt.c.filter((x) => x.f !== f);
+    }
+    // условие встаёт вместо прежнего по той же колонке, остальные остаются
+    function setCond(c) {
+      offCond(c.f); const v = c.op === "in" ? c.v : null, one = v && v.length === 1 ? v[0] : "";
+      if (v && c.f === "desk") flt.desks = v; else if (v && c.f === "co") flt.cos = v; else if (v && c.f === "kind") flt.kinds = v;
+      else if (one && c.f === "doc") flt.dir = one; else if (one && c.f === "b") flt.acc = one;
+      else if (one && c.f === "who" && /^\d+$/.test(one)) flt.cp = { t: "cp", id: one, name: c.n[0] };
+      else if (c.f === "tm" && c.op === "btw") { flt.period = "custom"; flt.from = c.a || ""; flt.to = c.b || ""; }
+      else if (c.f === "sum" && c.op === "btw") { flt.amin = c.a || ""; flt.amax = c.b || ""; }
+      else flt.c = [...flt.c, noIn(c)];
+    }
+    function openFlt(tab) {
+      closePick(); const book = isBook(), now = curConds(), fields = FLD().filter((f) => !book || !["desk", "tm", "cur", "st"].includes(f.k));
+      jrf().open({ fields, conds: now, sort: flt.sort, sortable: !book, tab, title: book ? t("Отбор") : "", apply: (L, sort, off) => {
+        if (off) dropAll(); else fields.forEach((f) => { const a = now.find((x) => x.f === f.k), b = L.find((x) => x.f === f.k); if (a !== b) { if (b) setCond(b); else offCond(f.k); } });
+        flt.sort = sort; drawFilters(); reload();
+      } });
+    }
+    // «Отбор по ячейке», как в один-эс: по значению той ячейки, на которой стоят; пустая ячейка — «не указано». null — по этой колонке отбирать нечего
+    function valFilter(o, k) {
+      const one = (f, v, n) => ({ f, op: "in", v: [String(v)], n: [n || String(v)] }), txt = (f, v) => v && String(v).trim() ? one(f, f === "purpose" ? String(v).trim() : v) : { f, op: "empty" };
+      const day = kyiv(o.op_at).d, nm = ["to_desk", "from_desk"].includes(o.kind) ? o.peer_desk || o.counterparty : o.counterparty, src = o.onec_no ? "1c" : fromBank(o) ? "bank" : "site";
+      const acc = () => o.acc ? one("b", o.acc, ACC_N[o.acc] ? ACC_N[o.acc]() : o.acc) : null;
+      const c = {
+        tm: () => ({ f: "tm", op: "btw", a: day, b: day }), no: () => noKey(o) ? { ...one("no", noKey(o)), n: [noOf(o)] } : { f: "no", op: "empty" }, u: acc, b: acc,
+        doc: () => one("doc", o.direction, o.direction === "in" ? t("ПКО") : t("РКО")), sum: () => ({ f: "sum", op: "btw", a: String(o.amount), b: String(o.amount) }), kind: () => o.kind ? one("kind", o.kind, CASH_KIND[o.kind]) : null,
+        desk: () => one("desk", o.desk_id, o.desk_name), co: () => o.internal ? null : one("co", o.company_id || "none", o.company || t("МК")),
+        who: () => o.counterparty_id ? one("who", o.counterparty_id, nm) : nm && nm.trim() ? one("who", "n:" + nm.trim(), nm) : { f: "who", op: "empty" },
+        item: () => txt("item", o.item_name), dept: () => txt("dept", o.onec_dept), whos: () => txt("whos", o.entered_by_name), purpose: () => accView("data.free_text") ? txt("purpose", o.purpose) : null,
+        src: () => one("src", src, src === "1c" ? t("один-эс") : src === "bank" ? t("Банк") : t("Адонай"))
+      }[k], x = c && c();
+      return x ? { label: fldOf(x.f).n, val: jrf().text(x, fldOf(x.f)), run: () => { setCond(x); flt.def = false; drawFilters(); reload(); } } : null;
+    }
+    // «Связанные документы»: вторая половина перемещения и ордера по тем же накладным. По ключам, а не по названиям
+    const linkFilter = (o) => o && (o.pair_id || (o.pays || []).length) ? { label: t("Связанные документы"), run: () => { dropAll(); flt.c = [{ f: "link", op: "in", v: [String(o.id)], n: [noOf(o)] }]; flt.def = false; setPer("all"); drawFilters(); reload(); } } : null;
     function rowMenu(el, cell, target) {
       const F = fast(), td = target && target.closest("td[data-k]"); if (!F || !td) return [];
       F.select(el.dataset.dr || "o" + el.dataset.op, td.dataset.k); return F.menu(td);
@@ -4431,22 +4502,29 @@
     // ввод строками (assets/cash-fast.js): что ему нужно от журнала
     let fastX = null;
     const fast = () => isBook() || !window.adonaiCashFast ? null : fastX || (fastX = window.adonaiCashFast({
-      t, esc, money, Api, KINDS: CASH_KINDS, KIND_NAME: CASH_KIND, isoToday, fmtD, decimal: L.decimal, errText, can, noOf, refresh, miniSug, openForm, openOp, copyOp, cancelOp, anyFlt, valFilter,
+      t, esc, money, Api, KINDS: CASH_KINDS, KIND_NAME: CASH_KIND, isoToday, fmtD, decimal: L.decimal, errText, can, noOf, refresh, miniSug, openForm, openOp, copyOp, cancelOp, anyFlt, valFilter, linkFilter,
       desks: () => desks, companies: () => companies, items: () => items || [], itemName, oneDesk: () => desk, ops: () => (data && data.rows) || [], copyable,
       accFix: (k) => ACC_FIX[k] ? ACC_FIX[k]() : "", openDrawer, closeDrawer: (force) => { if (force) drawerDirty = false; closeDrawer(); }, drawerOpen: () => $("#drawer").classList.contains("show"), menuOpen: cmenuOpen,
       findCp: async (q) => ((await Api.rpc("spend_recipients", { q })) || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) })),
-      history: () => fltHist.map((h) => ({ label: h.label, run: () => { Object.assign(flt, JSON.parse(h.s)); drawFilters(); reload(); } })),
+      history: () => fltHist.map((h) => ({ label: h.label, run: () => { dropAll(); Object.assign(flt, JSON.parse(h.s)); if (flt.c.some((x) => x.f === "link")) { flt.def = false; setPer("all"); } drawFilters(); reload(); } })),
       offFlt: () => { dropAll(); drawFilters(); reload(); }
     }));
-    // «История отборов»: последние шесть за это посещение
-    const FK = ["dir", "kind", "acc", "q", "cp", "head", "amin", "amax", "desks", "cos", "kinds", "whos", "items"];
-    let fltHist = [];
-    function fltRemember() {
-      if (!anyFlt()) return; const s = JSON.stringify(Object.fromEntries(FK.map((k) => [k, flt[k]])));
-      const label = [...(flt.dir ? [flt.dir === "in" ? t("Приход") : t("Расход")] : []), ...(flt.q ? [flt.q] : []), ...chips().map((c) => c[2])].join(" + ");
-      fltHist = [{ s, label }, ...fltHist.filter((h) => h.s !== s)].slice(0, 6);
+    // «История отборов»: последние двенадцать, у каждого человека свои. Лежат на сервере: в браузере отборы с названиями не остаются,
+    // а если права человека изменились, сервер прежние отборы не отдаёт.
+    const FK = ["dir", "kind", "acc", "q", "cp", "head", "amin", "amax", "desks", "cos", "kinds", "whos", "items", "c", "sort"];
+    let fltHist = [], histT = null;
+    const pickFK = (o) => JSON.stringify(Object.fromEntries(FK.filter((k) => k in o).map((k) => [k, o[k]])));
+    async function loadHist() {
+      try { fltHist = ((await Api.rpc("cash_flt", { p: { action: "hist" } })) || []).map((x) => x.data || {}).filter((d) => d.s && Array.isArray(d.s.c)).map((d) => ({ s: pickFK(d.s), label: String(d.label || "") })); } catch (_) { /* журнал работает и без истории */ }
     }
-    const dropAll = () => Object.assign(flt, { dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [] });
+    function fltRemember() {
+      clearTimeout(histT); if (!anyFlt()) return; const s = pickFK(flt);
+      const label = [...(flt.dir ? [flt.dir === "in" ? t("Приход") : t("Расход")] : []), ...(flt.q ? [flt.q] : []), ...chips().filter((c) => c[0] !== "sort").map((c) => c[2]), ...(flt.sort.length ? [sortTxt()] : [])].join(" + ");
+      fltHist = [{ s, label }, ...fltHist.filter((h) => h.s !== s)].slice(0, 12);
+      histT = setTimeout(() => { Api.rpc("cash_flt", { p: { action: "hist_save", data: { s: JSON.parse(s), label } } }).catch(() => {}); }, 1500);
+    }
+    const dropAll = () => Object.assign(flt, { dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [], c: [] });
+    const sortTxt = () => flt.sort.map((x) => fldOf(x.f).n + (x.d === "d" ? " ↓" : " ↑")).join(", ");
     const jgCols = (c) => c.order.filter((k) => !c.hide.includes(k)).map((k) => JG.find((x) => x.k === k));
     const jgW = (c, col) => Math.max(24, Math.min(900, Number(c.w[col.k]) || (jgPhone() && { tm: 74, who: 190 }[col.k]) || col.w));
     // what each cell shows: [html, plain text for the hint]
@@ -4525,12 +4603,12 @@
       box.innerHTML = `<div class="card jg-card">
         <div class="jg-wrap" id="cGrid"><table class="jg">
           <colgroup>${cols.map((col) => `<col data-k="${col.k}">`).join("")}<col></colgroup>
-          <thead><tr>${cols.map((col) => `<th class="${col.al ? "jg-" + col.al : ""}" data-k="${col.k}" draggable="true" title="${esc((col.tip ? col.tip() + ". " : "") + t("Потяните заголовок, чтобы переставить колонку, а его край — чтобы изменить ширину"))}">${esc(col.n())}<span class="jg-rs" data-rs="${col.k}"></span></th>`).join("")}<th class="jg-fill"></th></tr></thead>
+          <thead><tr>${cols.map((col) => `<th class="${col.al ? "jg-" + col.al : ""}" data-k="${col.k}" draggable="true" title="${esc((col.tip ? col.tip() + ". " : "") + t("Потяните заголовок, чтобы переставить колонку, а его край — чтобы изменить ширину"))}">${esc(col.n())}${flt.sort.filter((x) => x.f === col.k).map((x) => `<b class="jg-ar">${x.d === "d" ? "↓" : "↑"}</b>`).join("")}<span class="jg-rs" data-rs="${col.k}"></span></th>`).join("")}<th class="jg-fill"></th></tr></thead>
           ${F ? F.html(cols) : ""}<tbody>${body}</tbody>
         </table></div>
         <div class="jg-bar"><div class="jg-tot">${foot}</div>
           <span class="fadd"><button type="button" class="link-btn jg-colbtn" id="cCols" aria-haspopup="true">${esc(t("Колонки"))}</button></span></div>
-      </div>${rows.length >= 500 ? `<p class="muted cj-more">${t("Показаны последние 500 записей. Сузьте период, чтобы увидеть остальные.")}</p>` : ""}`;
+      </div>${rows.length >= 500 ? `<p class="muted cj-more">${flt.sort.length ? t("Показаны первые 500 записей в выбранном порядке. Сузьте отбор, чтобы увидеть остальные.") : t("Показаны последние 500 записей. Сузьте период, чтобы увидеть остальные.")}</p>` : ""}`;
       // widths go in through the style property: the site's rules do not allow style="" in the page text
       cols.forEach((col) => { const el = $(`col[data-k="${col.k}"]`, box); if (el) el.style.width = jgW(cfg, col) + "px"; });
       $(".jg", box).style.width = `max(100%, ${sum}px)`;
@@ -4615,7 +4693,7 @@
       draw();
     }
     const dCur = () => (data && data.desk && data.desk.currency) || (deskOf() || {}).currency || "UAH";
-    const anyFlt = () => !!(flt.desks.length || flt.cos.length || flt.kinds.length || flt.whos.length || flt.items.length || flt.dir || flt.kind || flt.acc || flt.q || flt.cp || flt.head || flt.amin || flt.amax);
+    const anyFlt = () => !!(flt.c.length || flt.desks.length || flt.cos.length || flt.kinds.length || flt.whos.length || flt.items.length || flt.dir || flt.kind || flt.acc || flt.q || flt.cp || flt.head || flt.amin || flt.amax);
     const kindName = (k) => k === "internal" ? t("Перемещения и банк") : CASH_KIND[k] || k;
     const CPT = { user: t("сотрудник"), point: t("точка"), name: t("из кассы") };
     // Every chosen filter shows as a small chip with ×; «+ Отбор» adds one.
@@ -4631,11 +4709,14 @@
       if (flt.cp) out.push(["cp", flt.cp.t === "point" ? t("Точка") : t("Контрагент"), flt.cp.name]);
       if (flt.head) out.push(["head", t("Головной"), flt.head.name]);
       if (flt.amin || flt.amax) out.push(["sum", t("Сумма"), [flt.amin ? t("от") + " " + money(flt.amin) : "", flt.amax ? t("до") + " " + money(flt.amax) : ""].filter(Boolean).join(" ")]);
+      flt.c.forEach((c) => { const f = fldOf(c.f); out.push(["c:" + c.f, f.n, jrf().text(c, f)]); });
+      if (flt.sort.length && !isBook()) out.push(["sort", t("Порядок"), sortTxt()]);
       return out;
     }
     function dropFlt(k) {
       const m = k.match(/^(desks|whos|cos|kinds|items):(.*)$/);
       if (m) flt[m[1]] = flt[m[1]].filter((v) => v !== m[2]);
+      else if (k.startsWith("c:")) flt.c = flt.c.filter((c) => c.f !== k.slice(2)); else if (k === "sort") flt.sort = [];
       else if (k === "sum") { flt.amin = ""; flt.amax = ""; } else flt[k] = k === "cp" || k === "head" ? null : "";
       drawFilters(); reload();
     }
@@ -4650,15 +4731,13 @@
       pickOff = (e) => { if (!pop.contains(e.target) && !btn.contains(e.target)) closePick(); };
       document.addEventListener("mousedown", pickOff, true);
       pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePick(); btn.focus(); } });
-      const done = () => { closePick(); drawFilters(); reload(); };
+      const done = () => { const f = { company: "co", cp: "who" }[step] || step; flt.c = flt.c.filter((x) => x.f !== f); closePick(); drawFilters(); reload(); };
       const add = (k, v) => { if (!flt[k].includes(v)) flt[k] = [...flt[k], v]; done(); };
-      // «Ответственный»: the desks' cashiers, and whoever entered the documents
-      const people = () => [...new Set([...allDesks.flatMap((x) => (x.people || []).map((c) => c.name)), ...((data && data.rows) || []).map((o) => o.entered_by_name), t("Система")].filter(Boolean))].sort((a, b) => a.localeCompare(b));
       // a short list to type into; get(q) gives [{v, name, sub}]
       const list = (title, get, pick) => {
         pop.innerHTML = `<div class="fpick-h"><button type="button" class="fpick-back" aria-label="${esc(t("Назад"))}">‹</button><span>${esc(title)}</span></div>
           <input class="input in-sm" id="cPickQ" placeholder="${esc(t("Найти"))}" autocomplete="off"><div class="fpick-list"></div>`;
-        $(".fpick-back", pop).onclick = menu;
+        $(".fpick-back", pop).onclick = () => { closePick(); btn.focus(); };
         const q = $("#cPickQ", pop), box = $(".fpick-list", pop); let items = [], my = 0, tm;
         const draw = async () => {
           const n = ++my; let r = [];
@@ -4679,33 +4758,12 @@
       const STEP = {
         desk: () => list(t("Касса"), local(desks.map((d) => ({ v: d.id, name: d.name, sub: money(d.balance) + " " + cur(d.currency) + (d.active ? "" : " · " + t("закрыта")) }))),
           (i) => { if (isBook()) { flt.desks = [i.v]; done(); } else add("desks", i.v); }),
-        who: () => list(t("Ответственный"), local(people().map((n) => ({ v: n, name: n }))), (i) => { add("whos", i.v); }),
         company: () => list(t("Организация"), local([{ v: "none", name: t("МК") }, ...companies.map((c) => ({ v: c.id, name: c.name }))]), (i) => { add("cos", i.v); }),
         cp: () => list(t("Контрагент"), who(""), (i) => { flt.cp = { t: i.v.t, id: i.v.id, name: i.v.name }; done(); }),
-        head: () => list(t("Головной контрагент"), who("head"), (i) => { flt.head = { id: i.v.id, name: i.v.name }; done(); }),
-        acc: () => list(t("Учёт"), local(["both", "mgmt"].map((k) => ({ v: k, name: ACC_N[k]() }))), (i) => { flt.acc = i.v; done(); }),
         item: () => list(t("Статья"), async (s) => ((await Api.rpc("cash_item_names", { p: { q: s } })) || []).map((n) => ({ v: n, name: n })), (i) => { add("items", i.v); }),
-        kind: () => list(t("Вид операции документа"), local([{ v: "internal", name: t("Перемещения и банк") }, ...kinds.map(([k, n]) => ({ v: k, name: n }))]), (i) => { add("kinds", i.v); }),
-        sum: () => {
-          pop.innerHTML = `<div class="fpick-h"><button type="button" class="fpick-back" aria-label="${esc(t("Назад"))}">‹</button><span>${esc(t("Сумма"))}</span></div>
-            <form class="fpick-sum"><input class="input in-sm num" id="cAmin" inputmode="decimal" placeholder="${esc(t("от"))}" value="${esc(flt.amin)}"><span>–</span><input class="input in-sm num" id="cAmax" inputmode="decimal" placeholder="${esc(t("до"))}" value="${esc(flt.amax)}"><button class="btn btn-primary btn-sm">OK</button></form>`;
-          $(".fpick-back", pop).onclick = menu;
-          const a = $("#cAmin", pop); a.focus();
-          $(".fpick-sum", pop).onsubmit = (e) => {
-            e.preventDefault();
-            const lo = num(a.value), hi = num($("#cAmax", pop).value);
-            if ((lo !== null && !(lo >= 0)) || (hi !== null && !(hi >= 0))) { toast(t("Проверьте сумму.")); return; }
-            flt.amin = lo === null ? "" : String(lo); flt.amax = hi === null ? "" : String(hi); done();
-          };
-        }
+        kind: () => list(t("Вид операции документа"), local([{ v: "internal", name: t("Перемещения и банк") }, ...kinds.map(([k, n]) => ({ v: k, name: n }))]), (i) => { add("kinds", i.v); })
       };
-      const ITEMS = [["desk", t("Касса")], ["who", t("Ответственный")], ["company", t("Организация")], ["cp", t("Контрагент")], ["item", t("Статья")], ["sum", t("Сумма")], ["kind", t("Вид операции документа")], ["acc", t("Учёт")]];
-      function menu() {
-        pop.innerHTML = ITEMS.filter(([k]) => k !== "desk" || desks.length > 1).map(([k, n]) => `<button type="button" class="fpick-it" data-fk="${k}">${esc(n)}</button>`).join("");
-        pop.onclick = (e) => { const b = e.target.closest("[data-fk]"); if (b && STEP[b.dataset.fk]) { pop.onclick = null; STEP[b.dataset.fk](); } };
-        const f = $("[data-fk]", pop); if (f) f.focus();
-      }
-      if (step && STEP[step]) STEP[step](); else menu();
+      if (STEP[step]) STEP[step]();
     }
     // the filters people use most, one tap each, on the same line as the period (as in 1С)
     const QUICK = [["company", t("Организация")], ["desk", t("Касса")], ["cp", t("Контрагент")], ["item", t("Статья")], ["kind", t("Вид")]];
@@ -4718,11 +4776,11 @@
         <div class="seg seg-sm" id="cDir">${[["", t("Все")], ["in", t("Приход")], ["out", t("Расход")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${flt.dir === k ? "on" : ""}">${n}</button>`).join("")}</div>
         <input class="input in-sm au-q" id="cQ" type="search" placeholder="${esc(t("Поиск: №, кто, назначение"))}" autocomplete="off">
         ${QUICK.filter(([k]) => k !== "desk" || desks.length > 1).map(([k, n]) => `<span class="fadd"><button type="button" class="fq-btn" data-fq="${k}" aria-haspopup="true">${esc(n)} ▾</button></span>`).join("")}
-        <span class="fadd"><button type="button" class="fadd-btn" id="cAdd" aria-haspopup="true">${I.plus}${t("Отбор")}</button></span>
+        <button type="button" class="fadd-btn" id="cAdd" aria-haspopup="dialog">${isBook() ? t("Отбор") : t("Отбор и сортировка")}</button>
         ${ch.map(([k, l, v]) => `<span class="fchip" title="${esc(l + ": " + v)}"><i>${esc(l)}:</i><b>${esc(v)}</b><button type="button" data-drop="${k}" aria-label="${esc(t("Убрать отбор"))}">×</button></span>`).join("")}
-        <button type="button" class="link-btn ${anyFlt() || flt.period !== defPer() ? "" : "hidden"}" id="cReset">${t("Сбросить")}</button>`;
+        <button type="button" class="link-btn ${anyFlt() || flt.sort.length || flt.period !== defPer() ? "" : "hidden"}" id="cReset">${t("Сбросить")}</button>`;
       $("#cDir").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b) return; flt.dir = b.dataset.k; drawFilters(); reload(); };
-      $("#cAdd").onclick = (e) => { if ($("#cPick")) closePick(); else openPick(e.currentTarget); };
+      $("#cAdd").onclick = () => openFlt();
       document.querySelectorAll("#cFlt [data-fq]").forEach((b) => { b.onclick = (e) => { if ($("#cPick")) closePick(); else openPick(e.currentTarget, b.dataset.fq); }; });
       $("#cFlt").onclick = (e) => { const b = e.target.closest("[data-drop]"); if (b) dropFlt(b.dataset.drop); };
       const q = $("#cQ"); q.value = flt.q; let qt;
@@ -4732,7 +4790,7 @@
       wireRange("cDates", (k, v) => { flt[k] = v; flt.def = false; flt.period = "custom"; $("#cPer").value = "custom"; const r = $("#cReset"); if (r) r.classList.remove("hidden"); reload(); });
     }
     function reset() {
-      Object.assign(flt, { dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [] }); flt.def = true; setPer(defPer());
+      dropAll(); flt.sort = []; flt.def = true; setPer(defPer());
       drawFilters(); reload();
     }
 
@@ -4778,7 +4836,7 @@
       try { await Promise.all([loadDesks(), loadPoints(), loadItems()]); } catch (e) { desks = []; toast(errText(e)); }
       flt.desks = flt.desks.filter((id) => allDesks.some((x) => x.id === id)); syncDesk();
       drawFilters();
-      if (fast()) await fast().load();
+      await Promise.all([fast() ? fast().load() : null, loadHist()]);
       await reload();
       drawFilters();
     }
@@ -5081,7 +5139,7 @@
     // From a report: open one cash document in its desk's journal
     let openAfter = null;
     function goDoc(id, deskId, no) {
-      Object.assign(flt, { dir: "", kind: "", cp: null, head: null, amin: "", amax: "", cos: [], kinds: [], whos: [], desks: deskId ? [deskId] : [], q: no ? String(no) : "" }); flt.def = false; setPer("all");
+      dropAll(); flt.desks = deskId ? [deskId] : []; flt.q = no ? String(no) : ""; flt.def = false; setPer("all");
       openAfter = id;
       const h = "#/cash";
       if (location.hash === h) reload(); else location.hash = h;

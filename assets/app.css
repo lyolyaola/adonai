@@ -2395,3 +2395,28 @@ body.jg-max .main.main-full { padding-top: 14px; }
   .cf-bar [data-cf-b="val"]:disabled, .cf-bar [data-cf-b="hist"]:disabled, .cf-bar [data-cf-b="off"]:disabled { display: none; }
   .jg .cf-r td { height: 40px; } .jg td.cf-ed input { height: 39px; font-size: 16px; }
 }
+
+/* Окно «Отбор и сортировка» (assets/jr-filter.js): строка на условие, невыбранные строки узкие */
+.jf { display: grid; gap: 8px; }
+.jf-r { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 6px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.jf-r.on { grid-template-columns: minmax(0, 1fr) 128px; padding: 5px 0 7px; }
+.jf-n { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); cursor: pointer; min-height: 22px; }
+.jf-r.on .jf-n { font-weight: 700; color: var(--text); }
+.jf-r.on select { height: 28px; padding: 0 6px; background: var(--bg-elev); border: 1px solid var(--line-strong); color: var(--text); }
+.jf-v { grid-column: 1 / -1; display: flex; align-items: center; gap: 5px; min-width: 0; }
+.jf-v:empty { display: none; }
+.jf-v > .input { width: 100%; min-width: 0; flex: 1 1 0; }
+.jf-v > i { font-style: normal; color: var(--text-3); }
+.jf-vals { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; min-width: 0; }
+.jf-vals .fchip { max-width: 100%; }
+.jf-find { position: relative; flex: 1 1 120px; min-width: 0; }
+.jf-find .input { width: 100%; }
+.jf-sug { position: absolute; top: calc(100% + 3px); right: 0; left: 0; z-index: 5; padding: 4px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg-elev); box-shadow: var(--shadow-md); }
+.jf-s { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.jf-s > i { font-style: normal; font-size: 12px; color: var(--text-3); width: 12px; }
+.jf-s select { flex: 1 1 auto; min-width: 0; max-width: none; background: var(--bg-elev); border: 1px solid var(--line-strong); color: var(--text); padding: 0 6px; }
+.jf .d-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.jf-err { color: var(--out); font-size: 13px; }
+.jf-err:empty { display: none; }
+.jg-ar { color: var(--accent); margin-left: 3px; }
+.jf-s .btn { white-space: nowrap; height: 32px; min-height: 0; padding: 0 10px; font-size: 12.5px; flex: none; }

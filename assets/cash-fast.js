@@ -333,7 +333,7 @@ window.adonaiCashFast = (ctx) => {
     if (r || o) it(t("Открыть"), "F2", open);
     if (can) { if (r ? used(r) : o && !o.cancelled_at && !o.spend_request_id) it(r ? t("Удалить") : t("Отменить запись"), "Del", del); if (rows.some(ready)) { L.push({ sep: true }); it(t("Провести готовые: {n}", { n: rows.filter(ready).length }), "", () => post()); } }
     const f = o && ctx.valFilter(o, act.k); if (f || ctx.anyFlt() || ctx.history().length) L.push({ sep: true });
-    if (f) it(t("Отобрать: {x}", { x: f.label }), String(f.val).slice(0, 26), f.run);
+    if (f) it(t("Отобрать: {x}", { x: f.label }), String(f.val).slice(0, 26), f.run); const lk = ctx.linkFilter(o); if (lk) it(lk.label, "", lk.run);
     if (ctx.anyFlt()) it(t("Снять отбор"), "", ctx.offFlt); if (ctx.history().length) it(t("История отборов"), "", () => { const q = td.isConnected ? td.getBoundingClientRect() : { left: innerWidth / 3, bottom: innerHeight / 3 }; hist(q.left, q.bottom); });
     return L;
   }
