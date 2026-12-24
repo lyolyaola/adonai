@@ -3,6 +3,8 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
  const date=d=>d?d.split('-').reverse().join('.'):'—',num=x=>Number(String(x??'').replace(',','.'))||0;
  const fmt=(x,n=2)=>x==null?'—':Number(x).toLocaleString('ru-RU',{maximumFractionDigits:n});
  const cell=x=>typeof x==='number'?fmt(x,5):esc(x??'—');
+ // void — признак «аннулирована», причина отдельно: без права на комментарии сервер её не присылает
+ const voidTxt=x=>'Аннулировано'+(x.void_note?' · '+esc(x.void_note):'');
  const btn=(k,v)=>'<button type="button" class="btn" data-do="'+k+'">'+v+'</button>';
  const root=document.createElement('section');root.className='mk';main.replaceChildren(root);
  const $=s=>root.querySelector(s);const today=isoToday();
@@ -102,7 +104,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
  ${x.cells.map((v,j)=>{let fx=x.fx?.[j];if((j<2&&t!==7&&x.day)||v==null&&!fx)return '';
  return `<div class="mk-cell"><small>${String.fromCharCode(j+65)} · ${esc(title(t,j))}</small><b>${cell(v)}</b>${fx?`<code>${esc(fx.replace(/\{(-?\d+)\}/g,(_,n)=>String(x.id+Number(n))))}</code>`:''}</div>`}).join('')}
  ${x.note?`<p>${esc(x.note)}</p>`:''}
- ${x.void?'Аннулировано · '+esc(x.void):x.fresh&&edit?btn('void','Аннулировать запись'):' ' }`);
+ ${x.void?voidTxt(x):x.fresh&&edit?btn('void','Аннулировать запись'):' ' }`);
  if(t===0&&x.fresh){
    const proof=document.createElement('p');body.prepend(proof);
    Api.rpc('milk_camera',{p:{action:'list',receipt:x.id}}).then(async shots=>{
@@ -230,7 +232,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
  async function docView(id,row){
   const body=open('<p>Загрузка…</p>');
   try{const d=await Api.rpc('milk_doc',{p:{action:'get',id}});if(!body.isConnected)return;
-   body.innerHTML=`<h2>Поступление молока ${esc(d.no)}</h2>${d.void_at?`<p class="mk-warning">Аннулирована: ${esc(d.void_note)}</p>`:''}
+   body.innerHTML=`<h2>Поступление молока ${esc(d.no)}</h2>${d.void_at?`<p class="mk-warning">Аннулирована${d.void_note?': '+esc(d.void_note):''}</p>`:''}
    <div class="mk-head mk-ro">${[['Дата',new Date(d.at).toLocaleString('ru-RU',{timeZone:'Europe/Kyiv'})],['Контрагент',d.partner_name],['Договор',d.contract_name||'—'],['Склад',d.warehouse],['Тип цен за молоко',d.tariff],['Сорт · форма',d.grade+' · '+d.form],['Внёс',d.author_name||'—']].map(([a,b])=>`<div><small>${a}</small><b>${esc(b)}</b></div>`).join('')}</div>
    <h3>Молоко</h3><div class="mk-lines"><div class="mk-line mk-lh"><span>№</span><span>Масса, натур. кг</span><span>% жирности</span><span>% белков</span><span>Масса, базис кг</span><span>Цена</span><span>Сумма</span><span></span></div>
    ${d.lines.map((l,i)=>`<div class="mk-line"><span>${i+1}</span><span>${fmt(l.kg,3)}</span><span>${fmt(l.fat,2)}</span><span>${fmt(l.protein,2)}</span><span>${fmt(l.basis,3)}</span><span>${fmt(l.price,2)}</span><span>${fmt(l.sum)}</span><span></span></div>`).join('')}</div>
@@ -252,7 +254,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
  async function alarm(){try{const c=await Api.rpc('milk_check',{p:{action:'count'}});const b=$('#mk-alarm');if(!b)return;
   const hw=c.health&&c.health.state!=='ok'?`<button type="button" class="mk-alarm" data-do="alarm"><b>Сверка молока с один-эс</b> ${c.health.state==='stale'?'устарела':'не выполнена'}<small>${esc((c.health.reasons||[]).join('; '))}</small></button>`:'';
   b.innerHTML=hw+(c.open?`<button type="button" class="mk-alarm" data-do="alarm"><b>${c.open}</b> ${c.open%10===1&&c.open%100!==11?'поступление молока не сходится':'поступлений молока не сходятся'} с один-эс${c.mine?` · ваших: ${c.mine}`:''}<small>Нажмите, чтобы перепроверить</small></button>`:'')}catch{}}
- const chkHealth=h=>{if(!h||h.state==='ok')return '';const t=h.state==='empty'?'Сверка не выполнена':h.state==='never'?'Сверка ещё не запускалась':'Сверку нельзя считать пройденной';return `<p class="mk-alarm" role="alert"><b>${t}</b>: ${esc((h.reasons||[]).join('; '))}</p>`};
+ const chkHealth=h=>{if(h&&h.state==='ok')return '';if(!h)return '<p class="mk-alarm" role="alert"><b>Сверку нельзя считать пройденной</b>: сайт не получил ответа о ней. Нажмите «Обновить»</p>';const t=h.state==='empty'?'Сверка не выполнена':h.state==='never'?'Сверка ещё не запускалась':'Сверку нельзя считать пройденной';return `<p class="mk-alarm" role="alert"><b>${t}</b>: ${esc((h.reasons||[]).join('; '))}</p>`};
  const chkList=(r,at,h)=>{const w=chkHealth(h);if(!r.length)return w||'<p>Расхождений с один-эс нет.</p>';
   return w+`<p class="mk-muted">${r.filter(x=>x.status==='open').length} не проверено · один-эс сравнивается с таблицей «Молоко» и накладными сайта каждый час${at?' · проверено '+new Date(at).toLocaleString('ru-RU',{timeZone:'Europe/Kyiv',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):''}</p>`+
   r.map((x,i)=>{const d=(x.t_sum!=null&&x.c_sum!=null)?Number(x.t_sum)-Number(x.c_sum):null;return `<button class="mk-row ${x.status==='open'?'mk-bad':'mk-okrow'}" data-chk="${i}"><span>${date(x.day)}<small>${esc(x.docs||'—')}</small></span><span>${esc(x.partner)}<small>${x.status==='open'?esc(kindTxt[x.kind]||x.kind)+(x.mine?' · вы ответственный':''):'Проверено: '+esc(x.verdict||'')}</small></span><b>один-эс ${fmt(x.c_kg,3)} кг · ${fmt(x.c_sum)} ₴<small>${esc(x.src||'таблица')} ${fmt(x.t_kg,3)} кг · ${fmt(x.t_sum)} ₴${d!=null&&Math.abs(d)>=0.01?` · разница ${d>0?'+':''}${fmt(d)} ₴`:''}</small></b></button>`}).join('')};

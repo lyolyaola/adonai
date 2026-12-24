@@ -1,0 +1,128 @@
+✓ site_operations: без входа отказ
+✓ site_operations: вошедший без строки сотрудника — пусто
+✓ site_operations: без прав — пусто
+✓ site_operations: заблокированный с правами — пусто
+✓ site_operations: владелец видит данные
+✓ site_operations: запись запрещена (insert)
+✓ site_operations: запись запрещена (delete)
+✓ site_operations_x: без входа отказ
+✓ site_operations_x: вошедший без строки сотрудника — пусто
+✓ site_operations_x: без прав — пусто
+✓ site_operations_x: заблокированный с правами — пусто
+✓ site_operations_x: владелец видит данные
+✓ site_operations_x: запись запрещена (insert)
+✓ site_operations_x: запись запрещена (delete)
+✓ site_account_stats: без входа отказ
+✓ site_account_stats: вошедший без строки сотрудника — пусто
+✓ site_account_stats: без прав — пусто
+✓ site_account_stats: заблокированный с правами — пусто
+✓ site_account_stats: владелец видит данные
+✓ site_account_stats: запись запрещена (insert)
+✓ site_account_stats: запись запрещена (delete)
+✓ site_monthly_accounts: без входа отказ
+✓ site_monthly_accounts: вошедший без строки сотрудника — пусто
+✓ site_monthly_accounts: без прав — пусто
+✓ site_monthly_accounts: заблокированный с правами — пусто
+✓ site_monthly_accounts: владелец видит данные
+✓ site_monthly_accounts: запись запрещена (insert)
+✓ site_monthly_accounts: запись запрещена (delete)
+✓ site_monthly: без входа отказ
+✓ site_monthly: вошедший без строки сотрудника — пусто
+✓ site_monthly: без прав — пусто
+✓ site_monthly: заблокированный с правами — пусто
+✓ site_monthly: владелец видит данные
+✓ site_monthly: запись запрещена (insert)
+✓ site_monthly: запись запрещена (delete)
+✓ site_counterparties: без входа отказ
+✓ site_counterparties: вошедший без строки сотрудника — пусто
+✓ site_counterparties: без прав — пусто
+✓ site_counterparties: заблокированный с правами — пусто
+✓ site_counterparties: владелец видит данные
+✓ site_counterparties: запись запрещена (insert)
+✓ site_counterparties: запись запрещена (delete)
+✓ site_cp_accounts: без входа отказ
+✓ site_cp_accounts: вошедший без строки сотрудника — пусто
+✓ site_cp_accounts: без прав — пусто
+✓ site_cp_accounts: заблокированный с правами — пусто
+✓ site_cp_accounts: владелец видит данные
+✓ site_cp_accounts: запись запрещена (insert)
+✓ site_cp_accounts: запись запрещена (delete)
+✓ site_spend_requests: без входа отказ
+✓ site_spend_requests: вошедший без строки сотрудника — пусто
+✓ site_spend_requests: без прав — пусто
+✓ site_spend_requests: заблокированный с правами — пусто
+✓ site_spend_requests: владелец видит данные
+✓ site_spend_requests: запись запрещена (insert)
+✓ site_spend_requests: запись запрещена (delete)
+✓ site_spend_events: без входа отказ
+✓ site_spend_events: вошедший без строки сотрудника — пусто
+✓ site_spend_events: без прав — пусто
+✓ site_spend_events: заблокированный с правами — пусто
+✓ site_spend_events: владелец видит данные
+✓ site_spend_events: запись запрещена (insert)
+✓ site_spend_events: запись запрещена (delete)
+✓ site_operations: «Банк» одной организации — только она
+✓ site_operations: без «Банка» (own) — пусто
+✓ site_operations: без «Банка» (all1) — пусто
+✓ site_operations: без «Банка» (ref) — пусто
+✓ site_operations: без «Банка» (cash) — пусто
+✓ site_operations: «Банк» без организаций — пусто
+✓ site_operations_x: «Банк» одной организации — только она
+✓ site_operations_x: без «Банка» (own) — пусто
+✓ site_operations_x: без «Банка» (all1) — пусто
+✓ site_operations_x: без «Банка» (ref) — пусто
+✓ site_operations_x: без «Банка» (cash) — пусто
+✓ site_operations_x: «Банк» без организаций — пусто
+✓ site_account_stats: «Банк» одной организации — только она
+✓ site_account_stats: без «Банка» (own) — пусто
+✓ site_account_stats: без «Банка» (all1) — пусто
+✓ site_account_stats: без «Банка» (ref) — пусто
+✓ site_account_stats: без «Банка» (cash) — пусто
+✓ site_account_stats: «Банк» без организаций — пусто
+✓ site_monthly_accounts: «Банк» одной организации — только она
+✓ site_monthly_accounts: без «Банка» (own) — пусто
+✓ site_monthly_accounts: без «Банка» (all1) — пусто
+✓ site_monthly_accounts: без «Банка» (ref) — пусто
+✓ site_monthly_accounts: без «Банка» (cash) — пусто
+✓ site_monthly_accounts: «Банк» без организаций — пусто
+✓ site_monthly: «Банк» одной организации — только она
+✓ site_monthly: без «Банка» (own) — пусто
+✓ site_monthly: без «Банка» (all1) — пусто
+✓ site_monthly: без «Банка» (ref) — пусто
+✓ site_monthly: без «Банка» (cash) — пусто
+✓ site_monthly: «Банк» без организаций — пусто
+✗ site_operations_x: перевод на закрытую свою организацию помечен как свой  -- None
+✗ site_operations_x: наличные помечены и без права на назначение, само назначение скрыто  -- None
+✓ site_operations_x: у владельца пометка та же
+✓ прав на запись у всех 9 видов нет
+✓ site_operations: счёт маской, назначение скрыто
+✓ site_operations: с правами номер и назначение видны
+✓ site_counterparties (ref): справочник есть, оборотов, организаций и примечаний нет
+✓ site_counterparties (cash): справочник есть, оборотов, организаций и примечаний нет
+✓ site_counterparties (own): справочник есть, оборотов, организаций и примечаний нет
+✓ site_counterparties (all1): справочник есть, оборотов, организаций и примечаний нет
+✓ site_counterparties: один «Банк» справочник не открывает
+✓ site_counterparties: обороты только своей организации
+✓ site_cp_accounts (ref): номер маской
+✓ site_cp_accounts (own): номер маской
+✓ site_cp_accounts (all1): номер маской
+✓ site_cp_accounts (cash): пусто
+✓ site_cp_accounts (bank1): пусто
+✓ site_spend_requests (own): заявки [1]
+✓ site_spend_requests (all1): заявки [1, 2]
+✓ site_spend_requests (nocomp): заявки []
+✓ site_spend_requests (ref): заявки []
+✓ site_spend_requests (cash): заявки []
+✓ site_spend_requests (bank1): заявки []
+✓ site_spend_events (own): заявки [1]
+✓ site_spend_events (all1): заявки [1, 2]
+✓ site_spend_events (nocomp): заявки []
+✓ site_spend_events (ref): заявки []
+✓ site_spend_events (cash): заявки []
+✓ site_spend_events (bank1): заявки []
+✓ заявка: автор видит своё назначение, не решение и не ошибку банка; счета маской
+✓ заявки: чужое назначение без права скрыто
+✓ заявки: ошибка банка — с правом отправки в банк
+✓ история заявки: чужое примечание скрыто
+
+Итого: 124 из 126 прошли, ошибок 2
