@@ -4,6 +4,8 @@ import { render } from "./render.js";
 export class Perm extends Error {}          // отказ навсегда (неверный адрес): не повторять
 export class Wait extends Error {}          // не работает сама почта (пароль, лимит): остановить всех, попытку не тратить
 export class Unknown extends Error {}       // письмо отдано, ответа нет: второй раз не слать
+// Готовое письмо обычным текстом (замечания заводу по молоку): текст собирает база
+const plain = ({ subject, text }) => ({ subject, text, html: `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.45;color:#17202e"><div style="max-width:640px;white-space:pre-line">${String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])}</div></body></html>` });
 const code = (e) => String((e && e.code) || (e && e.name) || "error");   // текст ошибки не сохраняем: в нём может быть адрес
 
 export async function run({ next, result, send, open, site, max = 50 }) {
@@ -15,7 +17,7 @@ export async function run({ next, result, send, open, site, max = 50 }) {
     if (b.stop) { out.stop = b.stop; break; }
     let id = null, how = "sent", c = null;
     try {
-      const m = render(b.data, b.lang, site);
+      const m = b.mail ? plain(b.mail) : render(b.data, b.lang, site);
       const r = await send({ to: b.to, subject: m.subject, html: m.html, text: m.text, key: b.key });   // один получатель, без копий; key — номер письма, одинаковый при повторе
       id = r && r.id ? String(r.id) : null;
     } catch (e) { how = e instanceof Perm ? "perm" : e instanceof Wait ? "wait" : e instanceof Unknown ? "unknown" : "temp"; c = code(e); }

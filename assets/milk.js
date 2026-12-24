@@ -62,7 +62,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
  async function fetchView(){
  const target=$('#mk-view'),s=++seq;target.textContent='Загрузка…';
  try{if(tab===-4){const r=await Api.rpc('milk_check',{p:{action:'list',all:flags}});if(s!==seq||!root.isConnected)return;checks=r.rows||[];
- target.innerHTML='<div id="mk-sheet"></div>'+chkList(checks,r.checked_at,r.health);sheetBox(s);return}
+ target.innerHTML='<div id="mk-sheet"></div><div id="mk-notes"></div>'+chkList(checks,r.checked_at,r.health);sheetBox(s);notesBox(s);return}
  if(tab===-2){let r;try{r=await Api.rpc('milk_docs',{p:{action:'journal',a:from,b:to,q:term,...jf,lim:100,off:offset}})}
  catch(ex){if(s!==seq||!root.isConnected)return;if(!/bad_period/.test(ex.message))throw ex;target.innerHTML='<p>Проверьте даты: «С» раньше «По», и не больше года за раз.</p>';return}
  if(s!==seq||!root.isConnected)return;docs=r.rows;drawFacets(r.facets);target.innerHTML=docJournal(r);return}
@@ -266,6 +266,18 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
   b.querySelectorAll('[data-accept]').forEach(e=>e.onclick=async()=>{if(!confirm('Принять новую версию таблицы? Пропавшие строки уйдут из копии.'))return;e.disabled=true;
    try{await Api.rpc('milk_sync',{p:{action:'accept',tab:+e.dataset.accept}});toast('Примем при следующей загрузке, в течение часа')}catch{e.disabled=false;toast('Не сохранено')}});
   const o=b.querySelector('[data-do=sheet]');if(o)o.onclick=e=>{e.stopPropagation();sheetSet(r)}}
+ // Замечания заводу письмом (просьба Оли 24.12.2026): видит и включает только владелец
+ async function notesBox(s){let r;try{r=await Api.rpc('milk_notes',{p:{}})}catch{return}const b=$('#mk-notes');if(!b||s!==seq)return;
+  const l=r.sent[0],n=r.mail?.n||0,st={sent:'ушло',delivered:'доставлено',sending:'отправляется',unknown:'неизвестно, дошло ли',failed:'не ушло',bounced:'вернулось'};
+  b.innerHTML=`<div class="mk-sheet ${r.enabled&&(r.hold||!r.ready)||r.err?'bad':''}"><span><b>Замечания заводу письмом: ${r.enabled?'включены':'выключены'}</b><small>${r.err?'Письмо вернулось, отправка выключена. Проверьте адрес':r.enabled&&!r.ready?'Почта фирмы ещё не подключена, письма не уходят':r.enabled&&r.hold?'Ждём свежих данных, чтобы не написать лишнего':n?`Новых расхождений для письма: ${n}`:'Новых расхождений для письма нет'}${l?` · ${date(l.day)}: ${st[l.status]||l.status}, расхождений ${l.n}`:''}</small></span>${btn('notes','Настроить')}</div>`;
+  b.querySelector('[data-do=notes]').onclick=e=>{e.stopPropagation();notesSet(r)}}
+ function notesSet(r){const body=open(`<h2>Замечания заводу письмом</h2><p>Если вес или цена в таблице или на сайте не сходятся с один-эс, утром завод получит одно письмо с почты фирмы. Об одном расхождении пишем один раз. Цифры сайт сам не меняет.</p>
+  <form><label>Почта завода<input class="input" name="to" type="email" autocomplete="off" value="${esc(r.to||'')}"></label><label>Поставки с<input class="input" name="from" type="date" required value="${esc(r.from)}"></label>
+  <label class="mk-check"><input type="checkbox" name="on" ${r.enabled?'checked':''}> Отправлять письма</label><p role="alert"></p><button class="btn btn-primary">Сохранить</button></form>
+  ${r.mail?`<h3>Следующее письмо</h3><p class="mk-muted">${esc(r.mail.subject)}</p><div class="mk-letter">${esc(r.mail.text)}</div>`:'<p class="mk-muted">Сейчас писать не о чем.</p>'}`);
+  const f=body.querySelector('form');f.onsubmit=async e=>{e.preventDefault();const al=f.querySelector('[role=alert]'),b=f.querySelector('button');al.textContent='';b.disabled=true;
+   try{const x=await Api.rpc('milk_notes',{p:{action:'save',to:f.to.value,from:f.from.value,enabled:f.on.checked}});toast(x.enabled?'Письма заводу включены':'Письма заводу выключены');closeDrawer();notesBox(seq)}
+   catch(ex){b.disabled=false;al.textContent=/bad_mail|need_mail/.test(ex.message)?'Впишите одну почту завода':'Не сохранено, попробуйте ещё раз'}}}
  function sheetSet(r){const body=open(`<h2>Таблица «Молоко»</h2>
   <p>Скрипт в вашем Google раз в час читает таблицу и присылает сюда новые строки. Изменить таблицу он не может. Открывать доступ по ссылке не нужно.</p>
   ${r.key_at?`<p class="mk-muted">Подключено ${stamp(r.key_at)}. Если сделать новый код, старый перестанет работать.</p>`:''}
@@ -293,10 +305,11 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
  const chkList=(r,at,h)=>{const w=chkHealth(h);if(!r.length)return w||'<p>Расхождений с один-эс нет.</p>';
   return w+`<p class="mk-muted">${r.filter(x=>x.status==='open').length} не проверено · один-эс сравнивается с таблицей «Молоко» и накладными сайта каждый час${at?' · проверено '+new Date(at).toLocaleString('ru-RU',{timeZone:'Europe/Kyiv',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):''}</p>`+
   r.map((x,i)=>{const d=(x.t_sum!=null&&x.c_sum!=null)?Number(x.t_sum)-Number(x.c_sum):null;return `<button class="mk-row ${x.status==='open'?'mk-bad':'mk-okrow'}" data-chk="${i}"><span>${date(x.day)}<small>${esc(x.docs||'—')}</small></span><span>${esc(x.partner)}<small>${x.status==='open'?esc(kindTxt[x.kind]||x.kind)+(x.mine?' · вы ответственный':''):'Проверено: '+esc(x.verdict||'')}</small></span><b>один-эс ${fmt(x.c_kg,3)} кг · ${fmt(x.c_sum)} ₴<small>${esc(x.src||'таблица')} ${fmt(x.t_kg,3)} кг · ${fmt(x.t_sum)} ₴${d!=null&&Math.abs(d)>=0.01?` · разница ${d>0?'+':''}${fmt(d)} ₴`:''}</small></b></button>`}).join('')};
+ const perKg=(s,k)=>Number(k)>0&&s!=null?` · ${fmt(Number(s)/Number(k))} ₴ за кг`:'';
  function chkView(x){const body=open(`<h2>${esc(x.partner)} · ${date(x.day)}</h2>
   <p class="${x.status==='open'?'mk-warning':''}">${esc(kindTxt[x.kind]||x.kind)}</p>
-  <div class="mk-cell">Один-эс: ${esc(x.docs||'нет документа')}<small>${fmt(x.c_kg,3)} кг · ${fmt(x.c_sum)} ₴</small></div>
-  <div class="mk-cell">${x.src==='сайт'?'Накладные сайта':x.src?'Таблица «Молоко»':'Таблица и сайт'}<small>${fmt(x.t_kg,3)} кг · ${fmt(x.t_sum)} ₴</small></div>
+  <div class="mk-cell">Один-эс: ${esc(x.docs||'нет документа')}<small>${fmt(x.c_kg,3)} кг · ${fmt(x.c_sum)} ₴${perKg(x.c_sum,x.c_kg)}</small></div>
+  <div class="mk-cell">${x.src==='сайт'?'Накладные сайта':x.src?'Таблица «Молоко»':'Таблица и сайт'}<small>${fmt(x.t_kg,3)} кг · ${fmt(x.t_sum)} ₴${perKg(x.t_sum,x.t_kg)}</small></div>
   ${x.resp?`<div class="mk-cell">Ответственный<small>${esc(x.resp)}</small></div>`:''}
   ${x.status==='ok'?`<div class="mk-cell">Проверено: ${esc(x.verdict)}<small>${esc(x.note||'')}${x.resolved_at?' · '+new Date(x.resolved_at).toLocaleString('ru-RU',{timeZone:'Europe/Kyiv'}):''}</small></div>`:
   x.can?`<form><label>Где верно<select class="input" name="v" data-native required><option value="">Выберите</option><option>Верно в один-эс</option><option>Верно в таблице</option><option>Исправлено</option></select></label>
