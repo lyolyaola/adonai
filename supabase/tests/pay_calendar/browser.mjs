@@ -6,13 +6,14 @@ fs.mkdirSync(OUT, { recursive: true });
 let bad = 0, n = 0;
 const T = (name, ok, got) => { n++; if (!ok) bad++; console.log((ok ? 'PASS' : 'FAIL') + ' | ' + name + (ok ? '' : ' | ' + JSON.stringify(got ?? null).slice(0, 700))); };
 const id = (u) => '00000000-0000-0000-0000-0000000000' + u, PW = {}, h = { apikey: SRV, authorization: 'Bearer ' + SRV, 'content-type': 'application/json' };
-for (const u of ['a1', 'b2']) {
+for (const u of ['a1', 'b1', 'b2', 'b3']) {
   PW[u] = 'Qa-' + Math.random().toString(36).slice(2, 12) + '7';
   const b = { id: id(u), email: u + '@test.invalid', password: PW[u], email_confirm: true };
   let r = await fetch(API + '/auth/v1/admin/users', { method: 'POST', headers: h, body: JSON.stringify(b) });
   if (!r.ok) r = await fetch(API + '/auth/v1/admin/users/' + id(u), { method: 'PUT', headers: h, body: JSON.stringify(b) });
   if (!r.ok) { console.log('БЛОКЕР: ' + await r.text()); process.exit(2); }
 }
+if (process.env.USERS_ONLY) { console.log('люди созданы'); process.exit(0); } // на стенде: сначала вход, потом run.py
 const br = await launch(), errs = [];
 const page = async (u, w = 1280, hh = 900, mob = false) => {
   const cx = await br.createBrowserContext(), pg = await cx.newPage();
