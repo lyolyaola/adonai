@@ -930,6 +930,10 @@
     let speak = false; // reading answers aloud was taken out (Dec 12): she found it confusing
     const fmt = (s) => esc(s).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
     const box = () => $("#aiBox");
+    // Donai (assets/donai.js): где что находится. Меню, готовность и права берутся с сайта в момент вопроса и ещё раз при показе кнопки
+    const nav = () => ({ lang: L.lang, today: isoToday(), sections: allSections, see: (id) => canSee(state.role, id), area: accView });
+    const goBtns = (m) => { if (!window.Donai || !Array.isArray(m.go)) return ""; const c = nav(), L1 = m.go.map((g) => [g, Donai.find(g && g.id)]).filter(([, x]) => x && Donai.open(x, c));
+      return L1.length ? `<div class="ai-go">${L1.map(([g, x]) => `<button type="button" class="btn" data-go="${esc(JSON.stringify({ id: x.id, from: g.from, to: g.to }))}">${I.open}<span>${m.go.length > 1 ? esc(Donai.title(x, c)) : t("Открыть")}</span></button>`).join("")}</div>` : ""; };
     function draw() {
       const log = $("#aiLog"); if (!log) return;
       const f = $("#aiForm"); if (f) f.classList.toggle("hidden", !!fb);
@@ -939,9 +943,9 @@
       const think = (st) => `<span class="ai-think"><i></i><i></i><i></i>${st ? `<em>${esc(st)}</em>` : ""}</span>`;
       const typing = busy ? (live && live.text ? `<div class="ai-msg live">${fmt(live.text)}${live.st ? `<div>${think(live.st)}</div>` : ""}</div>`
         : `<div class="ai-msg typing">${think(live && live.st ? live.st : t("Думаю…"))}</div>`) : "";
-      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())}</div>` + (msgs.length || busy ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${fmt(m.text)}</div>`).join("") + typing
+      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())}</div>` + (msgs.length || busy ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${fmt(m.text)}</div>${goBtns(m)}`).join("") + typing
         : `<div class="ai-intro">${t("Спрашивайте про деньги, операции, заявки и кассы: отвечу цифрами. Попросите график, и я поставлю его на главную. Ничего не плачу и не отправляю.")}</div>
-           <div class="ai-hints">${[t("Сколько денег на счетах?"), t("Топ-10 получателей платежей за месяц"), t("Приход по каждому ФОП по неделям за 3 месяца"), t("Расходы по контрагентам за прошлый месяц, круговая"), t("Заявки на согласовании")].map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>
+           <div class="ai-hints">${[t("Где акты сверки?"), t("Сколько денег на счетах?"), t("Топ-10 получателей платежей за месяц"), t("Приход по каждому ФОП по неделям за 3 месяца"), t("Расходы по контрагентам за прошлый месяц, круговая"), t("Заявки на согласовании")].map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>
 `);
       if (stick || !busy) log.scrollTop = log.scrollHeight;
     }
@@ -957,8 +961,8 @@
       load();
       if (box()) { $("#aiIn").focus(); return; }
       const el = document.createElement("section");
-      el.id = "aiBox"; el.className = "ai"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", t("ИИ-помощник"));
-      el.innerHTML = `<div class="ai-grab" data-ai="grow" aria-hidden="true"></div><div class="ai-head">${I.sparkle}<b>${t("ИИ-помощник")}</b>
+      el.id = "aiBox"; el.className = "ai"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Donai");
+      el.innerHTML = `<div class="ai-grab" data-ai="grow" aria-hidden="true"></div><div class="ai-head">${I.sparkle}<b>Donai</b>
         <button type="button" class="chip ai-fb" data-ai="fb" title="${t("Сообщить о проблеме или идее")}">${I.pen}<span>${t("Замечание")}</span></button>
         <button type="button" class="icon-btn" data-ai="clear" title="${t("Новый разговор")}" aria-label="${t("Новый разговор")}">${I.plus}</button>
         <button type="button" class="icon-btn ai-grow" data-ai="grow" title="${t("Развернуть")}" aria-label="${t("Развернуть")}">${I.chevron || "↕"}</button>
@@ -1080,6 +1084,8 @@
       b.remove(); document.body.classList.remove("ai-open");
     }
     function onClick(e) {
+      const g = e.target.closest("[data-go]");
+      if (g) { let x = null; try { x = JSON.parse(g.dataset.go); } catch (_) {} if (x) { if (phone()) close(); Donai.go(x); } return; }
       const h = e.target.closest("[data-ai-hint]");
       if (h) { $("#aiIn").value = h.textContent; send(); return; }
       const b = e.target.closest("[data-ai]"); if (!b) return;
@@ -1100,9 +1106,12 @@
       if (a === "fbsend") sendFb();
     }
     async function send() {
-      if (!externalAiEnabled) return status(aiPause(), true);
       const i = $("#aiIn"); if (!i || busy) return;
       const q = i.value.trim(); if (!q) return;
+      // простой вопрос «где это» — сразу из справочника: без ИИ, без сети и бесплатно
+      const local = window.Donai ? Donai.answer(q, nav()) : null;
+      if (local) { status(""); i.value = ""; sizeIn(); msgs.push({ role: "user", text: q }, { role: "assistant", text: local.text, go: local.go }); store(); draw(); return; }
+      if (!externalAiEnabled) return status(aiPause(), true);
       if (rec) { rec.onend = null; try { rec.abort(); } catch (_) {} rec = null; const mb = $('[data-ai="mic"]'); if (mb) mb.classList.remove("on"); }
       status("");
       i.value = ""; sizeIn(); msgs.push({ role: "user", text: q }); busy = true; live = { text: "", st: "" }; store(); draw();
@@ -1120,10 +1129,12 @@
         });
       } catch (_) { r = { error: "net" }; }
       busy = false; live = null;
-      if (r && typeof r.text === "string" && r.text.trim()) { msgs.push({ role: "assistant", text: r.text.trim() }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
+      if (r && typeof r.text === "string" && r.text.trim()) { msgs.push(marks(r.text.trim())); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
       else msgs.push({ role: "assistant", text: aiErr(r && r.error), err: true });
       store(); draw();
     }
+    // ИИ ставит в ответ [[пункт справочника]]: превращаем в кнопки, незнакомые и закрытые пункты просто убираем
+    function marks(text) { const go = []; const x = text.replace(/\s*\[\[([a-z.]{2,24})\]\]/g, (_, id) => { if (window.Donai && Donai.find(id) && go.length < 3) go.push({ id }); return ""; }).trim(); return go.length ? { role: "assistant", text: x, go } : { role: "assistant", text: x }; }
     function say(text) {
       try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(String(text).replace(/\*\*/g, "")); u.lang = speechLang(); speechSynthesis.speak(u); } catch (_) {}
     }
@@ -1307,11 +1318,11 @@
             <div class="lang-mini lang-top">${langSwitch()}</div>
             <span class="upd" data-upd></span>
             <button class="icon-btn qk-top-btn" data-act="qsearch" aria-label="${t("Поиск")}" title="${t("Быстрый поиск")} (⌘K)">${I.search}</button>
-            <div class="top-actions"><button class="icon-btn ai-top" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")}">${I.sparkle}</button></div>
+            <div class="top-actions"><button class="icon-btn ai-top" data-act="ai" aria-label="Donai" title="Donai">${I.sparkle}</button></div>
           </header>
           <main class="main" id="main"></main>
         </div>
-        <button type="button" class="ai-float" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")}">${I.sparkle}</button>
+        <button type="button" class="ai-float" data-act="ai" aria-label="Donai" title="Donai">${I.sparkle}</button>
       </div>
       <div class="scrim" id="scrim"></div>
       <aside class="drawer" id="drawer" aria-hidden="true"><div class="drawer-head"><div></div><button class="icon-btn" data-act="close" title="${t("Закрыть")}" aria-label="${t("Закрыть")}">${I.x}</button></div><div class="drawer-body" id="drawerBody"></div></aside>`;
@@ -1795,7 +1806,8 @@
     }
 
     function render(main) {
-      const sub = subPath();
+      const sub = subPath(), go = window.donaiGo && donaiGo("bank");
+      if (go && go.from) Object.assign(jf, { period: "custom", from: go.from, to: go.to });
       listCo = sub.startsWith("co/") ? sub.slice(3) : "";
       mode = !sub || listCo ? "list" : sub === "all" ? "all" : "acc";
       if (mode === "list") return renderList(main);
@@ -4746,6 +4758,7 @@
     async function render(main) {
       const sub = subPath();
       if (sub) { flt.desks = [sub]; location.replace("#/cash"); return; }  // old links to one desk: the same journal, filtered
+      const go = window.donaiGo && donaiGo("cash"); if (go && go.from) { setPer("custom"); flt.from = go.from; flt.to = go.to; }
       syncDesk();
       const c = can();
       main.innerHTML = `
@@ -5675,6 +5688,7 @@
 
     async function render(m) {
       main = m;
+      const go = window.donaiGo && donaiGo("reports"); if (go) { if (go.tab) st.tab = go.tab; if (go.from) { setPer("custom"); st.from = go.from; st.to = go.to; } }
       if (/^#\/reports\/debts/.test(location.hash)) st.tab = "debts";
       main.innerHTML = `<div class="page-head fade-in"><div><h1 class="page-title">${t("Отчёты")}</h1></div></div>
         <div class="r-flt fade-in" id="rFlt"></div>
@@ -6024,6 +6038,7 @@
       }
     }
     async function render(main) {
+      const go = window.donaiGo && donaiGo("handover"); if (go && go.from) { setPer("custom"); flt.from = go.from; flt.to = go.to; }
       main.innerHTML = `<div class="page-head fade-in cash-head"><div><h1 class="page-title">${t("Сдача выручки")}</h1><div class="page-sub" id="hSub">${esc(t("Сколько денег точка передала инкассатору"))}</div></div></div>
         <div id="hForm"></div>
         <div class="r-tot fade-in" id="hTot"></div>
@@ -6191,7 +6206,7 @@
     const secName = (id) => { const s = allSections.find((x) => x.id === id); return s ? s.name : id || ""; };
     const myId = () => Api.user && Api.user.id;
     // The assistant answers here only while the site's AI is switched on (paused 16.12, back on 20.12).
-    const callsAi = (s) => Ai.on && /^\s*@?(ии|ai|ші|помощник|помічник)[\s,:!.?]/i.test(s + " ");
+    const callsAi = (s) => Ai.on && /^\s*@?(donai|донай|ии|ai|ші|помощник|помічник)[\s,:!.?]/i.test(s + " ");
     const fmt = (s) => esc(s).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
     const fail = (ex) => {
       const m = String((ex && ex.message) || "");
@@ -6251,11 +6266,11 @@
       const ai = m.kind === "ai", me = !ai && m.author_id === myId();
       return `<div class="fbc-m${ai ? " ai" : ""}${me ? " me" : ""}">
         ${me ? "" : ai ? `<span class="fbc-ava">${I.sparkle}</span>` : Photos.ava(m.author_id, m.author_name, "ava-xs")}
-        <div class="fbc-b"><div class="fbc-h"><b>${esc(ai ? t("ИИ-помощник") : me ? t("Я") : m.author_name)}</b><span class="num">${esc(when(m.created_at))}</span></div>
+        <div class="fbc-b"><div class="fbc-h"><b>${esc(ai ? "Donai" : me ? t("Я") : m.author_name)}</b><span class="num">${esc(when(m.created_at))}</span></div>
           ${m.text ? `<div class="fbc-t">${fmt(m.text)}</div>` : ""}${ph(m.photos)}</div></div>`;
     }
-    const msgsHtml = () => !thread ? `<div class="sk sk-line"></div>` : (thread.msgs.length ? thread.msgs.map(msg).join("") : `<div class="fbc-empty">${(Ai.on ? t("Сообщений пока нет. Напишите первым или спросите ИИ.") : t("Сообщений пока нет. Напишите первым."))}</div>`)
-      + (aiBusy ? `<div class="fbc-m ai"><span class="fbc-ava">${I.sparkle}</span><div class="fbc-b"><span class="ai-think"><i></i><i></i><i></i><em>${t("ИИ-помощник пишет…")}</em></span></div></div>` : "");
+    const msgsHtml = () => !thread ? `<div class="sk sk-line"></div>` : (thread.msgs.length ? thread.msgs.map(msg).join("") : `<div class="fbc-empty">${(Ai.on ? t("Сообщений пока нет. Напишите первым или спросите Donai.") : t("Сообщений пока нет. Напишите первым."))}</div>`)
+      + (aiBusy ? `<div class="fbc-m ai"><span class="fbc-ava">${I.sparkle}</span><div class="fbc-b"><span class="ai-think"><i></i><i></i><i></i><em>${t("Donai пишет…")}</em></span></div></div>` : "");
     function detail(r) {
       return `<div class="fbr-det">
         <p class="fbr-full">${esc(r.text).replace(/\n/g, "<br>")}</p>
@@ -6265,9 +6280,9 @@
         <div class="fbc" id="fbThread">${msgsHtml()}</div>
         <div class="fbc-in">
           <div class="fbc-drafts" id="fbDraft">${pickThumbs(draft.photos, "fbrm")}</div>
-          <textarea class="input" id="fbIn" rows="1" maxlength="4000" placeholder="${esc(Ai.on ? t("Сообщение… Начните с «ИИ,», чтобы спросить помощника") : t("Сообщение…"))}" aria-label="${esc(t("Сообщение"))}">${esc(draft.text || "")}</textarea>
+          <textarea class="input" id="fbIn" rows="1" maxlength="4000" placeholder="${esc(Ai.on ? t("Сообщение… Начните с «Donai,», чтобы спросить помощника") : t("Сообщение…"))}" aria-label="${esc(t("Сообщение"))}">${esc(draft.text || "")}</textarea>
           <button type="button" class="icon-btn" data-fbc="att" title="${t("Фото, файл или скриншот ({k})", { k: pasteKeys() })}" aria-label="${t("Прикрепить")}">${I.clip}</button>
-          ${Ai.on ? `<button type="button" class="icon-btn fbc-ai" data-fbc="ai" title="${t("Отправить и спросить ИИ")}" aria-label="${t("Отправить и спросить ИИ")}">${I.sparkle}</button>` : ""}
+          ${Ai.on ? `<button type="button" class="icon-btn fbc-ai" data-fbc="ai" title="${t("Отправить и спросить Donai")}" aria-label="${t("Отправить и спросить Donai")}">${I.sparkle}</button>` : ""}
           <button type="button" class="icon-btn fbc-send" data-fbc="send" title="${t("Отправить")}" aria-label="${t("Отправить")}">${I.send}</button>
         </div>
         ${Ai.on ? `<div class="ai-intro ai-ext">${esc(aiExt())}</div>` : ""}
@@ -6323,7 +6338,7 @@
     function syncRow() {
       const r = list.find((x) => x.id === open); if (!r || !thread || !thread.msgs.length) return;
       const m = thread.msgs[thread.msgs.length - 1];
-      Object.assign(r, { msgs: thread.msgs.length, last_at: m.created_at, last_name: m.kind === "ai" ? t("ИИ-помощник") : m.author_name, last_kind: m.kind, last_text: m.text });
+      Object.assign(r, { msgs: thread.msgs.length, last_at: m.created_at, last_name: m.kind === "ai" ? "Donai" : m.author_name, last_kind: m.kind, last_text: m.text });
       updRow(r);
     }
     // Refreshes one line of the list (count, last message, dot) without touching the open chat.

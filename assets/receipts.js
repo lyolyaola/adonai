@@ -230,6 +230,8 @@
     const today = isoToday();
     if (!flt.from) { flt.from = today; flt.to = today; }   // журналы открываются за сегодня (Оля)
     try { const c = sessionStorage.getItem("adonai.receipts.cp"); if (c) { sessionStorage.removeItem("adonai.receipts.cp"); flt.cp = c; flt.cpName = ""; flt.from = "2026-01-01"; flt.to = today; } } catch (_) { /* private mode */ }
+    const go = window.donaiGo && donaiGo("receipts");
+    if (go) { if (KINDS.some(([k]) => k === go.tab)) flt.kind = go.tab; if (go.from) { flt.from = go.from; flt.to = go.to; } Object.assign(flt, { q: "", op: "", org: "", unpaid: false, cp: "", cpName: "" }); }
     let filters = { ops: [], orgs: [] }, data = null, seq = 0, off = 0;
     main.innerHTML = `<section class="od">
       <div class="page-head fade-in"><div><h1 class="page-title" id="rcTitle"></h1><div class="page-sub" id="rcSub"></div></div></div>

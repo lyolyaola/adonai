@@ -32,13 +32,14 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
   /* ---------------- журнал заказов ---------------- */
   const today = isoToday();
   const f = { from: today, to: today, status: "", q: "" };
+  const go = window.donaiGo && donaiGo("sales"); if (go && go.from) { f.from = go.from; f.to = go.to; }
   let mode = location.hash.includes("/agents") ? "agents" : "list", data = { rows: [] }, seq = 0;
   main.innerHTML = `<section class="so"><div class="page-head"><h1 class="page-title">${t("Заказы", "Замовлення", "Orders")}</h1>
     <div class="so-head"><span class="seg seg-sm so-mode hidden"><button data-mode="list">${t("Заказы", "Замовлення", "Orders")}</button><button data-mode="agents">${t("Торговые и маршруты", "Торгові й маршрути", "Agents and routes")}</button></span>
     <button class="btn btn-primary so-new" data-new>+ ${t("Новый заказ", "Нове замовлення", "New order")}</button></div></div>
     <div class="so-body"></div></section>`;
   const root = main.querySelector(".so"), body = root.querySelector(".so-body");
-  const setMode = (m) => { mode = m; root.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === m)); root.querySelector("[data-new]").classList.toggle("hidden", m !== "list"); m === "agents" ? renderAgents() : renderList(); };
+  const setMode = (m) => { mode = m; root.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === m)); root.querySelector("[data-new]").classList.toggle("hidden", m !== "list"); if (m === "agents") root.querySelector(".so-mode").classList.remove("hidden"); m === "agents" ? renderAgents() : renderList(); };
 
   function renderList() {
     body.onclick = null;

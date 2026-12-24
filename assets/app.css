@@ -2356,3 +2356,4 @@ body.jg-max .main.main-full { padding-top: 14px; }
 #cFlt { position: relative; z-index: 6; }
 #cList.jg-busy .jg-card { opacity: .45; pointer-events: none; transition: opacity .15s; }
 #cList.jg-busy { cursor: progress; }
+.ai-go { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 8px; } .ai-go .btn { min-height: 40px; padding: 0 14px; } .ai-go svg.i { width: 16px; height: 16px; }
