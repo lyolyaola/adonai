@@ -232,12 +232,12 @@
     { title: t("Продажи"), items: [
       { id: "handover", name: t("Сдача выручки"), icon: "cash", ready: true, perm: ["shops", "cash"] },
       { id: "crm", name: L.lang==="uk"?"Клієнти · CRM":L.lang==="en"?"Customers · CRM":"Клиенты · CRM", icon: "handshake", ready: true, perm: [] },
-      { id: "sales", name: L.lang==="uk"?"Замовлення":L.lang==="en"?"Orders":"Заказы", icon: "receipt", ready: true, perm: ["sales"] },
+      { id: "sales", name: L.lang==="uk"?"Замовлення та реалізації":L.lang==="en"?"Orders and sales":"Заказы и реализации", icon: "receipt", ready: true, perm: ["sales"] },
     ]},
     { title: t("Склад"), items: [
       { id: "receipts", name: L.lang==="uk"?"Надходження товарів і послуг":L.lang==="en"?"Goods & services receipts":"Поступление товаров и услуг", icon: "box", ready: true, perm: ["stock", "cash", "bank", "payments", "reports", "production"] },
       { id: "stock", name: t("Остатки товаров"), icon: "warehouse", perm: ["stock"] },
-      { id: "transfers", name: t("Перемещения"), icon: "swap", perm: ["stock"] }
+      { id: "transfers", name: t("Перемещения"), icon: "swap", ready: true, perm: [] }
     ]},
     { title: t("Производство"), items: [
       { id: "lab", name: L.lang==="uk"?"Замір жирності":L.lang==="en"?"Milk fat test":"Замер жирности", icon: "factory", ready:true, perm: [] },
@@ -323,7 +323,10 @@
     if (id === "crm") return role === "owner" || accView("sales.crm");
     if (id === "users") return role === "owner" || accView("sys.users");
     // Поступления — по строкам документов один-эс (doc.*), а не по старым разделам
-    if (id === "receipts") return role === "owner" || ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt"].some(accView);
+    if (id === "receipts") return role === "owner" || ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.retsup", "doc.retntt"].some(accView);
+    // Заказы, реализации и возвраты покупателей — в одном журнале «Продаж»; перемещения — своей строкой прав (JOURNALS-001)
+    if (id === "sales") return role === "owner" || ["sales.orders", "doc.sale", "doc.ret"].some(accView);
+    if (id === "transfers") return role === "owner" || accView("doc.move");
     // Молочное сырьё: Оля 21.12.2026 «чтобы девочки смогли не с таблицей работать, а уже тут» — всем с «Производство».
     if (id === "milk") return role === "owner" || (state.view || []).includes("production");
     const sec = allSections.find((x) => x.id === id);
@@ -1663,6 +1666,17 @@
 
   // «Поступление товаров и услуг» (assets/receipts.js): что ему нужно от сайта
   const rcCtx = () => ({ Api, esc, isoToday, toast, openDrawer, pushDrawer, closeDrawer, cpPeek: (id) => Cps.peek(id), coPeek: (id) => Cps.peekCompany(id) });
+  // общий журнал документов (assets/docs-journal.js): что ему нужно от сайта
+  function docsCtx(id) {
+    const ord = () => window.adonaiOrders(document.createElement("div"), { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, view: "hooks" });
+    let cp = null; if (id === "receipts") try { cp = sessionStorage.getItem("adonai.receipts.cp"); sessionStorage.removeItem("adonai.receipts.cp"); } catch (_) { /* private mode */ }
+    return { t, esc, money, Api, isoToday, fmtD, errText: (e) => /not_allowed/.test(String((e && e.message) || e)) ? t("Нет доступа к этим документам.") : t("Не получилось. Попробуйте ещё раз."), toast, openDrawer, closeDrawer, cellMenu, menuOpen: cmenuOpen, cp, free: accView("data.free_text"),
+      openOnec: (kind, did) => window.adonaiReceipts.openDoc(rcCtx(), kind, did), openSite: async (oid, done) => (await ord()).open(oid, done),
+      actions: id !== "sales" || !accView("sales.orders") ? null : (el, done) => {
+        el.innerHTML = `<a class="btn btn-sm" href="#/sales/agents">${esc(t("Торговые и маршруты"))}</a>${accEdit("sales.orders") && !state.director ? `<button type="button" class="btn btn-sm btn-primary">+ ${esc(t("Новый заказ"))}</button>` : ""}`;
+        const b = $("button", el); if (b) b.onclick = async () => (await ord()).open(null, done);
+      } };
+  }
   let pageTimer = null;
   function route() {
     clearInterval(pageTimer);
@@ -1685,7 +1699,7 @@
     const main = $("#main");
     main.scrollTop = 0; window.scrollTo(0, 0);
     // журнал кассы — на всю ширину окна, как в один-эс (Оля, 23.12.2026)
-    main.classList.toggle("main-full", id === "cash");
+    main.classList.toggle("main-full", ["cash", "receipts", "transfers"].includes(id) || id === "sales" && !state.agent);
     if (id !== "cash") document.body.classList.remove("jg-max");
     if (id === "bank") return Bank.render(main);
     if (id === "reconcile") return window.adonaiReconcile(main, { Api, esc, money, isoToday, lang: L.lang, companies: state.companies, companiesReady: state.companiesReady, toast });
@@ -1696,10 +1710,11 @@
     if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:accEdit("milk.docs")&&!state.director,openDrawer,closeDrawer,toast});
     if (id === "crm") return window.adonaiCRM(main,{Api,esc,money,isoToday,lang:L.lang,edit:state.role==="owner",card:Cps.peek,openDrawer,closeDrawer,toast});
     if (id === "counterparties") return Cps.render(main);
-    if (id === "receipts") return window.adonaiReceipts(main, rcCtx());
+    if (id === "receipts" || id === "transfers") return window.adonaiDocs(main, docsCtx(id), id);
+    if (id === "sales" && !state.agent && !/^#\/sales\/agents/.test(location.hash)) return window.adonaiDocs(main, docsCtx(id), id);
     if (id === "trips") return window.adonaiTrips(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, shrink: Ai.shrink, b64: Ai.b64, card: (cid) => Cps.peek(cid) });
     if (id === "fleet") return window.adonaiFleet(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast, card: (cid) => Cps.peek(cid), cps: () => Cps.list(), shrink: Ai.shrink });
-    if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, view: id === "items" ? "items" : "orders" });
+    if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, view: id === "items" ? "items" : "orders", journal: state.agent ? "" : "#/sales" });
     if (id === "home") return Home.render(main);
     if (id === "audit") return Audit.render(main);
     if (id === "cash") return Cash.render(main);
@@ -4306,6 +4321,7 @@
       };
     }
     function drawHead() {
+      if (!$("#cTitle")) return;  // пока ждали ответ, ушли на другую страницу
       const d = deskOf();
       $("#cTitle").textContent = t("Журнал кассовых документов");
       $("#cSub").textContent = d ? d.name + " · " + (d.company || t("МК")) : "";

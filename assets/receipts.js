@@ -15,8 +15,9 @@
   const DOC_KIND = Object.assign({ "Документ.РеализацияТоваровУслуг": "sale", "Документ.ВозвратТоваровОтПокупателя": "ret",
     "Документ.ВозвратТоваровПоставщику": "retsup", "Документ.ВозвратТоваровПоставщикуИзНТТ": "retntt" }, RECEIPT_KIND);
   const TITLES = Object.assign(Object.fromEntries(KINDS), { sale: "Реализация товаров и услуг", ret: "Возврат товаров от покупателя",
-    retsup: "Возврат товаров поставщику", retntt: "Возврат товаров поставщику из НТТ" });
-  const SALE = { sale: 1, ret: 1 };
+    retsup: "Возврат товаров поставщику", retntt: "Возврат товаров поставщику из НТТ", order: "Заказ покупателя", move: "Перемещение товаров" });
+  const SALE = { sale: 1, ret: 1, order: 1 };
+  const NODEBT = { order: 1, move: 1 };  // долга не создают: блок расчётов и оплаты не показываем
   const nf = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const nq = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
   const m2 = (x) => x == null || x === "" ? "" : nf.format(Number(x));
@@ -85,8 +86,7 @@
     Object.keys(tabsData).filter((k) => !["Молоко", "Услуги", "ВозвратнаяТара", "ДокументыРасчетовСКонтрагентом"].includes(k) && (tabsData[k] || []).length)
       .forEach((k) => tabs.push(["x:" + k, k.replace(/([а-яё])([А-ЯЁ])/g, "$1 $2") + ` (${tabsData[k].length})`]));
     tabs.push(["more", "Дополнительно"]);
-    tabs.push(["pre", "Предоплата"]);
-    tabs.push(["pay", `Оплата (${pays.length})`]);
+    if (!NODEBT[d.kind]) { tabs.push(["pre", "Предоплата"]); tabs.push(["pay", `Оплата (${pays.length})`]); }
     /* Шапка как в один-эс (Оля, 22.12.2026: «точно такой же, как в 1С»): пары «Подпись: [поле]» в две колонки,
        на узком экране в одну; под шапкой вкладки и таблица строк, внизу итоги справа, комментарий и ответственный. */
     const val = (v) => `<div class="od-v">${v || ""}</div>`;
@@ -101,19 +101,19 @@
     // пометка удаления самого документа — отдельно от пометки контрагента
     const delTag = d.deleted ? `<span class="od-tag out" title="Документ помечен на удаление в один-эс">Помечен на удаление</span>` : "";
     document.querySelector("#drawerBody").innerHTML = `<div class="od-doc${d.cp_del || d.deleted ? " od-doc-del" : ""}">
-      <div class="od-top"><h2 class="od-title">${esc(TITLES[d.kind] || "Документ")}: ${esc([d.op, d.vp].filter(Boolean).join(". "))}. ${d.posted ? "Проведен" : "Не проведен"}</h2>${delTag}${status}</div>
+      <div class="od-top"><h2 class="od-title">${esc(TITLES[d.kind] || "Документ")}: ${esc([d.op, d.vp, d.posted ? "Проведен" : "Не проведен"].filter(Boolean).join(". "))}</h2>${delTag}${status}</div>
       ${pairs([
         field("Номер", `<span class="num od-b">${esc(d.no)}</span><span class="od-code">от</span><span class="num">${esc(kyiv(d.at, true))}</span>`),
         `<span class="od-l">Отразить в:</span><div class="od-v od-chks"><label class="od-chk"><input type="checkbox" disabled ${d.u ? "checked" : ""}> упр. учёте</label><label class="od-chk"><input type="checkbox" disabled ${d.b ? "checked" : ""}> бух. учёте</label></div>`,
         field("Организация", d.org_id ? link(d.org, `data-co="${esc(d.org_id)}"`) : esc(d.org)),
-        field("Контрагент", cpVal),
-        field(d.vp === "На склад" || !d.vp ? "Склад" : d.vp, esc(d.wh || "")),
-        field("Договор", esc(d.contract || "") + code(d.contract_code)),
-        field(SALE[d.kind] ? "Заказ покупателя" : "Заказ поставщику", esc(d.order || "")),
+        d.kind !== "move" && field("Контрагент", cpVal),
+        field(d.kind === "move" ? "Склад-отправитель" : d.vp === "На склад" || !d.vp ? "Склад" : d.vp, esc(d.wh || "")),
+        d.kind === "move" ? field("Склад-получатель", esc(d.wh_to || "")) : field("Договор", esc(d.contract || "") + code(d.contract_code)),
+        !NODEBT[d.kind] && field(SALE[d.kind] ? "Заказ покупателя" : "Заказ поставщику", esc(d.order || "")),
         field("Подразделение", esc(d.dept || "")),
-        (SALE[d.kind] || d.route) && field("Маршрут", esc(d.route || ""))
+        (d.kind === "sale" || d.kind === "ret" || d.route) && field("Маршрут", esc(d.route || ""))
       ])}
-      ${s.locked ? "" : `<div class="od-debt"><b class="od-debt-v ${debt.c}">Расчёты по договору: ${esc(debt.t)}</b>${openingNote(s, esc)}</div>`}
+      ${s.locked || NODEBT[d.kind] ? "" : `<div class="od-debt"><b class="od-debt-v ${debt.c}">Расчёты по договору: ${esc(debt.t)}</b>${openingNote(s, esc)}</div>`}
       <div class="od-tabs" role="tablist">${tabs.map(([k, n], i) => `<button type="button" role="tab" class="od-tab${i ? "" : " on"}" data-tab="${esc(k)}">${esc(n)}</button>`).join("")}</div>
       <div class="od-pane" id="rcPane"></div>
       <div class="od-foot">
@@ -223,95 +223,8 @@
     const go = el.querySelector("[data-cpgo]"); if (go) go.onclick = () => { try { sessionStorage.setItem("adonai.receipts.cp", String(cpId)); } catch (_) { /* private mode */ } ctx.closeDrawer && ctx.closeDrawer(); };
   }
 
-  /* ================= журнал ================= */
-  const flt = { kind: "main", from: "", to: "", q: "", op: "", org: "", unpaid: false, cp: "", cpName: "" };
-  async function page(main, ctx) {
-    const { Api, esc, isoToday, toast } = ctx;
-    const today = isoToday();
-    if (!flt.from) { flt.from = today; flt.to = today; }   // журналы открываются за сегодня (Оля)
-    try { const c = sessionStorage.getItem("adonai.receipts.cp"); if (c) { sessionStorage.removeItem("adonai.receipts.cp"); flt.cp = c; flt.cpName = ""; flt.from = "2026-01-01"; flt.to = today; } } catch (_) { /* private mode */ }
-    let filters = { ops: [], orgs: [] }, data = null, seq = 0, off = 0;
-    main.innerHTML = `<section class="od">
-      <div class="page-head fade-in"><div><h1 class="page-title" id="rcTitle"></h1><div class="page-sub" id="rcSub"></div></div></div>
-      <div class="od-kinds" id="rcKinds">${KINDS.map(([k, n]) => `<button type="button" class="btn jb${flt.kind === k ? " btn-lit" : ""}" data-kind="${k}" aria-pressed="${flt.kind === k}">${esc(n)}</button>`).join("")}</div>
-      <form class="od-flt" id="rcFlt">
-        <input class="input od-d" type="date" name="from" value="${esc(flt.from)}" aria-label="С"><span class="od-muted">—</span><input class="input od-d" type="date" name="to" value="${esc(flt.to)}" aria-label="По">
-        <button type="button" class="btn jb" data-per="today">Сегодня</button><button type="button" class="btn jb" data-per="month">Месяц</button><button type="button" class="btn jb" data-per="year">Год</button>
-        <input class="input od-q" type="search" name="q" value="${esc(flt.q)}" placeholder="Номер, контрагент, код, комментарий">
-        <select class="input od-s" name="op" id="rcOp" data-native aria-label="Вид операции"><option value="">Все виды операций</option></select>
-        <select class="input od-s" name="org" id="rcOrg" data-native aria-label="Организация"><option value="">Все организации</option></select>
-        <label class="od-chk"><input type="checkbox" name="unpaid" ${flt.unpaid ? "checked" : ""}> Не оплаченные</label>
-        <button class="btn btn-primary" type="submit">Показать</button>
-      </form>
-      <div id="rcCp"></div>
-      <div class="od-sum" id="rcSum"></div>
-      <div id="rcList" class="od-list"><p class="od-muted">Загрузка…</p></div>
-    </section>`;
-    const $ = (s) => main.querySelector(s);
-    const title = () => { $("#rcTitle").textContent = KINDS.find((x) => x[0] === flt.kind)[1]; $("#rcSub").textContent = "Из один-эс · " + (flt.from === flt.to ? dateOnly(flt.from) : dateOnly(flt.from) + " — " + dateOnly(flt.to)); };
-    const loadFilters = async () => {
-      try { filters = await Api.rpc("receipt_filters", { p: { kind: flt.kind } }) || filters; } catch (_) { /* keep */ }
-      $("#rcOp").innerHTML = `<option value="">Все виды операций</option>` + (filters.ops || []).map((o) => `<option value="${esc(o.id)}"${o.id === flt.op ? " selected" : ""}>${esc(o.name)}</option>`).join("");
-      $("#rcOrg").innerHTML = `<option value="">Все организации</option>` + (filters.orgs || []).map((o) => `<option value="${esc(o.id)}"${o.id === flt.org ? " selected" : ""}>${esc(o.name)}</option>`).join("");
-    };
-    const drawCp = () => {
-      $("#rcCp").innerHTML = flt.cp ? `<div class="od-cpf">Отбор: контрагент <b>${esc(flt.cpName || "№ " + flt.cp)}</b> <button type="button" class="od-link" id="rcCpOff">снять отбор</button></div>` : "";
-      const b = $("#rcCpOff"); if (b) b.onclick = () => { flt.cp = ""; flt.cpName = ""; drawCp(); reload(); };
-    };
-    const row = (r, i) => {
-      const ps = payState(r);
-      return `<button type="button" class="od-row${r.cp_del ? " od-del" : ""}" data-i="${i}"${r.cp_del ? ` title="Контрагент помечен на удаление в один-эс"` : ""}>
-        <span class="od-ub"><i class="${r.u ? "on" : ""}" title="Упр. учёт">У</i><i class="${r.b ? "on" : ""}" title="Бух. учёт">Б</i></span>
-        <span class="od-dt">${esc(kyiv(r.at, true))}<small class="num">${esc(r.no)}</small></span>
-        <span class="od-op">${esc(r.op || "")}<small>${esc(r.vp || "")}</small></span>
-        <span class="od-cp"><b>${esc(r.cp || "")}</b><small>${r.cp_del ? `<em class="od-deltag">удалён в один-эс</em> ` : ""}${esc([r.cp_code, r.contract].filter(Boolean).join(" · "))}</small></span>
-        <span class="od-wh">${esc(r.wh || "")}<small>${esc(r.in_no ? "вх. " + r.in_no + (r.in_at ? " от " + dateOnly(r.in_at) : "") : "")}</small></span>
-        <span class="od-org">${esc(r.org || "")}<small>${esc([r.dept, r.resp].filter(Boolean).join(" · "))}</small></span>
-        <span class="od-cm">${esc(r.comment || "")}<small>${esc(r.items || "")}</small></span>
-        <span class="od-amt num">${m2(r.sum)}<small class="${ps.c}">${esc(ps.t)}</small></span>
-      </button>`;
-    };
-    async function reload(more) {
-      const my = ++seq; if (!more) off = 0;
-      if (!more) $("#rcList").innerHTML = `<p class="od-muted">Загрузка…</p>`;
-      title();
-      try {
-        const r = await Api.rpc("receipt_journal", { p: { kind: flt.kind, from: flt.from, to: flt.to, q: flt.q, op: flt.op, org: flt.org, unpaid: flt.unpaid, cp: flt.cp || null, off, lim: 200 } });
-        if (my !== seq || !main.isConnected) return;
-        data = more ? { ...r, rows: data.rows.concat(r.rows) } : r;
-        if (flt.cp && !flt.cpName && data.rows[0]) { flt.cpName = data.rows[0].cp; drawCp(); }
-        const t = data.total || {};
-        $("#rcSum").innerHTML = `${t.n || 0} док. · сумма <b class="num">${m2(t.sum)}</b> грн${Number(t.open) ? ` · не оплачено <b class="num out">${m2(Math.abs(t.open))}</b> грн` : ""}`;
-        $("#rcList").innerHTML = data.rows.length ? `<div class="od-head"><span>У Б</span><span>Дата · номер</span><span>Вид операции</span><span>Контрагент · договор</span><span>Склад</span><span>Организация · ответственный</span><span>Комментарий · статья</span><span class="od-amt">Сумма · оплата</span></div>`
-          + data.rows.map(row).join("") + (data.has_more ? `<button type="button" class="btn od-more" id="rcMore">Показать ещё</button>` : "")
-          : `<p class="od-muted od-empty">За эти дни документов нет. Выберите другой период.</p>`;
-        const mo = $("#rcMore"); if (mo) mo.onclick = () => { off += 200; reload(true); };
-      } catch (e) { if (my === seq) $("#rcList").innerHTML = `<p class="od-muted">Не получилось загрузить журнал. Проверьте интернет и нажмите «Показать».</p>`; }
-    }
-    $("#rcList").onclick = (e) => { const b = e.target.closest("[data-i]"); if (b && data) openDoc(ctx, flt.kind, data.rows[Number(b.dataset.i)].id); };
-    $("#rcKinds").onclick = async (e) => {
-      const b = e.target.closest("[data-kind]"); if (!b || b.dataset.kind === flt.kind) return;
-      flt.kind = b.dataset.kind; flt.op = "";
-      main.querySelectorAll("[data-kind]").forEach((x) => { const on = x.dataset.kind === flt.kind; x.classList.toggle("btn-lit", on); x.setAttribute("aria-pressed", on); });
-      await loadFilters(); reload();
-    };
-    const form = $("#rcFlt");
-    form.querySelectorAll("[data-per]").forEach((b) => b.onclick = () => {
-      const p = b.dataset.per; flt.to = today; flt.from = p === "today" ? today : p === "month" ? today.slice(0, 8) + "01" : today.slice(0, 5) + "01-01";
-      form.from.value = flt.from; form.to.value = flt.to; reload();
-    });
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      flt.from = form.from.value || today; flt.to = form.to.value || flt.from; if (flt.to < flt.from) [flt.from, flt.to] = [flt.to, flt.from];
-      flt.q = form.q.value.trim(); flt.op = form.op.value; flt.org = form.org.value; flt.unpaid = form.unpaid.checked; reload();
-    };
-    form.op.onchange = form.org.onchange = form.unpaid.onchange = () => form.requestSubmit();
-    drawCp(); title();
-    await loadFilters();
-    reload();
-  }
-
-  window.adonaiReceipts = page;
+  // журнал этих документов — assets/docs-journal.js
+  window.adonaiReceipts = {};
   window.adonaiReceipts.openDoc = openDoc;
   window.adonaiReceipts.DOC_KIND = DOC_KIND;
   window.adonaiReceipts.settleBox = settleBox;

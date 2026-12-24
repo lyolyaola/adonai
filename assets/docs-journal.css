@@ -1,0 +1,13 @@
+/* Журналы документов (assets/docs-journal.js): заголовок, виды и отборы в одну строку, таблица на весь остаток окна */
+.dj .page-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 8px; } .dj .page-title { font-size: 20px; margin: 0; }
+.dj-kinds { min-width: 0; max-width: 100%; overflow-x: auto; } .dj-kinds .seg button { white-space: nowrap; }
+.dj-act { margin-left: auto; display: flex; gap: 6px; }
+.dj-act .btn { width: auto; height: 30px; min-height: 30px; }
+.dj-flt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+.dj-flt select { height: 30px; padding: 0 6px; background: var(--bg-elev); border: 1px solid var(--line-strong); color: var(--text); max-width: 190px; } .dj-flt input[type=date] { width: 132px; } .dj-flt input[type=search] { flex: 1 1 170px; min-width: 0; max-width: 360px; }
+.dj-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; } .dj-chips:empty { display: none; }
+.dj-busy { opacity: .55; } .dj-more { display: block; margin: 8px auto; width: auto; }
+.dj-s { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); } .dj-accepted { background: var(--warn); } .dj-shipped { background: var(--in); } .dj-cancelled { background: var(--text-3); }
+.jg .jg-row td.jg-cp { font-weight: 600; } .jg .jg-row td.jg-comment, .jg .jg-row td.jg-resp, .jg .jg-row td.jg-org { color: var(--text-2); }
+@media (max-width: 640px) { .dj-flt select { flex: 1 1 40%; max-width: none; height: 36px; } .dj-flt input[type=date] { flex: 1 1 40%; height: 36px; } .dj-flt input[type=search] { flex-basis: 100%; max-width: none; height: 38px; font-size: 16px; } .dj-act { margin-left: 0; }
+  .dj-flt:not(.dj-own) input[type=date] { display: none; } #djBar .btn:disabled { display: none; } #djBar .btn { height: 34px; min-height: 34px; } .dj .page-title { font-size: 18px; } }
