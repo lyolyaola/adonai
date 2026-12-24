@@ -3,6 +3,8 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  const date=d=>d?d.split('-').reverse().join('.'):'—',num=x=>Number(String(x??'').replace(',','.'))||0;
  const fmt=(x,n=2)=>x==null?'—':Number(x).toLocaleString('ru-RU',{maximumFractionDigits:n});
  const cell=x=>typeof x==='number'?fmt(x,5):esc(x??'—');
+ // void — признак «аннулирована», причина отдельно: без права на комментарии сервер её не присылает
+ const voidTxt=x=>'Аннулировано'+(x.void_note?' · '+esc(x.void_note):'');
  const btn=(k,v)=>'<button type="button" class="btn" data-do="'+k+'">'+v+'</button>';
  const root=document.createElement('section');root.className='mk';main.replaceChildren(root);
  const $=s=>root.querySelector(s);const today=isoToday();
@@ -60,7 +62,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  try{if(tab===-4){const r=await Api.rpc('milk_check',{p:{action:'list',all:flags}});if(s!==seq||!root.isConnected)return;checks=r.rows||[];
  target.innerHTML=chkList(checks,r.checked_at,r.health);return}
  if(tab===-2){const r=await Api.rpc('milk_doc',{p:{action:'list',a:from||null,b:to||null,q:term}});if(s!==seq||!root.isConnected)return;docs=r;
- target.innerHTML=r.length?`<p class="mk-muted">${r.length} накладных · ${fmt(r.filter(x=>!x.void).reduce((a,x)=>a+num(x.kg),0),3)} кг · ${fmt(r.filter(x=>!x.void).reduce((a,x)=>a+num(x.total),0))} ₴</p>`+r.map((x,i)=>`<button class="mk-row" data-doc="${i}"><span>${esc(x.no)}<small>${new Date(x.at).toLocaleString('ru-RU',{timeZone:'Europe/Kyiv',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}</small></span><span>${esc(x.partner)}<small>${x.void?'Аннулировано · '+esc(x.void):esc(x.contract||'')+' · '+esc(x.tariff)}</small></span><b>${fmt(x.kg,3)} кг<small>${fmt(x.total)} ₴</small></b></button>`).join(''):'<p>Накладных за эти дни нет.</p>';return}
+ target.innerHTML=r.length?`<p class="mk-muted">${r.length} накладных · ${fmt(r.filter(x=>!x.void).reduce((a,x)=>a+num(x.kg),0),3)} кг · ${fmt(r.filter(x=>!x.void).reduce((a,x)=>a+num(x.total),0))} ₴</p>`+r.map((x,i)=>`<button class="mk-row" data-doc="${i}"><span>${esc(x.no)}<small>${new Date(x.at).toLocaleString('ru-RU',{timeZone:'Europe/Kyiv',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}</small></span><span>${esc(x.partner)}<small>${x.void?voidTxt(x):esc(x.contract||'')+' · '+esc(x.tariff)}</small></span><b>${fmt(x.kg,3)} кг<small>${fmt(x.total)} ₴</small></b></button>`).join(''):'<p>Накладных за эти дни нет.</p>';return}
  let r=tab<0?await call('day',{day}):await call('page',{tab,a:from||null,b:to||null,q:term,flags:flags?'yes':'',offset});
  if(s!==seq||!root.isConnected)return;
  if(tab<0){target.innerHTML=balance(r);return}
@@ -99,7 +101,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  ${x.cells.map((v,j)=>{let fx=x.fx?.[j];if((j<2&&t!==7&&x.day)||v==null&&!fx)return '';
  return `<div class="mk-cell"><small>${String.fromCharCode(j+65)} · ${esc(title(t,j))}</small><b>${cell(v)}</b>${fx?`<code>${esc(fx.replace(/\{(-?\d+)\}/g,(_,n)=>String(x.id+Number(n))))}</code>`:''}</div>`}).join('')}
  ${x.note?`<p>${esc(x.note)}</p>`:''}
- ${x.void?'Аннулировано · '+esc(x.void):x.fresh&&edit?btn('void','Аннулировать запись'):' ' }`);
+ ${x.void?voidTxt(x):x.fresh&&edit?btn('void','Аннулировать запись'):' ' }`);
  if(t===0&&x.fresh){
    const proof=document.createElement('p');body.prepend(proof);
    Api.rpc('milk_camera',{p:{action:'list',receipt:x.id}}).then(async shots=>{
@@ -207,7 +209,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast})
  async function docView(id){
   const body=open('<p>Загрузка…</p>');
   try{const d=await Api.rpc('milk_doc',{p:{action:'get',id}});if(!body.isConnected)return;
-   body.innerHTML=`<h2>Поступление молока ${esc(d.no)}</h2>${d.void_at?`<p class="mk-warning">Аннулирована: ${esc(d.void_note)}</p>`:''}
+   body.innerHTML=`<h2>Поступление молока ${esc(d.no)}</h2>${d.void_at?`<p class="mk-warning">Аннулирована${d.void_note?': '+esc(d.void_note):''}</p>`:''}
    <div class="mk-head mk-ro">${[['Дата',new Date(d.at).toLocaleString('ru-RU',{timeZone:'Europe/Kyiv'})],['Контрагент',d.partner_name],['Договор',d.contract_name||'—'],['Склад',d.warehouse],['Тип цен за молоко',d.tariff],['Сорт · форма',d.grade+' · '+d.form],['Внёс',d.author_name||'—']].map(([a,b])=>`<div><small>${a}</small><b>${esc(b)}</b></div>`).join('')}</div>
    <h3>Молоко</h3><div class="mk-lines"><div class="mk-line mk-lh"><span>№</span><span>Масса, натур. кг</span><span>% жирности</span><span>% белков</span><span>Масса, базис кг</span><span>Цена</span><span>Сумма</span><span></span></div>
    ${d.lines.map((l,i)=>`<div class="mk-line"><span>${i+1}</span><span>${fmt(l.kg,3)}</span><span>${fmt(l.fat,2)}</span><span>${fmt(l.protein,2)}</span><span>${fmt(l.basis,3)}</span><span>${fmt(l.price,2)}</span><span>${fmt(l.sum)}</span><span></span></div>`).join('')}</div>
