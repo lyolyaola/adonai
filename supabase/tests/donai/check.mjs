@@ -13,7 +13,7 @@ psql(`set session_replication_role = replica; insert into public.app_users(user_
  insert into public.gl_accounts(code, name_uk, name_ru, name_en, kind, sort) values ('311','Рахунок','Счёт','Account','A',1),('301','Каса','Касса','Cash','A',2) on conflict do nothing;
  delete from app_private.sec_state where key = 'code_required';`);
 const br = await launch(), errs = [], ai = [];
-const page = async (u, w = 1280, h = 820, mob = false) => { const cx = await br.createBrowserContext(), pg = await cx.newPage(); pg.on('pageerror', (e) => errs.push(String(e))); pg.on('request', (r) => { if (/functions\/v1\/ai/.test(r.url())) ai.push(r.url()); }); await pg.setViewport({ width: w, height: h, isMobile: mob, hasTouch: mob, deviceScaleFactor: mob ? 2 : 1 });
+const page = async (u, w = 1280, h = 820, mob = false) => { const cx = await br.createBrowserContext(), pg = await cx.newPage(); pg.on('pageerror', (e) => errs.push(String(e))); pg.on('request', (r) => { if (r.method() === 'POST' && /functions\/v1\/ai/.test(r.url())) ai.push(r.url()); }); await pg.setViewport({ width: w, height: h, isMobile: mob, hasTouch: mob, deviceScaleFactor: mob ? 2 : 1 });
   await pg.evaluateOnNewDocument(() => { if (!localStorage.getItem('adonai.lang')) localStorage.setItem('adonai.lang', 'ru'); }); await pg.goto(SITE + '/index.html'); await pg.waitForSelector('#email', { timeout: 20000 }); await pg.type('#email', u + '@test.invalid'); await pg.type('#password', PW[u]); await pg.click('#loginBtn'); await pg.waitForSelector('#sidebar', { timeout: 20000 }); await wait(600); return pg; };
 const pg = await page('a1'), V = await pg.evaluate(() => Donai.v);
 // меню сайта = разделы справочника
