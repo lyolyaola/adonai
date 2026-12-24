@@ -2942,7 +2942,7 @@
       app_users: t("Пользователь"), expense_items: t("Статья расходов"), bank_companies: t("Организация"), bank_connections: t("Счёт в банке"), feedback: t("Замечание"), password_reset_requests: t("Смена пароля") };
     const FIELD = { status: t("Статус"), amount: t("Сумма"), purpose: t("Назначение"), recipient_name: t("Получатель"), recipient_code: t("Код ЕДРПОУ / ИНН"),
       recipient_iban: "IBAN", source_account: t("Счёт"), cash_desk_id: t("Касса"), source_kind: t("Откуда платим"), pay_by: t("Оплатить до"), urgent: t("Срочно"),
-      note: t("Комментарий"), decision_note: t("Комментарий к решению"), name: t("Название"), names: t("Другое название"), code: t("Код"), kind: t("Вид"),
+      note: t("Комментарий"), comment: t("Комментарий"), decision_note: t("Комментарий к решению"), name: t("Название"), names: t("Другое название"), code: t("Код"), kind: t("Вид"),
       parent_id: t("Главный контрагент"), balance: t("Остаток"), balance_at: t("Остаток на"), active: t("Активна"), role: t("Роль"), sections: t("Разделы"),
       lang: t("Язык"), site_title: t("Название сайта"), full_name: t("Имя"), email: "Email", phone: t("Телефон"), file_name: t("Файл"), expense_item_id: t("Статья расходов"),
       bank_status: t("Статус в банке"), bank_error: t("Ошибка банка"), iban: "IBAN", bank_name: t("Банк"), label: t("Подпись"),
@@ -4146,7 +4146,7 @@
     };
     const errText = (e) => { const g = glErr(e); if (g) return g; const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
     const num = (v) => { const s = String(v || "").replace(/\s/g, "").replace(",", "."); return s === "" ? null : Number(s); };
-    Object.assign(ERR, { need_cp: t("Выберите контрагента."), bad_row: t("Проверьте сумму и дату в строке."), bad_dept: t("Такого подразделения больше нет в один-эс."), desk_1c: t("Касса ведётся в один-эс, документ придёт оттуда сам."), use_form: t("Банк и перемещение вносятся кнопкой «Приход» или «Расход»."), too_many_drafts: t("Слишком много непроведённых строк. Проведите или удалите лишние.") });
+    Object.assign(ERR, { need_cp: t("Выберите контрагента."), bad_row: t("Проверьте сумму и дату в строке."), bad_dept: t("Такого подразделения больше нет в один-эс."), desk_1c: t("Касса ведётся в один-эс, документ придёт оттуда сам."), from_1c: t("Ордер из один-эс: пока касса ведётся там, он меняется там."), cell_bank: t("Ордер связан с выпиской банка, в таблице он не меняется."), cell_changed: t("Этот ордер уже изменили в другом окне. Показаны новые данные, повторите правку."), cell_hidden: t("Часть текста закрыта вашими правами, поэтому здесь он не меняется."), cell_bux: t("Ордер в бухучёте: организация должна совпадать с кассой. Откройте ордер и сначала смените учёт."), cell_no_item: t("Статья нужна только для оплаты поставщику, зарплаты и прочего расхода."), use_form: t("Банк и перемещение вносятся кнопкой «Приход» или «Расход»."), too_many_drafts: t("Слишком много непроведённых строк. Проведите или удалите лишние.") });
     Object.assign(ERR, { bad_bills: t("Количество купюр — целое число."), no_bills: t("Впишите купюры или сумму.") });
     // «Покупюрно»: how many notes of each kind; the sum counts itself. Optional: a plain sum is enough.
     const DENOMS = ["1000", "500", "200", "100", "50", "20", "10", "5", "2", "1"];
@@ -4406,6 +4406,7 @@
       { k: "bal", n: () => t("Остаток"), tip: () => t("Остаток после"), w: 100, al: "r" },
       { k: "who", n: () => t("Контрагент"), w: 240, cf: "who" },
       { k: "purpose", n: () => t("Назначение"), w: 220 },
+      { k: "comment", n: () => t("Комментарий"), w: 150 },
       { k: "co", n: () => t("Организация"), w: 120, cf: "co" },
       { k: "item", n: () => t("Статья"), w: 130, cf: "item" },
       { k: "dept", n: () => t("Подразделение"), w: 120 },
@@ -4420,7 +4421,7 @@
       let s = null; try { s = JSON.parse(localStorage.getItem(jgKey()) || "null"); } catch (_) { s = null; }
       s = s && typeof s === "object" ? s : {};
       const all = JG.map((c) => c.k);
-      const base = jgPhone() ? ["u", "tm", "sum", "who", "no", "kind", "desk", "bal", "purpose", "co", "item", "dept", "whos", "note", "b", "doc", "src"] : all;
+      const base = jgPhone() ? ["u", "tm", "sum", "who", "no", "kind", "desk", "bal", "purpose", "comment", "co", "item", "dept", "whos", "note", "b", "doc", "src"] : all;
       const order = (Array.isArray(s.order) ? s.order : base).filter((k) => all.includes(k));
       base.forEach((k, i) => { if (!order.includes(k)) order.splice(Math.min(i, order.length), 0, k); });
       const hide = Array.isArray(s.hide) ? s.hide : jgPhone() ? ["b", "doc"] : [];
@@ -4449,10 +4450,12 @@
     const dropAll = () => Object.assign(flt, { dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [] });
     const jgCols = (c) => c.order.filter((k) => !c.hide.includes(k)).map((k) => JG.find((x) => x.k === k));
     const jgW = (c, col) => Math.max(24, Math.min(900, Number(c.w[col.k]) || (jgPhone() && { tm: 74, who: 190 }[col.k]) || col.w));
+    const editedTxt = (o) => t("изменён {at}, {who}", { at: stamp(o.edited_at), who: o.edited_by_name || "—" });
     // what each cell shows: [html, plain text for the hint]
     function jgCell(o, k) {
       const inc = o.direction === "in", x = !!o.cancelled_at;
       if (k === "dept") return [esc(o.onec_dept || ""), o.onec_dept || ""];
+      if (k === "comment") return [esc(o.comment || ""), o.comment || ""];
       if (k === "item") return [esc(o.item_name || ""), o.item_name || ""];
       if (k === "src") { const s = o.onec_no ? t("один-эс") : fromBank(o) ? t("Банк") : t("Адонай"); return [`<span class="cf-src${o.onec_no || fromBank(o) ? "" : " a"}">${esc(s)}</span>`, s]; }
       const curTxt = (() => { const d = deskOf(o.desk_id); return d && d.currency && d.currency !== "UAH" ? " " + cur(d.currency) : ""; })();
@@ -4460,7 +4463,7 @@
         case "u": return x ? ["", t("отменена")] : ["<span class=\"jg-ok\">✓</span>", t("Управленческий учёт")];
         case "b": return o.acc === "both" && !x ? ["<span class=\"jg-ok\">✓</span>", t("Бухгалтерский и управленческий учёт")] : ["", ""];
         case "tm": { const z = kyiv(o.op_at); const s = fmtD(z.d) + " " + z.tm; return [esc(jgPhone() ? fmtD(z.d) : s), s]; }
-        case "no": { const s = noOf(o); return [`<span class="${inc ? "in-text" : "out-text"}">${esc(s)}</span>`, s]; }
+        case "no": { const s = noOf(o); return [`<span class="${inc ? "in-text" : "out-text"}">${esc(s)}</span>${o.edited_at ? `<i class="cf-chg" aria-hidden="true">✎</i>` : ""}`, s + (o.edited_at ? " · " + editedTxt(o) : "")]; }
         case "doc": { const s = inc ? t("ПКО") : t("РКО"); return [esc(s), s]; }
         case "kind": { const s = CASH_KIND[o.kind] || ""; return [esc(s), s]; }
         case "desk": { const s = o.desk_name || ""; return [esc(s), s]; }
@@ -4474,6 +4477,7 @@
           const out = [];  // [html, text]
           if (x) out.push([`<span class="out-text">${esc(t("отменена"))}</span>`, t("отменена")]);
           if (o.cp_del) out.push([`<span class="cj-del">${esc(t("контрагент помечен на удаление в один-эс"))}</span>`, t("контрагент помечен на удаление в один-эс")]);
+          if (o.edited_at) { const s = editedTxt(o); out.push([`<span class="cf-chg-t">${esc(s)}</span>`, s]); }
           if (handedDiff(o)) { const s = t("сдано точками {a}, расхождение {d}", { a: money(o.handed), d: (Number(o.amount) > Number(o.handed) ? "+" : "−") + money(Math.abs(Number(o.amount) - Number(o.handed))) }); out.push([`<span class="out-text">${esc(s)}</span>`, s]); }
           if (o.auto) {
             const unchk = !o.checked_at && !x;
@@ -4807,6 +4811,15 @@
         ${pays ? `<div class="op-pays"><div class="op-pays-h">${esc(t("Расшифровка платежа"))}</div>${pays}</div>` : ""}`;
     }
 
+    // «Что меняли» в ордере: кто, когда, было и стало (из журнала регистрации)
+    const HF = { op_at: t("Дата"), amount: t("Сумма"), kind: t("Вид операции"), desk_id: t("Касса"), counterparty_id: t("Контрагент"), counterparty_name: t("Контрагент"), company_id: t("Организация"), purpose: t("Назначение"), comment: t("Комментарий"), item_id: t("Статья"), dept_1c: t("Подразделение"), acc: t("Учёт"), bills: t("Купюры") };
+    async function drawHist(o) {
+      let L = []; try { L = (await Api.rpc("cash_cell", { p: { action: "history", id: o.id } })) || []; } catch (_) { return; }
+      const b = $("#opHist"); if (!b || !L.length) return;
+      const v = (f, x) => x === null || x === undefined || x === "" ? "—" : f === "op_at" ? stamp(x) : f === "amount" ? money(x) : f === "kind" ? CASH_KIND[x] || x : f === "company_id" && x === "none" ? t("МК") : f === "acc" ? (ACC_N[x] ? ACC_N[x]() : x) : x;
+      b.innerHTML = `<div class="d-section">${esc(t("Что меняли"))}</div>` + L.map((h) => `<div class="op-h"><span>${esc(stamp(h.at))}, ${esc(h.by || "—")}</span>${h.ch.map((c) => `<p><i>${esc(HF[c.f] || c.f)}:</i> ${c.hid ? esc(t("закрыто правами")) : c.f === "bills" ? esc(t("изменены")) : `<s>${esc(v(c.f, c.a))}</s> → <b>${esc(v(c.f, c.b))}</b>`}</p>`).join("")}</div>`).join("");
+    }
+
     /* ---------- one entry ---------- */
     function openOp(id) {
       const o = ((data && data.rows) || []).find((x) => x.id === id); if (!o) return;
@@ -4822,6 +4835,7 @@
           <div class="d-sub"><b class="doc-no">${esc(noOf(o))}</b> · ${esc(CASH_KIND[o.kind] || (inc ? t("Приход") : t("Расход")))} · ${esc(stamp(o.op_at))}</div>
           ${o.purpose ? `<div class="d-purpose">${esc(o.purpose)}</div>` : ""}
         </div>
+        ${kv(t("Комментарий"), o.comment)}
         ${o.cancelled_at ? `<div class="cj-cbox">${esc(t("Отменена {at}, {who}", { at: stamp(o.cancelled_at), who: o.cancelled_by_name || "—" }))}${o.cancel_reason ? ": " + esc(o.cancel_reason) : ""}</div>` : ""}
         ${diff ? `<div class="cj-cbox">${esc(t("Точки сдали {a}, в ордере {b}. Расхождение {d}.", { a: money(o.handed) + " " + c, b: money(o.amount) + " " + c, d: (Number(o.amount) > Number(o.handed) ? "+" : "−") + money(Math.abs(Number(o.amount) - Number(o.handed))) + " " + c }))}</div>` : ""}
         ${kv(t("Касса"), o.desk_name || od.name)}
@@ -4839,6 +4853,7 @@
         ${o.kind === "accountable" ? advView(o, c) : ""}
         ${o.auto ? autoBox(o) : ""}
         ${kv(t("Внесено"), stamp(o.entered_at) + (o.entered_by_name ? ", " + o.entered_by_name : ""))}
+        ${o.edited_at ? `<div id="opHist" class="op-hist"><b>${esc(editedTxt(o))}</b></div>` : ""}
         <div id="opGl"></div>
         ${o.cancelled_at ? "" : `<div class="sig-box" id="opSigns">${signSlots(o, null)}</div><div class="ph-box" id="opPhotos"></div>`}
         ${ok ? `<div class="d-actions"><button class="btn" id="opPrint">${t("Печать")}</button>${copyable(o) ? `<button class="btn" id="opCopy" title="${esc(t("Новый ордер с теми же данными, дата сегодня"))}">${t("Копировать")}</button>` : ""}${fromBank(o) ? "" : `<button class="btn btn-primary" id="opEdit">${t("Изменить")}</button>`}${o.spend_request_id ? "" : `<button class="btn btn-danger" id="opCancel">${move ? t("Отменить перемещение") : fromBank(o) ? t("Убрать из кассы") : t("Отменить запись")}</button>`}</div>`
@@ -4848,6 +4863,7 @@
       const ab = $("#opAdv"); if (ab) ab.onclick = () => openAdvance(o);
       if (!move) glBlock($("#opGl"), { op: o.id }, ok, () => { refresh(); });
       if (o.auto) wireAuto(o);
+      if (o.edited_at) drawHist(o);
       if (!o.cancelled_at) { wireSigns(o); wirePhotos(o); }
       const pr = $("#opPrint"); if (pr) pr.onclick = async () => { let sg = []; try { sg = (await Api.rpc("cash_op_signs", { p: { ops: [o.id] } })) || []; } catch (_) { /* print without them */ } printDocs(orderHtml(o, sg)); };
       const ed = $("#opEdit"); if (ed) ed.onclick = () => move ? openForm(o.direction === "in" ? { ...o, desk_id: o.peer_desk_id, peer_desk_id: o.desk_id, direction: "out", kind: "to_desk" } : o, "out") : openForm(o, o.direction);

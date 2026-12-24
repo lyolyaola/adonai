@@ -14,7 +14,7 @@ const cell = async (sel, i, k) => (await pg.$$(sel))[i].$(`td[data-k="${k}"]`); 
 
 if (part === 'a') {
 T('открывается за этот месяц', await pg.$eval('#cPer', (e) => e.value) === 'month', 0);
-const TH = await pg.$$eval('.jg th[data-k]', (L) => L.map((x) => x.dataset.k).join()); T('колонки и порядок как в нынешней кассе, новые только справа', TH === 'u,b,tm,no,doc,kind,desk,sum,bal,who,purpose,co,item,dept,whos,note', TH);
+const TH = await pg.$$eval('.jg th[data-k]', (L) => L.map((x) => x.dataset.k).join()); T('колонки и порядок как в нынешней кассе, новые только справа', TH === 'u,b,tm,no,doc,kind,desk,sum,bal,who,purpose,comment,co,item,dept,whos,note', TH);
 T('приход зелёный с плюсом, расход красный с минусом', (await pg.$$eval('#cGrid tr[data-op] td[data-k="sum"] b', (L) => L.map((x) => x.className + x.innerText.replace(/\s/g, '')))).join() === 'in-text+400,00,out-text−300,00', await pg.$$eval('#cGrid tr[data-op] td[data-k="sum"]', (L) => L.map((x) => x.innerHTML)));
 T('строк по дням нет, остаток в колонке', !(await pg.$('.jg-day')) && (await ps()).every((x) => /\d/.test(x.bal)), await ps());
 await pg.screenshot({ path: out + '/касса — пустая строка.png' });

@@ -4,7 +4,7 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd); db=${1:?имя}; out=${2:?папка}
 pg() { su postgres -c "psql -X -q -v ON_ERROR_STOP=1 $*"; }
 pg "-d postgres -c 'create database ${db}_t template cashtpl'"
-pg "-d ${db}_t -f $root/supabase/migrations/20261224_cash_fast.sql -f $here/seed.sql" >/dev/null
+pg "-d ${db}_t -f $root/supabase/migrations/20261224_cash_fast.sql -f $root/supabase/migrations/20261224_cash_rows.sql -f $here/seed.sql" >/dev/null
 rc=0; pids=()
 for p in a b c; do pg "-d postgres -c 'create database ${db}_$p template ${db}_t'"; done
 pg "-d ${db}_b -f $here/seed_ui.sql" >/dev/null
