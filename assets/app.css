@@ -2386,8 +2386,8 @@ body.jg-max .main.main-full { padding-top: 14px; }
 .jg-dl { position: sticky; left: 0; display: inline-flex; flex-wrap: wrap; gap: 0 16px; font-weight: 600; }
 .jg .jg-day td .jg-dl span { margin: 0; } .jg-dl b { min-width: 62px; color: var(--text); } .jg-dl i { font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; } .jg-dl .jg-end { color: var(--text); }
 .jg-dl .in-text { color: var(--in); } .jg-dl .out-text { color: var(--out); }
-.jg .jg-row.jg-x td.jg-in b, .jg .jg-row.jg-x td.jg-out b { text-decoration: line-through; color: var(--text-3); }
-.jg td.jg-in, .jg td.jg-out { font-variant-numeric: tabular-nums; }
+.jg .cf-r td.jg-sum { font-variant-numeric: tabular-nums; }
+#cfSide .cf-sum { display: flex; gap: 8px; } #cfSide .cf-sum .input { flex: 1; min-width: 0; } #cfSide .cf-sum .on[data-d="in"] { color: var(--in); } #cfSide .cf-sum .on[data-d="out"] { color: var(--out); }
 .cf-pop { position: fixed; z-index: 90; min-width: 230px; max-width: min(440px, 96vw); max-height: min(330px, 60vh); overflow-y: auto; padding: 4px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg-elev); box-shadow: var(--shadow-md); }
 .cf-pop button { display: flex; width: 100%; gap: 12px; align-items: baseline; border: 0; background: transparent; text-align: left; padding: 6px 9px; border-radius: 7px; font-size: 13px; color: var(--text); }
 .cf-pop button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cf-pop button i { margin-left: auto; flex: none; font-style: normal; font-size: 11.5px; color: var(--text-3); }

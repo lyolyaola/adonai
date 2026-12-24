@@ -4381,7 +4381,7 @@
       const push = (n, v) => { if (!flt[n].includes(v)) flt[n] = [...flt[n], v]; };
       const day = kyiv(o.op_at).d, mv = ["to_desk", "from_desk"].includes(o.kind), sum = () => { flt.amin = String(o.amount); flt.amax = String(o.amount); };
       const acc = [t("Учёт"), o.acc && ACC_N[o.acc] ? ACC_N[o.acc]() : "", () => { flt.acc = o.acc; }], doc = [t("Вид документа"), o.direction === "in" ? t("Приход") : t("Расход"), () => { flt.dir = o.direction; }];
-      const f = { tm: [t("Дата"), fmtD(day), () => { flt.period = "custom"; flt.from = day; flt.to = day; }], no: doc, doc, u: acc, b: acc, [o.direction]: [t("Сумма"), money(o.amount), sum],
+      const f = { tm: [t("Дата"), fmtD(day), () => { flt.period = "custom"; flt.from = day; flt.to = day; }], no: doc, doc, u: acc, b: acc, sum: [t("Сумма"), money(o.amount), sum],
         who: [t("Контрагент"), mv ? "" : o.counterparty, () => { flt.cp = o.counterparty_id ? { t: "cp", id: o.counterparty_id, name: o.counterparty } : { t: "name", id: null, name: o.counterparty }; }],
         kind: [t("Вид операции"), CASH_KIND[o.kind] || "", () => push("kinds", o.kind)], whos: [t("Ответственный"), o.entered_by_name, () => push("whos", o.entered_by_name)],
         desk: [t("Касса"), o.desk_name, () => push("desks", o.desk_id)], co: [t("Организация"), o.internal ? "" : o.company || t("МК"), () => push("cos", o.company_id || "none")], item: [t("Статья"), o.item_name, () => push("items", o.item_name)] }[k];
@@ -4402,8 +4402,7 @@
       { k: "no", n: () => t("Номер"), w: 112, cf: "no" },
       { k: "doc", n: () => t("Вид документа"), w: 66, cf: "no" },
       { k: "desk", n: () => t("Касса"), w: 105, cf: "desk" },
-      { k: "in", n: () => t("Приход"), w: 100, al: "r", cf: "sum" },
-      { k: "out", n: () => t("Расход"), w: 100, al: "r", cf: "sum" },
+      { k: "sum", n: () => t("Сумма"), tip: () => t("Приход зелёный, расход красный с минусом"), w: 110, al: "r", cf: "sum" },
       { k: "who", n: () => t("Контрагент"), w: 220, cf: "who" },
       { k: "kind", n: () => t("Вид операции"), w: 170, cf: "kind" },
       { k: "co", n: () => t("Организация"), w: 130, cf: "co" },
@@ -4422,13 +4421,10 @@
       let s = null; try { s = JSON.parse(localStorage.getItem(jgKey()) || "null"); } catch (_) { s = null; }
       s = s && typeof s === "object" ? s : {};
       const all = JG.map((c) => c.k);
-      const base = jgPhone() ? ["st", "in", "out", "who", "tm", "no", "kind", "desk", "bal", "purpose", "co", "dept", "item", "whos", "src", "note", "u", "b", "doc"] : all;
-      // настройки до v143 знали одну колонку «Сумма»: на её месте теперь «Приход» и «Расход»
-      const old = (l) => Array.isArray(l) && l.includes("sum") ? l.flatMap((k) => k === "sum" ? ["in", "out"] : [k]) : l;
-      s.order = old(s.order); s.hide = old(s.hide);
+      const base = jgPhone() ? ["st", "sum", "who", "tm", "no", "kind", "desk", "bal", "purpose", "co", "dept", "item", "whos", "src", "note", "u", "b", "doc"] : all;
       const order = (Array.isArray(s.order) ? s.order : base).filter((k) => all.includes(k));
       base.forEach((k, i) => { if (!order.includes(k)) order.splice(Math.min(i, order.length), 0, k); });
-      const hide = Array.isArray(s.hide) ? s.hide : jgPhone() ? ["u", "b", "doc"] : [];
+      const hide = Array.isArray(s.hide) ? s.hide : jgPhone() ? ["u", "b", "doc"] : ["doc"];  // «Вид документа» виден по цвету и минусу суммы, колонка есть в «Колонки»
       return { order, w: s.w && typeof s.w === "object" ? s.w : {}, hide: hide.filter((k) => all.includes(k)) };
     }
     const jgSave = (c) => { try { localStorage.setItem(jgKey(), JSON.stringify(c)); } catch (_) { /* the browser forgets, the journal still works */ } };
@@ -4469,7 +4465,7 @@
         case "doc": { const s = inc ? t("ПКО") : t("РКО"); return [esc(s), s]; }
         case "kind": { const s = CASH_KIND[o.kind] || ""; return [esc(s), s]; }
         case "desk": { const s = o.desk_name || ""; return [esc(s), s]; }
-        case "in": case "out": { if ((k === "in") !== inc) return ["", ""]; const s = money(o.amount) + curTxt; return [`<b class="${inc ? "in-text" : "out-text"}">${esc(s)}</b>`, s]; }
+        case "sum": { const s = (inc ? "" : "−") + money(o.amount) + curTxt; return [`<b class="${inc ? "in-text" : "out-text"}">${esc(s)}</b>`, s]; }
         case "bal": { const s = x ? "" : money(o.balance_after); return [esc(s), s]; }
         case "who": { const s = who(o); return [esc(s), s]; }
         case "purpose": { const s = o.purpose || ""; return [esc(s), s]; }

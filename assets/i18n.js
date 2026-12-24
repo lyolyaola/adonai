@@ -26,8 +26,11 @@
   /* ---------------- dictionary ---------------- */
   const D = {
     // Касса: ввод строками (assets/cash-fast.js, 24.12.2026)
+    "Приход зелёный, расход красный с минусом": ["Надходження зелене, списання червоне з мінусом", "Money in is green, money out is red with a minus"],
+    "Впишите сумму (расход с минусом), Enter, первые буквы контрагента, снова Enter. Остальное подставится.": ["Впишіть суму (списання з мінусом), Enter, перші літери контрагента, знову Enter. Решта підставиться.", "Type the amount (minus for money out), Enter, first letters of the counterparty, Enter again. The rest fills in."],
+    "Сделать расходом": ["Зробити списанням", "Make it money out"],
+    "Сделать приходом": ["Зробити надходженням", "Make it money in"],
     "Эта строка уже проведена в другой вкладке.": ["Цей рядок уже проведено в іншій вкладці.", "This line has already been posted in another tab."],
-    "Приход и расход это два ордера, поэтому второй встал отдельной строкой ниже.": ["Прихід і видаток це два ордери, тому другий став окремим рядком нижче.", "Money in and money out are two orders, so the second one is on its own line below."],
     "ведётся в один-эс": ["ведеться в один-ес", "kept in 1C"],
     "без подразделения": ["без підрозділу", "no department"],
     "без статьи": ["без статті", "no item"],
@@ -57,7 +60,6 @@
     "В кассе «{d}» сейчас {h}. После этого расхода будет минус {m}.": ["У касі «{d}» зараз {h}. Після цього видатку буде мінус {m}.", "Desk «{d}» now has {h}. After this payment it will be short by {m}."],
     "Строка готова. Enter начинает следующую, «Провести готовые» делает ордера.": ["Рядок готовий. Enter починає наступний, «Провести готові» робить ордери.", "The line is ready. Enter starts the next one, «Post ready» makes the orders."],
     "Нажмите на ячейку, впишите сумму и выберите контрагента. Остальное подставится.": ["Натисніть на клітинку, впишіть суму й виберіть контрагента. Решта підставиться.", "Tap a cell, type the amount and pick the counterparty. The rest fills in."],
-    "Впишите сумму, нажмите Enter, наберите первые буквы контрагента и снова Enter. Остальное подставится.": ["Впишіть суму, натисніть Enter, наберіть перші літери контрагента і знову Enter. Решта підставиться.", "Type the amount, press Enter, type the first letters of the counterparty and Enter again. The rest fills in."],
     "Документ отменён.": ["Документ скасовано.", "The document is cancelled."],
     "Проведённый документ в таблице не меняется. Нажмите «Открыть» или «Копировать».": ["Проведений документ у таблиці не змінюється. Натисніть «Відкрити» або «Копіювати».", "A posted document cannot be changed in the table. Press «Open» or «Copy»."],
     "Статья нужна только для оплаты поставщику, зарплаты и прочего расхода.": ["Стаття потрібна лише для оплати постачальнику, зарплати та іншого видатку.", "An item is needed only for supplier payments, salary and other expenses."],
