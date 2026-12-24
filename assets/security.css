@@ -82,4 +82,5 @@
 .sec-code > span { color: var(--text-2); }
 .sec-code .btn { justify-self: start; }
 .sec-code-row { display: flex; gap: 6px; } .sec-code-row .input { flex: 1; min-width: 0; }
+.insp-row { flex-wrap: wrap; } .insp-row .input { flex: 1 1 220px; }
 .code-links { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; }

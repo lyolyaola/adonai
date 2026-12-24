@@ -3,7 +3,7 @@
    устройства и код с телефона. Данные дают функции базы security_*; сайт ничего не меняет, кроме «прочитано»,
    «проверить сейчас» и включения уведомлений на этот телефон. */
 (function () {
-  let ctx = null, data = null, tab = "alerts", timer = null;
+  let ctx = null, data = null, tab = "alerts", timer = null, inspKey = "";
   const tr = (r, u, e) => ctx.lang === "uk" ? u : ctx.lang === "en" ? e : r;
   const $ = (s) => ctx.main.querySelector(s);
   const $$ = (s) => Array.from(ctx.main.querySelectorAll(s));
@@ -38,6 +38,7 @@
     data = await ctx.Api.rpc("security_overview", { p: { days: 30 } });
     data.code = { required: false, devices: [] };
     try { const c = await ctx.Api.rpc("security_devices_list"); if (c) data.code = c; } catch (_) {}
+    data.insp = null; try { data.insp = await ctx.Api.rpc("inspector_access", { p: { action: "state" } }); } catch (_) {}
     const n = (data && data.unseen) || 0;
     document.querySelectorAll("[data-sec-badge]").forEach((b) => { b.textContent = n; b.classList.toggle("hidden", !n); });
   }
@@ -102,7 +103,20 @@
         const st = i.ok === true ? "good" : i.ok === false ? (i.level === "yellow" ? "mid" : "bad") : "mid";
         return `<div class="sec-ck ${st}"><span class="sec-dot"></span><b>${esc(i.name)}</b><span>${esc(i.note)}</span></div>`;
       }).join("")}</div>
-      <div class="sec-note">${tr("Открытые таблицы на Google Диске сайт не проверяет: это можно попросить меня отдельно.", "Відкриті таблиці на Google Диску сайт не перевіряє: це можна попросити мене окремо.", "Google Drive sharing is not checked by the site.")}</div>`;
+      <div class="sec-note">${tr("Открытые таблицы на Google Диске сайт не проверяет: это можно попросить меня отдельно.", "Відкриті таблиці на Google Диску сайт не перевіряє: це можна попросити мене окремо.", "Google Drive sharing is not checked by the site.")}</div>${inspView()}`;
+  }
+
+  // Внешний проверяющий (Gemini): видит только счётчики. Ключ показывается один раз и на сайте не хранится.
+  function inspView() {
+    const s = data.insp; if (!s) return "";
+    const cap = `<div class="sec-cap">${tr("Gemini: только счётчики", "Gemini: лише лічильники", "Gemini: counters only")}</div>`;
+    if (inspKey) return `${cap}<div class="sec-code"><b>${tr("Ключ для Gemini. Он показан один раз", "Ключ для Gemini. Його показано один раз", "Key for Gemini, shown once")}</b>
+        <span>${tr("Вставьте его только в настройки Gemini. В чат и письма не отправляйте.", "Вставте його лише в налаштування Gemini. У чат і листи не надсилайте.", "Paste it only into Gemini's settings, never into a chat or a letter.")}</span>
+        <div class="sec-code-row insp-row"><input class="input" id="inspKeyIn" type="password" readonly value="${esc(inspKey)}"><button type="button" class="btn btn-sm btn-primary" id="inspCopy">${tr("Копировать", "Копіювати", "Copy")}</button><button type="button" class="btn btn-sm" id="inspDone">${tr("Готово", "Готово", "Done")}</button></div></div>`;
+    return `${cap}<div class="sec-ck ${s.on ? "good" : ""}"><span class="sec-dot"></span><b>${s.on ? tr("Включён до ", "Увімкнено до ", "On until ") + when(s.until) : tr("Выключен", "Вимкнено", "Off")}</b>
+      <span>${s.on ? (s.last_used_at ? tr("заходил ", "заходив ", "last visit ") + when(s.last_used_at) : tr("ещё не заходил", "ще не заходив", "no visits yet")) + (s.denied_24h ? " · " + tr("отказов за сутки: ", "відмов за добу: ", "refused, 24 h: ") + num(s.denied_24h) : "")
+        : tr("имён, сумм и документов он не видит и ничего не меняет", "імен, сум і документів він не бачить і нічого не змінює", "sees no names, sums or documents and changes nothing")}
+      <button type="button" class="link-btn" id="${s.on ? "inspOff" : "inspOn"}">${s.on ? tr("Выключить", "Вимкнути", "Turn off") : tr("Включить на 30 дней", "Увімкнути на 30 днів", "Turn on for 30 days")}</button></span></div>`;
   }
 
   function devicesView() {
@@ -213,13 +227,22 @@
       if (!confirm(tr("Выключить код из письма для всех? Входить будут только по паролю.", "Вимкнути код з листа для всіх? Входитимуть лише за паролем.", "Turn off the mailed code for everyone?"))) return;
       try { await ctx.Api.rpc("security_code_require", { p: { on: false } }); await load(); draw(); } catch (_) { ctx.toast(tr("Не получилось", "Не вдалося", "Didn't work")); }
     };
+    const insp = async (action) => {
+      try { const r = await ctx.Api.rpc("inspector_access", { p: { action } }); inspKey = (r && r.key) || ""; await load(); draw(); }
+      catch (_) { ctx.toast(tr("Не получилось", "Не вдалося", "Didn't work")); }
+    };
+    const iOn = $("#inspOn"), iOff = $("#inspOff"), iCopy = $("#inspCopy"), iDone = $("#inspDone");
+    if (iOn) iOn.onclick = () => { if (confirm(tr("Включить Gemini на 30 дней? Он увидит только счётчики ошибок: без имён, сумм и документов.", "Увімкнути Gemini на 30 днів? Він побачить лише лічильники помилок: без імен, сум і документів.", "Turn on Gemini for 30 days? It sees only error counters."))) insp("on"); };
+    if (iOff) iOff.onclick = () => insp("off");
+    if (iCopy) iCopy.onclick = async () => { try { await navigator.clipboard.writeText(inspKey); ctx.toast(tr("Ключ скопирован", "Ключ скопійовано", "Key copied")); } catch (_) { const i = $("#inspKeyIn"); i.type = "text"; i.select(); } };
+    if (iDone) iDone.onclick = () => { inspKey = ""; draw(); };
     const on = $("#secCodeOn");
     if (on) on.onclick = () => codeOn();
     drawPush();
   }
 
   window.adonaiSecurity = async function (main, opts) {
-    ctx = { main, ...opts };
+    ctx = { main, ...opts }; inspKey = "";
     clearInterval(timer);
     main.innerHTML = `<div class="page-head fade-in sec-head"><div><h1 class="page-title">${tr("Безопасность", "Безпека", "Security")}</h1>
         <div class="page-sub">${tr("Сайт сам следит за входами, базой, GitHub и Приватом и сообщает о подозрительном", "Сайт сам стежить за входами, базою, GitHub і Приватом і повідомляє про підозріле", "The site watches sign-ins, the database, GitHub and Privat")}</div></div>
