@@ -9,3 +9,9 @@
 .x1-a .combo, .x1-a > .select { flex: 1 1 150px; min-width: 0; }
 .x1-a .combo-in, .x1-a > .select { min-height: 0; height: 32px; font-size: 12.5px; }
 #x1Cfg { margin-bottom: 10px; }
+/* Договор и статья рядом, под ними узкая строка с показателями договора */
+#cf1c:empty, .cf-off { display: none !important; }
+.cf-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.cf-c .cf-ct { display: block; margin-top: 3px; overflow-wrap: anywhere; }
+.cf-ct.bad { color: var(--out); }
+@media (max-width: 640px) { .cf-2 { gap: 8px; } }

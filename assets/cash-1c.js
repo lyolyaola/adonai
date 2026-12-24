@@ -83,22 +83,42 @@ window.adonaiCash1c = (ctx) => {
 
   /* ---------- форма ордера: договор и магазин ---------- */
   function form(el, get, o) {
+    let item = o ? o.item_1c || null : null, itemOf = o ? o.contract_1c || "" : ""; // статья и договор, к которому она выбрана
     let res = null, seq = 0, was = "", chosen = o ? o.contract_1c || "" : "", touched = false, shopT = false, shop = o && o.x1 && o.x1.shop || "";
     async function upd() {
       const p = get(), key = JSON.stringify(p); if (key === was) return; const cpNew = was && JSON.parse(was).cp !== p.cp; was = key;
-      if (cpNew) { chosen = ""; touched = false; }
+      if (cpNew) { chosen = ""; touched = false; item = null; itemOf = ""; }
       const my = ++seq; let r = null;
       if (p.kind !== "to_desk") { try { r = await Api.rpc("cash_1c", { p: { action: "refs", ...p } }); } catch (_) { r = null; } }
       if (my !== seq || !el.isConnected) return; res = r;
+      const own = document.querySelector("#cfItemBox"); if (own) own.classList.remove("cf-off");
       if (!r || !r.on) { el.innerHTML = r && r.ledger === "1c" && !o ? `<div class="field-note cf-diff bad">${esc(t("Эта касса пока ведётся в один-эс: ордер вносят там, сюда он придёт сам."))}</div>` : ""; return; }
       const L = r.contracts || [], cur = L.some((c) => c.id === chosen) ? chosen : touched ? "" : r.def || "";
-            el.innerHTML = r.contracts ? (!p.cp ? "" : L.length ? `<div class="field"><label for="cfCt">${esc(t("Договор"))}</label><select class="select input" id="cfCt" data-native><option value="">${esc(t("Выберите договор"))}</option>${L.map((c) => `<option value="${esc(c.id)}"${c.id === cur ? " selected" : ""}>${esc([c.name, c.code].filter(Boolean).join(" · "))}</option>`).join("")}</select>
-          <div class="field-note">${esc(cur ? t("От договора зависит, чей долг изменится.") : t("Без договора ордер не изменит долг и не уйдёт в один-эс."))}</div></div>`
+      // Статья и показатели — из договора, как в один-эс (Оля, 24.12.2026); статью можно поменять в самом ордере
+      const art = (r.items || []).length ? `<div class="field"><label for="cfArt">${esc(t("Статья"))}</label><select class="select input" id="cfArt"><option value="">${esc(t("Выберите статью"))}</option>${r.items.map((c) => `<option value="${esc(c.id)}">${esc([c.name, c.code].filter(Boolean).join(" · "))}</option>`).join("")}</select></div>` : "";
+      el.innerHTML = r.contracts ? (!p.cp ? "" : L.length ? `<div class="cf-2"><div class="field"><label for="cfCt">${esc(t("Договор"))}</label><select class="select input" id="cfCt" data-native><option value="">${esc(t("Выберите договор"))}</option>${L.map((c) => `<option value="${esc(c.id)}"${c.id === cur ? " selected" : ""}>${esc([c.name, c.code].filter(Boolean).join(" · "))}</option>`).join("")}</select></div>${art}</div>
+          <div class="field-note cf-ct" id="cfCtInfo"></div>`
         : `<div class="field-note cf-diff bad">${esc(t("У контрагента нет договора в один-эс: ордер не изменит долг и не уйдёт туда."))}</div>`)
         : r.shops && r.in_1c ? `<div class="field"><label for="cfShop">${esc(t("Магазин"))}</label><select class="select input" id="cfShop"><option value="">${esc(t("Выберите магазин"))}</option>${r.shops.map((c) => `<option value="${esc(c.id)}"${c.id === shop ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>` : "";
-      const s = $("#cfCt", el); if (s) s.onchange = () => { chosen = s.value; touched = true; }; const h = $("#cfShop", el); if (h) h.addEventListener("change", () => { shopT = true; shop = h.value; });
+      const s = $("#cfCt", el), aS = $("#cfArt", el); if (s) { s.onchange = () => { chosen = s.value; touched = true; info(true); }; info(false); }
+      if (aS) aS.addEventListener("change", () => { item = aS.value; itemOf = s.value; });
+      if (own) own.classList.toggle("cf-off", !!aS);  // своя статья сайта не нужна, пока статья берётся из договора; её значение не теряется
+      const h = $("#cfShop", el); if (h) h.addEventListener("change", () => { shopT = true; shop = h.value; });
     }
-    const value = () => { const c = $("#cfCt", el), s = $("#cfShop", el), p = {}; if (c) p.contract_1c = c.value; if (s && (s.value || shopT)) p.shop_1c = s.value; return p; };
+    // строка «что в договоре» и его статья. fresh — договор только что сменили
+    function info(fresh) {
+      const s = $("#cfCt", el), c = (res.contracts || []).find((x) => x.id === s.value), i = (c && c.info) || {}, aS = $("#cfArt", el);
+      if (aS) {
+        const has = (v) => !!v && (res.items || []).some((x) => x.id === v);
+        // выбранное в этом ордере держится за своим договором; сменили договор — статья его, а если у него её нет, остаётся прежняя
+        const v = !fresh && itemOf === s.value && item !== null ? item : has(i.item) ? i.item : item || "";
+        aS.value = has(v) ? v : ""; item = aS.value; itemOf = s.value;
+      }
+      const P = !c ? [t("Без договора ордер не изменит долг и не уйдёт в один-эс.")] : [i.agent && t("Ответственный: {n}", { n: i.agent }), i.region && t("Маршрут: {n}", { n: i.region }), i.form, i.limit && t("Долг не больше {s}", { s: money(i.limit) }),
+        i.days && t("Отсрочка, дней: {n}", { n: i.days }), i.till && t("Договор до {d}", { d: i.till.split("-").reverse().join(".") }), i.comment, aS && !i.item && t("статьи в договоре нет")].filter(Boolean);
+      const n = $("#cfCtInfo", el); n.textContent = P.join(" · "); n.classList.toggle("bad", !!(c && i.till && i.till < get().day)); n.classList.toggle("hidden", !P.length);
+    }
+    const value = () => { const c = $("#cfCt", el), s = $("#cfShop", el), p = {}; if (c) p.contract_1c = c.value; if (s && (s.value || shopT)) p.shop_1c = s.value; const a = $("#cfArt", el); if (a) p.item_1c = a.value; return p; };
     // договор не выбран, а выбрать есть из чего — спросить один раз
     const ask = () => { const c = $("#cfCt", el), s = $("#cfShop", el);
       if (c && !c.value) return confirm(t("Договор не выбран: долг не изменится, в один-эс ордер не уйдёт. Записать так?")); if (s && !s.value) return confirm(t("Магазин не выбран: в один-эс ордер не уйдёт. Записать так?")); return true; };
