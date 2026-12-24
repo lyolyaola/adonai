@@ -1,7 +1,7 @@
 /* Заказы торговых (Оля, 19.12.2026). Торговый входит на Адонай и делает заказ для клиента своего маршрута:
    ищет товар по части названия, видит цену, ставит количество. Менеджер и владелец видят все заказы,
    принимают и отгружают их, ведут торговых, маршруты и товары. Журнал открывается за сегодня. */
-window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, openDrawer, closeDrawer, toast, view = "orders" }) {
+window.adonaiOrders = async function (main, { day, Api, esc, money, isoToday, lang, openDrawer, closeDrawer, toast, view = "orders" }) {
   const t = (r, u, e) => lang === "uk" ? u : lang === "en" ? e : r;
   const ST = { new: t("Новый", "Новий", "New"), accepted: t("Принят", "Прийнято", "Accepted"), shipped: t("Отгружен", "Відвантажено", "Shipped"), cancelled: t("Отменён", "Скасовано", "Cancelled") };
   const ERR = {
@@ -31,7 +31,7 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
 
   /* ---------------- журнал заказов ---------------- */
   const today = isoToday();
-  const f = { from: today, to: today, status: "", q: "" };
+  const f = { from: day || today, to: day || today, status: "", q: "" };
   let mode = location.hash.includes("/agents") ? "agents" : "list", data = { rows: [] }, seq = 0;
   main.innerHTML = `<section class="so"><div class="page-head"><h1 class="page-title">${t("Заказы", "Замовлення", "Orders")}</h1>
     <div class="so-head"><span class="seg seg-sm so-mode hidden"><button data-mode="list">${t("Заказы", "Замовлення", "Orders")}</button><button data-mode="agents">${t("Торговые и маршруты", "Торгові й маршрути", "Agents and routes")}</button></span>

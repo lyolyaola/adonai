@@ -228,6 +228,7 @@
   async function page(main, ctx) {
     const { Api, esc, isoToday, toast } = ctx;
     const today = isoToday();
+    if (ctx.day) { flt.from = flt.to = ctx.day; if (KINDS.some((x) => x[0] === ctx.kind)) flt.kind = ctx.kind; }   // ссылка из утренней сводки
     if (!flt.from) { flt.from = today; flt.to = today; }   // журналы открываются за сегодня (Оля)
     try { const c = sessionStorage.getItem("adonai.receipts.cp"); if (c) { sessionStorage.removeItem("adonai.receipts.cp"); flt.cp = c; flt.cpName = ""; flt.from = "2026-01-01"; flt.to = today; } } catch (_) { /* private mode */ }
     let filters = { ops: [], orgs: [] }, data = null, seq = 0, off = 0;
