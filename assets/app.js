@@ -1699,7 +1699,7 @@
     if (id === "users") return Users.render(main);
     if (id === "spend") return Spend.render(main);
     if (id === "lab") return window.milkCamera(main,{Api,esc,owner:state.role==="owner",viewer:state.role==="owner"||state.director,toast});
-    if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:accEdit("milk.docs")&&!state.director,openDrawer,closeDrawer,toast,openOnec:(id,push)=>window.adonaiReceipts.openDoc(rcCtx(),"main",id,{push,tab:"milk"})});
+    if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:accEdit("milk.docs")&&!state.director,openDrawer,closeDrawer,toast,owner:isOwnerRole(),check:accView("milk.check"),openOnec:(id,push)=>window.adonaiReceipts.openDoc(rcCtx(),"main",id,{push,tab:"milk"})});
     if (id === "crm") return window.adonaiCRM(main,{Api,esc,money,isoToday,lang:L.lang,edit:state.role==="owner",card:Cps.peek,openDrawer,closeDrawer,toast});
     if (id === "counterparties") return Cps.render(main);
     if (id === "receipts") return window.adonaiReceipts(main, Object.assign(rcCtx(), { day: linkDay(), kind: linkKind() }));

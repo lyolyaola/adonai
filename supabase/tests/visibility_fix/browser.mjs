@@ -7,10 +7,10 @@ const U = { w1: 'b1', w2: 'b2', f1: 'c1', f2: 'c2', d1: 'e1' }, day = new Date(D
 const milk = async (u, see) => {
   const pg = await S.open(U[u], { hash: '#/milk' }), who = see ? 'с правом' : 'без права', txt = (s) => pg.$eval(s, (e) => e.innerText);
   await pg.waitForSelector('#mk-tab', { timeout: 20000 }); await pg.select('#mk-tab', '-2'); await until(async () => /ПМ-000002/.test(await txt('#mk-view')));
-  const v = await txt('#mk-view'); T(`молоко, ${who}: в списке «Аннулировано»`, /Аннулировано/.test(v), v); T(`молоко, ${who}: причина в списке`, /причина секрет/.test(v) === see, v);
+  const v = await txt('#mk-view'); T(`молоко, ${who}: в списке «Аннулировано»`, /Аннулировано|аннулирована/.test(v), v); const nw = !!(await pg.$('#mk-view .mj-r')); T(`молоко, ${who}: причина в списке`, /причина секрет/.test(v) === (see && !nw), v); // в новом журнале причина только в карточке
   T(`молоко, ${who}: в итоге только действующая накладная`, /100,000? кг|100 кг/.test(v.split('\n')[0]) && /1[\s\u00a0]000/.test(v.split('\n')[0]) && !/8[\s\u00a0]000/.test(v.split('\n')[0]), v.split('\n')[0]);
   await pg.screenshot({ path: `${out}/молоко — ${who}.png` });
-  await pg.evaluate(() => [...document.querySelectorAll('#mk-view .mk-row')].find((e) => /ПМ-000002/.test(e.innerText)).click()); await until(async () => /Аннулирована/.test(await txt('#drawer')));
+  await pg.evaluate(() => [...document.querySelectorAll('#mk-view .mk-row, #mk-view .mj-r')].find((e) => /ПМ-000002/.test(e.innerText)).click()); await until(async () => /Аннулирована/.test(await txt('#drawer')));
   const c = await txt('#drawer'); T(`молоко, ${who}: в карточке «Аннулирована», ${see ? 'причина есть' : 'причины нет, без «null»'}`, /Аннулирована/.test(c) && /причина секрет/.test(c) === see && !/null|undefined|true/.test(c), c); T(`молоко, ${who}: второй раз аннулировать нельзя`, !(await pg.$('#drawer [data-do=dvoid]')), 0);
   T(`молоко, ${who}: ошибок на странице нет`, !pg.errs.length, pg.errs); await pg.close();
 };

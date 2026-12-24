@@ -1,4 +1,4 @@
-window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,openOnec})=>{
+window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,openOnec,owner,check})=>{
  const call=(action,data={})=>Api.rpc('milk_register',{p:{...data,action}});
  const date=d=>d?d.split('-').reverse().join('.'):'—',num=x=>Number(String(x??'').replace(',','.'))||0;
  const fmt=(x,n=2)=>x==null?'—':Number(x).toLocaleString('ru-RU',{maximumFractionDigits:n});
@@ -62,7 +62,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
  async function fetchView(){
  const target=$('#mk-view'),s=++seq;target.textContent='Загрузка…';
  try{if(tab===-4){const r=await Api.rpc('milk_check',{p:{action:'list',all:flags}});if(s!==seq||!root.isConnected)return;checks=r.rows||[];
- target.innerHTML='<div id="mk-sheet"></div><div id="mk-notes"></div>'+chkList(checks,r.checked_at,r.health);sheetBox(s);notesBox(s);return}
+ target.innerHTML='<div id="mk-sheet"></div><div id="mk-notes"></div>'+chkList(checks,r.checked_at,r.health);if(check!==false)sheetBox(s);if(owner!==false)notesBox(s);return}
  if(tab===-2){let r;try{r=await Api.rpc('milk_docs',{p:{action:'journal',a:from,b:to,q:term,...jf,lim:100,off:offset}})}
  catch(ex){if(s!==seq||!root.isConnected)return;if(!/bad_period/.test(ex.message))throw ex;target.innerHTML='<p>Проверьте даты: «С» раньше «По», и не больше года за раз.</p>';return}
  if(s!==seq||!root.isConnected)return;docs=r.rows;drawFacets(r.facets);target.innerHTML=docJournal(r);return}
