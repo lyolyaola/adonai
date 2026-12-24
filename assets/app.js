@@ -4856,6 +4856,7 @@
       if (flt.def) setPer("month");
       try { await Promise.all([loadDesks(), loadPoints(), loadItems()]); } catch (e) { desks = []; toast(errText(e)); }
       flt.desks = flt.desks.filter((id) => allDesks.some((x) => x.id === id)); syncDesk();
+      if (!$("#cFlt")) return;  // ушли со страницы, пока сервер отвечал
       drawFilters();
       await Promise.all([fast() ? fast().load() : null, loadHist()]);
       await reload();
