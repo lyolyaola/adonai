@@ -1,0 +1,11 @@
+/* Касса и один-эс: список «что поправить», узкими строками */
+.x1-it { padding: 7px 0; border-bottom: 1px solid var(--line); }
+.x1-it:last-child { border-bottom: 0; }
+.x1-l { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; font-size: 13px; line-height: 1.35; }
+.x1-l b { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.x1-l i { grid-column: 1 / -1; font-style: normal; font-size: 12px; color: var(--text-3); }
+.x1-a { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; }
+.x1-a .btn, #x1Cfg .btn { flex: none; width: auto; min-height: 0; height: 32px; padding: 0 11px; font-size: 12.5px; box-shadow: none; }
+.x1-a .combo, .x1-a > .select { flex: 1 1 150px; min-width: 0; }
+.x1-a .combo-in, .x1-a > .select { min-height: 0; height: 32px; font-size: 12.5px; }
+#x1Cfg { margin-bottom: 10px; }
