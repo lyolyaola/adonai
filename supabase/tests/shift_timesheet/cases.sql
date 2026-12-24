@@ -81,7 +81,9 @@ select pg_temp.ok('новому продавцу карточка сотрудн
 reset request.jwt.claims;
 update public.shop_shifts set started_at = now() - interval '20 hours' where user_id = '00000000-0000-0000-0000-00000000aa02' and ended_at is null;
 select pg_temp.as_user('00000000-0000-0000-0000-00000000aa02');
-select pg_temp.ok('смену старше 16 часов продавец не закрывает, она ждёт бухгалтера', ((public.shop_shift_end()->'lost'->>'id') is not null and (public.shop_shift_state()->'open') is null)::text, 'true');
+select public.shop_shift_end() is not null;
+select pg_temp.ok('смену старше 16 часов продавец не закрывает, она ждёт бухгалтера', ((public.shop_shift_state()->'lost'->>'id') is not null and (public.shop_shift_state()->'open') is null)::text, 'true');
+select pg_temp.ok('забытая смена осталась без конца', (select count(*)::text from public.shop_shifts where user_id = '00000000-0000-0000-0000-00000000aa02' and lost and ended_at is null), '1');
 select pg_temp.ok('после забытой смены можно начать новую', ((public.shop_shift_start()->'open'->>'id') is not null)::text, 'true');
 reset request.jwt.claims;
 select pg_temp.ok('у забытой смены часов в табеле нет', (select count(*)::text from public.timesheet t join public.shop_shifts s on s.employee_id = t.employee_id where s.user_id = '00000000-0000-0000-0000-00000000aa02'), '0');
@@ -95,12 +97,12 @@ reset request.jwt.claims;
 
 -- 7. Водитель: свой рейс сам в табель, наёмный и без карточки — нет, отмена убирает часы
 insert into public.fleet_shifts(id, no, day, driver_id, status, own, started_at) overriding system value values
-  (900301, 'ПЛ-T1', '2026-12-15', 900201, 'open', true, '2026-12-15 05:30+02'),
-  (900302, 'ПЛ-T2', '2026-12-16', 900201, 'open', false, '2026-12-16 06:00+02'),
-  (900303, 'ПЛ-T3', '2026-12-16', 900202, 'open', true, '2026-12-16 06:00+02');
+  (900301, 'ПЛ-T1', '2026-12-15', 900201, 'open', true, '2026-12-15 05:30+02');
 select pg_temp.ok('открытый рейс в табель не идёт', pg_temp.ts(900102), 'пусто');
 update public.fleet_shifts set ended_at = '2026-12-15 14:00+02', status = 'closed' where id = 900301;
-update public.fleet_shifts set ended_at = '2026-12-16 15:00+02', status = 'closed' where id in (900302, 900303);
+insert into public.fleet_shifts(id, no, day, driver_id, status, own, started_at, ended_at) overriding system value values
+  (900302, 'ПЛ-T2', '2026-12-16', 900201, 'closed', false, '2026-12-16 06:00+02', '2026-12-16 15:00+02'),
+  (900303, 'ПЛ-T3', '2026-12-16', 900202, 'closed', true, '2026-12-16 06:00+02', '2026-12-16 15:00+02');
 select pg_temp.ok('свой закрытый рейс сам в табеле, ночные с 5:30 до 6:00', pg_temp.ts(900102), '15:8.00/0.50:auto');
 update public.fleet_shifts set status = 'cancelled' where id = 900301;
 select pg_temp.ok('отменённый рейс убирает свои часы', pg_temp.ts(900102), 'пусто');
