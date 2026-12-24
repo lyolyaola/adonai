@@ -57,7 +57,26 @@
   // Several tabs share one login: each takes the newest one another tab has saved.
   const stored = () => { try { return JSON.parse(localStorage.getItem(STORE) || "null"); } catch (_) { return null; } };
   const adopt = () => { const s = stored(); if (s && s.refresh_token && (!session || s.expires_at > session.expires_at)) session = s; };
-  window.addEventListener("storage", (e) => { if (e.key === STORE) session = stored(); });
+  window.addEventListener("storage", (e) => { if (e.key !== STORE) return; const had = !!session; session = stored(); if (had && !session) closed("out"); });
+
+  /* Владелец мог закрыть сеанс, человека или весь доступ (SEC-001). Закрывает база, при каждом запросе; здесь только убираем
+     с экрана то, что уже открыто: спрашиваем базу раз в минуту, при возврате на страницу, в сеть и после любого отказа в правах. */
+  let gone = false, asked = 0;
+  function closed(why) { if (gone) return; gone = true; window.dispatchEvent(new CustomEvent("adonai-closed", { detail: why })); }
+  async function alive(force) {
+    if (gone || !session || recovery || (!force && Date.now() - asked < 5000)) return;
+    asked = Date.now();
+    try {
+      const res = await fetch(CFG.supabaseUrl + "/rest/v1/rpc/security_session", { method: "POST", cache: "no-store",
+        headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" }, body: "{}" });
+      const d = res.ok ? await res.json() : null;
+      if (d && d.why) closed(d.why);
+    } catch (_) { /* нет сети: база всё равно ничего не отдаст */ }
+  }
+  setInterval(() => { if (document.visibilityState === "visible") alive(true); }, 60000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") alive(); });
+  window.addEventListener("online", () => alive(true));
+  window.addEventListener("pageshow", (e) => { if (e.persisted) alive(true); });
 
   let refreshing = null;
   async function refresh() {
@@ -66,7 +85,7 @@
       const used = session.refresh_token;
       refreshing = authCall("token?grant_type=refresh_token", { refresh_token: used })
         .then((d) => { save(fromToken(d)); return session; })
-        .catch((e) => { const s = stored(); if (s && s.refresh_token && s.refresh_token !== used) { session = s; return session; } save(null); throw e; })
+        .catch((e) => { const s = stored(); if (s && s.refresh_token && s.refresh_token !== used) { session = s; return session; } save(null); if (e.code) closed(/ban/i.test(String(e.code) + e.message) ? "blocked" : "ended"); throw e; })
         .finally(() => { refreshing = null; });
     }
     return refreshing;
@@ -97,6 +116,7 @@
       const d = await res.json().catch(() => ({}));
       const err = new Error(d.message || "request_failed_" + res.status);
       err.details = d.details || ""; err.code = d.code || res.status;
+      if (res.status === 403 || err.code === "42501") alive();
       if (err.message === "read_only") setTimeout(() => window.dispatchEvent(new Event("adonai-readonly")), 60);
       throw err;
     }
@@ -172,6 +192,17 @@
     },
     get user() { return session && session.user; },
     get signedIn() { return !!session; },
+    // Закрыт доступ: забыть вход в этом браузере, ничего не спрашивая у сервера.
+    forget() { save(null); },
+    // Свежее подтверждение владельца: тот же человек ещё раз вводит пароль. Прежний сеанс этого браузера закрывается.
+    async confirmPassword(password) {
+      const old = session, d = await authCall("token?grant_type=password", { email: session.user.email, password });
+      const dev = device.get(); save(fromToken(d));
+      const st = await this.rpc("security_device_state", { p: { device: dev } }).catch(() => null);
+      if (st && st.required && !st.trusted) { save(old); fetch(CFG.supabaseUrl + "/auth/v1/logout?scope=local", { method: "POST", headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + d.access_token } }).catch(() => {}); const e = new Error("need_code"); throw e; }
+      fetch(CFG.supabaseUrl + "/auth/v1/logout?scope=local", { method: "POST", headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + old.access_token } }).catch(() => {});
+      return true;
+    },
     async signIn(email, password) {
       save(fromToken(await authCall("token?grant_type=password", { email, password })));
       return session.user;
@@ -278,7 +309,7 @@
       const res = await fetch(storageUrl("object/sign/" + bucket + "/" + encPath(path)), {
         method: "POST",
         headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + (await token()), "Content-Type": "application/json" },
-        body: JSON.stringify({ expiresIn: seconds || 300 })
+        body: JSON.stringify({ expiresIn: Math.min(seconds || 60, 60) }) // подписанную ссылку нельзя отозвать, поэтому живёт минуту
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || !d.signedURL) throw new Error("sign_failed_" + res.status);

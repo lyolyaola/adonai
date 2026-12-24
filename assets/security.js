@@ -1,9 +1,9 @@
 /* Безопасность (Оля, 20.12.2026: «хочу свою систему безопасности, чтоб охраняла наши данные»).
-   Видит только владелец. Тревоги, журнал входов, журнал обращений в Приват, ночная проверка базы и GitHub,
+   Видит только владелец. Сверху одна строка: всё ли спокойно, и кнопка экстренной блокировки (SEC-001). Ниже люди и сеансы, тревоги, журнал входов, журнал обращений в Приват, ночная проверка базы и GitHub,
    устройства и код с телефона. Данные дают функции базы security_*; сайт ничего не меняет, кроме «прочитано»,
    «проверить сейчас» и включения уведомлений на этот телефон. */
 (function () {
-  let ctx = null, data = null, tab = "alerts", timer = null;
+  let ctx = null, data = null, tab = "people", timer = null;
   const tr = (r, u, e) => ctx.lang === "uk" ? u : ctx.lang === "en" ? e : r;
   const $ = (s) => ctx.main.querySelector(s);
   const $$ = (s) => Array.from(ctx.main.querySelectorAll(s));
@@ -38,27 +38,87 @@
     data = await ctx.Api.rpc("security_overview", { p: { days: 30 } });
     data.code = { required: false, devices: [] };
     try { const c = await ctx.Api.rpc("security_devices_list"); if (c) data.code = c; } catch (_) {}
+    data.ctl = null; try { data.ctl = await ctx.Api.rpc("security_control", { p: {} }); } catch (_) {}
     const n = (data && data.unseen) || 0;
     document.querySelectorAll("[data-sec-badge]").forEach((b) => { b.textContent = n; b.classList.toggle("hidden", !n); });
   }
 
-  function tiles() {
-    const d = data, items = (d.check && d.check.items) || [];
-    const red = items.filter((i) => i.ok === false && (i.level || "red") === "red").length;
-    const yel = items.filter((i) => i.ok === false && i.level === "yellow").length;
-    const wk = Date.now() - 7 * 864e5;
-    const lg = d.logins.filter((l) => new Date(l.at) > wk);
-    const nw = lg.filter((l) => l.new).length;
-    const req = !!d.code.required;
-    const unseen = d.unseen || 0;
-    const t = (cls, icon, head, big, small, go) => `<button type="button" class="sec-tile ${cls}" data-go="${go}">${icon}<span class="sec-tt"><b>${head}</b><span class="sec-big">${big}</span><span class="sec-sm">${small}</span></span></button>`;
-    return `<div class="sec-tiles">
-      ${t(unseen ? "bad" : "good", unseen ? IC.warn : IC.ok, tr("Тревоги", "Тривоги", "Alerts"), unseen ? num(unseen) + " " + tr("новых", "нових", "new") : tr("нет новых", "немає нових", "none new"), tr("всего за 30 дней: ", "усього за 30 днів: ", "30 days: ") + num(d.alerts.length), "alerts")}
-      ${t(nw ? "mid" : "good", IC.door, tr("Входы за неделю", "Входи за тиждень", "Sign-ins, 7 days"), num(lg.length), nw ? tr("новых устройств: ", "нових пристроїв: ", "new devices: ") + nw : tr("все устройства знакомые", "усі пристрої знайомі", "all devices known"), "logins")}
-      ${t(d.check ? (red ? "bad" : yel ? "mid" : "good") : "mid", red ? IC.warn : IC.ok, tr("Ночная проверка", "Нічна перевірка", "Night check"), d.check ? (red ? red + " " + tr("проблем", "проблем", "problems") : tr("всё в порядке", "усе гаразд", "all good")) : tr("ещё не было", "ще не було", "not yet"), d.check ? when(d.check.at) : "", "check")}
-      ${t("good", IC.bank, tr("Приват за час", "Приват за годину", "Privat, last hour"), num(d.bank_hour), tr("за сутки: ", "за добу: ", "24 h: ") + num(d.bank_day), "bank")}
-      ${t(req ? "good" : "mid", IC.phone, tr("Код из письма", "Код з листа", "Code by mail"), req ? tr("включён", "увімкнено", "on") : tr("выключен", "вимкнено", "off"), tr("запомнено устройств: ", "запам'ятовано пристроїв: ", "devices remembered: ") + d.code.devices.length, "devices")}
-    </div>`;
+  /* Первый экран: одна строка состояния, под ней только отклонения. Остальное — по нажатию. */
+  const people = (n) => { const a = n % 10, b = n % 100; return n + " " + tr(a === 1 && b !== 11 ? "человек" : a > 1 && a < 5 && (b < 11 || b > 14) ? "человека" : "человек", a === 1 && b !== 11 ? "людина" : a > 1 && a < 5 && (b < 11 || b > 14) ? "людини" : "людей", n === 1 ? "person" : "people"); };
+  const sess = (n) => { const a = n % 10, b = n % 100; return n + " " + tr(a === 1 && b !== 11 ? "сеанс" : a > 1 && a < 5 && (b < 11 || b > 14) ? "сеанса" : "сеансов", a === 1 && b !== 11 ? "сеанс" : a > 1 && a < 5 && (b < 11 || b > 14) ? "сеанси" : "сеансів", n === 1 ? "session" : "sessions"); };
+  const users = () => (data.ctl && data.ctl.users) || [];
+  function statusBar() {
+    const c = data.ctl, lock = c && c.lock, items = (data.check && data.check.items) || [];
+    const red = items.filter((i) => i.ok === false && (i.level || "red") === "red");
+    const on = users().filter((u) => u.sessions.length), n = on.reduce((a, u) => a + u.sessions.length, 0);
+    const bad = lock || data.unseen || red.length;
+    const head = lock ? tr("Доступ ограничен", "Доступ обмежено", "Access is limited") : bad ? tr("Требует внимания", "Потребує уваги", "Needs attention") : tr("Нет активных тревог", "Немає активних тривог", "No active alerts");
+    const sub = lock ? tr("Сотрудники не могут войти с ", "Співробітники не можуть увійти з ", "Staff can't sign in since ") + when(lock.at) + (lock.reason ? " · " + esc(lock.reason) : "")
+      : c ? tr("Сейчас вошли: ", "Зараз увійшли: ", "Signed in: ") + people(on.length) + ", " + sess(n) : tr("Список сеансов не загрузился", "Список сеансів не завантажився", "Sessions didn't load");
+    return `<div class="sec-now ${lock ? "bad" : bad ? "mid" : "good"}">${bad ? IC.warn : IC.ok}<div><b>${head}</b><span>${sub}</span></div>
+      ${lock ? `<button type="button" class="btn sec-back" id="secBack">${tr("Вернуть доступ", "Повернути доступ", "Restore access")}</button>` : c ? `<button type="button" class="btn sec-stop" id="secStop">${tr("Экстренная блокировка", "Екстрене блокування", "Emergency lock")}</button>` : ""}</div>${deviations(red)}`;
+  }
+  function deviations(red) {
+    const L = [];
+    data.alerts.filter((x) => !x.seen).slice(0, 3).forEach((x) => L.push([x.level === "yellow" ? "mid" : "bad", x.title, when(x.at), "alerts"]));
+    red.slice(0, 3).forEach((i) => L.push(["bad", i.name, i.note, "check"]));
+    users().filter((u) => u.blocked).forEach((u) => L.push(["mid", u.who + ": " + tr("доступ заблокирован", "доступ заблоковано", "access blocked"), when(u.blocked.at) + (u.blocked.reason ? " · " + u.blocked.reason : ""), "people"]));
+    if (!data.code.required) L.push(["mid", tr("Код из письма выключен", "Код з листа вимкнено", "Code by mail is off"), tr("с нового устройства входят только по паролю", "з нового пристрою входять лише за паролем", "new devices need only a password"), "devices"]);
+    return L.length ? `<div class="card sec-dev">${L.map(([c, a, b, go]) => `<button type="button" class="sec-ck ${c}" data-go="${go}"><span class="sec-dot"></span><b>${esc(a)}</b><span>${esc(b)}</span></button>`).join("")}</div>` : "";
+  }
+  function peopleView() {
+    if (!data.ctl) return `<div class="sec-none">${tr("Не получилось загрузить сеансы", "Не вдалося завантажити сеанси", "Couldn't load sessions")}</div>`;
+    return `<div class="sec-list">${users().map((u) => { const s = u.sessions; return `<button type="button" class="sec-ck ${u.blocked ? "bad" : s.length ? "good" : "off"}" data-user="${u.id}"><span class="sec-dot"></span><b>${esc(u.who)}${u.owner ? ` <i>${tr("владелец", "власник", "owner")}</i>` : ""}</b><span>${u.blocked ? tr("заблокирован", "заблоковано", "blocked") : s.length ? sess(s.length) + " · " + esc(s[0].device || "") + " · " + when(s[0].seen) : tr("не вошёл", "не увійшов", "not signed in")}</span></button>`; }).join("")}</div><p class="sec-note">${tr("Сеанс — это вход, с которого ещё можно работать. Телефон и компьютер одного человека — это два сеанса. Нажмите на человека, чтобы завершить сеанс или закрыть доступ.", "Сеанс — це вхід, з якого ще можна працювати. Телефон і комп'ютер однієї людини — це два сеанси. Натисніть на людину, щоб завершити сеанс або закрити доступ.", "A session is a sign-in that still works. A phone and a computer make two. Tap a person to end a session or block access.")}</p>`;
+  }
+
+  // Любая команда: база сама требует пароль, введённый не раньше 10 минут назад.
+  async function command(p, done) {
+    try { await ctx.Api.rpc("security_control", { p }); ctx.toast(done); ctx.closeDrawer(); await load(); draw(); return true; }
+    catch (ex) {
+      if (/need_password/.test(ex.message)) { askPassword(p, done); return false; }
+      ctx.toast(/owner_protected/.test(ex.message) ? tr("Владельца заблокировать нельзя", "Власника заблокувати не можна", "The owner can't be blocked") : tr("Не получилось. Ничего не изменилось.", "Не вдалося. Нічого не змінилося.", "Didn't work. Nothing changed.")); return false;
+    }
+  }
+  function askPassword(p, done, code) {
+    const email = ctx.Api.user.email;
+    ctx.openDrawer(`<div class="sec-dlg"><h2>${tr("Это точно вы?", "Це точно ви?", "Is it you?")}</h2><p>${code ? tr("Письмо с кодом отправлено на ", "Лист із кодом надіслано на ", "A code was sent to ") + esc(email) : tr("Введите пароль от сайта. 10 минут повторно не спросим.", "Введіть пароль від сайту. 10 хвилин повторно не спитаємо.", "Enter your site password. We won't ask again for 10 minutes.")}</p>
+      <form id="secPwF"><input class="input" id="secPw" ${code ? 'type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8"' : 'type="password" autocomplete="current-password"'}><div class="form-error hidden" id="secPwE"></div><button class="btn btn-primary" id="secPwB">${tr("Продолжить", "Продовжити", "Continue")}</button></form></div>`);
+    const i = document.getElementById("secPw"), e = document.getElementById("secPwE"), b = document.getElementById("secPwB"), show = (m) => { e.textContent = m; e.classList.remove("hidden"); b.disabled = false; };
+    i.focus();
+    document.getElementById("secPwF").onsubmit = async (ev) => {
+      ev.preventDefault(); const v = i.value; if (!v.trim()) return; b.disabled = true; e.classList.add("hidden");
+      try { if (code) { await ctx.Api.emailCode.verify(email, v); const r = await ctx.Api.rpc("security_device_trust", { p: {} }); if (r && r.device) ctx.Api.device.set(r.device); } else await ctx.Api.confirmPassword(v); i.value = ""; }
+      catch (ex) {
+        if (ex.message === "need_code") { try { await ctx.Api.emailCode.send(email); } catch (_) {} return askPassword(p, done, true); }
+        return show(/invalid|expired|otp|token/i.test(String(ex.code) + ex.message) ? (code ? tr("Код не подошёл", "Код не підійшов", "Wrong code") : tr("Неверный пароль", "Невірний пароль", "Wrong password")) : tr("Не получилось, попробуйте ещё раз", "Не вдалося, спробуйте ще раз", "Didn't work, try again"));
+      }
+      if (!(await command(p, done))) b.disabled = false;
+    };
+  }
+  // Последний вопрос перед командой: что закроется и для кого. Причина — по желанию, попадёт в журнал.
+  function sure(title, text, yes, p, done, why) {
+    ctx.openDrawer(`<div class="sec-dlg"><h2>${esc(title)}</h2><p>${text}</p>${why ? `<input class="input" id="secWhy" maxlength="200" placeholder="${tr("Причина, если нужна", "Причина, якщо потрібна", "Reason, optional")}">` : ""}<div class="sec-btns"><button type="button" class="btn sec-stop" id="secYes">${esc(yes)}</button><button type="button" class="btn" id="secNo">${tr("Отмена", "Скасувати", "Cancel")}</button></div></div>`);
+    document.getElementById("secNo").onclick = () => ctx.closeDrawer();
+    const b = document.getElementById("secYes"); b.onclick = async () => { b.disabled = true; const w = document.getElementById("secWhy"); if (!(await command({ ...p, reason: w ? w.value.trim() : "" }, done)) && b.isConnected) b.disabled = false; };
+  }
+  function userCard(id) {
+    const u = users().find((x) => x.id === id); if (!u) return;
+    ctx.openDrawer(`<div class="sec-dlg"><h2>${esc(u.who)}</h2>${u.blocked ? `<p class="sec-red">${tr("Доступ заблокирован ", "Доступ заблоковано ", "Blocked ")}${when(u.blocked.at)}${u.blocked.reason ? " · " + esc(u.blocked.reason) : ""}</p>` : ""}
+      ${u.sessions.map((s) => `<div class="sec-ses"><div><b>${esc(s.device || tr("Неизвестное устройство", "Невідомий пристрій", "Unknown device"))}${s.new ? ` <em class="sec-new">${tr("новое", "нове", "new")}</em>` : ""}</b><span>${tr("вошёл ", "увійшов ", "signed in ")}${when(s.at)} · ${tr("активность ", "активність ", "active ")}${when(s.seen)}${s.country ? " · " + esc(s.country) : ""}${s.ip ? " · " + esc(s.ip) : ""}</span></div>${s.me ? `<i>${tr("это вы сейчас", "це ви зараз", "this is you")}</i>` : `<button type="button" class="btn" data-end="${s.id}">${tr("Завершить сеанс", "Завершити сеанс", "End session")}</button>`}</div>`).join("") || `<p>${tr("Сейчас никуда не вошёл", "Зараз нікуди не увійшов", "Not signed in anywhere")}</p>`}
+      <div class="sec-btns">${u.sessions.filter((s) => !s.me).length > 1 ? `<button type="button" class="btn" id="secEndU">${tr("Завершить все", "Завершити всі", "End all")}</button>` : ""}${u.owner ? "" : u.blocked ? `<button type="button" class="btn sec-back" id="secUnb">${tr("Разблокировать", "Розблокувати", "Unblock")}</button>` : `<button type="button" class="btn sec-stop" id="secBlk">${tr("Заблокировать доступ", "Заблокувати доступ", "Block access")}</button>`}</div></div>`);
+    document.querySelectorAll("[data-end]").forEach((b) => b.onclick = () => sure(tr("Завершить сеанс?", "Завершити сеанс?", "End the session?"), esc(u.who) + ": " + tr("это устройство сразу потеряет доступ. На других устройствах работа продолжится. Чтобы войти с него снова, понадобятся пароль и код из письма.", "цей пристрій одразу втратить доступ. На інших пристроях робота триватиме. Щоб увійти з нього знову, знадобляться пароль і код з листа.", "this device loses access at once. Other devices keep working."), tr("Завершить", "Завершити", "End"), { action: "end", session: b.dataset.end }, tr("Сеанс завершён", "Сеанс завершено", "Session ended")));
+    const on = (i, f) => { const b = document.getElementById(i); if (b) b.onclick = f; };
+    on("secEndU", () => sure(tr("Завершить все сеансы?", "Завершити всі сеанси?", "End all sessions?"), esc(u.who) + ": " + tr("нужно будет войти заново на каждом устройстве.", "треба буде увійти знову на кожному пристрої.", "will have to sign in again on each device."), tr("Завершить все", "Завершити всі", "End all"), { action: "end_user", user: u.id }, tr("Сеансы завершены", "Сеанси завершено", "Sessions ended")));
+    on("secBlk", () => sure(tr("Заблокировать доступ?", "Заблокувати доступ?", "Block access?"), esc(u.who) + ": " + tr("сразу не сможет ничего видеть, менять и войти снова, пока вы не разблокируете. Документы и права останутся.", "одразу не зможе нічого бачити, змінювати й увійти знову, доки ви не розблокуєте. Документи й права залишаться.", "can't see, change or sign in until you unblock. Documents and rights stay."), tr("Заблокировать", "Заблокувати", "Block"), { action: "block", user: u.id }, tr("Доступ заблокирован", "Доступ заблоковано", "Blocked"), true));
+    on("secUnb", () => sure(tr("Разблокировать?", "Розблокувати?", "Unblock?"), esc(u.who) + ": " + tr("сможет войти заново по паролю. Старые сеансы не вернутся.", "зможе увійти знову за паролем. Старі сеанси не повернуться.", "can sign in again. Old sessions don't come back."), tr("Разблокировать", "Розблокувати", "Unblock"), { action: "unblock", user: u.id }, tr("Доступ открыт", "Доступ відкрито", "Unblocked")));
+  }
+  function emergency() {
+    ctx.openDrawer(`<div class="sec-dlg"><h2>${tr("Экстренная блокировка", "Екстрене блокування", "Emergency lock")}</h2>
+      <button type="button" class="sec-opt" id="secAllOut"><b>${tr("Завершить все сеансы сотрудников", "Завершити всі сеанси співробітників", "End all staff sessions")}</b><span>${tr("Все выйдут и смогут войти заново по паролю", "Усі вийдуть і зможуть увійти знову за паролем", "Everyone is signed out and can sign in again")}</span></button>
+      <button type="button" class="sec-opt bad" id="secLockAll"><b>${tr("Остановить доступ всем сотрудникам", "Зупинити доступ усім співробітникам", "Pause access for all staff")}</b><span>${tr("Никто, кроме вас, не войдёт, пока вы не вернёте доступ. Данные, выписки банка, обмен с один-эс и копия базы работают дальше", "Ніхто, крім вас, не увійде, доки ви не повернете доступ. Дані, виписки банку, обмін з один-ес і копія бази працюють далі", "Nobody but you can sign in until you restore access. Data, bank statements, exchange and backup go on")}</span></button>
+      <p class="sec-note">${tr("Одного человека закрывают в его карточке: «Люди». Уже скачанные файлы отозвать нельзя. Платежи, отправленные в банк, не отменяются.", "Одну людину закривають у її картці: «Люди». Уже завантажені файли відкликати не можна. Платежі, надіслані в банк, не скасовуються.", "One person is closed in their card. Downloaded files can't be recalled. Payments already sent aren't cancelled.")}</p></div>`);
+    document.getElementById("secAllOut").onclick = () => sure(tr("Завершить все сеансы сотрудников?", "Завершити всі сеанси співробітників?", "End all staff sessions?"), tr("Все сотрудники сразу выйдут. Вы останетесь на сайте.", "Усі співробітники одразу вийдуть. Ви залишитеся на сайті.", "All staff are signed out. You stay."), tr("Завершить", "Завершити", "End"), { action: "end_staff" }, tr("Все сотрудники вышли", "Усі співробітники вийшли", "Staff signed out"), true);
+    document.getElementById("secLockAll").onclick = () => sure(tr("Остановить доступ всем?", "Зупинити доступ усім?", "Pause access for all?"), tr("Сотрудники сразу потеряют доступ и не смогут войти. Вернуть доступ сможете только вы, с паролем.", "Співробітники одразу втратять доступ і не зможуть увійти. Повернути доступ зможете лише ви, з паролем.", "Staff lose access at once. Only you can restore it."), tr("Остановить", "Зупинити", "Pause"), { action: "lock" }, tr("Доступ сотрудников остановлен", "Доступ співробітників зупинено", "Access paused"), true);
   }
 
   function alertsView() {
@@ -188,9 +248,9 @@
   }
 
   function draw() {
-    const views = { alerts: alertsView, logins: loginsView, bank: bankView, check: checkView, devices: devicesView };
-    const names = { alerts: tr("Тревоги", "Тривоги", "Alerts"), logins: tr("Входы", "Входи", "Sign-ins"), bank: tr("Приват", "Приват", "Privat"), check: tr("Проверка", "Перевірка", "Check"), devices: tr("Устройства", "Пристрої", "Devices") };
-    $("#secTiles").innerHTML = tiles();
+    const views = { people: peopleView, alerts: alertsView, logins: loginsView, bank: bankView, check: checkView, devices: devicesView };
+    const names = { people: tr("Люди", "Люди", "People"), alerts: tr("Тревоги", "Тривоги", "Alerts"), logins: tr("Входы", "Входи", "Sign-ins"), bank: tr("Приват", "Приват", "Privat"), check: tr("Проверка", "Перевірка", "Check"), devices: tr("Устройства", "Пристрої", "Devices") };
+    $("#secTiles").innerHTML = statusBar();
     $("#secTabs").innerHTML = Object.keys(views).map((k) => `<button type="button" data-tab="${k}" class="${k === tab ? "on" : ""}">${names[k]}${k === "alerts" && data.unseen ? ` <b class="sec-tn">${data.unseen}</b>` : ""}</button>`).join("");
     $("#secBody").innerHTML = views[tab]();
     $("#secAll").classList.toggle("hidden", !data.unseen);
@@ -208,6 +268,9 @@
       try { await ctx.Api.rpc("security_device_forget", { p: { id: Number(b.dataset.forget) } }); ctx.toast(tr("Устройство забыто", "Пристрій забуто", "Device forgotten")); await load(); draw(); }
       catch (_) { ctx.toast(tr("Не получилось", "Не вдалося", "Didn't work")); b.disabled = false; }
     });
+    $$("[data-user]").forEach((b) => b.onclick = () => userCard(b.dataset.user));
+    const st = $("#secStop"); if (st) st.onclick = emergency;
+    const bk = $("#secBack"); if (bk) bk.onclick = () => sure(tr("Вернуть доступ сотрудникам?", "Повернути доступ співробітникам?", "Restore staff access?"), tr("Все войдут заново по паролю. Кого вы заблокировали отдельно, останутся закрыты.", "Усі увійдуть знову за паролем. Кого ви заблокували окремо, залишаться закритими.", "Everyone signs in again. People you blocked stay blocked."), tr("Вернуть доступ", "Повернути доступ", "Restore"), { action: "unlock" }, tr("Доступ возвращён", "Доступ повернено", "Access restored"));
     const off = $("#secCodeOff");
     if (off) off.onclick = async () => {
       if (!confirm(tr("Выключить код из письма для всех? Входить будут только по паролю.", "Вимкнути код з листа для всіх? Входитимуть лише за паролем.", "Turn off the mailed code for everyone?"))) return;
@@ -237,7 +300,7 @@
     };
     $("#secAll").onclick = async () => { try { await ctx.Api.rpc("security_seen", { p: {} }); await load(); draw(); } catch (_) {} };
     try { await load(); } catch (_) { $("#secBody").innerHTML = `<div class="sec-none">${tr("Не получилось загрузить", "Не вдалося завантажити", "Couldn't load")}</div>`; return; }
-    if (location.hash === "#/security" && data.unseen) tab = "alerts";
+    tab = "people";
     draw();
     timer = setInterval(async () => {
       if (ctx.route() !== "security") { clearInterval(timer); return; }

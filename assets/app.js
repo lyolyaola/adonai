@@ -602,7 +602,7 @@
         boot();
       } catch (ex) {
         const m = String(ex.code || "") + " " + String(ex.message || "");
-        err.textContent = /invalid/i.test(m) ? t("Неверная почта или пароль.") : /confirm/i.test(m) ? t("Почта ещё не подтверждена. Откройте письмо от сайта и нажмите ссылку.") : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось войти. Попробуйте ещё раз.");
+        err.textContent = /banned/i.test(m) ? t("Доступ закрыт владельцем.") : /invalid/i.test(m) ? t("Неверная почта или пароль.") : /confirm/i.test(m) ? t("Почта ещё не подтверждена. Откройте письмо от сайта и нажмите ссылку.") : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось войти. Попробуйте ещё раз.");
         err.classList.remove("hidden");
         btn.disabled = false; btn.textContent = t("Войти");
       }
@@ -1348,6 +1348,19 @@
     if (state.role === "owner") { secCount(); setInterval(() => { if (document.visibilityState === "visible") secCount(); }, 60000); }
     myName();
   }
+  /* Доступ закрыт владельцем (SEC-001): сразу убираем с экрана и из браузера всё, что было открыто. Уже скачанные файлы отозвать нельзя. */
+  window.addEventListener("adonai-closed", async (e) => {
+    const why = e.detail;
+    document.body.replaceChildren(); document.title = t("Адонай");
+    if (why !== "out") { try { Api.device.set(""); } catch (_) {} Api.forget(); }
+    try { Object.keys(localStorage).filter((k) => /^adonai\./.test(k) && !/^adonai\.(lang|theme|device|session)/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (_) {}
+    try {
+      sessionStorage.clear();
+      sessionStorage.setItem("adonai.bye", why === "blocked" ? t("Доступ закрыт владельцем.") : why === "lock" ? t("Доступ временно остановлен владельцем. Попробуйте позже.") : why === "ended" ? t("Сеанс завершён. Войдите заново.") : "");
+    } catch (_) {}
+    try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (_) {}
+    history.replaceState(null, "", location.pathname + location.search); location.reload();
+  });
   // Writes the sign-out to the journal while the login still works, then ends it.
   async function signOutNow(kind, note) {
     try { await Promise.race([Api.rpc("app_log_auth", { p_kind: kind }), new Promise((r) => setTimeout(r, 2500))]); } catch (_) {}
@@ -1712,7 +1725,7 @@
     if (id === "feedback") return Fb.render(main);
     if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, attachPick, pastedImage, pasteKeys, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, route: () => state.route, count: chatCount });
     if (id === "tasks") return Tasks.render(main);
-    if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, lang: L.lang, route: () => state.route });
+    if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, route: () => state.route });
     if (id === "staff") return Pay.renderStaff(main);
     if (id === "payroll") return Pay.render(main);
     if (id === "paysheet") return Pay.renderSheet(main);
@@ -2936,6 +2949,7 @@
     const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы"), site: t("Сайт"), system: t("Фоновые задачи"), salary: t("Зарплата"), tasks: t("Задания") };
     const ACTS = { seq_start: t("Восстановление последовательности начато"), seq_done: t("Последовательность проводок восстановлена"), insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"), backup: t("Ночная копия базы"), release: t("Обновление сайта"), job_off: t("Задача выключена после 3 сбоев"),
       logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"), mfa_on: t("Включил(а) код с телефона"), mfa_reset: t("Сбросил(а) код с телефона"), device_forget: t("Забыл(а) устройство"), code_on: t("Включил(а) код из письма для всех"), code_off: t("Выключил(а) код из письма"), mfa_off: t("Выключил(а) код с телефона"),
+      sec_end: t("Завершил(а) сеанс"), sec_end_user: t("Завершил(а) все сеансы человека"), sec_block: t("Заблокировал(а) доступ"), sec_unblock: t("Разблокировал(а) доступ"), sec_end_staff: t("Завершил(а) все сеансы сотрудников"), sec_lock: t("Остановил(а) доступ всем сотрудникам"), sec_unlock: t("Вернул(а) доступ сотрудникам"),
       reset_request: t("Просит сменить пароль"), reset_approved: t("Разрешил(а) сменить пароль"), reset_rejected: t("Отклонил(а) смену пароля"),
       reset_done: t("Задал(а) новый пароль после разрешения"), reset_mailed: t("Письмо владельцу для смены пароля") };
     const KIND = { spend_requests: t("Заявка"), cash_ops: t("Касса"), cash_points: t("Точка"), cash_handovers: t("Сдача выручки"), counterparties: t("Контрагент"), counterparty_accounts: t("Счёт контрагента"), cash_desks: t("Касса"),

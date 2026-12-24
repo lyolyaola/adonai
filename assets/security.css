@@ -5,16 +5,6 @@
 .sec-push { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 10px; border-radius: var(--radius-md); background: var(--warn-soft); color: var(--warn); font-size: 13px; font-weight: 600; }
 .sec-push span { flex: 1; }
 .sec-push svg.i { width: 18px; height: 18px; flex: none; }
-.sec-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
-.sec-tile { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 9px 11px; border-radius: var(--radius-md); border: 1px solid var(--line); background: var(--bg-elev); color: inherit; text-align: left; cursor: pointer; box-shadow: var(--shadow-sm); }
-.sec-tile:hover { border-color: var(--line-strong); }
-.sec-tile svg.i { flex: none; width: 26px; height: 26px; }
-.sec-tile.good svg.i { color: var(--in); } .sec-tile.mid svg.i { color: var(--warn); } .sec-tile.bad svg.i { color: var(--out); }
-.sec-tile.bad { border-color: var(--out); background: var(--out-soft); }
-.sec-tt { display: grid; min-width: 0; line-height: 1.2; }
-.sec-tt b { font-size: 11.5px; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sec-big { font-size: 16px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sec-sm { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sec-tabs { margin-bottom: 10px; max-width: 100%; overflow-x: auto; }
 .sec-tn { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--out); color: #fff; font-size: 11px; }
 .sec-card { padding: 10px 12px; }
@@ -62,11 +52,7 @@
 .mfa-code { font-size: 22px; letter-spacing: .3em; text-align: center; }
 .mfa-on { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--in); font-weight: 600; margin: 4px 0 8px; }
 .mfa-on svg.i { width: 18px; height: 18px; }
-@media (max-width: 980px) { .sec-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 620px) {
-  .sec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-  .sec-tile { padding: 7px 9px; gap: 7px; } .sec-tile svg.i { width: 22px; height: 22px; }
-  .sec-big { font-size: 15px; }
   .sec-ck { grid-template-columns: 10px minmax(0, 1fr); } .sec-ck span:last-child { grid-column: 2; }
   .sec-al { grid-template-columns: 10px minmax(0, 1fr); } .sec-alm { grid-column: 2; justify-content: space-between; }
 }
@@ -83,3 +69,16 @@
 .sec-code .btn { justify-self: start; }
 .sec-code-row { display: flex; gap: 6px; } .sec-code-row .input { flex: 1; min-width: 0; }
 .code-links { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.sec-now { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 10px; border-radius: var(--radius-sm, 12px); border: 1px solid var(--line); background: var(--surface); }
+.sec-now > svg.i { width: 30px; height: 30px; flex: none; color: var(--in); } .sec-now.mid > svg.i { color: var(--warn); } .sec-now.bad > svg.i { color: var(--out); }
+.sec-now.bad { border-color: var(--out); background: var(--out-soft); }
+.sec-now > div { flex: 1; min-width: 0; display: grid; line-height: 1.3; } .sec-now b { font-size: 17px; } .sec-now span { font-size: 13px; color: var(--text-2); }
+.btn.sec-stop { color: #fff; background: var(--out); border-color: var(--out); min-height: 42px; } .btn.sec-back { color: #fff; background: var(--in); border-color: var(--in); min-height: 42px; }
+.sec-dev { padding: 2px 12px; margin-bottom: 10px; }
+button.sec-ck { width: 100%; border-width: 0 0 1px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; min-height: 40px; } button.sec-ck:hover { background: var(--surface-2, rgba(0,0,0,.03)); }
+.sec-ck i { font-style: normal; font-weight: 500; font-size: 12px; color: var(--text-3); } .off > .sec-dot { background: var(--line-strong); }
+.sec-dlg { display: grid; gap: 12px; } .sec-dlg h2, .sec-dlg p { margin: 0; } .sec-dlg p { color: var(--text-2); } .sec-dlg form { display: grid; gap: 10px; } .sec-red { color: var(--out) !important; }
+.sec-ses { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); } .sec-ses > div { flex: 1; min-width: 0; display: grid; } .sec-ses span, .sec-ses i { font-size: 12.5px; color: var(--text-2); font-style: normal; } .sec-ses .btn { min-height: 40px; }
+.sec-btns { display: flex; flex-wrap: wrap; gap: 8px; } .sec-btns .btn { min-height: 44px; }
+.sec-opt { display: grid; gap: 3px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); font: inherit; color: inherit; text-align: left; cursor: pointer; } .sec-opt span { font-size: 13px; color: var(--text-2); } .sec-opt.bad { border-color: var(--out); background: var(--out-soft); }
+@media (max-width: 620px) { .sec-now { flex-wrap: wrap; } .sec-now .btn { width: 100%; } .sec-btns .btn { flex: 1 1 100%; } .sec-ses { flex-wrap: wrap; } .sec-ses .btn { width: 100%; } }
