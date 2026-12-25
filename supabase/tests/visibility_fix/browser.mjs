@@ -16,7 +16,7 @@ const milk = async (u, see) => {
 };
 const load = async (u, who, chk) => {
   const pg = await S.open(U[u], { hash: '#/fleet' }), txt = () => pg.$eval('.fl-ldbody', (e) => e.innerText);
-  if (!(await until(async () => pg.evaluate(() => { const b = [...document.querySelectorAll('.fl-tabs button')].find((x) => /Погрузка/.test(x.innerText)); if (b) b.click(); return !!b; })))) { T(`погрузка, ${who}: вкладка есть`, false, await pg.$eval('body', (e) => e.innerText.slice(0, 400))); return; }
+  if (!(await until(async () => pg.evaluate(() => { const b = [...document.querySelectorAll('.fl-tabs button')].find((x) => /Погрузка/.test(x.innerText)); if (b) b.click(); return !!b; })))) { T(`погрузка, ${who}: вкладка есть`, false, [await pg.evaluate(() => (document.querySelector('.fl') || document.querySelector('main') || document.body).innerText.slice(0, 200)), S.log.filter((x) => x.s > 299).map((x) => x.f + ' ' + x.b.slice(0, 300))]); return; }
   await pg.waitForSelector('[data-ld=day]'); await pg.$eval('[data-ld=day]', (e) => { e.value = '2026-12-23'; e.dispatchEvent(new Event('change', { bubbles: true })); }); await until(async () => /В-1/.test(await txt()));
   await chk(await txt(), pg); await pg.screenshot({ path: `${out}/погрузка — ${who}.png` }); T(`погрузка, ${who}: ошибок на странице нет`, !pg.errs.length, pg.errs);
   await pg.select('[data-ld=route]', '2'); await until(async () => /Е-1|нет/.test(await txt())); const e = await txt(); await pg.close(); return e;
