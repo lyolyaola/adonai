@@ -56,6 +56,8 @@ s += req('rg', 0, 120, acc=KS + '1', cash=True) + req('rh', 13, 250, acc=KS + '1
 s += req('rj', 3, 44, acc=KS + '1', cash=True, op='ПеречислениеЗП', Контрагент='', Получатель='Справочник.ФизическиеЛица:f1') + pay('pj', 'rj', 4, meta='Документ.ВыплатаЗарплатыВРознице')
 s += req('t1', 3, 70) + req('t2', 3, 90) + req('t3', 60, 40, org='ob') + pay2('pm', ('t1', 70), ('t2', 90), ('t3', 10))             # один платёж на три заявки
 s += req('t4', -2, 1000) + pay('p5', 't4', 999.94) + req('t5', 3, 3000) + pay('p6', 't5', 2901) + req('t6', 60, 9000) + pay('p7', 't6', 8800)   # хвосты
+s += req('gx', 60, 50, acc=KS + '1', cash=True, org='od') + req('ge', 60, 1000, org='ob', acc=E2 + 's4') + pay('p8', 'ge', 950)          # чужая заявка в общей кассе; хвост в евро
+s += f"insert into public.spend_requests(status,source_kind,cash_desk_id,company_id,amount,recipient_name,purpose,pay_by) values ('approved','cash','{K1}','{B}',77,'Сайт каса','тест','{DAY[60]}');\n"
 s += req('rk', 3, 999, ПометкаУдаления=True) + req('rl', 3, 999, Проведен=False) + req('rm', 3, '')
 for k, (st, bst, amt, src) in enumerate((('approved', None, 10, 'UA111111111111111111111111111'), ('sent', None, 20, 'UA111111111111111111111111111'), ('pending', None, 1, 'UA111111111111111111111111111'), ('sent', 'deleted', 999, 'UA111111111111111111111111111'), ('cancelled', None, 999, 'UA111111111111111111111111111'), ('paid', None, 999, 'UA111111111111111111111111111'), ('draft', None, 999, 'UA111111111111111111111111111'))):
     s += f"insert into public.spend_requests(status,source_kind,source_account,company_id,amount,recipient_name,purpose,pay_by,bank_status,paid_at) values ('{st}','bank','{src}','{A}',{amt},'Сайт {k}','тест','{DAY[1]}',{repr(bst) if bst else 'null'},{'now()' if st == 'paid' else 'null'});\n"
@@ -93,6 +95,16 @@ T('суммы дней = суммы строк', round(sum(x['o'] for x in r['li
 o = cal(over='true'); oa = {x['pot']: x for x in o['pots']}[f'b:{A}:UAH']; T('«считать просроченные сегодня»: ещё минус 22', oa['end'], 25)
 T('90 дней видят дальние', {x['id'] for x in cal(days='90')['rows']} >= {'rb', 'rc'}); T('чужое число дней не принимается', cal(days='5000')['days'], 14)
 T('отбор по организации', {x['company'] for x in cal(company=B)['rows']}, {'ТОВ Друге'}); T('отбор «касса»', {x['cash'] for x in cal(kind='cash')['rows']}, {True})
+x = cal(company=A); y = {z['pot']: z for z in x['pots']}
+T('отбор по организации: касса с остатком и нехваткой, чужой кассы нет', (y[f'c:{K1}:UAH']['bal'], y[f'c:{K1}:UAH']['st'], y[f'c:{K1}:UAH']['gap_day'], f'c:{K2}:UAH' in y), (300, 'pre', DAY[13], False))
+x = cal(company=D, days='90'); y = {z['pot']: z for z in x['pots']}
+T('касса общая: выплаты других организаций учтены и отмечены', ({z['id'] for z in x['rows'] if z['other'] and z['src'] == '1c'}, [z['id'] for z in x['rows'] if not z['other'] and z['cash']], y[f'c:{K1}:UAH']['gap_day'], y[f'c:{K1}:UAH']['end']), ({'rg', 'rh', 'rj'}, ['gx'], DAY[13], -237))
+T('без отбора чужих нет', any(z['other'] for z in cal(days='90')['rows']), False)
+T('список организаций не зависит от отборов и срока', [[z['name'] for z in cal(**k)['cos']] for k in ({}, {'kind': 'cash'}, {'company': B}, {'days': '7'}, {'days': '90'})], [[z for z in ('ТОВ Друге', 'ФОП Без банку', 'ФОП Перший', 'ФОП Старий')]] * 5)
+T('порог 100 — только гривна: 50 евро хвостом не считаются', {z['id']: z['tiny'] for z in cal(days='90')['rows']}['ge'], False)
+T('испорченная дата — нет даты, а не ошибка', json.loads(q("select json_agg(app_private.pay_date(x)) from unnest(array['2026-02-31T00:00:00','2026-13-01','0001-01-01T00:00:00','','2028-02-29T10:00:00','мусор',null,'2026-12-31']) x")), [None, None, None, None, '2028-02-29', None, None, '2026-12-31'])
+T('наличная заявка сайта чужой организации: владельцу видна, сотруднику с этой кассой — нет', [any(z['src'] == 'site' and z['rest'] == 77 for z in cal(u, days='90')['rows']) for u in ('a1', 'b1')], [True, False])
+T('сотруднику предлагается только своя организация', [z['name'] for z in cal('b1')['cos']], ['ФОП Перший'])
 # права
 w = cal('b1'); T('сотрудник: только своя организация и касса', ({x['company'] for x in w['rows']}, {x['pot'] for x in w['pots']}), ({'ФОП Перший'}, {f'b:{A}:UAH', f'c:{K1}:UAH'}))
 z = [x for x in w['rows'] if x['id'] == 'rj'][0]; T('без «Зарплаты»: суммы и имени нет, пропуск отмечен', (z['hid'], z['rest'], z['total'], z['who'], w['hidden'], {x['pot']: x for x in w['pots']}[f'c:{K1}:UAH']['miss']), (True, None, None, None, 1, 1))
