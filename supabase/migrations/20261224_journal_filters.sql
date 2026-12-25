@@ -242,12 +242,13 @@ begin
   if a is distinct from 'values' or k is null or k not in ('who', 'contract', 'dept', 'item', 'whos', 'pers') then raise exception using errcode = '22023', message = 'bad_action'; end if;
   dk := array(select z.id from public.cash_desks z where app_private.desk_ok(z.id)); ck := array(select z.id from public.bank_companies z where app_private.co_ok(z.id));
   lk := '%' || replace(replace(replace(q, '\', '\\'), '%', '\%'), '_', '\_') || '%';
-  return coalesce((with o as (select w.*, case k when 'who' then coalesce(w.counterparty_id::text, 'n:' || nullif(btrim(w.counterparty_name), '')) when 'contract' then w.contract_1c
+  return coalesce((with o as (select w.*, case k when 'who' then coalesce(w.counterparty_id::text, 'n:' || nullif(btrim(coalesce(  -- у перемещения «контрагент» — вторая касса, как в самом журнале
+            case when w.kind in ('from_desk','to_desk') then (select k2.name from public.cash_ops o2 join public.cash_desks k2 on k2.id = o2.desk_id where o2.id = w.pair_id) end, w.counterparty_name)), '')) when 'contract' then w.contract_1c
         when 'dept' then coalesce(w.onec->>'dept', case when to_jsonb(w)->>'dept_1c' is not null then app_private.onec_ref_name('Справочник.Подразделения:' || (to_jsonb(w)->>'dept_1c')) end)
         when 'item' then coalesce(w.onec->>'item', (select i.name_ru from public.expense_items i where i.id = w.item_id)) when 'whos' then w.entered_by_name else nullif(btrim(w.onec->>'who'), '') end v
       from public.cash_ops w where w.desk_id = any(dk) and (w.company_id is null or w.company_id = any(ck))),
     g as (select v, max(op_at) last, max(counterparty_name) nm from o where v is not null group by v),
-    n as (select g.v, g.last, case k when 'who' then coalesce(c.name, g.nm) when 'contract' then coalesce(concat_ws(' · ', ct.code, ct.name), g.v) else g.v end nm,
+    n as (select g.v, g.last, case k when 'who' then coalesce(c.name, case when g.v like 'n:%' then substr(g.v, 3) end, g.nm) when 'contract' then coalesce(concat_ws(' · ', ct.code, ct.name), g.v) else g.v end nm,
             case k when 'who' then c.code when 'contract' then pt.name end sub
           from g left join public.counterparties c on k = 'who' and c.id = case when g.v ~ '^\d{1,18}$' then g.v::bigint end
           left join public.onec_contracts ct on k = 'contract' and ct.code_1c = g.v left join public.onec_partners pt on k = 'contract' and pt.code_1c = to_jsonb(ct)->>'partner_1c')
