@@ -36,6 +36,8 @@ if (part === 'a') {
     T(nm + ': все виды ПКО и РКО в окне без прокрутки', !bads.length, bads);
     await form(p, '#cAddOut', 'supplier', '10', 'Постачальник Синій'); T(nm + ': РКО поставщику с договором и статьёй, вбок не вылезает', (await over(p))[1] === 0, await over(p)); await p.screenshot({ path: `${out}/касса — РКО, ${nm}.png` }); T(nm + ': ошибок нет', !p.errs.length, p.errs);
   }
+  // «+ Расход» нажат сразу, пока кассы ещё грузятся
+  const h = await S.open('a1'); await h.waitForSelector('#cAddOut', { timeout: 20000 }); await clk(h, '#cAddOut'); T('расход нажат до загрузки касс: форма открылась', !!(await until(() => h.$('#cForm'))), await h.evaluate(() => location.hash + ' ' + [...document.querySelectorAll('.toast')].map((x) => x.innerText).join())); await h.close();
   // ушли со страницы, не дождавшись ответа
   const g = await S.open('a1'); await g.waitForSelector('#cList', { timeout: 20000 }); await g.evaluate(() => { location.hash = '#/desks'; }); await wait(2500); T('ушли из кассы до ответа сервера: ошибки нет', !g.errs.length, g.errs); await g.close();
   // отбор по статье из договора

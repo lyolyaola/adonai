@@ -4856,7 +4856,7 @@
       if (!jgFitOn) { jgFitOn = true; addEventListener("resize", () => jgFit()); }
       // журнал кассы открывается за этот месяц, кассовая книга — за сегодня; выбранный человеком период не трогаем
       if (flt.def) setPer("month");
-      try { await Promise.all([loadDesks(), loadPoints(), loadItems()]); } catch (e) { desks = []; toast(errText(e)); }
+      try { await (ready = Promise.all([loadDesks(), loadPoints(), loadItems()])); } catch (e) { desks = []; toast(errText(e)); }
       flt.desks = flt.desks.filter((id) => allDesks.some((x) => x.id === id)); syncDesk();
       if (!$("#cFlt")) return;
       drawFilters();
@@ -5176,7 +5176,9 @@
       accountable: t("Подотчётное лицо"), accountable_return: t("Подотчётное лицо"), salary: t("Сотрудник"), loan_out: t("Сотрудник"), loan_return: t("Сотрудник"), loan_in: t("Займодавец") };
     const NO_WHO = ["retail", "from_bank", "to_bank"];
     const ITEM_KINDS = ["supplier", "other_out", "salary"], PERSON_KINDS = ["accountable", "accountable_return"];
+    let ready = null;  // кассы ещё грузятся, а «+ Приход» уже нажали: форма подождёт их, а не ответит «нет доступной кассы»
     async function openForm(o, dir, kind0, src) {
+      if (!desks.length && ready) { try { await ready; } catch (_) { /* скажет сама страница */ } }
       const inc = dir === "in";
       const move0 = !!(o && o.kind === "to_desk");
       // src: the order being copied; its fields fill the new one (date and number are new)

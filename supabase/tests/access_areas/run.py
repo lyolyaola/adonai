@@ -174,7 +174,10 @@ for who, uid, extra in (('узкий (банк, ТОВ Перша)', NARROW, [])
         vals = [SAMPLE.get(t.split('(')[0], None) for t in types]
         rows, err = as_user(uid, f'select public.{name}({args})', vals)
         if rows:
-            sv = txt(rows[0][0])
+            r0 = rows[0][0]
+            if name == 'cash_who' and isinstance(r0, list):  # Оля, 24.12.2026: контрагенты общие; вписанные от руки, люди и точки чужих касс проверяются
+                r0 = [x for x in r0 if x.get('t') != 'cp']
+            sv = txt(r0)
             lk = [m for m in FOREIGN + extra if m in sv]
             if lk:
                 bad.append(f'{name}: {lk}')
