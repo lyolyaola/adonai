@@ -11,6 +11,8 @@ def T(name, got, want=True):
     ok = got == want; bad += not ok; n += 1; print(('PASS' if ok else 'FAIL') + ' | ' + name + ('' if ok else f': «{str(got)[:300]}», ждали «{want}»'))
 has = lambda o, s: s in json.dumps(o, ensure_ascii=False)
 G = lambda f: (lambda: f())  # чтобы ошибка одной проверки не остановила остальные
+def sql(q):
+    r = subprocess.run(['su', 'postgres', '-c', f'psql -X -q -At -v ON_ERROR_STOP=1 -d {DB}'], input=q, text=True, capture_output=True); return r.stderr.strip().split('\n')[0] if r.returncode else r.stdout.strip()
 def safe(f):
     try: return f()
     except Exception as e: return 'ошибка: ' + repr(e)
@@ -44,17 +46,21 @@ T('пустое количество: «неизвестно», а не ноль
 T('пробел в числе мест: места по упаковке', safe(lambda: E['Е-3']['rows'][0]['places']), 1)
 # ---- касса: подсказка отбора «Контрагент» не шире того, что человек видит в журнале
 W = lambda u, **p: safe(lambda: sorted(x['name'] for x in rpc(u, 'cash_who', **p))); ALIEN = ('Чужий постачальник', 'Чужа організація своя каса', 'Отримувач чужий', 'Точка чужа', 'Головний чужий', '44444444')
+CP_ALL = bool(sql("select to_regprocedure('app_private.cash_pur_hidden(bigint,text)')"))  # касса одной версией: справочник контрагентов общий (Оля, 24.12.2026), остальное закрыто
+if CP_ALL: ALIEN = ('Отримувач чужий', 'Точка чужа')
 w = rpc('a2', 'cash_who', q=''); T('касса, кассир: чужих названий и кодов в подсказке нет', [x for x in ALIEN if has(w, x)], [])
-T('касса, кассир: свои контрагент, получатель и точка есть', W('a2', q=''), ['Отримувач свій', 'Свій постачальник', 'Точка своя'])
-T('касса, кассир: чужого не найти ни по названию, ни по коду', (W('a2', q='Чуж'), W('a2', q='44444444'), W('a2', q='Чуж', only='head')), ([], [], []))
-T('касса, кассир: головной контрагент — только у своих', W('a2', q='', only='head'), ['Головний свій'])
+if CP_ALL:
+    T('касса, кассир: контрагенты видны все, как в форме ордера', [x for x in ('Свій постачальник', 'Чужий постачальник') if has(w, x)], ['Свій постачальник', 'Чужий постачальник'])
+    T('касса, кассир: чужие получатели, точки и люди не находятся', [x for x in ALIEN if has(rpc('a2', 'cash_who', q=x[:6]), x)], []); T('касса, кассир: головной контрагент — любой из справочника', has(rpc('a2', 'cash_who', q='', only='head'), 'Головний чужий'))
+else:
+  T('касса, кассир: свои контрагент, получатель и точка есть', W('a2', q=''), ['Отримувач свій', 'Свій постачальник', 'Точка своя'])
+  T('касса, кассир: чужого не найти ни по названию, ни по коду', (W('a2', q='Чуж'), W('a2', q='44444444'), W('a2', q='Чуж', only='head')), ([], [], []))
+  T('касса, кассир: головной контрагент — только у своих', W('a2', q='', only='head'), ['Головний свій'])
 T('касса, кассир: всё, что в подсказке, есть и в журнале', safe(lambda: {x['counterparty'] for x in rpc('a2', 'cash_journal', **{'from': '2026-12-01', 'to': '2026-12-31'})['rows']}), {'Свій постачальник', 'Отримувач свій'})
 T('касса, открыт справочник: контрагенты как раньше, чужих получателей из ордеров нет', (has(rpc('a3', 'cash_who', q=''), 'Чужий постачальник'), W('a3', q='Отримувач')), (True, ['Отримувач свій']))
 T('касса, владелец: видит всех', (W('a1', q='Чуж'), W('a1', q='Отримувач')), (['Головний чужий', 'Отримувач чужий', 'Точка чужа', 'Чужа організація своя каса', 'Чужий постачальник'], ['Отримувач свій', 'Отримувач чужий']))
 T('касса, без кассы: закрыто', 'not_allowed' in rpc('w1', 'cash_who', q='').get('err', ''))
 # ---- рейсы: пустая сумма накладной не роняет открытие смены и путевой лист
-def sql(q):
-    r = subprocess.run(['su', 'postgres', '-c', f'psql -X -q -At -v ON_ERROR_STOP=1 -d {DB}'], input=q, text=True, capture_output=True); return r.stderr.strip().split('\n')[0] if r.returncode else r.stdout.strip()
 st = rpc('d1', 'fleet_shift_start', route_id=3); T('рейсы: смена открывается, хотя у накладной пустая сумма', st.get('err'), None)
 SH = 'select max(id) from public.fleet_shifts where route_id = 3'; DOCS = f"select string_agg(no || '=' || coalesce(sum_doc::text, '?'), ' ' order by no) from public.fleet_shift_docs where shift_id = ({SH})"
 T('рейсы: все накладные в путевом листе, пустая сумма «неизвестна»', sql(DOCS), 'Т-1=? Т-2=100 Т-3=250')

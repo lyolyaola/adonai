@@ -16,7 +16,7 @@ const milk = async (u, see) => {
 };
 const load = async (u, who, chk) => {
   const pg = await S.open(U[u], { hash: '#/fleet' }), txt = () => pg.$eval('.fl-ldbody', (e) => e.innerText);
-  if (!(await until(async () => pg.evaluate(() => { const b = [...document.querySelectorAll('.fl-tabs button')].find((x) => /Погрузка/.test(x.innerText)); if (b) b.click(); return !!b; })))) { T(`погрузка, ${who}: вкладка есть`, false, await pg.$eval('body', (e) => e.innerText.slice(0, 400))); return; }
+  if (!(await until(async () => pg.evaluate(() => { const b = [...document.querySelectorAll('.fl-tabs button')].find((x) => /Погрузка/.test(x.innerText)); if (b) b.click(); return !!b; }), 25000))) { T(`погрузка, ${who}: вкладка есть`, false, await pg.$eval('body', (e) => e.innerText.slice(0, 400))); return; }
   await pg.waitForSelector('[data-ld=day]'); await pg.$eval('[data-ld=day]', (e) => { e.value = '2026-12-23'; e.dispatchEvent(new Event('change', { bubbles: true })); }); await until(async () => /В-1/.test(await txt()));
   await chk(await txt(), pg); await pg.screenshot({ path: `${out}/погрузка — ${who}.png` }); T(`погрузка, ${who}: ошибок на странице нет`, !pg.errs.length, pg.errs);
   await pg.select('[data-ld=route]', '2'); await until(async () => /Е-1|нет/.test(await txt())); const e = await txt(); await pg.close(); return e;
@@ -32,9 +32,11 @@ const check = async (h, name, want) => {
 const cash = async () => {
   const pg = await S.open('a2', { hash: '#/cash' }); await pg.waitForSelector('#cFlt [data-fq="cp"]', { timeout: 20000 }); await until(async () => pg.evaluate(() => { if (!document.querySelector('.fpick-list')) document.querySelector('#cFlt [data-fq="cp"]').click(); return /Свій постачальник/.test((document.querySelector('.fpick-list') || {}).innerText || ''); }));
   const L = () => pg.$eval('.fpick-list', (e) => e.innerText); const v = await L();
-  T('касса, кассир: в отборе свои', /Свій постачальник/.test(v) && /Отримувач свій/.test(v) && /Точка своя/.test(v), v); T('касса, кассир: чужих в отборе нет', !/уж(ий|а)|44444444/.test(v), v);
+  const all = !!(await S.psql("select to_regprocedure('app_private.cash_pur_hidden(bigint,text)')")).o;  // касса одной версией: контрагенты общие (Оля, 24.12.2026)
+  T('касса, кассир: в отборе свои', /Свій постачальник/.test(v) && /Отримувач свій/.test(v) && /Точка своя/.test(v), v);
+  if (all) T('касса, кассир: контрагенты все, чужих получателей и точек нет', /Чужий постачальник/.test(v) && !/Отримувач чужий|Точка чужа/.test(v), v); else T('касса, кассир: чужих в отборе нет', !/уж(ий|а)|44444444/.test(v), v);
   await pg.screenshot({ path: `${out}/касса — отбор контрагента.png` });
-  await pg.type('#cPickQ', 'чуж'); await until(async () => /Ничего не найдено/.test(await L())); T('касса, кассир: чужой не находится', /Ничего не найдено/.test(await L()), await L());
+  await pg.type('#cPickQ', all ? 'Отримувач чуж' : 'чуж'); await until(async () => /Ничего не найдено/.test(await L())); T('касса, кассир: чужой получатель не находится', /Ничего не найдено/.test(await L()), await L());
   await pg.$eval('#cPickQ', (e) => { e.value = ''; }); await pg.type('#cPickQ', 'Свій'); await until(async () => (await pg.$$('.fpick-list [data-i]')).length === 1); await pg.click('.fpick-list [data-i]');
   T('касса, кассир: отбор по своему ставится', !!(await until(async () => /Свій постачальник/.test(await pg.$eval('#cFlt', (e) => e.innerText))))); T('касса, кассир: ошибок на странице нет', !pg.errs.length, pg.errs); await pg.close();
 };

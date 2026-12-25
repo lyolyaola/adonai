@@ -4270,6 +4270,7 @@
       // пока грузятся новые даты, старые строки бледнеют: не спутать вчерашние строки с новым периодом
       const lb = $("#cList"); if (lb) lb.classList.add("jg-busy");
       try { const [ok] = await Promise.all([load(), loadBank()]); if (!ok) return; } catch (e) { data = null; toast(errText(e)); }
+      if (!$("#cList")) return;  // ушли со страницы, пока ждали ответ
       if (lb) lb.classList.remove("jg-busy");
       fltRemember();
       drawHead(); drawBank(); drawList();
@@ -4857,6 +4858,7 @@
       if (flt.def) setPer("month");
       try { await Promise.all([loadDesks(), loadPoints(), loadItems()]); } catch (e) { desks = []; toast(errText(e)); }
       flt.desks = flt.desks.filter((id) => allDesks.some((x) => x.id === id)); syncDesk();
+      if (!$("#cFlt")) return;
       drawFilters();
       await Promise.all([fast() ? fast().load() : null, loadHist()]);
       await reload();

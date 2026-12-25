@@ -36,6 +36,8 @@ if (part === 'a') {
     T(nm + ': все виды ПКО и РКО в окне без прокрутки', !bads.length, bads);
     await form(p, '#cAddOut', 'supplier', '10', 'Постачальник Синій'); T(nm + ': РКО поставщику с договором и статьёй, вбок не вылезает', (await over(p))[1] === 0, await over(p)); await p.screenshot({ path: `${out}/касса — РКО, ${nm}.png` }); T(nm + ': ошибок нет', !p.errs.length, p.errs);
   }
+  // ушли со страницы, не дождавшись ответа
+  const g = await S.open('a1'); await g.waitForSelector('#cList', { timeout: 20000 }); await g.evaluate(() => { location.hash = '#/desks'; }); await wait(2500); T('ушли из кассы до ответа сервера: ошибки нет', !g.errs.length, g.errs); await g.close();
   // отбор по статье из договора
   await S.psql(`update public.cash_ops set item_1c = '${ART}i3' where id = (select max(id) from public.cash_ops where kind = 'supplier' and cancelled_at is null)`);
   const p = await start('a1'), id = await one('select max(id) from public.cash_ops where item_1c is not null'); await set(p, '#cPer', 'all'); await wait(1200);
