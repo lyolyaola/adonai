@@ -231,7 +231,6 @@
     ]},
     { title: t("Продажи"), items: [
       { id: "handover", name: t("Сдача выручки"), icon: "cash", ready: true, perm: ["shops", "cash"] },
-      { id: "crm", name: L.lang==="uk"?"Клієнти · CRM":L.lang==="en"?"Customers · CRM":"Клиенты · CRM", icon: "handshake", ready: true, perm: [] },
       { id: "sales", name: L.lang==="uk"?"Замовлення":L.lang==="en"?"Orders":"Заказы", icon: "receipt", ready: true, perm: ["sales"] },
     ]},
     { title: t("Склад"), items: [
@@ -320,7 +319,6 @@
     if (state.agent && role !== "owner" && !state.director) return ["sales", "tasks", "feedback", "chat"].includes(id);
     if (id === "security") return role === "owner";
     if (id === "lab") return role==="owner" || accView("milk.lab") || !!state.milkLab;
-    if (id === "crm") return role === "owner" || accView("sales.crm");
     if (id === "users") return role === "owner" || accView("sys.users");
     // Поступления — по строкам документов один-эс (doc.*), а не по старым разделам
     if (id === "receipts") return role === "owner" || ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt"].some(accView);
@@ -1694,7 +1692,6 @@
     if (id === "spend") return Spend.render(main);
     if (id === "lab") return window.milkCamera(main,{Api,esc,owner:state.role==="owner",viewer:state.role==="owner"||state.director,toast});
     if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:accEdit("milk.docs")&&!state.director,openDrawer,closeDrawer,toast});
-    if (id === "crm") return window.adonaiCRM(main,{Api,esc,money,isoToday,lang:L.lang,edit:state.role==="owner",card:Cps.peek,openDrawer,closeDrawer,toast});
     if (id === "counterparties") return Cps.render(main);
     if (id === "receipts") return window.adonaiReceipts(main, rcCtx());
     if (id === "trips") return window.adonaiTrips(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, shrink: Ai.shrink, b64: Ai.b64, card: (cid) => Cps.peek(cid) });

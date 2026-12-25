@@ -134,15 +134,6 @@
           href: "#/reconcile"
         });
       }
-      if (a.crm_due_n > 0) {
-        items.push({
-          sev: "info",
-          title: tr("Клиенты CRM — пора связаться", "Клієнти CRM — час зв'язатися", "CRM clients due for follow-up"),
-          sub: tr("Запланированные контакты на сегодня и ранее", "Заплановані контакти на сьогодні й раніше", "Scheduled follow-ups due today or overdue"),
-          meta: String(a.crm_due_n),
-          href: "#/crm/due"
-        });
-      }
       if (a.tasks_my_n > 0) {
         items.push({
           sev: "info",
