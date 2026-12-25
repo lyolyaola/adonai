@@ -32,7 +32,7 @@ const check = async (h, name, want) => {
 const cash = async () => {
   const pg = await S.open('a2', { hash: '#/cash' }); await pg.waitForSelector('#cFlt [data-fq="cp"]', { timeout: 20000 }); await until(async () => pg.evaluate(() => { if (!document.querySelector('.fpick-list')) document.querySelector('#cFlt [data-fq="cp"]').click(); return /Свій постачальник/.test((document.querySelector('.fpick-list') || {}).innerText || ''); }));
   const L = () => pg.$eval('.fpick-list', (e) => e.innerText); const v = await L();
-  const all = !!(await S.psql("select to_regprocedure('app_private.cash_pur_hidden(bigint,text)')")).o;  // касса одной версией: контрагенты общие (Оля, 24.12.2026)
+  const all = !!(await S.psql("select to_regprocedure('app_private.cash_pur_text(bigint,text)')")).o;  // касса одной версией: контрагенты общие (Оля, 24.12.2026)
   T('касса, кассир: в отборе свои', /Свій постачальник/.test(v) && /Отримувач свій/.test(v) && /Точка своя/.test(v), v);
   if (all) T('касса, кассир: контрагенты все, чужих получателей и точек нет', /Чужий постачальник/.test(v) && !/Отримувач чужий|Точка чужа/.test(v), v); else T('касса, кассир: чужих в отборе нет', !/уж(ий|а)|44444444/.test(v), v);
   await pg.screenshot({ path: `${out}/касса — отбор контрагента.png` });

@@ -6,12 +6,40 @@ do $$ begin
   if to_regprocedure('app_private.cash_contract_info(text)') is null or to_regprocedure('app_private.cash_split_apply(bigint,jsonb)') is null or to_regprocedure('app_private.cash_jr_row(bigint,boolean,boolean)') is null then
     raise exception 'сначала cash_fast, journal_filters, cash_to_1c, cash_split и cash_z_contract_fields'; end if; end $$;
 
--- человек правит ордер, но прежнее назначение ему не показано целиком: что он видел — то и прислал, значит сам текст не менял
-create or replace function app_private.cash_pur_hidden(p_op bigint, p_new text) returns boolean language sql stable security definer set search_path to '' as $f$
-  select coalesce((select coalesce(o.purpose, '') <> '' and case when not app_private.acc_view('data.free_text') then btrim(coalesce(p_new, '')) = ''
-      when not app_private.see_iban() then p_new is distinct from o.purpose and btrim(coalesce(p_new, '')) = btrim(app_private.mask_acc_text(o.purpose)) else false end
-    from public.cash_ops o where o.id = p_op), false) $f$;
-revoke all on function app_private.cash_pur_hidden(bigint, text) from public, anon, authenticated;
+-- человек правит ордер, но прежнее назначение ему показано не целиком: чего он не видел, того правкой и не меняет.
+--   нет права на комментарии и поле пришло пустым — остаётся прежнее; номер счёта показан как «UA…4567» — на это место возвращается настоящий номер,
+--   даже если человек поправил слова рядом (Gemini, 25.12.2026). Стёр или переписал сам кусок с номером — значит так и хотел
+create or replace function app_private.cash_pur_text(p_op bigint, p_new text) returns text language plpgsql stable security definer set search_path to '' as $f$
+declare
+  tre constant text := '[A-Z]{0,2}…[0-9]{4}';
+  o text; m text; r text := p_new; outp text := ''; gaps text[]; tk text[]; pos int; i int; e int; q int; pc text;
+begin
+  select c.purpose into o from public.cash_ops c where c.id = p_op;
+  if coalesce(o, '') = '' then return p_new; end if;
+  if not app_private.acc_view('data.free_text') then return case when btrim(coalesce(p_new, '')) = '' then o else p_new end; end if;
+  if app_private.see_iban() or btrim(coalesce(p_new, '')) = '' then return p_new; end if;
+  m := app_private.mask_acc_text(o);
+  if m = o then return p_new; end if;
+  if btrim(p_new) = btrim(m) then return o; end if;
+  gaps := regexp_split_to_array(m, tre);
+  select array_agg(y.x[1] order by y.o) into tk from regexp_matches(m, '(' || tre || ')', 'g') with ordinality y(x, o);
+  pos := length(gaps[1]) + 1;
+  for i in 1 .. coalesce(array_length(tk, 1), 0) loop
+    -- какой кусок прежнего текста спрятан за этой меткой: самый короткий, который даёт ту же метку и за которым идёт тот же текст
+    pc := null;
+    for e in pos .. length(o) loop
+      if app_private.mask_acc_text(substr(o, pos, e - pos + 1)) = tk[i]
+         and gaps[i + 1] = (case when i = array_length(tk, 1) then substr(o, e + 1) else substr(o, e + 1, length(gaps[i + 1])) end) then
+        pc := substr(o, pos, e - pos + 1); exit; end if;
+    end loop;
+    exit when pc is null;
+    q := position(tk[i] in r);
+    if q > 0 then outp := outp || left(r, q - 1) || pc; r := substr(r, q + length(tk[i])); end if;
+    pos := pos + length(pc) + length(gaps[i + 1]);
+  end loop;
+  return outp || r;
+end $f$;
+revoke all on function app_private.cash_pur_text(bigint, text) from public, anon, authenticated;
 
 -- Точечные правки: каждое место обязано найтись ровно один раз, иначе миграция останавливается целиком.
 do $do$
@@ -31,9 +59,9 @@ begin
     ('app_private.cash_who(jsonb)', $a$where c.kind <> 'bank' and (v_all or c.id = any(v_cp)) and (v = ''$a$, $b$where c.kind <> 'bank' and (v = ''$b$),
     ('app_private.cash_who(jsonb)', $a$ and (v_all or c.id = any(v_cp) or exists (select 1 from public.counterparties cv where cv.parent_id = c.id and cv.id = any(v_cp))) and (v = ''$a$, $b$ and /* контрагенты общие */ (v = ''$b$),
     -- назначение, которое человеку не показали (нет права на комментарии) или показали со звёздочками вместо счёта, правкой не стирается
-    ('app_private.cash_op_save_ho(jsonb)', $a$  v_id := app_private.cash_op_save(p);$a$, $b$  if v_id is not null and app_private.cash_pur_hidden(v_id, p->>'purpose') then p := p || jsonb_build_object('purpose', o.purpose); end if;
+    ('app_private.cash_op_save_ho(jsonb)', $a$  v_id := app_private.cash_op_save(p);$a$, $b$  if v_id is not null then p := p || jsonb_build_object('purpose', app_private.cash_pur_text(v_id, p->>'purpose')); end if;
   v_id := app_private.cash_op_save(p);$b$),
-    ('app_private.cash_transfer_save(jsonb)', $a$    update public.cash_ops set desk_id = v_from, op_at$a$, $b$    if app_private.cash_pur_hidden(v_id, v_pur) then v_pur := o.purpose; end if;
+    ('app_private.cash_transfer_save(jsonb)', $a$    update public.cash_ops set desk_id = v_from, op_at$a$, $b$    v_pur := app_private.cash_pur_text(v_id, v_pur);
     update public.cash_ops set desk_id = v_from, op_at$b$)
   ) v(fn, a, b) loop
     d := pg_get_functiondef(e.fn::regprocedure);

@@ -17,14 +17,14 @@ begin
     ('app_private.cash_who(jsonb)', $a$where c.kind <> 'bank' and (v_all or c.id = any(v_cp)) and (v = ''$a$, $b$where c.kind <> 'bank' and (v = ''$b$),
     ('app_private.cash_who(jsonb)', $a$ and (v_all or c.id = any(v_cp) or exists (select 1 from public.counterparties cv where cv.parent_id = c.id and cv.id = any(v_cp))) and (v = ''$a$, $b$ and /* контрагенты общие */ (v = ''$b$),
     -- назначение, которое человеку не показали (нет права на комментарии) или показали со звёздочками вместо счёта, правкой не стирается
-    ('app_private.cash_op_save_ho(jsonb)', $a$  v_id := app_private.cash_op_save(p);$a$, $b$  if v_id is not null and app_private.cash_pur_hidden(v_id, p->>'purpose') then p := p || jsonb_build_object('purpose', o.purpose); end if;
+    ('app_private.cash_op_save_ho(jsonb)', $a$  v_id := app_private.cash_op_save(p);$a$, $b$  if v_id is not null then p := p || jsonb_build_object('purpose', app_private.cash_pur_text(v_id, p->>'purpose')); end if;
   v_id := app_private.cash_op_save(p);$b$),
-    ('app_private.cash_transfer_save(jsonb)', $a$    update public.cash_ops set desk_id = v_from, op_at$a$, $b$    if app_private.cash_pur_hidden(v_id, v_pur) then v_pur := o.purpose; end if;
+    ('app_private.cash_transfer_save(jsonb)', $a$    update public.cash_ops set desk_id = v_from, op_at$a$, $b$    v_pur := app_private.cash_pur_text(v_id, v_pur);
     update public.cash_ops set desk_id = v_from, op_at$b$)
   ) v(fn, a, b) loop
     d := pg_get_functiondef(e.fn::regprocedure);
     if position(e.b in d) > 0 then execute replace(d, e.b, e.a); end if;
   end loop;
 end $do$;
-drop function if exists app_private.cash_pur_hidden(bigint, text);
+drop function if exists app_private.cash_pur_text(bigint, text);
 commit;

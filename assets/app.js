@@ -4452,7 +4452,7 @@
       if (v && c.f === "desk") flt.desks = v; else if (v && c.f === "co") flt.cos = v; else if (v && c.f === "kind") flt.kinds = v;
       else if (one && c.f === "doc") flt.dir = one; else if (one && c.f === "b") flt.acc = one;
       else if (one && c.f === "who" && /^\d+$/.test(one)) flt.cp = { t: "cp", id: one, name: c.n[0] };
-      else if (c.f === "tm" && c.op === "btw") { flt.period = "custom"; flt.from = c.a || ""; flt.to = c.b || ""; }
+      else if (c.f === "tm" && c.op === "btw") { flt.def = false; flt.period = "custom"; flt.from = c.a || ""; flt.to = c.b || ""; }
       else if (c.f === "sum" && c.op === "btw") { flt.amin = c.a || ""; flt.amax = c.b || ""; }
       else flt.c = [...flt.c, c];
     }
