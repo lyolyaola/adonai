@@ -33,4 +33,12 @@ await pg.screenshot({ path: `${OUT}/payroll-pays-order.png` });
 T('ошибок страницы нет', pg.errs, []); await pg.context().close();
 pg = await login('a1', '#/paysheet', { viewport: { width: 390, height: 800 } }); await nov(pg);
 T('телефон: страница не шире экрана', await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); T('телефон: шапка таблички спрятана', await pg.locator('.lk-h').isVisible(), false); await pg.screenshot({ path: `${OUT}/payroll-pays-phone.png` });
-T('телефон: ошибок нет', pg.errs, []); await done();
+T('телефон: ошибок нет', pg.errs, []); await pg.context().close();
+// видит зарплату всей фирмы, а журнала кассы у него нет
+psql('-c', `insert into public.user_access(user_id,area,can_view) values ('00000000-0000-0000-0000-0000000000b1','salary.sheet',true) on conflict do nothing`);
+pg = await login('b1', '#/paysheet', { viewport: { width: 1280, height: 860 } }); await nov(pg); r = await rows(pg);
+T('без журнала кассы: заявка есть, вместо выдачи «нет доступа к кассе»', /Зарплата 1 000,00 З-11 24\.12 ✓ сошлось нет доступа к кассе — Заявка есть$/.test(r[1]) || r[1], true);
+await pg.locator('.lk-r a[data-rq="1:0"]').click(); await pg.waitForTimeout(500); d = await pg.locator('#drawerBody').innerText();
+T('без журнала кассы: в карточке заявки ордеров нет', [d.includes('Заявка З-11'), /РК-1/.test(d), d.includes('Ещё не выдавали'), d.includes('доступ к этой кассе')], [true, false, false, true]);
+await pg.screenshot({ path: `${OUT}/payroll-pays-closed.png` });
+T('без журнала кассы: ошибок нет', pg.errs, []); await done();

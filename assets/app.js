@@ -6909,9 +6909,10 @@
     const cents = (v) => Math.round((Number(v) || 0) * 100);
     function lkState(x) {
       const left = cents(x.need) - cents(x.paid);
+      if (x.closed) return ["idle", x.reqs.length ? t("Заявка есть") : t("Заявки нет")]; // касса закрыта: выдано или нет, не говорим
       return !x.reqs.length && !x.pays.length ? ["idle", t("Заявки нет")] : !cents(x.paid) ? ["wait", t("Ждёт выплаты")] : left > 0 ? ["wait", t("Выплачено частично")] : left < 0 ? ["bad", t("Выплачено больше")] : ["ok", t("Выплачено")];
     }
-    const lkDiff = (x) => { const d = x.reqs.length ? cents(x.req) - cents(x.need) : 0; return !d ? "" : d < 0 ? t("заявка меньше ведомости на {n}", { n: money(-d / 100) }) : t("заявка больше ведомости на {n}", { n: money(d / 100) }); };
+    const lkDiff = (x) => { if (x.reqs.length && x.req == null) return t("сумма заявки не прочиталась"); const d = x.reqs.length ? cents(x.req) - cents(x.need) : 0; return !d ? "" : d < 0 ? t("заявка меньше ведомости на {n}", { n: money(-d / 100) }) : t("заявка больше ведомости на {n}", { n: money(d / 100) }); };
     function drawLink() {
       const box = $("#prPay"); if (!box) return;
       const rows = (link && link.on && link.rows) || [];
@@ -6921,8 +6922,8 @@
         ${rows.map((x, i) => { const st = lkState(x), df = lkDiff(x), left = cents(x.need) - cents(x.paid), one = x.pays.length === 1 ? x.pays[0] : null;
           return `<div class="lk-r"><b>${esc(lkName(x.k))}</b><span class="num" data-l="${esc(t("По ведомости"))}">${money(Number(x.need) || 0)}</span>
           <span data-l="${esc(t("Заявка один-эс"))}">${x.reqs.length ? x.reqs.map((q, j) => `<a data-rq="${i}:${j}" title="${esc(t("Открыть заявку"))}">${esc(q.no)}</a> <i>${esc(lkDay(q.at))}</i>`).join(", ") + (df ? ` <em>${esc(df)}</em>` : ` <i class="lk-ok">✓ ${esc(t("сошлось"))}</i>`) : `<i>${esc(t("нет"))}</i>`}</span>
-          <span data-l="${esc(t("Выдано из кассы"))}"><b class="num">${money(Number(x.paid) || 0)}</b>${one ? ` <i>${esc(one.desk || "")},</i> <a data-op="${i}:0">${esc(one.no)}</a> <i>${esc(lkDay(one.at))}</i>` : x.pays.length ? ` <a data-all="${i}">${esc(t("ордеров: {n}", { n: x.pays.length }))}</a>` : ""}</span>
-          <b class="num${left < 0 ? " neg" : ""}" data-l="${esc(t("Осталось выдать"))}">${money(left / 100)}</b><span class="flag ${st[0]}">${esc(st[1])}</span></div>`; }).join("")}</div>`;
+          <span data-l="${esc(t("Выдано из кассы"))}">${x.closed ? `<i>${esc(t("нет доступа к кассе"))}</i>` : `<b class="num">${money(Number(x.paid) || 0)}</b>`}${x.closed ? "" : one ? ` <i>${esc(one.desk || "")},</i> <a data-op="${i}:0">${esc(one.no)}</a> <i>${esc(lkDay(one.at))}</i>` : x.pays.length ? ` <a data-all="${i}">${esc(t("ордеров: {n}", { n: x.pays.length }))}</a>` : ""}</span>
+          <b class="num${left < 0 ? " neg" : ""}" data-l="${esc(t("Осталось выдать"))}">${x.closed ? "—" : money(left / 100)}</b><span class="flag ${st[0]}">${esc(st[1])}</span></div>`; }).join("")}</div>`;
       const at = (v) => { const [i, j] = String(v).split(":").map(Number); return [rows[i], j]; };
       box.onclick = (e) => {
         const q = e.target.closest("[data-rq]"), o = e.target.closest("[data-op]"), a = e.target.closest("[data-all]");
@@ -6931,8 +6932,8 @@
         else if (a) { const x = rows[Number(a.dataset.all)]; openReq(x, x.reqs[0] || null); }
       };
     }
-    // РКО открывается в журнале кассы; кому касса закрыта — остаётся карточка с номером, датой и суммой
-    const goOp = (x, o) => { if (o.open) { closeDrawer(); Cash.goDoc(Number(o.op), o.desk_id, o.no); } else openReq(x, x.reqs[0] || null); };
+    // РКО открывается в журнале кассы; кому касса закрыта, база ордера не присылает совсем
+    const goOp = (x, o) => { closeDrawer(); Cash.goDoc(Number(o.op), o.desk_id, o.no); };
     function openReq(x, q) {
       const kv = (k, v) => v ? `<dl class="kv"><dt>${esc(k)}</dt><dd><span>${esc(v)}</span></dd></dl>` : "";
       const day = (v) => v ? new Date(String(v).length === 10 ? v + "T12:00:00Z" : v).toLocaleDateString(L.locale, { timeZone: "Europe/Kiev", day: "2-digit", month: "2-digit", year: "numeric" }) : "";
@@ -6942,9 +6943,8 @@
         ${q ? kv(t("Дата"), day(q.at)) + kv(t("Сумма заявки"), money(Number(q.sum) || 0)) : ""}${kv(t("По ведомости"), money(Number(x.need) || 0) + (df ? " · " + df : ""))}
         ${q ? kv(t("Касса"), q.desk) + kv(t("Контрагент"), q.cp) + kv(t("Договор"), q.contract) + kv(t("Комментарий"), q.note) + kv(t("Дата расхода"), q.due ? day(q.due) + (odd ? " · " + t("раньше самой заявки") : "") : "")
           + kv(t("Кто сделал"), q.who) + kv(t("Связана"), q.how === "sum" ? t("по сумме: в комментарии нет месяца") : t("по договору и месяцу в комментарии")) : ""}
-        <h3 class="d-title-2">${esc(t("Выдано из кассы"))}: ${money(Number(x.paid) || 0)}</h3>
-        <div id="lkOps">${x.pays.length ? x.pays.map((o, i) => `<${o.open ? `button type="button" data-o="${i}"` : "div"} class="rp-doc"><span class="num">${esc(lkDay(o.at))}</span><span class="rp-dw"><b>${esc(o.no)}</b><i>${esc(o.desk || "")}${o.how === "sum" ? " · " + esc(t("без заявки, сумма совпала")) : ""}</i></span><b class="num">${money(Number(o.sum) || 0)}</b></${o.open ? "button" : "div"}>`).join("")
-          : `<p class="muted">${esc(t("Ещё не выдавали. Когда кассир проведёт ордер по этой заявке, он появится здесь сам."))}</p>`}</div>
+        <h3 class="d-title-2">${esc(t("Выдано из кассы"))}${x.closed ? "" : ": " + money(Number(x.paid) || 0)}</h3>
+        <div id="lkOps">${x.pays.length ? x.pays.map((o, i) => `<button type="button" data-o="${i}" class="rp-doc"><span class="num">${esc(lkDay(o.at))}</span><span class="rp-dw"><b>${esc(o.no)}</b><i>${esc(o.desk || "")}${o.how === "sum" ? " · " + esc(t("без заявки, сумма совпала")) : ""}</i></span><b class="num">${money(Number(o.sum) || 0)}</b></button>`).join("") : x.closed ? "" : `<p class="muted">${esc(t("Ещё не выдавали. Когда кассир проведёт ордер по этой заявке, он появится здесь сам."))}</p>`}${x.closed ? `<p class="muted">${esc(t("Ордера видит тот, у кого есть доступ к этой кассе."))}</p>` : ""}</div>
         <p class="muted">${esc(t("Заявка сделана в один-эс, здесь только просмотр."))}</p>`);
       $("#lkOps").onclick = (e) => { const b = e.target.closest("[data-o]"); if (b) goOp(x, x.pays[Number(b.dataset.o)]); };
     }

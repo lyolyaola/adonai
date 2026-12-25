@@ -5,9 +5,9 @@ insert into public.employees(id, full_name, position, dept, hired_on, in_timeshe
  (900301,'Тест Робітник Перший','оператор','Производство','2026-09-01',true),(900302,'Тест Робітник Другий','оператор','Производство','2026-09-01',true) on conflict do nothing;
 insert into public.payroll_settings(id, updated_at) values (1, now()) on conflict do nothing;
 update public.payroll_settings set pay_contract_1c = 'dg-zavod' where id = 1;
-insert into public.payroll_sheets(id, month, status, calc) overriding system value values (900011,'2026-11-01','draft','file'),(900010,'2026-10-01','draft','file'),(900009,'2026-09-01','draft','file');
+insert into public.payroll_sheets(id, month, status, calc) overriding system value values (900011,'2026-11-01','draft','file'),(900010,'2026-10-01','draft','file'),(900009,'2026-09-01','draft','file'),(900008,'2026-08-01','draft','file'),(900007,'2026-07-01','draft','file'),(900006,'2026-06-01','draft','file');
 insert into public.payroll_lines(sheet_id, employee_id, bonus, adv, paid_req) values
- (900011,900301,700,200,500),(900011,900302,600,100,500),(900010,900301,700,0,700),(900009,900301,555,0,555);
+ (900011,900301,700,200,500),(900011,900302,600,100,500),(900010,900301,700,0,700),(900009,900301,555,0,555),(900008,900301,500,250,250),(900007,900301,900,185,715),(900006,900301,800,185,615);
 insert into public.onec_raw(meta, id, kind, data, removed) values
  ('Справочник.ДоговорыКонтрагентов','dg-zavod','ref','{"Наименование":"Договір Завод Тест"}',false),('Справочник.Контрагенты','cp-vid','ref','{"Наименование":"Відомість Тест "}',false),
  ('Справочник.Кассы','ks1','ref','{"Наименование":"каса Завод Тест"}',false),('Справочник.Пользователи','us1','ref','{"Наименование":"Тест Бухгалтер"}',false) on conflict do nothing;
