@@ -4241,12 +4241,16 @@
       const p = {};
       ["from", "to", "dir", "kind", "acc", "q", "amin", "amax"].forEach((k) => { if (flt[k]) p[k] = flt[k]; });
       ["cos", "kinds", "whos", "items"].forEach((k) => { if (flt[k].length) p[k] = flt[k]; });
-      if (flt.cp) { if (flt.cp.t === "point") p.point = flt.cp.id; else p.cp = flt.cp.t === "cp" ? flt.cp.id : flt.cp.name; }
+      const L = fltC().map(noIn);
+      // выбранный контрагент — строго по ключу: p.cp ищет ещё и по названию и цеплял чужие строки
+      if (flt.cp) { if (flt.cp.t === "point") p.point = flt.cp.id; else if (flt.cp.t === "cp") L.push({ f: "who", op: "in", v: [String(flt.cp.id)] }); else p.cp = flt.cp.name; }
       if (flt.head) p.head = flt.head.id;
-      if (flt.c.length) p.conds = flt.c.map(jrf().strip);
+      if (L.length) p.conds = L.map(jrf().strip);
       return p;
     }
     const isBook = () => state.route === "cashbook";
+    // в книге одна касса, одна валюта и нет отменённых: условия журнала по этим полям в ней не действуют и не показываются, в журнале остаются
+    const BOOK_OFF = ["desk", "tm", "cur", "st"], fltC = () => isBook() ? flt.c.filter((c) => !BOOK_OFF.includes(c.f)) : flt.c;
     const defPer = () => (isBook() ? "today" : "month");
     async function load() {
       const my = ++rid;
@@ -4401,10 +4405,10 @@
     const vals = (field) => async (q) => ((await Api.rpc("cash_flt", { p: { action: "values", field, q } })) || []).map((x) => ({ v: x.v, n: x.n, sub: x.sub || "" }));
     // «ПКО-12» на любом языке → как хранит сервер
     const noKey = (o) => o.doc_no != null ? (o.direction === "in" ? "ПКО-" : "РКО-") + o.doc_no : o.onec_no || o.bank_doc || "";
-    const noIn = (c) => c.f !== "no" || !c.v ? c : { ...c, n: c.n || c.v, v: c.v.flatMap((v) => {
+    const noIn = (c) => c.f !== "no" || !c.v || c.x ? c : { ...c, v: [...new Set(c.v.flatMap((v) => {
       const m = String(v).trim().match(/^(ПКО|РКО|ВКО|CR|CP)?\s*[-–]?\s*(\d+)$/i); if (!m) return [v];
-      const k = m[1] ? (/^(ПКО|CR)$/i.test(m[1]) ? ["ПКО-"] : ["РКО-"]) : ["ПКО-", "РКО-"]; return [...k.map((x) => x + Number(m[2])), ...(m[1] ? [] : [m[2]])];
-    }) };
+      const d = m[2].replace(/^0+(?=\d)/, ""), k = m[1] ? (/^(ПКО|CR)$/i.test(m[1]) ? ["ПКО-"] : ["РКО-"]) : ["ПКО-", "РКО-"]; return [String(v).trim(), ...k.map((x) => x + d)];  // как вписали и как хранит сайт
+    }))] };
     const FLD = () => {
       const curs = [...new Set(desks.map((d) => d.currency))], kinds = [...CASH_KINDS.in, ...CASH_KINDS.out, ["from_desk", CASH_KIND.from_desk], ["to_desk", CASH_KIND.to_desk]];
       return [
@@ -4449,10 +4453,10 @@
       else if (one && c.f === "who" && /^\d+$/.test(one)) flt.cp = { t: "cp", id: one, name: c.n[0] };
       else if (c.f === "tm" && c.op === "btw") { flt.period = "custom"; flt.from = c.a || ""; flt.to = c.b || ""; }
       else if (c.f === "sum" && c.op === "btw") { flt.amin = c.a || ""; flt.amax = c.b || ""; }
-      else flt.c = [...flt.c, noIn(c)];
+      else flt.c = [...flt.c, c];
     }
     function openFlt(tab) {
-      closePick(); const book = isBook(), now = curConds(), fields = FLD().filter((f) => !book || !["desk", "tm", "cur", "st"].includes(f.k));
+      closePick(); const book = isBook(), now = curConds(), fields = FLD().filter((f) => !book || !BOOK_OFF.includes(f.k));
       jrf().open({ fields, conds: now, sort: flt.sort, sortable: !book, tab, title: book ? t("Отбор") : "", apply: (L, sort, off) => {
         if (off) dropAll(); else fields.forEach((f) => { const a = now.find((x) => x.f === f.k), b = L.find((x) => x.f === f.k); if (a !== b) { if (b) setCond(b); else offCond(f.k); } });
         flt.sort = sort; drawFilters(); reload();
@@ -4464,7 +4468,7 @@
       const day = kyiv(o.op_at).d, nm = ["to_desk", "from_desk"].includes(o.kind) ? o.peer_desk || o.counterparty : o.counterparty, src = o.onec_no ? "1c" : fromBank(o) ? "bank" : "site";
       const acc = () => o.acc ? one("b", o.acc, ACC_N[o.acc] ? ACC_N[o.acc]() : o.acc) : null;
       const c = {
-        tm: () => ({ f: "tm", op: "btw", a: day, b: day }), no: () => noKey(o) ? { ...one("no", noKey(o)), n: [noOf(o)] } : { f: "no", op: "empty" }, u: acc, b: acc,
+        tm: () => ({ f: "tm", op: "btw", a: day, b: day }), no: () => noKey(o) ? { ...one("no", noKey(o)), n: [noOf(o)], x: 1 } : { f: "no", op: "empty" }, u: acc, b: acc,
         doc: () => one("doc", o.direction, o.direction === "in" ? t("ПКО") : t("РКО")), sum: () => ({ f: "sum", op: "btw", a: String(o.amount), b: String(o.amount) }), kind: () => o.kind ? one("kind", o.kind, CASH_KIND[o.kind]) : null,
         desk: () => one("desk", o.desk_id, o.desk_name), co: () => o.internal ? null : one("co", o.company_id || "none", o.company || t("МК")),
         who: () => o.counterparty_id ? one("who", o.counterparty_id, nm) : nm && nm.trim() ? one("who", "n:" + nm.trim(), nm) : { f: "who", op: "empty" },
@@ -4711,7 +4715,7 @@
       draw();
     }
     const dCur = () => (data && data.desk && data.desk.currency) || (deskOf() || {}).currency || "UAH";
-    const anyFlt = () => !!(flt.c.length || flt.desks.length || flt.cos.length || flt.kinds.length || flt.whos.length || flt.items.length || flt.dir || flt.kind || flt.acc || flt.q || flt.cp || flt.head || flt.amin || flt.amax);
+    const anyFlt = () => !!(fltC().length || flt.desks.length || flt.cos.length || flt.kinds.length || flt.whos.length || flt.items.length || flt.dir || flt.kind || flt.acc || flt.q || flt.cp || flt.head || flt.amin || flt.amax);
     const kindName = (k) => k === "internal" ? t("Перемещения и банк") : CASH_KIND[k] || k;
     const CPT = { user: t("сотрудник"), point: t("точка"), name: t("из кассы") };
     // Every chosen filter shows as a small chip with ×; «+ Отбор» adds one.
@@ -4727,7 +4731,7 @@
       if (flt.cp) out.push(["cp", flt.cp.t === "point" ? t("Точка") : t("Контрагент"), flt.cp.name]);
       if (flt.head) out.push(["head", t("Головной"), flt.head.name]);
       if (flt.amin || flt.amax) out.push(["sum", t("Сумма"), [flt.amin ? t("от") + " " + money(flt.amin) : "", flt.amax ? t("до") + " " + money(flt.amax) : ""].filter(Boolean).join(" ")]);
-      flt.c.forEach((c) => { const f = fldOf(c.f); out.push(["c:" + c.f, f.n, jrf().text(c, f)]); });
+      fltC().forEach((c) => { const f = fldOf(c.f); out.push(["c:" + c.f, f.n, jrf().text(c, f)]); });
       if (flt.sort.length && !isBook()) out.push(["sort", t("Порядок"), sortTxt()]);
       return out;
     }
