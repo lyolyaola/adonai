@@ -1,4 +1,4 @@
-// Окно «Отбор и сортировка» в кассе: сайт из ветки + копия базы с выдуманными данными. BR=<модуль launch, wait> node browser.mjs <корень> <база> <папка снимков> <часть a|b|c|d|e>
+// Окно «Отбор и сортировка» в кассе: сайт из ветки + копия базы с выдуманными данными. BR=<модуль launch, wait> node browser.mjs <корень> <база> <папка снимков> <часть a|b|c|d|e|f>
 import { site } from '../cash_fast/site.mjs';
 const [root, db, out, part] = process.argv.slice(2), { launch, wait } = await import(process.env.BR); const br = await launch(), S = await site({ root, db, br }); let bad = 0, n = 0;
 const T = (name, ok, got) => { n++; if (!ok) bad++; console.log((ok ? 'PASS' : 'FAIL') + ' | ' + name + (ok ? '' : ': ' + JSON.stringify(got))); };
@@ -65,5 +65,21 @@ if (part === 'b') {
 if (part === 'e') {
   const m = await S.open('a3', { w: 390, h: 844, mobile: true }); await m.waitForSelector('#cGrid', { timeout: 20000 }); await quiet(m); await (await m.$('#cAdd')).tap(); await until(() => m.$('#drawer.show #jfWin')); await wait(400); await tick(m, 'who'); await tick(m, 'sum'); await m.focus('#jfWin [data-f="who"] [data-q]'); await until(async () => (await m.$$('#jfWin [data-p]')).length > 1); await wait(150); await m.screenshot({ path: out + '/касса — окно отбора, телефон.png' });
   T('телефон: окно не шире экрана', await m.evaluate(() => { const d = document.querySelector('.drawer-body'); return document.documentElement.scrollWidth <= innerWidth + 1 && d.scrollWidth <= d.clientWidth + 1; }), 0); await pick(m, 'who', 'Точка Ромашка'); await tick(m, 'sum'); await m.evaluate(() => document.querySelector('#jfWin [data-go]').scrollIntoView()); await (await m.$('#jfWin [data-go]')).tap(); await quiet(m); T('телефон: отобрано', await srt(m) === '5002', await ids(m)); T('телефон: ошибок нет', !m.errs.length, m.errs);
+}
+if (part === 'f') {  // замечания Gemini 25.12
+  await S.psql("insert into public.cash_ops(id, desk_id, op_at, direction, kind, amount, counterparty_name, company_id, purpose, onec_id, onec_no, doc_no, entered_by_name, acc) overriding system value select id, '00000000-0000-0000-0000-00000000d001', at::timestamptz, 'out', 'other_out', 5, nm, '00000000-0000-0000-0000-00000000c001', '', x, xno, dn, 'Касирка', 'mgmt' from (values (6020,'2026-12-09 09:00+02','ФОП 9003-А',null,null,620),(6021,'2026-12-09 10:00+02','Інший','X21','000602',null)) z(id,at,nm,x,xno,dn)");
+  const p = await S.open('a1'); await p.waitForSelector('#cGrid', { timeout: 20000 }); await quiet(p);
+  const no = async (v) => { await open(p); await tick(p, 'no'); await op(p, 'no', 'in'); await wait(60); await p.type('#jfWin [data-f="no"] [data-q]', v); await p.keyboard.press('Enter'); await wait(80); await go(p); const r = await srt(p); await open(p); const w = await p.$eval('#jfWin [data-f="no"] .jf-vals', (e) => e.innerText.replace(/\s+/g, '')); await clk(p, '#jfWin [data-off]'); await quiet(p); return r + ' ' + w; };
+  await byCell(p, 6001, 'who'); T('контрагент: чужая строка с тем же числом в названии не попадает', await srt(p) === '5001,6001,6002,6006,6007', await ids(p)); await clk(p, '#cReset'); await quiet(p);
+  await byCell(p, 6021, 'no'); T('номер по ячейке: ровно этот документ', await srt(p) === '6021', await ids(p)); await clk(p, '#cReset'); await quiet(p);
+  let r = await no('000602'); T('номер с нулями: и как вписан, и ордер сайта', r === '6002,6021 000602×', r); r = await no('РКО-0602'); T('РКО-0602 — это РКО-602', r === '6002 РКО-0602×', r); r = await no('602'); T('номер без нулей', r === '6002 602×', r);
+  await open(p); await tick(p, 'who'); await pick(p, 'who', 'Північ'); await go(p); T('вторая касса перемещения есть в списке контрагентов', await srt(p) === '6004', [await ids(p), await chips(p)]); await clk(p, '#cReset'); await quiet(p);
+  const dates = () => p.evaluate(() => [...document.querySelectorAll('#cDates input')].map((x) => x.value).filter(Boolean).join() + ' ' + document.querySelector('#cPer').value), to = async (h) => { await p.evaluate((x) => { location.hash = x; }, h); await wait(1500); };
+  await open(p); await p.evaluate(() => { for (const [k, v] of [['a', '2026-12-02'], ['b', '2026-12-04']]) { const e = document.querySelector(`#jfWin [data-f="tm"] [data-${k}]`); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); } });
+  await tick(p, 'st'); await op(p, 'st', 'nin'); await wait(60); await pick(p, 'st', 'отмен'); await tick(p, 'desk'); await op(p, 'desk', 'nin'); await wait(60); await pick(p, 'desk', 'Північ'); await go(p); const d1 = await dates(), c1 = await chips(p);
+  await to('#/cashbook'); const d2 = await dates(), c2 = await chips(p); await until(() => p.$('#bList tr[data-op]')); const n2 = (await p.$$('#bList tr[data-op]')).length; await p.screenshot({ path: out + '/книга после отбора в журнале.png' });
+  await to('#/cash'); const d3 = await dates(), c3 = await chips(p);
+  T('даты из окна остаются в книге и обратно', /2026-12-02/.test(d1) && /custom/.test(d1) && d1 === d2 && d2 === d3, [d1, d2, d3]); T('условия журнала, которых в книге нет, в ней не действуют', c1.length === 2 && !c2.length && n2 > 0, [c1, c2, n2]); T('и в журнале остались', c3.join() === c1.join(), c3);
+  T('ошибок на странице нет', !p.errs.length, p.errs);
 }
 console.log(`${n - bad}/${n}`); await br.close(); S.stop(); process.exit(bad ? 1 : 0);
