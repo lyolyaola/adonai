@@ -211,7 +211,8 @@
     sparkle: ic('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17v4M17 19h4"/>'),
     mic: ic('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/>'),
     speaker: ic('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/>'),
-    trash: ic('<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6 7l1 13h10l1-13"/>')
+    trash: ic('<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6 7l1 13h10l1-13"/>'),
+    user: ic('<circle cx="12" cy="8" r="4"/><path d="M4.5 20c0-3.6 3.3-6 7.5-6s7.5 2.4 7.5 6"/>')
   };
 
   /* ---------------- sections & roles ---------------- */
@@ -219,6 +220,7 @@
   const NAV = [
     { title: "", items: [
       { id: "home", name: t("Главная"), icon: "home", ready: true, perm: "any" },
+      { id: "cabinet", name: L.lang === "uk" ? "Мій кабінет" : L.lang === "en" ? "My cabinet" : "Мой кабинет", icon: "user", ready: true, perm: "any" },
       { id: "tasks", name: t("Задания"), icon: "check", ready: true, perm: "any" },
       { id: "chat", name: L.lang === "uk" ? "Чат" : L.lang === "en" ? "Chat" : "Чат", icon: "chat", ready: true, perm: "any" }
     ]},
@@ -317,7 +319,7 @@
   const allSections = NAV.flatMap((g) => g.items);
   const canSee = (role, id) => {
     // A sales agent (торговый) sees only his orders (Оля, 19.12.2026: «вход только для торговых»).
-    if (state.agent && role !== "owner" && !state.director) return ["sales", "tasks", "feedback", "chat"].includes(id);
+    if (state.agent && role !== "owner" && !state.director) return ["sales", "cabinet", "tasks", "feedback", "chat"].includes(id);
     if (id === "security") return role === "owner";
     if (id === "lab") return role==="owner" || accView("milk.lab") || !!state.milkLab;
     if (id === "crm") return role === "owner" || accView("sales.crm");
@@ -1509,6 +1511,7 @@
           <button type="button" class="link-btn${Photos.has(Api.user && Api.user.id) ? "" : " hidden"}" data-ph="del">${t("Удалить фото")}</button></div>
       </div>
       <div class="prof-row"><span>${t("Язык")}</span>${langSwitch()}</div>
+      <div class="prof-row"><a class="btn btn-sm" href="#/cabinet" id="profCabLink">${I.user}${L.lang === "uk" ? "Мій кабінет" : L.lang === "en" ? "My cabinet" : "Мой кабинет"}</a></div>
       <${FORM} class="pw-form" id="pwForm" novalidate>
         <div class="d-section">${t("Сменить пароль")}</div>
         <p class="muted pw-note">${t("Новый пароль вводится только здесь. Никому его не отправляйте.")}</p>
@@ -1526,6 +1529,7 @@
         <button type="button" class="btn" data-act="logout">${I.logout}${t("Выйти")}</button>
         <button type="button" class="btn" data-act="logout_all">${I.lock}${t("Выйти на всех устройствах")}</button>
       </div>`);
+    const pcl = $("#profCabLink"); if (pcl) pcl.onclick = () => closeDrawer();
     $$("[data-ph]").forEach((b) => b.onclick = async () => {
       const k = b.dataset.ph, del = $('[data-ph="del"]');
       if (k === "del") { if (await Photos.remove()) del.classList.add("hidden"); return; }
@@ -1701,6 +1705,7 @@
     if (id === "fleet") return window.adonaiFleet(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast, card: (cid) => Cps.peek(cid), cps: () => Cps.list(), shrink: Ai.shrink });
     if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, view: id === "items" ? "items" : "orders" });
     if (id === "home") return Home.render(main);
+    if (id === "cabinet") return window.adonaiCabinet(main, { Api, esc, money, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, openDrawer, closeDrawer, toast, openProfile });
     if (id === "audit") return Audit.render(main);
     if (id === "cash") return Cash.render(main);
     if (id === "desks") return Cash.renderDesks(main);
@@ -6605,9 +6610,10 @@
           <label class="check-row"><input type="checkbox" name="esvmin"${s && s.esv_no_min ? " checked" : ""}> ${t("ЕСВ без минимума: совместитель или человек с инвалидностью")}</label>
           <div class="field"><label>${t("Примечание")}</label><input class="input" name="note" maxlength="200" value="${s ? esc(s.note || "") : ""}"></div>
           ${ok ? `<button class="btn btn-primary" type="submit">${s ? t("Сохранить") : t("Добавить сотрудника")}</button>` : ""}
-        </fieldset></form>`;
+        </fieldset></form>${s ? `<div id="stDocsBox"></div>` : ""}`;
       cardPush = $("#drawer").classList.contains("show");
       if (cardPush) pushDrawer(html); else openDrawer(html);
+      if (s && window.adonaiStaffDocs) window.adonaiStaffDocs($("#stDocsBox"), s.id, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, openDrawer, closeDrawer });
       const f = $("#stForm"), el = (n) => f.elements.namedItem(n);
       const rates = $("#stRates");
       const cardVis = () => { $("#stCardBox").hidden = !el("company").value || el("fop").checked; };
