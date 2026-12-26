@@ -490,6 +490,7 @@
     if(state.role!=="owner"&&!state.director){try{state.milkLab=(await Api.rpc("milk_camera",{p:{action:"access"}}))===true}catch{}}
     try { if (!sessionStorage.getItem("adonai.login")) { sessionStorage.setItem("adonai.login", "1"); Api.rpc("app_log_login").catch(() => {}); } } catch (_) {}
     try { if (!sessionStorage.getItem("adonai.hello")) { sessionStorage.setItem("adonai.hello", "1"); Api.rpc("security_hello", { p: {} }).catch(() => {}); } } catch (_) {}
+    pushBind();
     renderShell();
     hideSplash();
     window.addEventListener("hashchange", route);
@@ -605,7 +606,7 @@
         boot();
       } catch (ex) {
         const m = String(ex.code || "") + " " + String(ex.message || "");
-        err.textContent = /invalid/i.test(m) ? t("Неверная почта или пароль.") : /confirm/i.test(m) ? t("Почта ещё не подтверждена. Откройте письмо от сайта и нажмите ссылку.") : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось войти. Попробуйте ещё раз.");
+        err.textContent = /banned/i.test(m) ? t("Доступ закрыт владельцем.") : /invalid/i.test(m) ? t("Неверная почта или пароль.") : /confirm/i.test(m) ? t("Почта ещё не подтверждена. Откройте письмо от сайта и нажмите ссылку.") : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось войти. Попробуйте ещё раз.");
         err.classList.remove("hidden");
         btn.disabled = false; btn.textContent = t("Войти");
       }
@@ -1351,6 +1352,29 @@
     if (state.role === "owner") { secCount(); setInterval(() => { if (document.visibilityState === "visible") secCount(); }, 60000); }
     myName();
   }
+  /* Доступ закрыт владельцем (SEC-001): сразу убираем с экрана и из браузера всё, что было открыто. Уже скачанные файлы отозвать нельзя. */
+  window.addEventListener("adonai-closed", async (e) => {
+    const why = e.detail;
+    document.body.replaceChildren(); document.title = t("Адонай");
+    // Человек сам вышел в соседней вкладке: просто экран входа, начатые черновики остаются, как и раньше.
+    if (why === "out") { try { sessionStorage.removeItem("adonai.login"); } catch (_) {} location.hash = ""; location.reload(); return; }
+    try { Api.device.set(""); } catch (_) {} Api.forget();
+    try { Object.keys(localStorage).filter((k) => /^adonai\./.test(k) && !/^adonai\.(lang|theme|device|session)/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (_) {}
+    try {
+      sessionStorage.clear();
+      sessionStorage.setItem("adonai.bye", why === "blocked" ? t("Доступ закрыт владельцем.") : why === "lock" ? t("Доступ временно остановлен владельцем. Попробуйте позже.") : t("Вход на этом устройстве закрыт. Войдите заново."));
+    } catch (_) {}
+    try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (_) {}
+    history.replaceState(null, "", location.pathname + location.search); location.reload();
+  });
+  // Уведомления этого устройства привязываем к текущему входу: закроют вход — они перестанут приходить сюда.
+  async function pushBind() {
+    try {
+      if (!("Notification" in window) || Notification.permission !== "granted" || !navigator.serviceWorker) return;
+      const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription();
+      if (sub) { const j = sub.toJSON(); await Api.rpc("chat_push_save", { p: { endpoint: j.endpoint, keys: j.keys } }); }
+    } catch (_) { /* уведомлений на этом устройстве нет */ }
+  }
   // Writes the sign-out to the journal while the login still works, then ends it.
   async function signOutNow(kind, note) {
     try { await Promise.race([Api.rpc("app_log_auth", { p_kind: kind }), new Promise((r) => setTimeout(r, 2500))]); } catch (_) {}
@@ -1526,6 +1550,7 @@
         <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Есть буквы и цифры")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
         <button class="btn btn-primary" id="pwSave" type="submit">${t("Сохранить пароль")}</button>
       </${FORM}>
+      <div id="profSes"></div>
       <div class="prof-out">
         <button type="button" class="btn" data-act="logout">${I.logout}${t("Выйти")}</button>
         <button type="button" class="btn" data-act="logout_all">${I.lock}${t("Выйти на всех устройствах")}</button>
@@ -1537,6 +1562,7 @@
       const file = k === "shot" ? await takePhoto("user") : await pickFile("image/*");
       if (file && await Photos.save(file)) del.classList.remove("hidden");
     });
+    if (window.adonaiMySessions) window.adonaiMySessions($("#profSes"), { Api, esc, toast, lang: L.lang });
     const p1 = $("#pw1"), p2 = $("#pw2"), err = $("#pwError"), btn = $("#pwSave");
     $$("[data-eye]").forEach((b) => b.onclick = () => flipEye($("#" + b.dataset.eye)));
     const check = () => {
@@ -1719,7 +1745,7 @@
     if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, attachPick, pastedImage, pasteKeys, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, route: () => state.route, count: chatCount });
     if (id === "contacts") return window.adonaiWorkContacts(main, { Api, lang:L.lang, route:()=>state.route });
     if (id === "tasks") return Tasks.render(main);
-    if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, lang: L.lang, route: () => state.route });
+    if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, route: () => state.route });
     if (id === "staff") return Pay.renderStaff(main);
     if (id === "payroll") return Pay.render(main);
     if (id === "paysheet") return Pay.renderSheet(main);
@@ -2943,6 +2969,7 @@
     const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы"), site: t("Сайт"), system: t("Фоновые задачи"), salary: t("Зарплата"), tasks: t("Задания") };
     const ACTS = { seq_start: t("Восстановление последовательности начато"), seq_done: t("Последовательность проводок восстановлена"), insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"), backup: t("Ночная копия базы"), release: t("Обновление сайта"), job_off: t("Задача выключена после 3 сбоев"),
       logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"), mfa_on: t("Включил(а) код с телефона"), mfa_reset: t("Сбросил(а) код с телефона"), device_forget: t("Забыл(а) устройство"), code_on: t("Включил(а) код из письма для всех"), code_off: t("Выключил(а) код из письма"), mfa_off: t("Выключил(а) код с телефона"),
+      sec_end: t("Закрыл(а) вход"), sec_end_user: t("Закрыл(а) все входы человека"), sec_my_end: t("Закрыл(а) свой вход"), sec_my_end_others: t("Закрыл(а) свои остальные входы"), sec_block: t("Заблокировал(а) доступ"), sec_unblock: t("Разблокировал(а) доступ"), sec_end_all: t("Закрыл(а) входы всем"), sec_lock: t("Остановил(а) доступ всем сотрудникам"), sec_unlock: t("Вернул(а) доступ сотрудникам"),
       reset_request: t("Просит сменить пароль"), reset_approved: t("Разрешил(а) сменить пароль"), reset_rejected: t("Отклонил(а) смену пароля"),
       reset_done: t("Задал(а) новый пароль после разрешения"), reset_mailed: t("Письмо владельцу для смены пароля") };
     const KIND = { spend_requests: t("Заявка"), cash_ops: t("Касса"), cash_points: t("Точка"), cash_handovers: t("Сдача выручки"), counterparties: t("Контрагент"), counterparty_accounts: t("Счёт контрагента"), cash_desks: t("Касса"),

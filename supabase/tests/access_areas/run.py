@@ -30,7 +30,7 @@ def ok(group, name, cond, detail=''):
 
 
 def claims(uid):
-    return json.dumps({'sub': uid, 'role': 'authenticated', 'session_id': '00000000-0000-0000-0000-000000000000'})
+    return json.dumps({'sub': uid, 'role': 'authenticated'})  # без сеанса: живой ли он, проверяет tests/security_control
 
 
 def as_user(uid, sql, args=None, keep=False):
