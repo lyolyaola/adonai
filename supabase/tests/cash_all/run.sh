@@ -7,8 +7,8 @@ pg() { psql -X -q -v ON_ERROR_STOP=1 "$@"; }
 sig="select md5(string_agg(x, '|' order by x)) from (select n.nspname||p.proname||pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private') and p.prokind='f' union all select c.relname||coalesce(c.relacl::text,'') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private') union all select tgrelid::regclass||tgname from pg_trigger where not tgisinternal) z"
 pg -d postgres -c "create database ${db}_full template $tpl"; before=$(pg -At -d "${db}_full" -c "$sig")
 while read -r m; do pg -d "${db}_full" -f "$root/migrations/$m.sql" >/dev/null; done < "$here/order.txt"
-one=$(pg -At -d "${db}_full" -c "$sig"); pg -d "${db}_full" -f "$root/migrations/20261225_cash_join.sql" >/dev/null
-[ "$one" = "$(pg -At -d "${db}_full" -c "$sig")" ] && echo 'PASS | сборка: семь миграций ставятся подряд, последняя повторяется без изменений' || { echo 'FAIL | сборка: повтор последней миграции'; rc=1; }
+one=$(pg -At -d "${db}_full" -c "$sig"); pg -d "${db}_full" -f "$root/migrations/20261226_cash_split_contracts.sql" >/dev/null
+[ "$one" = "$(pg -At -d "${db}_full" -c "$sig")" ] && echo 'PASS | сборка: восемь миграций ставятся подряд, последняя повторяется без изменений' || { echo 'FAIL | сборка: повтор последней миграции'; rc=1; }
 rc=${rc:-0}
 S() { # S <название> <скрипт> <сиды...>
   local n=$1 p=$2 b="${db}_$1" s; shift 2; pg -d postgres -c "create database $b template ${db}_full"
@@ -22,6 +22,8 @@ S to1c cash_to_1c/run.py cash_to_1c/seed.sql
 S split cash_split/run.py cash_to_1c/seed.sql cash_split/seed.sql
 S contract cash_contract_fields/run.py cash_to_1c/seed.sql
 S join cash_all/run.py cash_to_1c/seed.sql cash_split/seed.sql
+S accept cash_all/accept.py cash_to_1c/seed.sql cash_split/seed.sql
+S volume cash_all/volume.py cash_to_1c/seed.sql cash_split/seed.sql
 back() { while read -r m; do pg -d "$1" -f "$root/ops/$m/rollback.sql" >/dev/null; done < "$here/back.txt"; }
 pg -d postgres -c "create database ${db}_rb template ${db}_full"; back "${db}_rb"
 [ "$(pg -At -d "${db}_rb" -c "$sig")" = "$before" ] && echo 'PASS | откат всей сборки: функции, таблицы, триггеры и права ровно как до неё' || { echo 'FAIL | откат всей сборки'; rc=1; }

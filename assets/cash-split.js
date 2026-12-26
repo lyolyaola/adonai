@@ -56,11 +56,12 @@ window.adonaiCashSplit = (ctx) => {
           ${D.map((d) => `<label class="cs-r${num(amt.get(d.doc)) > 0 ? " on" : ""}" data-d="${esc(d.doc)}"><span><b>${esc(name(d))}</b><i>${many ? esc(cname(d.contract)) + " · " : ""}${esc(t("долг"))} <u class="num">${money(d.debt)}</u></i></span><input class="input in-sm num" inputmode="decimal" value="${esc(amt.get(d.doc) || "")}" aria-label="${esc(t("Оплатить по накладной {x}", { x: d.no || "" }))}" autocomplete="off"></label>`).join("") || (gone.length ? "" : `<div class="cs-r cs-off"><span>${esc(t("Непогашенных накладных нет."))}</span></div>`)}
           ${adv.map((a, i) => `<div class="cs-r on" data-a="${i}"><span><b>${esc(t("Аванс, без накладной"))}</b>${many ? `<select class="sel-sm" data-native aria-label="${esc(t("Договор аванса"))}">${cs.map((c) => `<option value="${esc(c.id)}"${c.id === a.contract ? " selected" : ""}>${esc(c.name || c.code)}</option>`).join("")}</select>` : ""}</span><input class="input in-sm num" inputmode="decimal" value="${esc(a.amt)}" aria-label="${esc(t("Сумма аванса"))}" autocomplete="off"><button type="button" class="cs-x" aria-label="${esc(t("Убрать строку"))}">×</button></div>`).join("")}</div>
         ${R.hidden ? `<div class="field-note">${esc(t("Ещё накладных, которые вам не открыты: {n}. Их оплату оставьте авансом.", { n: R.hidden }))}</div>` : ""}${R.more ? `<div class="field-note">${esc(t("Показаны 500 самых старых накладных."))}</div>` : ""}
-        <div class="cs-foot"><button type="button" class="link-btn" data-cs="adv">${esc(t("+ Аванс"))}</button><span data-cs="foot"></span></div>`}</div>`;
+        <div class="cs-foot"><button type="button" class="link-btn" data-cs="adv">${esc(t("+ Аванс"))}</button><span data-cs="foot"></span></div>${many ? `<div class="field-note hidden" data-cs="own">${esc(t("Договоров несколько: статья у каждой строки своя, из её договора, если не выбрать другую."))}</div>` : ""}`}</div>`;
       foot();
     }
     function foot() {
       const f = $('[data-cs="foot"]', el); if (!f) return; const g = c2(get().amount), s = sum(), d = c2(g - s);
+      const own = $('[data-cs="own"]', el); if (own) own.classList.toggle("hidden", new Set(lines().map((x) => x.contract)).size < 2);
       f.innerHTML = `${esc(t("По строкам"))} <b class="num">${money(s)}</b>${d ? ` · <b class="num out-text">${esc(d > 0 ? t("не разложено") : t("больше ордера на"))} ${money(Math.abs(d))}</b>` : ` <b class="in-text">✓</b>`}`;
       $$("[data-d]", el).forEach((r) => { const x = R.docs.find((y) => y.doc === r.dataset.d), v = num(amt.get(x.doc)); r.classList.toggle("on", v > 0); r.classList.toggle("over", v > Number(x.debt)); });
     }

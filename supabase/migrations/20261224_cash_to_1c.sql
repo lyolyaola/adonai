@@ -25,6 +25,7 @@ create table if not exists app_private.cash_1c (
   no_1c text, linked boolean not null default false,
   sent_at timestamptz, acked_at timestamptz, made_at timestamptz not null default now());
 alter table app_private.cash_1c add column if not exists draft boolean not null default false;  -- в один-эс записан черновиком, проводит человек
+alter table app_private.cash_1c add column if not exists seen_at timestamptz, add column if not exists seen_ver int;  -- какой вид документа один-эс и какую версию ордера уже сверили и всё сошлось: второй раз не сверяем
 create index if not exists cash_1c_todo on app_private.cash_1c (op_id) where acked <> ver;
 create table if not exists app_private.cash_1c_cfg (id int primary key default 1 check (id = 1), send boolean not null default false, base text, asked_at timestamptz);
 insert into app_private.cash_1c_cfg(id) values (1) on conflict do nothing;
@@ -361,6 +362,7 @@ declare r record; c public.cash_ops; ex bigint; nn int := 0; nu int := 0; nl int
 begin
   perform set_config('app.no_audit', 'on', true);
   na := app_private.cash_1c_adopt();
+  perform app_private.cash_1c_seen(2000);
   for r in
     with m as (select d.*, (d.from_date::timestamp at time zone 'Europe/Kyiv') t0, (d.till_date::timestamp at time zone 'Europe/Kyiv') t1 from app_private.onec_cash_desks d),
     src as (
@@ -657,21 +659,29 @@ create or replace function app_private.cash_1c_state(z app_private.cash_1c, o pu
 declare r public.onec_raw; k text;
 begin
   if z.acked = z.ver then
-    select e.* into r from app_private.cash_1c_kind(o.kind) k1 join public.onec_raw e on e.meta = k1.meta and e.id = z.uid where e.at > z.acked_at;
+    select e.* into r from public.onec_raw e where e.meta = (select k1.meta from app_private.cash_1c_kind(o.kind) k1) and e.id = z.uid;
+    if r.at <= z.acked_at or (z.seen_ver is not distinct from z.ver and z.seen_at is not distinct from r.at) then r := null; end if;
     if r.id is not null then
       if o.cancelled_at is null and r.removed then k := 'removed';
       elsif o.cancelled_at is not null and not r.removed then k := 'alive';
       elsif o.cancelled_at is null and (r.data->>'СуммаДокумента')::numeric is distinct from o.amount then k := 'sum'; end if;
     end if;
-    return jsonb_strip_nulls(jsonb_build_object('st', case when k is not null then 'changed' when z.draft and r.id is null and o.cancelled_at is null then 'draft' else 'ok' end, 'no', z.no_1c, 'at', z.acked_at, 'why', k, 'sum', case when k = 'sum' then (r.data->>'СуммаДокумента')::numeric end));
+    return jsonb_strip_nulls(jsonb_build_object('st', case when k is not null then 'changed' when z.draft and r.id is null and z.seen_ver is distinct from z.ver and o.cancelled_at is null then 'draft' else 'ok' end, 'no', z.no_1c, 'at', z.acked_at, 'why', k, 'sum', case when k = 'sum' then (r.data->>'СуммаДокумента')::numeric end));
   end if;
   if o.cancelled_at is not null and z.sent_at is null then return null; end if;
   return jsonb_strip_nulls(jsonb_build_object('st', case when z.err is not null and (z.err <> '1c' or z.err_ver = z.ver) and o.cancelled_at is null or z.err = '1c' and z.err_ver = z.ver then 'bad' else 'wait' end,
     'no', z.no_1c, 'why', z.err, 'info', z.err_info, 'edit', case when z.acked > 0 then true end));
 end $f$;
 
+-- сошедшееся с один-эс запоминаем: дальше смотрим только новое и изменившееся, список не растёт вместе с кассой. Зовут загрузка из один-эс и сам список
+create or replace function app_private.cash_1c_seen(p_limit int) returns void language sql security definer set search_path to '' as $f$
+  update app_private.cash_1c z set seen_at = c.at, seen_ver = c.ver from (
+    select x.op_id, x.ver, e.at from app_private.cash_1c x join public.onec_raw e on e.id = x.uid and e.meta in ('Документ.ПриходныйКассовыйОрдер', 'Документ.РасходныйКассовыйОрдер', 'Документ.ВнутреннееПеремещениеНаличныхДенежныхСредств')
+     where x.acked = x.ver and e.at > x.acked_at and (x.seen_at is distinct from e.at or x.seen_ver is distinct from x.ver) order by e.at desc limit p_limit for update of x skip locked) c join public.cash_ops q on q.id = c.op_id
+   where z.op_id = c.op_id and app_private.cash_1c_state(z, q)->>'st' = 'ok' $f$;
+
 create or replace function app_private.cash_1c_fn(p jsonb) returns jsonb language plpgsql security definer set search_path to '' as $f$
-declare act text := p->>'action'; o public.cash_ops; v text; org text; r record; day date; cfg app_private.cash_1c_cfg; bad jsonb; extra jsonb; w int;
+declare act text := p->>'action'; o public.cash_ops; v text; org text; r record; day date; cfg app_private.cash_1c_cfg; bad jsonb; extra jsonb; w int; ids bigint[];
 begin
   if not app_private.acc_view('cash.journal') then raise exception using errcode = '42501', message = 'not_allowed'; end if;
   select * into cfg from app_private.cash_1c_cfg where id = 1;
@@ -699,10 +709,12 @@ begin
 
   elsif act = 'list' then
     perform app_private.cash_1c_recheck();
+    perform app_private.cash_1c_seen(500);
+    select coalesce(array_agg(z.op_id), '{}') into ids from app_private.cash_1c z where z.acked <> z.ver or exists (select 1 from public.onec_raw e where e.id = z.uid and e.meta in ('Документ.ПриходныйКассовыйОрдер', 'Документ.РасходныйКассовыйОрдер', 'Документ.ВнутреннееПеремещениеНаличныхДенежныхСредств') and e.at > z.acked_at and (z.seen_at is distinct from e.at or z.seen_ver is distinct from z.ver));
     select count(*) filter (where s.j->>'st' = 'wait'), coalesce(jsonb_agg(jsonb_build_object('op', q.id, 'desk_id', q.desk_id, 'no', q.doc_no, 'dir', q.direction, 'kind', q.kind, 'at', q.op_at, 'desk', d.name, 'name', q.counterparty_name, 'amount', q.amount,
         'cancelled', q.cancelled_at is not null, 'item', (select e.name_ru from public.expense_items e where e.id = q.item_id), 'purpose', q.purpose) || s.j order by q.op_at desc, q.id desc) filter (where s.j->>'st' in ('bad', 'changed')), '[]')
       into w, bad from app_private.cash_1c z join public.cash_ops q on q.id = z.op_id join public.cash_desks d on d.id = q.desk_id cross join lateral (select app_private.cash_1c_state(z, q) j) s
-     where app_private.cash_ok(q.desk_id, q.company_id) and s.j is not null;
+     where z.op_id = any(ids) and q.id = any(ids) and app_private.cash_ok(q.desk_id, q.company_id) and s.j is not null;
     -- набрали в один-эс вручную, хотя касса ведётся на сайте
     select coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'no', e.data->>'Номер', 'at', e.doc_at, 'move', e.mv, 'dir', case when e.meta = 'Документ.ПриходныйКассовыйОрдер' then 'in' else 'out' end, 'desk', e.name,
         'name', case when e.mv then app_private.onec_ref_name(e.data->>'КассаПолучатель') else coalesce(app_private.onec_ref_name(e.data->>'Контрагент'), e.data->>'ПринятоОт', e.data->>'Выдать') end,
@@ -710,13 +722,16 @@ begin
         'same', (select jsonb_agg(jsonb_build_object('op', q.id, 'no', q.doc_no, 'dir', q.direction, 'at', q.op_at) order by abs(extract(epoch from q.op_at - e.doc_at))) from app_private.cash_1c z join public.cash_ops q on q.id = z.op_id
           where z.acked = 0 and (z.sent_at is null or z.err = '1c') and q.cancelled_at is null and q.amount = (e.data->>'СуммаДокумента')::numeric and app_private.cash_1c_kassa(q.desk_id) = e.data->>'Касса'
             and (select k.meta from app_private.cash_1c_kind(q.kind) k) = e.meta and app_private.cash_ok(q.desk_id, q.company_id))) order by e.doc_at desc), '[]') into extra
-      from (select x.meta, x.id, x.data, x.doc_at, d.name, x.meta like '%Перемещение%' mv from public.onec_raw x join app_private.onec_cash_desks m on m.kassa_1c = x.data->>'Касса' join public.cash_desks d on d.id = m.desk_id
+      from (select x.meta, x.id, x.data, x.doc_at, d.name, x.meta like '%Перемещение%' mv
+             -- сначала дёшево: только документы после перехода первой кассы и ещё незнакомые сайту; права и зарплата проверяются уже у них (иначе список за год открывается десятки секунд)
+             from (select r1.* from public.onec_raw r1 where r1.kind = 'doc' and not r1.removed and r1.meta in ('Документ.ПриходныйКассовыйОрдер', 'Документ.РасходныйКассовыйОрдер', 'Документ.ВнутреннееПеремещениеНаличныхДенежныхСредств')
+                 and r1.doc_at >= (select min(k.till_date)::timestamp at time zone 'Europe/Kyiv' from app_private.onec_cash_desks k)
+                 and not exists (select 1 from app_private.cash_1c z where z.uid = r1.id) and not exists (select 1 from public.cash_ops c where c.onec_id in (r1.id, r1.id || ':out', r1.id || ':in')) offset 0) x
+             join app_private.onec_cash_desks m on m.kassa_1c = x.data->>'Касса' join public.cash_desks d on d.id = m.desk_id
              left join app_private.onec_cash_desks m2 on m2.kassa_1c = x.data->>'КассаПолучатель'
-            where x.kind = 'doc' and not x.removed and x.meta in ('Документ.ПриходныйКассовыйОрдер', 'Документ.РасходныйКассовыйОрдер', 'Документ.ВнутреннееПеремещениеНаличныхДенежныхСредств')
-              and x.doc_at >= (least(m.till_date, m2.till_date)::timestamp at time zone 'Europe/Kyiv') and not app_private.cash_1c_salary(x.meta, x.data)
+            where x.doc_at >= (least(m.till_date, m2.till_date)::timestamp at time zone 'Europe/Kyiv') and not app_private.cash_1c_salary(x.meta, x.data)
               and (x.meta like '%Перемещение%' or x.doc_at >= (m.till_date::timestamp at time zone 'Europe/Kyiv')) and (app_private.desk_ok(m.desk_id) or app_private.desk_ok(m2.desk_id))
               and app_private.co_ok_1c(split_part(coalesce(x.data->>'Организация', x.data->>'ОрганизацияОтправитель'), ':', 2))
-              and not exists (select 1 from app_private.cash_1c z where z.uid = x.id) and not exists (select 1 from public.cash_ops c where c.onec_id in (x.id, x.id || ':out', x.id || ':in'))
               and not exists (select 1 from app_private.cash_1c_map t where t.kind = 'take' and t.src = x.id)
             order by x.doc_at desc limit 200) e;
     return jsonb_build_object('send', cfg.send, 'base', cfg.base, 'asked', cfg.asked_at, 'owner', app_private.is_owner(), 'edit', app_private.acc_edit('cash.journal'), 'wait', coalesce(w, 0), 'rows', bad, 'extra', extra);
