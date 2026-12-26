@@ -134,6 +134,9 @@ create or replace function app_private.sec_fresh() returns boolean language sql 
     where a ->> 'method' in ('password', 'otp', 'magiclink', 'recovery', 'totp') and (a ->> 'timestamp') ~ '^[0-9]{9,11}$'
       and to_timestamp((a ->> 'timestamp')::bigint) between now() - interval '10 minutes' and now() + interval '2 minutes') $f$;
 
+create or replace function app_private.sec_session_name(p_sid uuid) returns text language sql stable security definer set search_path to '' as $f$
+  select coalesce(l.device, (app_private.sec_ua(x.user_agent) ->> 'browser') || ' · ' || (app_private.sec_ua(x.user_agent) ->> 'os'))
+    from auth.sessions x left join app_private.sec_logins l on l.session_id = x.id where x.id = p_sid $f$;
 -- Открытые входы одного человека: устройство, откуда, когда вошёл и когда был. Токенов здесь нет.
 create or replace function app_private.sec_sessions(p_user uuid) returns jsonb language sql stable security definer set search_path to '' as $f$
   select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'at', x.created_at, 'seen', greatest(x.created_at, x.refreshed_at at time zone 'UTC'), 'me', x.id is not distinct from app_private.sec_sid(),
@@ -141,9 +144,6 @@ create or replace function app_private.sec_sessions(p_user uuid) returns jsonb l
       order by x.id is not distinct from app_private.sec_sid() desc, greatest(x.created_at, x.refreshed_at at time zone 'UTC') desc), '[]')
     from auth.sessions x left join app_private.sec_logins l on l.session_id = x.id left join app_private.sec_trusted_sessions t on t.session_id = x.id
     where x.user_id = p_user and (x.not_after is null or x.not_after > now()) $f$;
-create or replace function app_private.sec_session_name(p_sid uuid) returns text language sql stable security definer set search_path to '' as $f$
-  select coalesce(l.device, (app_private.sec_ua(x.user_agent) ->> 'browser') || ' · ' || (app_private.sec_ua(x.user_agent) ->> 'os'))
-    from auth.sessions x left join app_private.sec_logins l on l.session_id = x.id where x.id = p_sid $f$;
 -- Закрыть один вход. Украденное устройство перестаёт быть знакомым: когда включён код из письма, без него с этого устройства не войти.
 create or replace function app_private.sec_end_one(p_sid uuid) returns void language sql security definer set search_path to '' as $f$
   delete from app_private.sec_trusted_devices d using app_private.sec_trusted_sessions t where t.session_id = p_sid and d.id = t.device_id;
