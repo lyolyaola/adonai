@@ -220,7 +220,8 @@
     { title: "", items: [
       { id: "home", name: t("Главная"), icon: "home", ready: true, perm: "any" },
       { id: "tasks", name: t("Задания"), icon: "check", ready: true, perm: "any" },
-      { id: "chat", name: L.lang === "uk" ? "Чат" : L.lang === "en" ? "Chat" : "Чат", icon: "chat", ready: true, perm: "any" }
+      { id: "chat", name: L.lang === "uk" ? "Чат" : L.lang === "en" ? "Chat" : "Чат", icon: "chat", ready: true, perm: "any" },
+      { id: "contacts", name: L.lang === "uk" ? "Робочі контакти" : L.lang === "en" ? "Work contacts" : "Рабочие контакты", icon: "users", ready: true, perm: "any" }
     ]},
     { title: t("Финансы"), items: [
       { id: "bank", name: t("Банк"), icon: "bank", ready: true, perm: ["bank"] },
@@ -317,7 +318,7 @@
   const allSections = NAV.flatMap((g) => g.items);
   const canSee = (role, id) => {
     // A sales agent (торговый) sees only his orders (Оля, 19.12.2026: «вход только для торговых»).
-    if (state.agent && role !== "owner" && !state.director) return ["sales", "tasks", "feedback", "chat"].includes(id);
+    if (state.agent && role !== "owner" && !state.director) return ["sales", "tasks", "feedback", "chat", "contacts"].includes(id);
     if (id === "security") return role === "owner";
     if (id === "lab") return role==="owner" || accView("milk.lab") || !!state.milkLab;
     if (id === "crm") return role === "owner" || accView("sales.crm");
@@ -1711,6 +1712,7 @@
     if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
     if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, attachPick, pastedImage, pasteKeys, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, route: () => state.route, count: chatCount });
+    if (id === "contacts") return window.adonaiWorkContacts(main, { Api, lang:L.lang, route:()=>state.route });
     if (id === "tasks") return Tasks.render(main);
     if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, lang: L.lang, route: () => state.route });
     if (id === "staff") return Pay.renderStaff(main);
