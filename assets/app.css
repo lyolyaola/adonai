@@ -2489,3 +2489,12 @@ body.jg-max .main.main-full { padding-top: 14px; }
   .cf-c .cf-dt .input { height: 28px; }
   .drawer .cf-c .d-actions { margin: 0 -14px; padding: 8px 14px max(12px, env(safe-area-inset-bottom)); }
 }
+
+/* Internal work directory */
+.wc-search{width:100%;max-width:440px;margin:0 0 14px;padding:10px 12px;border:1px solid var(--line,#dddddd);border-radius:10px;font:inherit;color:inherit;background:transparent}
+.wc-list{display:flex;flex-direction:column;gap:8px;max-width:900px}
+.wc-dept{margin:16px 0 2px;font-size:14px}
+.wc-entry{display:flex;gap:15px;align-items:center;justify-content:space-between;padding:14px 16px}
+.wc-name,.wc-links{display:flex;flex-direction:column;gap:6px;min-width:0;overflow-wrap:anywhere}
+.wc-links{text-align:right}.wc-links a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:520px){.wc-entry{align-items:flex-start;flex-direction:column;gap:10px}.wc-links{text-align:left}}
