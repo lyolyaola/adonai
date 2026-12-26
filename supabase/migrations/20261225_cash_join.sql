@@ -11,8 +11,9 @@ do $$ begin
 --   даже если человек поправил слова рядом (Gemini, 25.12.2026) или поменял метки местами (Дот, 26.12.2026). Стёр или переписал сам кусок с номером — значит так и хотел
 create or replace function app_private.cash_pur_text(p_op bigint, p_new text) returns text language plpgsql stable security definer set search_path to '' as $f$
 declare
-  tre constant text := '[A-Z]{0,2}…[0-9]{4}';
-  o text; m text; r text := p_new; outp text := ''; gaps text[]; tk text[]; pcs text[] := '{}'; pos int; i int; e int; q int; pc text; g text[];
+  tre constant text := '[0-9A-Za-z]*…[0-9A-Za-z]*';  -- метка целиком, со всем, что к ней приписано слитно
+  sep constant text := '[ .…\t\u00a0-]*';
+  o text; m text; r text := p_new; outp text := ''; lit text := ''; gaps text[]; tk text[]; pcs text[] := '{}'; used text[] := '{}'; pos int; i int; e int; q int; pc text; g text[]; pre text; tail text; x text;
 begin
   select c.purpose into o from public.cash_ops c where c.id = p_op;
   if coalesce(o, '') = '' then return p_new; end if;
@@ -35,17 +36,38 @@ begin
     if pc is null then raise exception using errcode = '22023', message = 'pur_acc_same'; end if;
     pcs := pcs || pc; pos := pos + length(pc) + length(gaps[i + 1]);
   end loop;
-  -- каждую метку нового текста меняем на её номер, где бы она теперь ни стояла. Не угадываем:
-  -- под одной меткой два разных номера или такой метки раньше не было — ордер не сохраняется, пусть номер впишут целиком
+  -- каждую метку нового текста меняем на её номер, где бы она теперь ни стояла. Не угадываем: под одной меткой два разных номера
+  -- или метка не такая, как показали (цифру дописали, стёрли, приклеили букву), — ордер не сохраняется, пусть номер впишут целиком
   loop
     pc := substring(r from tre); exit when pc is null; q := position(pc in r);
     select array_agg(z.p order by z.n) into g from (select distinct on (upper(regexp_replace(x.p, '[^0-9A-Za-z…]', '', 'g'))) x.p, x.n from unnest(pcs, tk) with ordinality x(p, t, n)
       where x.t = pc order by upper(regexp_replace(x.p, '[^0-9A-Za-z…]', '', 'g')), x.n) z;
-    if coalesce(array_length(g, 1), 0) = 0 then raise exception using errcode = '22023', message = 'pur_acc_new'; end if;
     if array_length(g, 1) > 1 then raise exception using errcode = '22023', message = 'pur_acc_same'; end if;
+    if g is null then
+      -- обычное многоточие («за сир…», «Milka…», «10…15 кг») остаётся текстом; всё, что похоже на метку, — отказ
+      tail := split_part(pc, '…', 2); pre := split_part(pc, '…', 1);
+      if (tail ~ '[0-9]' and not (pre ~ '^[0-9]+$' and tail ~ '^[0-9]{1,3}$'))
+         or exists (select 1 from unnest(tk) t(t) where split_part(t.t, '…', 1) <> '' and upper(right(pre, length(split_part(t.t, '…', 1)))) = upper(split_part(t.t, '…', 1))) then
+        raise exception using errcode = '22023', message = 'pur_acc_new'; end if;
+      g := array[pc]; lit := lit || left(r, q - 1) || pc;
+    else
+      used := used || g[1]; lit := lit || left(r, q - 1) || E'\n';
+    end if;
     outp := outp || left(r, q - 1) || g[1]; r := substr(r, q + length(pc));
   end loop;
-  return outp || r;
+  outp := outp || r; lit := lit || r;
+  -- остаток метки, где многоточие стёрли или заменили: «UA1111», «UA...1111», «UA/1111», «… 5678»
+  for i in 1 .. coalesce(array_length(tk, 1), 0) loop
+    tail := substring(tk[i] from '…([0-9]{4})'); pre := substring(tk[i] from '^([A-Za-z]+)…');
+    continue when tail is null or pcs[i] = tk[i];
+    x := '(\.{2,}|…)' || sep || tail || '(?![0-9])' || coalesce('|' || pre || '[^0-9]{0,3}' || tail || '(?![0-9])', '');
+    if lit ~* x and array_to_string(gaps, E'\n') !~* x then raise exception using errcode = '22023', message = 'pur_acc_new'; end if;
+  end loop;
+  -- возвращённый номер обязан остаться скрытым от того, кто его не видит, что бы ни написали рядом
+  x := regexp_replace(app_private.mask_acc_text(outp), '[^0-9]', '', 'g');
+  if exists (select 1 from unnest(used) u(p) where length(regexp_replace(u.p, '[^0-9]', '', 'g')) >= 12 and position(regexp_replace(u.p, '[^0-9]', '', 'g') in x) > 0) then
+    raise exception using errcode = '22023', message = 'pur_acc_new'; end if;
+  return outp;
 end $f$;
 revoke all on function app_private.cash_pur_text(bigint, text) from public, anon, authenticated;
 
