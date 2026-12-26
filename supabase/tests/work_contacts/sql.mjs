@@ -14,7 +14,7 @@ create table public.app_users(user_id uuid primary key,status text,role text,ema
 create table public.persons(id bigint primary key,tax_id text);
 insert into public.persons values (1,'NEVER EXPOSE');
 insert into public.app_users values ('${a}','active','owner','owner@private.test'),('${b}','active','seller','seller@private.test'),('${c}','pending','member','pending@private.test'),('${d}','blocked','member','blocked@private.test');`);
-const migration=await readFile(new URL('../../migrations/20261227_work_contacts.sql',import.meta.url),'utf8');
+const migration=await readFile(new URL('../../migrations/20261226231343_work_contacts_directory.sql',import.meta.url),'utf8');
 await x(migration);await x(migration);
 await x("insert into app_private.work_contacts(display_name,department,responsibility,work_email,work_phone,person_id,active) values ('Worker A','Plant','Receipts','plant@example.test','+380501234567',1,true),('Cash desk','Office','Cash','office@example.test',null,null,true),('Hidden','Office','Archived',null,null,null,false)");
 const as=async (role,id)=>x(`reset role;set test.uid='${id??''}';set role ${role}`);
