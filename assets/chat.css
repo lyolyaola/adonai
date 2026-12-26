@@ -80,3 +80,10 @@
 .ch-aiw { display: flex; align-items: center; gap: 4px; color: var(--accent); }
 .ch-aiw .i { width: 13px; height: 13px; }
 .ch-aib { color: var(--accent); }
+
+/* Group presence: compact, scrolls on small screens, text as well as color. */
+.ch-presence { display:flex; flex-wrap:wrap; gap:4px 12px; padding:5px 14px; font-size:12px; color:var(--text-3); border-bottom:1px solid var(--line); max-height:76px; overflow:auto; }
+.ch-pr-person { display:inline-flex; align-items:center; gap:5px; min-width:0; flex-wrap:wrap; }
+.ch-pr-person b { color:var(--text); font-weight:600; }
+.ch-pr-dot { flex:none; width:8px; height:8px; border-radius:50%; background:var(--text-3); }
+.ch-pr-dot.online { background:#16a34a; }
