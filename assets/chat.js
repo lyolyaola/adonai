@@ -431,6 +431,87 @@
     timer = setInterval(() => { if (ctx.route() !== "chat") { clearInterval(timer); clearInterval(listTimer); stopRec(true); return; } poll(); }, 4000);
     listTimer = setInterval(() => { if (document.visibilityState === "visible" && ctx.route() === "chat") loadList().catch(() => {}); }, 15000);
   };
-  // Unread messages for the menu badge.
-  window.adonaiChatUnread = async function (Api) { pingPresence(Api); try { return (await Api.rpc("chat_unread")) || 0; } catch (_) { return 0; } };
+  /* Global floating chat launcher. Use the existing unread request; no new data access. */
+  const FLOAT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H5l1.6-3.6A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8 11.5h.01m4.5 0h.01m4.5 0h.01" stroke-width="2.5"/></svg>';
+  const floatLang = (r,u,e) => document.documentElement.lang === "uk" ? u : document.documentElement.lang === "en" ? e : r;
+  const chatRoute = () => /^#\/chat(?:\/|$)/.test(location.hash);
+  function floatVisible() {
+    const btn = document.getElementById("chFloat");
+    if (btn) { btn.hidden = chatRoute(); if(!btn.hidden)btn._chatLayout?.(); }
+  }
+  window.addEventListener("hashchange", floatVisible);
+  function setupFloat(btn, user) {
+    const key = "adonai.chatFloat." + user;
+    let drag = null, suppress = false, saved = null;
+    const edge = 12;
+    const bounds = () => {
+      const v=window.visualViewport, w=v?.width || innerWidth, h=v?.height || innerHeight;
+      const ox=v?.offsetLeft || 0, oy=v?.offsetTop || 0;
+      return {l:ox+edge,t:oy+edge,r:Math.max(ox+edge,ox+w-btn.offsetWidth-edge),b:Math.max(oy+edge,oy+h-btn.offsetHeight-edge)};
+    };
+    const pos = (x,y,remember=false) => {
+      const b=bounds();x=Math.min(b.r,Math.max(b.l,x));y=Math.min(b.b,Math.max(b.t,y));
+      Object.assign(btn.style,{left:x+"px",top:y+"px",right:"auto",bottom:"auto"});
+      if (remember) {
+        saved={x:b.r>b.l?(x-b.l)/(b.r-b.l):0,y:b.b>b.t?(y-b.t)/(b.b-b.t):0};
+        try {localStorage.setItem(key,JSON.stringify(saved));} catch (_) {}
+      }
+    };
+    try {const v=JSON.parse(localStorage.getItem(key)||"null"); if(v&&Number.isFinite(v.x)&&Number.isFinite(v.y)) saved=v;}catch(_){}
+    const layout=()=>{
+      if(drag || !btn.isConnected || btn.hidden || !btn.offsetWidth) return;
+      const b=bounds();pos(saved?b.l+(b.r-b.l)*saved.x:b.r,saved?b.t+(b.b-b.t)*saved.y:b.t+(b.b-b.t)*.42);
+    };
+    btn._chatLayout=layout;
+    layout();
+    const resize=()=>{if(!btn.isConnected){window.removeEventListener("resize",resize);window.visualViewport?.removeEventListener("resize",resize);return;}layout();};
+    window.addEventListener("resize",resize);window.visualViewport?.addEventListener("resize",resize);
+    btn.addEventListener("pointerdown",e=>{
+      if(!e.isPrimary||e.button!==0)return;
+      const r=btn.getBoundingClientRect();drag={id:e.pointerId,dx:e.clientX-r.left,dy:e.clientY-r.top,x:e.clientX,y:e.clientY,moved:false};suppress=false;
+      try{btn.setPointerCapture(e.pointerId);}catch(_){}
+    });
+    btn.addEventListener("pointermove",e=>{
+      if(!drag||drag.id!==e.pointerId)return;
+      if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<7)return;
+      drag.moved=true;suppress=true;btn.classList.add("dragging");pos(e.clientX-drag.dx,e.clientY-drag.dy);
+    });
+    const end=e=>{if(!drag||drag.id!==e.pointerId)return;const r=btn.getBoundingClientRect();if(drag.moved)pos(r.left,r.top,true);suppress=drag.moved;drag=null;btn.classList.remove("dragging");};
+    btn.addEventListener("pointerup",end);btn.addEventListener("pointercancel",end);btn.addEventListener("lostpointercapture",end);
+    btn.addEventListener("click",e=>{
+      if(suppress&&e.detail!==0){suppress=false;e.preventDefault();return;}suppress=false;
+      if(!chatRoute()) location.hash="#/chat";
+    });
+    btn.addEventListener("keydown",e=>{
+      const dirs={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};const d=dirs[e.key];
+      if(!d)return;e.preventDefault();const r=btn.getBoundingClientRect(),n=e.shiftKey?48:16;pos(r.left+d[0]*n,r.top+d[1]*n,true);
+    });
+  }
+  let floatRequest=0;
+  function updateFloat(Api,n,user) {
+    const root=document.getElementById("root"),nav=root?.querySelector('a[data-nav="chat"]');
+    let btn=document.getElementById("chFloat");
+    if(!Api.signedIn||!user||Api.user?.id!==user||!nav) {if(btn)btn.remove();return;}
+    if(btn&&btn.dataset.user!==user){btn.remove();btn=null;}
+    if(!btn){
+      btn=document.createElement("button");btn.id="chFloat";btn.type="button";btn.className="ch-float";btn.dataset.user=user;
+      btn.innerHTML=FLOAT_ICON+'<span class="ch-float-badge" aria-hidden="true" hidden></span>';
+      root.append(btn);setupFloat(btn,user);
+    }
+    const count=Number.isSafeInteger(n)&&n>=0?n:null,badge=btn.querySelector(".ch-float-badge");
+    const label=floatLang("Открыть чат","Відкрити чат","Open chat");
+    const suffix=count===null?floatLang("счётчик недоступен","лічильник недоступний","unread count unavailable"):floatLang("непрочитанных","непрочитаних","unread")+": "+count;
+    btn.setAttribute("aria-label",label+". "+suffix);
+    btn.title=label+" · "+suffix+" · "+floatLang("Перетащите, чтобы переместить","Перетягніть, щоб перемістити","Drag to move");
+    badge.hidden=!count;badge.textContent=count>99?"99+":String(count||"");
+    floatVisible();btn._chatLayout?.();
+  }
+  // Unread messages for both the menu badge and the launcher; the server is the only source of the count.
+  window.adonaiChatUnread = async function (Api) {
+    const user=Api.user?.id, seq=++floatRequest;
+    pingPresence(Api);
+    let n=null;try{const value=await Api.rpc("chat_unread");if(value!==null&&value!==undefined&&Number.isSafeInteger(Number(value))&&Number(value)>=0)n=Number(value);}catch(_){}
+    if(seq===floatRequest&&Api.user?.id===user)updateFloat(Api,n,user);
+    return n||0;
+  };
 })();

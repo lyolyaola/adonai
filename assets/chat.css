@@ -87,3 +87,12 @@
 .ch-pr-person b { color:var(--text); font-weight:600; }
 .ch-pr-dot { flex:none; width:8px; height:8px; border-radius:50%; background:var(--text-3); }
 .ch-pr-dot.online { background:#16a34a; }
+
+/* Movable chat launcher: below drawers and overlays, above page content. */
+.ch-float { position:fixed; right:12px; top:42%; z-index:51; width:52px;height:52px;display:grid;place-items:center;border:0;border-radius:50%;background:var(--accent,#5b4cf0);color:#fff;box-shadow:0 6px 22px #0003;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;padding:0; }
+.ch-float[hidden], body:has(#scrim.show) .ch-float {display:none;}
+.ch-float:focus-visible {outline:3px solid var(--accent,#5b4cf0);outline-offset:3px;}
+.ch-float.dragging {cursor:grabbing;}
+.ch-float svg {width:26px;height:26px;}
+.ch-float-badge {position:absolute;right:-5px;top:-5px;display:grid;place-items:center;min-width:23px;height:23px;padding:0 4px;border-radius:999px;border:2px solid var(--bg-elev,#fff);background:#db3441;color:#fff;font-weight:800;font-size:11px;line-height:1;box-sizing:border-box;}
+.ch-float-badge[hidden]{display:none;}
