@@ -56,7 +56,7 @@ create trigger sec_push_sid before insert or update on public.chat_push_subs for
 insert into app_private.fn_snapshot(tag, fn, def)
   select 'security_control_20261224', p.oid::regprocedure, pg_get_functiondef(p.oid) from pg_proc p
   where p.oid = 'app_private.aal_ok()'::regprocedure or p.pronamespace = 'public'::regnamespace and p.proname in ('app_activity_ping', 'app_home_save', 'app_home_usage', 'app_log_auth',
-      'app_log_login', 'app_set_lang', 'app_set_title', 'chat_push_drop', 'chat_push_targets', 'security_device_state', 'security_device_trust', 'security_hello', 'security_push_take', 'set_my_photo', 'task_my_open')
+      'app_log_login', 'app_set_lang', 'app_set_title', 'chat_push_drop', 'chat_push_targets', 'security_device_state', 'security_device_trust', 'security_hello', 'security_push_take', 'set_my_photo', 'task_my_open', 'work_contacts_list')
   on conflict (tag, fn) do nothing;
 
 do $do$
@@ -81,6 +81,15 @@ begin
       execute d;
     end if;
   end loop;
+  -- «Рабочие контакты» (v147) проверяли только, что человек активен: закрытый вход их ещё видел
+  if to_regprocedure('public.work_contacts_list()') is not null then
+    d := pg_get_functiondef('public.work_contacts_list()'::regprocedure);
+    if position('sec_gate' in d) = 0 then
+      o := d; d := regexp_replace(d, '\nbegin\n', E'\nbegin\n  perform app_private.sec_gate();\n');
+      if d = o then raise exception 'security_control: work_contacts_list изменилась'; end if;
+      execute d;
+    end if;
+  end if;
   -- уведомления закрытым людям и на закрытые входы не отправляем
   d := pg_get_functiondef('public.chat_push_targets(bigint,uuid)'::regprocedure);
   if position('sec_blocks' in d) = 0 then

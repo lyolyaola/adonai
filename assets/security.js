@@ -50,10 +50,10 @@
   // «Chrome · Mac ×3, Safari · iPhone»: с каких устройств вошёл человек, одной строкой
   const devs = (s) => { const m = new Map(); s.forEach((x) => { const d = x.device || noDev(); m.set(d, (m.get(d) || 0) + 1); }); return [...m].map(([d, n]) => esc(d) + (n > 1 ? " ×" + n : "")).join(", "); };
   const noDev = () => tr("Неизвестное устройство", "Невідомий пристрій", "Unknown device");
-  // Строки входов: устройство, откуда, когда был; справа «Закрыть». Давние свёрнуты.
+  // Строки входов: устройство, откуда, когда был; справа «Выйти». Давние свёрнуты.
   const SHOW = 5;
   function rows(list) {
-    const row = (s) => `<div class="sec-ses"><div><b>${esc(s.device || noDev())}${s.new ? ` <em class="sec-new">${tr("новое", "нове", "new")}</em>` : ""}</b><span>${s.me ? "" : tr("был ", "був ", "seen ") + when(s.seen) + " · "}${tr("вошёл ", "увійшов ", "signed in ")}${when(s.at)}${s.country ? " · " + esc(s.country) : ""}${s.ip ? " · " + esc(s.ip) : ""}</span></div>${s.me ? `<i>${tr("вы сейчас здесь", "ви зараз тут", "this device")}</i>` : `<button type="button" class="btn btn-sm" data-end="${esc(s.id)}">${tr("Закрыть", "Закрити", "Sign out")}</button>`}</div>`;
+    const row = (s) => `<div class="sec-ses"><div><b>${esc(s.device || noDev())}${s.new ? ` <em class="sec-new">${tr("новое", "нове", "new")}</em>` : ""}</b><span>${s.me ? "" : tr("был ", "був ", "seen ") + when(s.seen) + " · "}${tr("вошёл ", "увійшов ", "signed in ")}${when(s.at)}${s.country ? " · " + esc(s.country) : ""}${s.ip ? " · " + esc(s.ip) : ""}</span></div>${s.me ? `<i>${tr("вы сейчас здесь", "ви зараз тут", "this device")}</i>` : `<button type="button" class="btn btn-sm" data-end="${esc(s.id)}">${tr("Выйти", "Вийти", "Sign out")}</button>`}</div>`;
     const more = list.length - SHOW;
     return list.slice(0, SHOW).map(row).join("") + (more > 0 ? `<button type="button" class="link-btn sec-more">${tr("Показать ещё ", "Показати ще ", "Show more: ")}${more}</button><div class="hidden">${list.slice(SHOW).map(row).join("")}</div>` : "");
   }
@@ -122,7 +122,7 @@
       <div class="sec-btns">${u.sessions.filter((s) => !s.me).length > 1 ? `<button type="button" class="btn" id="secEndU">${tr("Закрыть все входы", "Закрити всі входи", "Sign out everywhere")}</button>` : ""}${u.owner ? "" : u.blocked ? `<button type="button" class="btn sec-back" id="secUnb">${tr("Разблокировать", "Розблокувати", "Unblock")}</button>` : `<button type="button" class="btn sec-stop" id="secBlk">${tr("Заблокировать доступ", "Заблокувати доступ", "Block access")}</button>`}</div></div>`);
     const box = document.querySelector("#drawer .sec-dlg"); wireMore(box);
     const again = data.code.required ? tr("Войти с него снова можно будет только с паролем и кодом из письма.", "Увійти з нього знову можна буде лише з паролем і кодом з листа.", "Signing in there again needs the password and the mailed code.") : u.sessions.some((x) => x.me) ? STRANGER() : tr("Войти с него снова можно будет по паролю. Если входил чужой, смените пароль.", "Увійти з нього знову можна буде за паролем. Якщо входив чужий, змініть пароль.", "Signing in there again needs the password. If it was a stranger, change it.");
-    box.querySelectorAll("[data-end]").forEach((b) => b.onclick = () => { const s = u.sessions.find((x) => x.id === b.dataset.end) || {}; sure(tr("Закрыть этот вход?", "Закрити цей вхід?", "Sign this device out?"), esc(u.who) + ", " + esc(s.device || noDev()) + ": " + tr("на этом устройстве сайт сразу закроется. ", "на цьому пристрої сайт одразу закриється. ", "the site closes there at once. ") + again, tr("Закрыть вход", "Закрити вхід", "Sign out"), { action: "end", session: b.dataset.end }, tr("Вход закрыт", "Вхід закрито", "Signed out")); });
+    box.querySelectorAll("[data-end]").forEach((b) => b.onclick = () => { const s = u.sessions.find((x) => x.id === b.dataset.end) || {}; sure(tr("Выйти на этом устройстве?", "Вийти на цьому пристрої?", "Sign this device out?"), esc(u.who) + ", " + esc(s.device || noDev()) + ": " + tr("на этом устройстве сайт сразу закроется. ", "на цьому пристрої сайт одразу закриється. ", "the site closes there at once. ") + again, tr("Выйти", "Вийти", "Sign out"), { action: "end", session: b.dataset.end }, tr("Вход закрыт", "Вхід закрито", "Signed out")); });
     const on = (i, f) => { const b = document.getElementById(i); if (b) b.onclick = f; };
     on("secEndU", () => sure(tr("Закрыть все входы?", "Закрити всі входи?", "Sign out everywhere?"), esc(u.who) + ": " + (u.owner ? tr("закроются все устройства, кроме этого. ", "закриються всі пристрої, крім цього. ", "everything but this device is signed out. ") + STRANGER() : tr("нужно будет войти заново на каждом устройстве.", "треба буде увійти знову на кожному пристрої.", "will have to sign in again on each device.")), tr("Закрыть все", "Закрити всі", "Sign out"), { action: "end_user", user: u.id }, tr("Входы закрыты", "Входи закрито", "Signed out")));
     on("secBlk", () => sure(tr("Заблокировать доступ?", "Заблокувати доступ?", "Block access?"), esc(u.who) + ": " + tr("сразу не сможет ничего видеть, менять и войти снова, пока вы не разблокируете. Документы и права останутся.", "одразу не зможе нічого бачити, змінювати й увійти знову, доки ви не розблокуєте. Документи й права залишаться.", "can't see, change or sign in until you unblock. Documents and rights stay."), tr("Заблокировать", "Заблокувати", "Block"), { action: "block", user: u.id }, tr("Доступ заблокирован", "Доступ заблоковано", "Blocked"), true));
@@ -335,7 +335,7 @@
     if (!ctx || !ctx.main || !ctx.main.isConnected) ctx = { main: document.createElement("div"), route: () => "", ...opts }; else ctx.lang = opts.lang;
     let list; try { list = (await opts.Api.rpc("security_my", { p: {} })).sessions; } catch (_) { box.innerHTML = ""; return; }
     if (!box.isConnected) return;
-    box.innerHTML = `<div class="d-section">${tr("Где вы вошли", "Де ви увійшли", "Where you're signed in")}</div>${rows(list)}${list.length > 2 ? `<button type="button" class="btn btn-sm sec-others">${tr("Закрыть все, кроме этого", "Закрити всі, крім цього", "Sign out everywhere else")}</button>` : ""}`;
+    box.innerHTML = `<div class="d-section">${tr("Где вы вошли", "Де ви увійшли", "Where you're signed in")}</div>${rows(list)}${list.length > 2 ? `<button type="button" class="btn btn-sm sec-others">${tr("Выйти на всех, кроме этого", "Вийти на всіх, крім цього", "Sign out everywhere else")}</button>` : ""}`;
     wireMore(box);
     const go = async (b, p, ask) => {
       if (!confirm(ask + " " + STRANGER())) return;
@@ -343,7 +343,7 @@
       try { await opts.Api.rpc("security_my", { p }); opts.toast(tr("Вход закрыт", "Вхід закрито", "Signed out")); await window.adonaiMySessions(box, opts); }
       catch (_) { opts.toast(tr("Не получилось", "Не вдалося", "Didn't work")); b.disabled = false; }
     };
-    box.querySelectorAll("[data-end]").forEach((b) => b.onclick = () => go(b, { action: "end", session: b.dataset.end }, tr("Закрыть вход на этом устройстве?", "Закрити вхід на цьому пристрої?", "Sign this device out?")));
-    const o = box.querySelector(".sec-others"); if (o) o.onclick = () => go(o, { action: "end_others" }, tr("Закрыть ваши входы на всех других устройствах?", "Закрити ваші входи на всіх інших пристроях?", "Sign out on all your other devices?"));
+    box.querySelectorAll("[data-end]").forEach((b) => b.onclick = () => go(b, { action: "end", session: b.dataset.end }, tr("Выйти на этом устройстве?", "Вийти на цьому пристрої?", "Sign this device out?")));
+    const o = box.querySelector(".sec-others"); if (o) o.onclick = () => go(o, { action: "end_others" }, tr("Выйти на всех других устройствах?", "Вийти на всіх інших пристроях?", "Sign out on all your other devices?"));
   };
 })();
