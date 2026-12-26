@@ -1,6 +1,6 @@
 -- Касса одной версией (Оля, 25.12.2026: «Давай закончим нашу кассу… Это она в приоритете»). Стыки между доработками, сделанными по отдельности:
 -- отборы, расшифровка по накладным, отправка в один-эс и статья из договора. Новых возможностей нет.
--- Ставится последней: visibility_fix, cash_fast, journal_filters, cash_to_1c, cash_split, cash_z_contract_fields. Откат: supabase/ops/cash_join/rollback.sql
+-- Ставится последней: cash_a_who, cash_fast, journal_filters, cash_to_1c, cash_split, cash_z_contract_fields. Откат: supabase/ops/cash_join/rollback.sql
 begin;
 do $$ begin
   if to_regprocedure('app_private.cash_contract_info(text)') is null or to_regprocedure('app_private.cash_split_apply(bigint,jsonb)') is null or to_regprocedure('app_private.cash_jr_row(bigint,boolean,boolean)') is null then

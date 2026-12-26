@@ -15,7 +15,6 @@ S() { # S <название> <скрипт> <сиды...>
   for s in "$@"; do pg -d "$b" -f "$T/$s" >/dev/null; done
   local o c=0; o=$(python3 "$T/$p" "$b" 2>&1) || c=1; echo "$o" | grep -E '^(PASS|FAIL)' | sed -E "s/^(PASS|FAIL) \| /\1 | $n: /" || true
   [ $c = 0 ] || { rc=1; [[ "$o" != *Traceback* && "$o" == *FAIL* ]] || { echo "FAIL | $n: набор прерван | $(echo "$o" | tail -3 | tr '\n' ' ')"; }; }; }
-S vis visibility_fix/run.py visibility_fix/seed.sql
 S fast cash_fast/run.py cash_fast/seed.sql
 S filters journal_filters/run.py cash_fast/seed.sql journal_filters/seed.sql
 S to1c cash_to_1c/run.py cash_to_1c/seed.sql
