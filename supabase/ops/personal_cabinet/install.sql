@@ -978,7 +978,7 @@ begin
     'id', r.id,
     'created_at', r.created_at,
     'pay_by', r.pay_by,
-    'kind', r.kind,
+    'kind', r.source_kind,
     'amount', r.amount,
     'currency', r.currency,
     'recipient_name', r.recipient_name,

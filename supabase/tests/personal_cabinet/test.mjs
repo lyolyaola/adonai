@@ -111,7 +111,7 @@ create table public.fleet_shift_stops (
 );
 create table public.spend_requests (
   id bigserial primary key, created_by uuid, created_at timestamptz default now(), pay_by date,
-  kind text, amount numeric, currency text, recipient_name text, purpose text, status text
+  source_kind text, amount numeric, currency text, recipient_name text, purpose text, status text
 );
 
 -- Заглушки стандартных функций доступа и расчёта зарплаты Адоная
@@ -187,7 +187,7 @@ insert into public.bank_payroll_records (reference, fio, inn, card_mask, comment
 insert into public.cash_desks values ('22222222-2222-2222-2222-222222222222', 'Главная касса');
 insert into public.cash_ops (desk_id, op_at, doc_no, direction, kind, amount, counterparty_id, purpose) values
   ('22222222-2222-2222-2222-222222222222', '2026-12-12 14:00+02', 55, 'out', 'accountable', 5000, 301, 'На топливо');
-insert into public.spend_requests (created_by, kind, amount, currency, recipient_name, purpose, status) values
+insert into public.spend_requests (created_by, source_kind, amount, currency, recipient_name, purpose, status) values
   ('${uEmpA}', 'cash', 1200, 'UAH', 'АЗС', 'Топливо', 'pending'),
   ('${uEmpB}', 'cash', 9999, 'UAH', 'Чужая', 'Секрет', 'pending');
 `);
