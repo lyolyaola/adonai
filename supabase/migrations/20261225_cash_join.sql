@@ -8,11 +8,11 @@ do $$ begin
 
 -- человек правит ордер, но прежнее назначение ему показано не целиком: чего он не видел, того правкой и не меняет.
 --   нет права на комментарии и поле пришло пустым — остаётся прежнее; номер счёта показан как «UA…4567» — на это место возвращается настоящий номер,
---   даже если человек поправил слова рядом (Gemini, 25.12.2026). Стёр или переписал сам кусок с номером — значит так и хотел
+--   даже если человек поправил слова рядом (Gemini, 25.12.2026) или поменял метки местами (Дот, 26.12.2026). Стёр или переписал сам кусок с номером — значит так и хотел
 create or replace function app_private.cash_pur_text(p_op bigint, p_new text) returns text language plpgsql stable security definer set search_path to '' as $f$
 declare
   tre constant text := '[A-Z]{0,2}…[0-9]{4}';
-  o text; m text; r text := p_new; outp text := ''; gaps text[]; tk text[]; pos int; i int; e int; q int; pc text;
+  o text; m text; r text := p_new; outp text := ''; gaps text[]; tk text[]; pcs text[] := '{}'; pos int; i int; e int; q int; pc text; g text[];
 begin
   select c.purpose into o from public.cash_ops c where c.id = p_op;
   if coalesce(o, '') = '' then return p_new; end if;
@@ -32,10 +32,18 @@ begin
          and gaps[i + 1] = (case when i = array_length(tk, 1) then substr(o, e + 1) else substr(o, e + 1, length(gaps[i + 1])) end) then
         pc := substr(o, pos, e - pos + 1); exit; end if;
     end loop;
-    exit when pc is null;
-    q := position(tk[i] in r);
-    if q > 0 then outp := outp || left(r, q - 1) || pc; r := substr(r, q + length(tk[i])); end if;
-    pos := pos + length(pc) + length(gaps[i + 1]);
+    if pc is null then raise exception using errcode = '22023', message = 'pur_acc_same'; end if;
+    pcs := pcs || pc; pos := pos + length(pc) + length(gaps[i + 1]);
+  end loop;
+  -- каждую метку нового текста меняем на её номер, где бы она теперь ни стояла. Не угадываем:
+  -- под одной меткой два разных номера или такой метки раньше не было — ордер не сохраняется, пусть номер впишут целиком
+  loop
+    pc := substring(r from tre); exit when pc is null; q := position(pc in r);
+    select array_agg(z.p order by z.n) into g from (select distinct on (upper(regexp_replace(x.p, '[^0-9A-Za-z…]', '', 'g'))) x.p, x.n from unnest(pcs, tk) with ordinality x(p, t, n)
+      where x.t = pc order by upper(regexp_replace(x.p, '[^0-9A-Za-z…]', '', 'g')), x.n) z;
+    if coalesce(array_length(g, 1), 0) = 0 then raise exception using errcode = '22023', message = 'pur_acc_new'; end if;
+    if array_length(g, 1) > 1 then raise exception using errcode = '22023', message = 'pur_acc_same'; end if;
+    outp := outp || left(r, q - 1) || g[1]; r := substr(r, q + length(pc));
   end loop;
   return outp || r;
 end $f$;
