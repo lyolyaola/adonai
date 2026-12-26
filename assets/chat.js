@@ -101,6 +101,35 @@
   }
 
   /* ---------- a room ---------- */
+  // Status covers only authenticated group members; no toggle or attendance accounting.
+  let pingUser = null, pingAt = 0, presenceReadAt = 0;
+  function pingPresence(Api) {
+    if (document.visibilityState !== "visible" || !Api.signedIn || !Api.user?.id) return;
+    const now = Date.now(), user = Api.user.id;
+    if (pingUser === user && now - pingAt < 60000) return;
+    pingUser = user; pingAt = now;
+    Api.rpc("chat_presence_ping", {}).catch(() => {});
+  }
+  function presenceText(p) {
+    if (p.online === true) return tr("В сети", "У мережі", "Online");
+    if (!p.last_at || !Number.isFinite(Date.parse(p.last_at))) return tr("Нет данных", "Немає даних", "No data");
+    const d = when(p.last_at);
+    return tr("Был(а) ", "Був(ла) ", "Last seen ") + d.day + " " + d.time;
+  }
+  async function refreshPresence(force = false) {
+    if (!thread || thread.kind !== "group" || !thread.can_write || cur !== thread.id || document.visibilityState !== "visible") return;
+    const roomId = thread.id, now = Date.now(), box = $("#chPresence");
+    if (!box || (!force && now - presenceReadAt < 15000)) return;
+    presenceReadAt = now;
+    try {
+      const people = await ctx.Api.rpc("chat_presence", {p:{room:roomId}});
+      if (cur !== roomId || thread?.id !== roomId || $("#chPresence") !== box) return;
+      if (!Array.isArray(people)) throw new Error("bad_presence");
+      box.innerHTML = people.map(p => `<span class="ch-pr-person"><i class="ch-pr-dot${p.online === true ? ' online' : ''}" aria-hidden="true"></i><b>${ctx.esc(p.name || "—")}</b><span>${ctx.esc(presenceText(p))}</span></span>`).join("");
+    } catch (_) {
+      if (cur === roomId && $("#chPresence") === box) box.textContent = tr("Статус недоступен", "Статус недоступний", "Status unavailable");
+    }
+  }
   async function open(id) {
     cur = id; thread = null; stopRec(true); drawList();
     $("#ch").classList.add("open");
@@ -120,6 +149,7 @@
       <div class="ch-head"><button class="ch-back" id="chBack" aria-label="${tr("Назад", "Назад", "Back")}">${IC.back}</button>
         <span class="ch-av ch-c${color(name)}">${ctx.esc(ini(name))}</span>
         <div class="ch-ht"><b>${ctx.esc(name)}</b><span>${ctx.esc(sub)}</span></div></div>
+      ${thread.kind === "group" && thread.can_write ? `<div id="chPresence" class="ch-presence" title="${tr("Статус в Адонае. Обновляется автоматически, без отключения; не означает рабочее время.", "Статус в Адонаї. Оновлюється автоматично, без вимкнення; не означає робочий час.", "Adonai presence. Updates automatically; not working hours.")}">${tr("Уточняем статус…", "Уточнюємо статус…", "Checking presence…")}</div>` : ""}
       <div class="ch-note">${IC.eye}<span>${tr("Все переписки, и личные тоже, видят руководитель и помощник Claude", "Усі листування, і особисті теж, бачать керівник і помічник Claude", "All chats, private ones too, are seen by the manager and the Claude assistant")}</span></div>
       ${ctx.ai && thread.can_write ? `<div class="ch-note ch-ainote">${IC.spark}<span>${ctx.esc(tr("Чтобы спросить ИИ-помощника, начните сообщение с «ИИ,» или нажмите звёздочку. Его ответ видят все в этой переписке.", "Щоб запитати ШІ-помічника, почніть повідомлення з «ШІ,» або натисніть зірочку. Його відповідь бачать усі в цьому листуванні.", "To ask the AI assistant, start with «AI,» or tap the star. Everyone in this chat sees its answer.") + " " + ctx.aiExt())}</span></div>` : ""}
       <div class="ch-msgs" id="chMsgs"></div>
@@ -146,6 +176,7 @@
       const f = e.target.closest("[data-file]"); if (f) { e.preventDefault(); openFile(f.dataset.file, f.dataset.name); }
     };
     drawMsgs(true);
+    pingPresence(ctx.Api); refreshPresence(true);
   }
   function grow() { const i = $("#chIn"); if (!i) return; i.style.height = "auto"; i.style.height = Math.min(i.scrollHeight, 140) + "px"; }
 
@@ -196,6 +227,7 @@
 
   async function poll() {
     if (document.visibilityState !== "visible" || ctx.route() !== "chat") return;
+    pingPresence(ctx.Api); refreshPresence();
     if (thread && cur === thread.id) {
       const after = thread.msgs.length ? thread.msgs[thread.msgs.length - 1].id : 0;
       try {
@@ -400,5 +432,5 @@
     listTimer = setInterval(() => { if (document.visibilityState === "visible" && ctx.route() === "chat") loadList().catch(() => {}); }, 15000);
   };
   // Unread messages for the menu badge.
-  window.adonaiChatUnread = async function (Api) { try { return (await Api.rpc("chat_unread")) || 0; } catch (_) { return 0; } };
+  window.adonaiChatUnread = async function (Api) { pingPresence(Api); try { return (await Api.rpc("chat_unread")) || 0; } catch (_) { return 0; } };
 })();
