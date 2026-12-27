@@ -1474,7 +1474,7 @@
       if (act === "qsearch") { closeMenu(); if (window.AdonaiMorning) window.AdonaiMorning.openSearch(); }
       return;
     }
-    if (e.target.id === "scrim") { userCloseTop(); closeMenu(); }
+    if (e.target.id === "scrim" && Date.now() - drawerAt > 500) { userCloseTop(); closeMenu(); }  // второй щелчок двойного не закрывает то, что открыл первый
     if (e.target.closest(".nav-item, .nav-sub-item")) closeMenu();
   }
   const openMenu = () => { $("#sidebar").classList.add("open"); $("#scrim").classList.add("show"); };
@@ -1491,7 +1491,7 @@
     h.innerHTML = `<button type="button" class="d-back" data-act="back" title="${esc(t("Назад"))}">${I.back}<span>${esc(t("Назад"))}</span></button>${drawerRec ? `<button type="button" class="d-ask" data-act="askrec">${I.sparkle}<span>${esc(t("Спросить у Donai"))}</span></button>` : ""}`;
   }
   // Phone «назад» and unsaved forms (Оля, 20.12.2026: «захожу в приходный, хочу выйти с него, не сохраняя»).
-  let drawerDirty = false, drawerTok = 0;
+  let drawerDirty = false, drawerTok = 0, drawerAt = 0;
   const ownEntry = () => !!drawerTok && !!history.state && history.state.adDrawer === drawerTok;
   const drawerEntry = () => { if (ownEntry()) return; drawerTok = Date.now() + Math.random(); history.pushState({ adDrawer: drawerTok }, "", location.href); };
   function userCloseTop() {
@@ -1509,7 +1509,7 @@
     if (popDrawer()) { drawerEntry(); return; }
     closeDrawer();
   });
-  function openDrawer(html) { drawerDirty = false; drawerRec = null; drawerEntry(); drawerStack.length = 0; drawerBack(); $("#drawerBody").innerHTML = html; $("#drawer").classList.add("show"); $("#drawer").setAttribute("aria-hidden", "false"); $("#scrim").classList.add("show"); }
+  function openDrawer(html) { drawerAt = Date.now(); drawerDirty = false; drawerRec = null; drawerEntry(); drawerStack.length = 0; drawerBack(); $("#drawerBody").innerHTML = html; $("#drawer").classList.add("show"); $("#drawer").setAttribute("aria-hidden", "false"); $("#scrim").classList.add("show"); }
   function pushDrawer(html) {
     const b = $("#drawerBody"), keep = document.createDocumentFragment();
     while (b.firstChild) keep.appendChild(b.firstChild);
@@ -4708,7 +4708,7 @@
     const errText = (e) => { const g = glErr(e); if (g) return g; const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
     const num = (v) => { const s = String(v || "").replace(/\s/g, "").replace(",", "."); return s === "" ? null : Number(s); };
     Object.assign(ERR, { pur_acc_new: t("Номер счёта в назначении указан не полностью. Впишите его целиком."), pur_acc_same: t("Номера счетов в назначении показаны не полностью. Верните назначение, как было, или впишите номера целиком.") });
-    Object.assign(ERR, { need_cp: t("Выберите контрагента."), bad_counterparty: t("Выберите контрагента."), bad_row: t("Проверьте сумму и дату в строке."), bad_dept: t("Такого подразделения больше нет в один-эс."), desk_1c: t("Касса ведётся в один-эс, документ придёт оттуда сам."), from_1c: t("Эту ячейку ведёт один-эс: правку здесь стёр бы ближайший обмен. Меняются подсвеченные ячейки."), cell_form: t("Это меняется в самом ордере: откройте его двойным щелчком по номеру."), cell_no_ct: t("У этого вида операции договора нет."), cell_bills: t("Сумма посчитана по купюрам: откройте ордер и поправьте купюры."), cell_adv: t("По ордеру есть отчёт подотчётника: откройте ордер и сначала поправьте отчёт."), cell_bank: t("Ордер связан с выпиской банка, в таблице он не меняется."), cell_changed: t("Этот ордер уже изменили в другом окне. Показаны новые данные, повторите правку."), cell_hidden: t("Часть текста закрыта вашими правами, поэтому здесь он не меняется."), cell_bux: t("Ордер в бухучёте: организация должна совпадать с кассой. Откройте ордер и сначала смените учёт."), cell_no_item: t("Статья нужна только для оплаты поставщику, зарплаты и прочего расхода."), use_form: t("Банк и перемещение вносятся кнопкой «Приход» или «Расход»."), too_many_drafts: t("Слишком много непроведённых строк. Проведите или удалите лишние.") });
+    Object.assign(ERR, { need_cp: t("Выберите контрагента."), bad_counterparty: t("Выберите контрагента."), bad_row: t("Проверьте сумму и дату в строке."), bad_dept: t("Такого подразделения больше нет в один-эс."), desk_1c: t("Касса ведётся в один-эс, документ придёт оттуда сам."), from_1c: t("Эту ячейку ведёт один-эс: правку здесь стёр бы ближайший обмен. Меняются подсвеченные ячейки."), cell_form: t("Это меняется в самом ордере: откройте его щелчком по номеру."), cell_no_ct: t("У этого вида операции договора нет."), cell_bills: t("Сумма посчитана по купюрам: откройте ордер и поправьте купюры."), cell_adv: t("По ордеру есть отчёт подотчётника: откройте ордер и сначала поправьте отчёт."), cell_bank: t("Ордер связан с выпиской банка, в таблице он не меняется."), cell_changed: t("Этот ордер уже изменили в другом окне. Показаны новые данные, повторите правку."), cell_hidden: t("Часть текста закрыта вашими правами, поэтому здесь он не меняется."), cell_bux: t("Ордер в бухучёте: организация должна совпадать с кассой. Откройте ордер и сначала смените учёт."), cell_no_item: t("Статья нужна только для оплаты поставщику, зарплаты и прочего расхода."), use_form: t("Банк и перемещение вносятся кнопкой «Приход» или «Расход»."), too_many_drafts: t("Слишком много непроведённых строк. Проведите или удалите лишние.") });
     Object.assign(ERR, { bad_bills: t("Количество купюр — целое число."), no_bills: t("Впишите купюры или сумму.") });
     // «Покупюрно»: how many notes of each kind; the sum counts itself. Optional: a plain sum is enough.
     const DENOMS = ["1000", "500", "200", "100", "50", "20", "10", "5", "2", "1"];
@@ -5078,6 +5078,7 @@
     ];
     // a phone keeps its own settings: there the sum and the counterparty come first, the narrow marks are hidden
     const jgPhone = () => innerWidth <= 640;
+    const jgTail = () => jgPhone() ? 0 : 60;  // пусто справа: последний столбец не прячется под круглыми кнопками чата и Donai
     const jgKey = () => "adonai.jg.cash." + (jgPhone() ? "m." : "") + ((Api.user && Api.user.id) || "anon");
     function jgCfg() {
       let s = null; try { s = JSON.parse(localStorage.getItem(jgKey()) || "null"); } catch (_) { s = null; }
@@ -5099,7 +5100,7 @@
       accFix: (k) => ACC_FIX[k] ? ACC_FIX[k]() : "", openDrawer, closeDrawer: (force) => { if (force) drawerDirty = false; closeDrawer(); }, drawerOpen: () => $("#drawer").classList.contains("show"), menuOpen: cmenuOpen,
       findCp: async (q) => ((await Api.rpc("spend_recipients", { q })) || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) })),
       history: () => fltHist.map((h) => ({ label: h.label, run: () => { dropAll(); Object.assign(flt, JSON.parse(h.s)); if (flt.c.some((x) => x.f === "link" || x.f === "own")) { flt.def = false; setPer("all"); } drawFilters(); reload(); } })),
-      ownTxt, ownFlt: () => { dropAll(); flt.c = [{ f: "own", op: "in", v: ["1"], n: [t("есть")] }]; flt.def = false; setPer("all"); drawFilters(); reload(); },
+      fit: () => jgFit(), ownTxt, ownFlt: () => { dropAll(); flt.c = [{ f: "own", op: "in", v: ["1"], n: [t("есть")] }]; flt.def = false; setPer("all"); drawFilters(); reload(); },
       offFlt: () => { dropAll(); drawFilters(); reload(); }
     }));
     // «История отборов»: последние двенадцать, у каждого человека свои. Лежат на сервере: в браузере отборы с названиями не остаются,
@@ -5191,7 +5192,7 @@
         return;
       }
       const cfg = jgCfg(), cols = jgCols(cfg);
-      const sum = cols.reduce((a, c) => a + jgW(cfg, c), 0);
+      const sum = cols.reduce((a, c) => a + jgW(cfg, c), 0) + jgTail();
       let body = rows.map((o) => jgRow(o, cols)).join("");  // без строк по дням: место дороже, остаток виден в колонке (Оля, 24.12.2026)
       const tt = data.totals || {}, c = esc(cur(dCur()));
       if (!rows.length) body = `<tr class="jg-day"><td colspan="${cols.length + 1}"><span>${esc(on ? t("Нет записей по этим отборам.") : t("За {p} документов нет", { p: perName() }))}</span>${on ? ` <button type="button" class="link-btn" data-reset>${esc(t("Сбросить"))}</button>` : ""}</td></tr>`;
@@ -5203,7 +5204,8 @@
         `<span>${esc(t("Расход"))} <b class="num out-text">−${money(tt.expense || 0)}</b></span>`,
         Number(tt.moves_in) || Number(tt.moves_out) ? `<span class="faint" title="${esc(t("Перемещения и банк: не оборот"))}">${esc(t("перемещения"))} <b class="num">+${money(tt.moves_in || 0)} / −${money(tt.moves_out || 0)}</b></span>` : "",
         !data.filtered && data.closing != null ? `<span>${esc(t("На конец"))} <b class="num">${money(data.closing)}</b> ${c}</span>` : "",
-        dr ? `<span>${esc(t("Не проведено строк: {n}", { n: dr.n }))} <b class="num">${money(dr.s)}</b></span>` : ""
+        dr ? `<span>${esc(t("Не проведено строк: {n}", { n: dr.n }))} <b class="num">${money(dr.s)}</b></span>` : "",
+        rows.length >= 500 ? `<span class="faint cj-more">${esc(flt.sort.length ? t("Показаны первые 500 записей в выбранном порядке. Сузьте отбор, чтобы увидеть остальные.") : t("Показаны последние 500 записей. Сузьте период, чтобы увидеть остальные."))}</span>` : ""
       ].filter(Boolean).join("");
       box.innerHTML = `<div class="card jg-card">
         <div class="jg-wrap" id="cGrid"><table class="jg">
@@ -5213,7 +5215,7 @@
         </table></div>
         <div class="jg-bar"><div class="jg-tot">${foot}</div>
           <span class="fadd"><button type="button" class="link-btn jg-colbtn" id="cCols" aria-haspopup="true">${esc(t("Колонки"))}</button></span></div>
-      </div>${rows.length >= 500 ? `<p class="muted cj-more">${flt.sort.length ? t("Показаны первые 500 записей в выбранном порядке. Сузьте отбор, чтобы увидеть остальные.") : t("Показаны последние 500 записей. Сузьте период, чтобы увидеть остальные.")}</p>` : ""}`;
+      </div>`;
       // widths go in through the style property: the site's rules do not allow style="" in the page text
       cols.forEach((col) => { const el = $(`col[data-k="${col.k}"]`, box); if (el) el.style.width = jgW(cfg, col) + "px"; });
       $(".jg", box).style.width = `max(100%, ${sum}px)`;
@@ -5228,11 +5230,11 @@
       const bar = w.nextElementSibling, top = w.getBoundingClientRect().top + (window.scrollY || 0);
       const small = innerWidth <= 640;
       const h = Math.round(innerHeight - top - (bar ? bar.offsetHeight : 0) - (small ? 12 : 20));
-      w.style.height = Math.max(small ? Math.round(innerHeight * 0.72) : 320, h) + "px";
+      w.style.height = Math.max(small ? Math.round(innerHeight * 0.72) : 200, h) + "px";
     }
     function jgWire(box, cfg) {
       const tbl = $(".jg", box), wrap = $("#cGrid");
-      const width = () => { tbl.style.width = `max(100%, ${$$("col[data-k]", tbl).reduce((a, c) => a + parseFloat(c.style.width), 0)}px)`; };
+      const width = () => { tbl.style.width = `max(100%, ${$$("col[data-k]", tbl).reduce((a, c) => a + parseFloat(c.style.width), 0) + jgTail()}px)`; };
       // ширина: потянуть край заголовка (мышью или пальцем); двойной щелчок по краю — как было
       $$(".jg-rs", tbl).forEach((h) => {
         h.addEventListener("pointerdown", (e) => {

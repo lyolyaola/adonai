@@ -11,7 +11,8 @@ const open = async (p) => { await clk(p, '#cAdd'); await until(() => p.$('#drawe
 const tick = async (p, f) => { await clk(p, `#jfWin [data-f="${f}"] [data-on]`); await wait(60); }, op = (p, f, v) => p.select(`#jfWin [data-f="${f}"] [data-op]`, v);
 const pick = async (p, f, q) => { const s = `#jfWin [data-f="${f}"] [data-q]`; await p.focus(s); await p.type(s, q); await until(async () => (await p.$$eval(`#jfWin [data-f="${f}"] [data-p] b`, (L) => L.map((x) => x.innerText))).some((x) => x.toLowerCase().includes(q.toLowerCase()))); await wait(260); await p.evaluate((f, q) => [...document.querySelectorAll(`#jfWin [data-f="${f}"] [data-p]`)].find((x) => x.innerText.toLowerCase().includes(q.toLowerCase())).click(), f, q); await wait(80); };
 const cell = async (p, id, k) => { const h = await p.$(`#cGrid tr[data-op="${id}"] td[data-k="${k}"]`); await p.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'center' }), h); await wait(60); return h; };
-const byCell = async (p, id, k) => { await (await cell(p, id, k)).click(); await wait(80); await clk(p, '#cfBar [data-cf-b="val"]'); await quiet(p); };
+const byCell = async (p, id, k) => { if (k === 'no') { await (await cell(p, id, k)).click({ button: 'right' }); await wait(150); await p.evaluate(() => [...document.querySelectorAll('#cMenu button')].find((x) => /^Отобрать/.test(x.innerText)).click()); return quiet(p); }  // щелчок по номеру открывает ордер
+  await (await cell(p, id, k)).click(); await wait(80); await clk(p, '#cfBar [data-cf-b="val"]'); await quiet(p); };
 const per = async (p) => { await p.select('#cPer', 'all').catch(() => {}); await p.evaluate(() => { const s = document.querySelector('#cPer'); s.value = 'all'; s.dispatchEvent(new Event('change', { bubbles: true })); }); await quiet(p); };
 if (part === 'a') {
   const p = await S.open('a1'); await p.waitForSelector('#cGrid', { timeout: 20000 }); await quiet(p);
