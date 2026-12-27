@@ -74,7 +74,8 @@ const GROUP: Record<string, ((r: JDoc) => string) | undefined> = {
 };
 
 // ---------- Молоко ----------
-type MPage = { total: number; rows: { day?: string; fresh?: boolean; void?: string | null; cells?: unknown[] }[] };
+type MPage = { total: number; rows: { day?: string; fresh?: boolean; void?: string | null; over?: string | null; cells?: unknown[] }[] };
+const REPEAT = "some deliveries may be written twice, in the table and on the site; both are counted, so the total is not final. Say so; to decide: Молочное сырьё → Сверка с один-эс";
 const cellNum = (v: unknown) => (typeof v === "number" ? v : null);
 
 // ---------- Контрагенты ----------
@@ -242,9 +243,10 @@ export const SITE_TOOLS: SiteTool[] = [
       const rows = [...(first.rows || [])], MAX = 2000;
       for (let off = 50; off < Math.min(first.total, MAX); off += 200) (await Promise.all([0, 50, 100, 150].filter((x) => off + x < Math.min(first.total, MAX)).map((x) => page(off + x)))).forEach((x) => rows.push(...(x.rows || [])));
       const by = new Map<string, { kg: number; units: number; fatKg: number; sum: number; n: number }>(), all = { kg: 0, units: 0, fatKg: 0, sum: 0, n: 0 };
-      let noWeight = 0;
+      let noWeight = 0, maybe = 0;
       for (const r of rows) {
-        const x = r.cells || []; if (r.void || (q && !same(x[2], q))) continue;
+        const x = r.cells || []; if (r.void || r.over === "same" || r.over === "diff" || (q && !same(x[2], q))) continue;   // та же поставка есть накладной сайта: считаем её один раз
+        if (r.over) maybe++;
         const kg = cellNum(x[5]), fat = cellNum(x[6]), sum = cellNum(x[15]); if (kg == null) { noWeight++; continue; }
         const key = i.group_by === "day" ? String(r.day) : cut(x[2]) || "—", g = by.get(key) || { kg: 0, units: 0, fatKg: 0, sum: 0, n: 0 };
         for (const t of [g, all]) { t.kg += kg; t.sum += sum || 0; t.n++; if (fat != null) { t.units += kg * fat; t.fatKg += kg; } }
@@ -255,7 +257,7 @@ export const SITE_TOOLS: SiteTool[] = [
       if (i.group_by === "day") l.sort((a, b) => String(b.day).localeCompare(String(a.day))); else l.sort((a, b) => b.kg - a.kg);
       const n = lim(i.limit, i.group_by === "day" ? 31 : 15, 62), last = (newest.rows || []).find((r) => !r.void)?.day;
       return { period: p, last_day: last, ...(last && last < p.to ? { warning: `data only up to ${last}; later days are not loaded yet` } : {}), total: all.n ? fmt(all) : "no receipts in this period in the register",
-        no_weight: noWeight || undefined, incomplete: first.total > MAX || undefined, rows: l.slice(0, n), more: Math.max(0, l.length - n), page: "Производство → Молочное сырьё" };
+        no_weight: noWeight || undefined, possible_repeat: maybe ? REPEAT : undefined, incomplete: first.total > MAX || undefined, rows: l.slice(0, n), more: Math.max(0, l.length - n), page: "Производство → Молочное сырьё" };
     },
   },
   {
@@ -266,8 +268,8 @@ export const SITE_TOOLS: SiteTool[] = [
       input_schema: { type: "object", properties: { show: { type: "string", enum: ["months", "products", "suppliers"], description: "Default months" }, year: { type: "integer", description: "Default this year" }, limit: { type: "integer" } } },
     },
     run: async (c, i) => {
-      const d = (await rpc<{ months?: Row[]; products?: Row[]; suppliers?: Row[]; archive_to?: string } | null>(c, "milk_report", { p: {} })) || {};
-      const y = lim(i.year, Number(c.today.slice(0, 4)), 2100), n = lim(i.limit, 15, 40), base = { year: y, table_up_to: d.archive_to, page: "Производство → Молочное сырьё" };
+      const d = (await rpc<{ months?: Row[]; products?: Row[]; suppliers?: Row[]; archive_to?: string; maybe?: Row[] } | null>(c, "milk_report", { p: {} })) || {};
+      const y = lim(i.year, Number(c.today.slice(0, 4)), 2100), n = lim(i.limit, 15, 40), base = { year: y, table_up_to: d.archive_to, page: "Производство → Молочное сырьё", ...((d.maybe || []).some((r) => String(r.m).startsWith(String(y))) ? { possible_repeat: REPEAT } : {}) };
       if (i.show === "products" || i.show === "suppliers") {
         const l = ((i.show === "products" ? d.products : d.suppliers) || []).filter((r) => num(r.y) === y);
         return { ...base, [i.show]: l.slice(0, n).map((r) => ({ name: cut(r.p ?? r.w), kg: r.kg, sum: r.sum })), more: Math.max(0, l.length - n), total_kg: Math.round(l.reduce((s, r) => s + num(r.kg), 0)) };
