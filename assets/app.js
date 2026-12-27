@@ -233,7 +233,7 @@
       { id: "payroll", name: t("Зарплата"), icon: "wallet", ready: true, perm: ["salary"] }
     ]},
     { title: t("Оптовая торговля"), items: [
-      { id: "sales", name: L.lang==="uk"?"Замовлення":L.lang==="en"?"Orders":"Заказы", icon: "receipt", ready: true, perm: ["sales"] }
+      { id: "sales", name: L.lang==="uk"?"Замовлення та реалізації":L.lang==="en"?"Orders and sales":"Заказы и реализации", icon: "receipt", ready: true, perm: ["sales"] }
     ]},
     { title: t("Розничная сеть"), items: [
       { id: "handover", name: t("Сдача выручки"), icon: "cash", ready: true, perm: ["shops", "cash"] }
@@ -241,7 +241,7 @@
     { title: t("Склад"), items: [
       { id: "receipts", name: L.lang==="uk"?"Надходження товарів і послуг":L.lang==="en"?"Goods & services receipts":"Поступление товаров и услуг", icon: "box", ready: true, perm: ["stock", "cash", "bank", "payments", "reports", "production"] },
       { id: "stock", name: t("Остатки товаров"), icon: "warehouse", perm: ["stock"] },
-      { id: "transfers", name: t("Перемещения"), icon: "swap", perm: ["stock"] }
+      { id: "transfers", name: t("Перемещения"), icon: "swap", ready: true, perm: [] }
     ]},
     { title: t("Производство"), items: [
       { id: "lab", name: L.lang==="uk"?"Замір жирності":L.lang==="en"?"Milk fat test":"Замер жирности", icon: "factory", ready:true, perm: [] },
@@ -326,7 +326,10 @@
     if (id === "lab") return role==="owner" || accView("milk.lab") || !!state.milkLab;
     if (id === "users") return role === "owner" || accView("sys.users");
     // Поступления — по строкам документов один-эс (doc.*), а не по старым разделам
-    if (id === "receipts") return role === "owner" || ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt"].some(accView);
+    if (id === "receipts") return role === "owner" || ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.retsup", "doc.retntt"].some(accView);
+    // Заказы, реализации и возвраты покупателей — в одном журнале «Продаж»; перемещения — своей строкой прав (JOURNALS-001)
+    if (id === "sales") return role === "owner" || ["sales.orders", "doc.sale", "doc.ret"].some(accView);
+    if (id === "transfers") return role === "owner" || ["doc.move", "doc.writeoff", "doc.gain", "doc.count", "doc.prod"].some(accView);
     // Молочное сырьё: Оля 21.12.2026 «чтобы девочки смогли не с таблицей работать, а уже тут» — всем с «Производство».
     if (id === "milk") return role === "owner" || (state.view || []).includes("production");
     const sec = allSections.find((x) => x.id === id);
@@ -961,7 +964,7 @@
       if (fb) { drawFb(log); return; }
       const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
       const think = (st) => `<span class="ai-think"><i></i><i></i><i></i>${st ? `<em>${esc(st)}</em>` : ""}</span>`;
-      const typing = busy ? (live && live.text ? `<div class="ai-msg live">${fmt(live.text)}${live.st ? `<div>${think(live.st)}</div>` : ""}</div>`
+      const typing = busy ? (live && live.text ? `<div class="ai-msg ai-live">${fmt(live.text)}${live.st ? `<div>${think(live.st)}</div>` : ""}</div>`
         : `<div class="ai-msg typing">${think(live && live.st ? live.st : t("Думаю…"))}</div>`) : "";
       log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())} ${esc(aiInp())}</div>` + (msgs.length || busy ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${m.about ? `<small class="ai-re">${esc(m.about)}</small>` : ""}${m.pics ? seen.get(m) ? `<span class="ai-pics-in">${seen.get(m).map((p) => `<img src="${p.url}" alt="">`).join("")}</span>` : `<small class="ai-re">${esc(t("Снимков: {n}", { n: m.pics }))}</small>` : ""}${fmt(m.text)}</div>`).join("") + typing
         : about ? "" : `<div class="ai-intro">${t("Спрашивайте про деньги, операции, заявки и кассы: отвечу цифрами. Попросите график, и я поставлю его на главную. Ничего не плачу и не отправляю.")}</div>
@@ -1715,6 +1718,18 @@
 
   // «Поступление товаров и услуг» (assets/receipts.js): что ему нужно от сайта
   const rcCtx = () => ({ Api, esc, isoToday, toast, openDrawer, pushDrawer, closeDrawer, cpPeek: (id) => Cps.peek(id), coPeek: (id) => Cps.peekCompany(id), askRec });
+  // общий журнал документов (assets/docs-journal.js): что ему нужно от сайта
+  function docsCtx(id) {
+    const ord = () => window.adonaiOrders(document.createElement("div"), { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, askRec, view: "hooks" });
+    let cp = null; if (id === "receipts") try { cp = sessionStorage.getItem("adonai.receipts.cp"); sessionStorage.removeItem("adonai.receipts.cp"); } catch (_) { /* private mode */ }
+    return { t, esc, money, Api, isoToday, fmtD, errText: (e) => /not_allowed/.test(String((e && e.message) || e)) ? t("Нет доступа к этим документам.") : t("Не получилось. Попробуйте ещё раз."), toast, openDrawer, closeDrawer, cellMenu, menuOpen: cmenuOpen, cp, free: accView("data.free_text"),
+      askItem: (d, c) => Ask ? Ask.item(Ask.R.doc(d), c ? Ask.cellOf(c[0], c[1]) : null) : [],
+      openOnec: (kind, did) => window.adonaiReceipts.openDoc(rcCtx(), kind, did), openSite: async (oid, done) => (await ord()).open(oid, done),
+      actions: id !== "sales" || !accView("sales.orders") ? null : (el, done) => {
+        el.innerHTML = `<a class="btn btn-sm" href="#/sales/agents">${esc(t("Торговые и маршруты"))}</a>${accEdit("sales.orders") && !state.director ? `<button type="button" class="btn btn-sm btn-primary">+ ${esc(t("Новый заказ"))}</button>` : ""}`;
+        const b = $("button", el); if (b) b.onclick = async () => (await ord()).open(null, done);
+      } };
+  }
   let pageTimer = null;
   function route() {
     clearInterval(pageTimer);
@@ -1737,7 +1752,7 @@
     const main = $("#main");
     main.scrollTop = 0; window.scrollTo(0, 0);
     // журнал кассы — на всю ширину окна, как в один-эс (Оля, 23.12.2026)
-    main.classList.toggle("main-full", id === "cash");
+    main.classList.toggle("main-full", ["cash", "receipts", "transfers"].includes(id) || id === "sales" && !state.agent);
     if (id !== "cash") document.body.classList.remove("jg-max");
     if (id === "bank") return Bank.render(main);
     if (id === "reconcile") return window.adonaiReconcile(main, { Api, esc, money, isoToday, lang: L.lang, companies: state.companies, companiesReady: state.companiesReady, toast });
@@ -1747,10 +1762,11 @@
     if (id === "lab") return window.milkCamera(main,{Api,esc,owner:state.role==="owner",viewer:state.role==="owner"||state.director,toast});
     if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:accEdit("milk.docs")&&!state.director,openDrawer,closeDrawer,toast,openOnec:(id,push)=>window.adonaiReceipts.openDoc(rcCtx(),"main",id,{push,tab:"milk"})});
     if (id === "counterparties") return Cps.render(main);
-    if (id === "receipts") return window.adonaiReceipts(main, rcCtx());
+    if (id === "receipts" || id === "transfers") return window.adonaiDocs(main, docsCtx(id), id);
+    if (id === "sales" && !state.agent && !/^#\/sales\/agents/.test(location.hash)) return window.adonaiDocs(main, docsCtx(id), id);
     if (id === "trips") return window.adonaiTrips(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, shrink: Ai.shrink, b64: Ai.b64, card: (cid) => Cps.peek(cid) });
     if (id === "fleet") return window.adonaiFleet(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast, card: (cid) => Cps.peek(cid), cps: () => Cps.list(), shrink: Ai.shrink });
-    if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, askRec, view: id === "items" ? "items" : "orders" });
+    if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, askRec, view: id === "items" ? "items" : "orders", journal: state.agent ? "" : "#/sales" });
     if (id === "home") return Home.render(main);
     if (id === "cabinet") return window.adonaiCabinet(main, { Api, esc, money, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, openDrawer, closeDrawer, toast, openProfile, ava: Photos.ava });
     if (id === "audit") return Audit.render(main);
@@ -4019,12 +4035,13 @@
 
     /* ---------- page ---------- */
     async function render(main) {
-      const pay = seeAll();
+      const pay = seeAll(), cal = pay && !!window.adonaiPayCal && /^#\/spend\/calendar/.test(location.hash), dj = !!window.adonaiDocs && (accView("doc.spend") || accView("doc.advance")), docs = dj && /^#\/spend\/docs/.test(location.hash);
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
           <div><h1 class="page-title">${t("Заявки на расходы")}</h1>${pay ? "" : `<div class="page-sub">${t("Ваши заявки на оплату")}</div>`}</div>
+          ${pay && window.adonaiPayCal || dj ? `<div class="seg" id="rView">${[["", t("Заявки"), !cal && !docs], ...(pay && window.adonaiPayCal ? [["calendar", t("Календарь"), cal]] : []), ...(dj ? [["docs", t("Из один-эс"), docs]] : [])].map(([v, n, on]) => `<button data-v="${v}"${on ? ' class="on"' : ""}>${n}</button>`).join("")}</div>` : ""}
         </div>
-        <section class="section">
+        ${cal ? '<section class="section" id="pcRoot"></section>' : docs ? '<section class="section" id="djRoot"></section>' : ""}<section class="section${cal || docs ? " hidden" : ""}">
           <div class="r-tot fade-in" id="rTot"></div>
           <div class="r-flt fade-in" id="rFlt"></div>
           <div class="seg r-tabs fade-in" id="rTabs" role="tablist"></div>
@@ -4035,12 +4052,16 @@
       fab.title = t("Нажмите, чтобы создать заявку. Кнопку можно перетащить.");
       fab.innerHTML = I.plus + `<span>${esc(t("Новая заявка"))}</span>`;
       document.body.appendChild(fab);
-      if (state.director) fab.remove(); else floatBtn(fab, "adonai.fab.spend", () => openForm(null));
+      if (state.director || cal || docs) fab.remove(); else floatBtn(fab, "adonai.fab.spend", () => openForm(null));
+      if ($("#rView")) $("#rView").onclick = (e) => { const b = e.target.closest("[data-v]"); if (b) location.hash = "#/spend" + (b.dataset.v ? "/" + b.dataset.v : ""); };
+      if (docs) window.adonaiDocs($("#djRoot"), docsCtx("money"), "money");
+      if (cal) window.adonaiPayCal($("#pcRoot"), { Api, esc, isoToday, lang: L.lang, openDrawer, openReq: (id) => openDetail(id) });
       $("#rTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; drawList(); } };
       $("#rList").onclick = (e) => { const c = e.target.closest("[data-rq]"); if (c) openDetail(Number(c.dataset.rq)); };
       if (Ask) cellMenu($("#rList"), "[data-rq]", (el) => { const r = list.find((x) => x.id === Number(el.dataset.rq)), m = r && Ask.item(Ask.R.spend(askReq(r))); return m && m.length ? [{ label: t("Открыть"), run: () => openDetail(r.id) }, ...m.slice(1)] : []; });
       try { await loadAll(); }
       catch (_) { $("#rList").innerHTML = `<div class="card empty"><div class="big">${I.clipboard}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; return; }
+      if (!main.isConnected || !$("#rFlt")) return;  // человек уже ушёл со страницы, пока сервер отвечал
       if (!tab) tab = pay ? (list.some((r) => r.status === "pending") ? "pending" : "topay") : "active";
       drawFilters(); drawList();
       const m = location.hash.match(/^#\/spend\/(\d+)/);
@@ -4819,6 +4840,7 @@
       };
     }
     function drawHead() {
+      if (!$("#cTitle")) return;  // пока ждали ответ, ушли на другую страницу
       const d = deskOf();
       $("#cTitle").textContent = t("Журнал кассовых документов");
       $("#cSub").textContent = d ? d.name + " · " + (d.company || t("МК")) : "";
