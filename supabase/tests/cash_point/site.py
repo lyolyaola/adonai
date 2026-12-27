@@ -31,4 +31,26 @@ x = fast({'out': 33, 'kind': 'salary', 'cp': 'n:Козак Т.В.', 'dept': 'd1'
 y = fast({'out': 30, 'kind': 'other_out', 'pt': 1, 'dept': 'd1', 'purp': 'Вивіз снігу'})['rows'][0]; T('новый вид расхода: записан, но в один-эс не ушёл, спрашивает', (st(y['op']), why(y['op']), len(X.run())), ('bad', 'cost', 1))
 j = json.loads(sql(f"select public.cash_1c('{{\"action\":\"list\"}}')", 'a1')); T('он один в списке «Что поправить»', [q['op'] for q in j['rows']], [y['op']])
 sql(f"select public.cash_op_cancel({ids[1]}, 'ошибка')", 'a3'); X.run(); sync(); settle(); T('удалили расход точки: в один-эс помечены оба документа', (X.docs[z(ids[1])['uid']]['deleted'], [q['deleted'] for q in X.vn.values()]), (True, [True]))
+
+# ---------- у точки много расходов за день (Оля, 27.12: «Приход» = получили + все расходы) ----------
+one("select public.t_req('qm', now() - interval '1 hour', 'd1', 's1', 5000)")
+b1 = bal(1); n1 = int(one('select count(*) from public.cash_ops')); nx = X.created; vn0 = set(X.vn)
+pt = lambda amt, dep, what: {'out': amt, 'kind': 'other_out', 'pt': 1, 'dept': dep, 'purp': what}
+many = [{'in': 6000, 'kind': 'retail', 'cp': 'n:ТТ Ромашка', 'dept': 'd1'}, pt(210, 'd1', 'Помощница'), pt(210, 'd1', 'Помощница'), pt(210, 'd1', 'Хоз. нужди'), pt(45, 'd1', 'Проездные'), pt(12.5, 'd1', 'Хоз. нужди'),
+  {'out': 210, 'kind': 'salary', 'cp': 'n:Козак Т.В.', 'dept': 'd1'}, pt(210, 'd2', 'Помощница')]
+q = fast(*many); m = [x.get('op') for x in q['rows']]; T('МНОГО РАСХОДОВ: один приход на всю сумму и семь выдач, каждая своим ордером', (len(set(m)), None in m), (8, False)); cost_ = [m[i] for i in (1, 2, 3, 4, 5, 7)]
+T('все готовы к отправке', [json.loads(one(f'select app_private.cash_1c_ready({i})')).get('err') for i in m], [None] * 8)
+bad_ = z(m[3])['uid']; X.fail[bad_] = 'Период закрыт'; X.lose_ack = True; X.run(); X.lose_ack = False; X.run(); T('связь оборвалась, один расход один-эс не приняла: у него нет ни одного документа, остальные ушли', (bad_ in X.docs, z(m[3])['uid2'] in X.vn, [st(i) for i in m]), (False, False, ['ok'] * 3 + ['bad'] + ['ok'] * 4))
+X.fail.clear(); F('a1', action='again', op=m[3]); X.run(); sync(); settle(); sync()
+T('потом ушёл и он; каждый ордер в один-эс один раз', (X.created - nx, [st(i) for i in m]), (8, ['ok'] * 8))
+u = [z(i) for i in cost_]; T('у каждого расхода свой РКО и своё поступление услуг, у одинаковых сумм тоже', (len({k['uid'] for k in u}), len({k['uid2'] for k in u}), len(set(X.vn) - vn0)), (6, 6, 6))
+T('каждый РКО закрывает именно своё поступление, суммы те же', [(X.docs[k['uid']]['vn'] == k['uid2'], X.docs[k['uid']]['sum'] == X.vn[k['uid2']]['sum']) for k in u], [(True, True)] * 6)
+T('поступление стоит на своей точке', [X.vn[k['uid2']]['dept'][-2:] for k in u], ['d1'] * 5 + ['d2'])
+T('касса: приход на всю сумму минус все выдачи, после обратной загрузки то же', (bal(1) - b1, int(one('select count(*) from public.cash_ops')) - n1), (6000 - 210 * 5 - 45 - 12.5, 8)); T('больше не уходит ничего', [len(X.run()) for _ in range(3)], [0, 0, 0])
+sql(f"select public.cash_op_cancel({m[2]}, 'лишний')", 'a3'); X.run(); sync(); settle()
+T('один из двух одинаковых удалили: помечены только его два документа, у второго ничего', ([X.docs[z(m[i])['uid']]['deleted'] for i in (1, 2, 3)], [X.vn[z(m[i])['uid2']]['deleted'] for i in (1, 2, 3)], bal(1) - b1), ([False, True, False], [False, True, False], 6000 - 210 * 4 - 45 - 12.5))
+save(id=m[1], desk_id=None, kind='other_out', counterparty_id=None, amount=220, purpose='Помощница'); X.run(); sync(); settle(); T('другому поправили сумму: изменились только его два документа', ([X.docs[z(m[i])['uid']]['sum'] for i in (1, 3)], [X.vn[z(m[i])['uid2']]['sum'] for i in (1, 3)], X.created - nx), (['220.00', '210.00'], ['220.00', '210.00'], 8))
+w = fast(*[pt(7, 'd1', 'Проездные') for _ in range(12)]); w = [x['op'] for x in w['rows']]; X.run(); sync(); settle(); T('двенадцать одинаковых мелких расходов одной точки: двенадцать пар, ни одна не склеилась', (len({z(i)['uid'] for i in w}), len({z(i)['uid2'] for i in w}), {st(i) for i in w}, X.created - nx), (12, 12, {'ok'}, 20))
+one("select public.t_cost('hh', now(), 'd1', 'w1', 'cz', 'pz', 'n1x', 'z1', 'Хоз', 88)"); w = [x['op'] for x in fast(pt(88, 'd1', 'Хоз. нужди'), pt(88, 'd1', 'Хоз. нужди'))['rows']]; T('такой же расход уже набрали в один-эс, а на сайте их два: оба ждут человека, сами не уходят', [why(i) for i in w], ['twin'] * 2)
+F('a1', action='link', op=w[0], doc='hh'); F('a1', action='apart', op=w[1]); X.run(); sync(); settle(); T('про один сказали «Это он», про другой «Это другой»: в один-эс два расхода, а не три', (z(w[0])['uid'], [st(i) for i in w], X.created - nx), ('hh', ['ok', 'ok'], 21))
 sys.exit(1 if bad else 0)

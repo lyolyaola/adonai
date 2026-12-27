@@ -32,9 +32,10 @@ vals = [x['n'] for x in rpc('cash_flt', dict(action='values', field='item'))]; T
 J = lambda **k: rpc('cash_journal', dict(desk=D[1], **k)); ids = lambda r: [x['id'] for x in r['rows']] if isinstance(r, dict) else r
 T('и в быстром списке «Статья» над журналом', 'Інші витрати' in rpc('cash_item_names', dict(q='Інш')), True)
 T('журнал: отбор по этой статье находит ордер', a in ids(J(**C('in', 'Інші витрати'))), True)
-day = sql("select (now() at time zone 'Europe/Kyiv')::date"); bk = rpc('cash_book', dict(desk=D[1], **{'from': day, 'to': day}, **C('in', 'Інші витрати')))
+day = sql("select (now() at time zone 'Europe/Kyiv')::date"); was = sql("select ((now() - interval '1 hour') at time zone 'Europe/Kyiv')::date")  # ордер внесён часом раньше: сразу после полуночи это вчера
+bk = rpc('cash_book', dict(desk=D[1], **{'from': was, 'to': day}, **C('in', 'Інші витрати')))
 S = json.dumps(bk, ensure_ascii=False); T('кассовая книга: тот же отбор находит тот же ордер', (f'"id": {a}' in S or f'"id":{a}' in S, f'"id": {b}' in S), (True, False))
-bi = rpc('cash_book', dict(desk=D[1], **{'from': day, 'to': day}, items=['Інші витрати'])); T('кассовая книга: отбор «Статья» из шапки тоже', f'"id": {a}' in json.dumps(bi), True)
+bi = rpc('cash_book', dict(desk=D[1], **{'from': was, 'to': day}, items=['Інші витрати'])); T('кассовая книга: отбор «Статья» из шапки тоже', f'"id": {a}' in json.dumps(bi), True)
 
 # 3. расшифровка по накладным вместе со статьёй
 s = save(direction='in', kind='buyer', counterparty_id=9101, amount=6500, op_at=at, item_1c=ART('i3'), split=[dict(contract='b1', doc=SALE('A'), amt=6000), dict(contract='b1', amt=500)])
