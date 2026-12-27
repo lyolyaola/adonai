@@ -4188,6 +4188,7 @@
     }
 
     function drawList() {
+      if (!$("#rTabs")) return;
       const tabs = seeAll() ? TABS_PAY : TABS_MY;
       if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
       const base = list.filter(passF);
@@ -5174,7 +5175,7 @@
       }).join("")}<td class="jg-fill"></td></tr>`;
     }
     function drawList() {
-      const box = $("#cList");
+      const box = $("#cList"); if (!box) return;   // со страницы уже ушли
       if (!data) { box.innerHTML = `<div class="card empty"><p>${t("Не получилось. Попробуйте ещё раз.")}</p></div>`; return; }
       const rows = data.rows || [];
       const on = anyFlt();
