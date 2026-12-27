@@ -267,7 +267,9 @@ do $$ begin if to_regclass('app_private.cash_1c') is not null then execute $q$
 drop function if exists public.cash_1c(jsonb), public.exchange_cash_queue(text, integer), public.exchange_cash_ack(text);
 do $$ declare f text; begin
   for f in select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'app_private' and (p.proname like 'cash\_1c%' or p.proname in ('cash_transfer_save_1c', 'settle_apply', 'settle_recheck', 'kyiv_day')) loop execute format('drop function %s', f); end loop;
+    where n.nspname = 'app_private' and (p.proname like 'cash\_1c%' or p.proname in ('cash_transfer_save_1c', 'settle_apply', 'settle_recheck')) loop execute format('drop function %s', f); end loop;
+  -- kyiv_day общая: с 27.12.2026 на ней держится и «Табель по сменам». Убираем, только если она больше никому не нужна
+  if not exists (select 1 from pg_proc p where p.prosrc like '%kyiv\_day%') then drop function if exists app_private.kyiv_day(timestamptz); end if;
   if to_regclass('app_private.cash_1c') is not null then
     if not exists (select 1 from app_private.cash_1c) and not exists (select 1 from app_private.cash_1c_map) then drop table app_private.cash_1c, app_private.cash_1c_cfg, app_private.cash_1c_map;
     else update app_private.cash_1c_cfg set send = false where id = 1; end if;

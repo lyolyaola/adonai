@@ -30,6 +30,11 @@ await pg.locator('#lkOps .rp-doc').first().click(); await pg.waitForFunction(() 
 d = await pg.locator('#drawerBody').innerText().catch(() => '');
 T('из карточки открылся сам ордер в кассе', [await pg.evaluate(() => location.hash), /400,00/.test(d)], ['#/cash', true]);
 await pg.screenshot({ path: `${OUT}/payroll-pays-order.png` });
+// вересень: заявки нет, у ордера совпала только сумма — это не «выплачено»
+await pg.goto(pg.url().split('#')[0] + '#/paysheet'); await pg.reload(); await nov(pg); await pg.click('#prPrev'); await pg.waitForTimeout(500); await pg.click('#prPrev');
+await pg.waitForFunction(() => /РК-9/.test(document.querySelector('#prPay')?.innerText || ''), null, { timeout: 15000 }).catch(() => {}); r = await rows(pg);
+T('совпала только сумма: выдано 0, осталось всё, «Проверьте ордер»', /Зарплата 555,00 нет 0,00 .*РК-9 .* 555,00 Проверьте ордер$/.test(r[0]) || r[0], true);
+await pg.screenshot({ path: `${OUT}/payroll-pays-maybe.png` });
 T('ошибок страницы нет', pg.errs, []); await pg.context().close();
 pg = await login('a1', '#/paysheet', { viewport: { width: 390, height: 800 } }); await nov(pg);
 T('телефон: страница не шире экрана', await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); T('телефон: шапка таблички спрятана', await pg.locator('.lk-h').isVisible(), false); await pg.screenshot({ path: `${OUT}/payroll-pays-phone.png` });

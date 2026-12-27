@@ -41,7 +41,9 @@ one("select public.t_sale('H','Н-105', now() + interval '1 minute', 'b2', 'p101
 # разные договоры, частично, копейки
 m = save(1000.55, [('b2', 'G', 1000.05), ('b1', None, 0.5)]); T('два договора в одном ордере, копейки', (debt()['G'], bal('b1')), (1500.45, -0.5)); T('договор ордера — где больше денег', one(f'select contract_1c from public.cash_ops where id={m}'), 'b2')
 full = one("select to_regprocedure('app_private.cash_1c_split_doc(bigint,jsonb,text,text)') is not null") == 't'  # слой без 20261226_cash_split_contracts ещё не умеет такие ордера, вся сборка умеет
-if full: x = json.loads(one(f'select app_private.cash_1c_doc({m})')); T('в один-эс уходит один документ, договор у каждой строки свой', (one(f'select err from app_private.cash_1c where op_id={m}'), x['f']['contract'], x['f']['sum'], [(l['sum'], l['contract'][-2:]) for l in x['lines']]), ('', '*', '1000.55', [('1000.05', 'b2'), ('0.50', 'b1')]))
+exact = full and one("select position('own from' in pg_get_functiondef('app_private.cash_1c_split_doc(bigint,jsonb,text,text)'::regprocedure)) > 0") == 't'
+if exact: T('по договорам ещё не было своих ордеров: такой ордер не уходит, причина названа', one(f'select err from app_private.cash_1c where op_id={m}'), 'sample')  # как уходит, проверяет cash_all/accept.py
+elif full: x = json.loads(one(f'select app_private.cash_1c_doc({m})')); T('в один-эс уходит один документ, договор у каждой строки свой', (one(f'select err from app_private.cash_1c where op_id={m}'), x['f']['contract'], x['f']['sum'], [(l['sum'], l['contract'][-2:]) for l in x['lines']]), ('', '*', '1000.55', [('1000.05', 'b2'), ('0.50', 'b1')]))
 else: T('слой без следующей миграции: такой ордер не уходит, причина названа', one(f'select err from app_private.cash_1c where op_id={m}'), 'split')
 q = save(100.45, [('b2', 'G', 100.45)]); T('один договор: в один-эс идёт названная накладная', json.loads(one(f"select app_private.cash_1c_doc({q})->'lines'")), [{'doc': R('G'), 'sum': '100.45'}])
 # правка
