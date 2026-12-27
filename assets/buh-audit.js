@@ -32,6 +32,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
         <input type="month" class="input" data-ba-month value="${month}">
         <button type="button" class="btn" data-ba-next aria-label="${t("Следующий месяц", "Наступний місяць", "Next month")}">›</button>
         <button type="button" class="btn btn-primary" data-ba-run>↻ ${t("Проверить всё сейчас", "Перевірити все зараз", "Run full audit")}</button>
+        <button type="button" class="btn" data-ba-coach-book>🎓 ${t("Памятка бухгалтеру", "Пам’ятка бухгалтеру", "Accountant guide")}</button>
         <button type="button" class="btn" data-ba-guide>📖 ${t("Справка и риски", "Довідка і ризики", "Safety guide")}</button>
         ${askAi ? `<button type="button" class="btn" data-ba-ai>✨ ${t("Разбор с Donai", "Розбір із Donai", "Ask Donai")}</button>` : ""}
       </div>
@@ -66,6 +67,9 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
       btn.disabled = false;
     }
   };
+
+  const coachHeadBtn = main.querySelector("[data-ba-coach-book]");
+  if (coachHeadBtn) coachHeadBtn.onclick = () => openBeginnerHandbook();
 
   const guideHeadBtn = main.querySelector("[data-ba-guide]");
   if (guideHeadBtn) guideHeadBtn.onclick = () => openDpsSafetyGuide();
@@ -222,13 +226,14 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
         </div>
         <div class="ba-detail">${esc(c.detail)}</div>
         ${c.hint ? `<div class="ba-hint"><b>${t("Что сделать:", "Що зробити:", "Recommended action:")}</b> ${esc(c.hint)}</div>` : ""}
+        ${c.sev !== "ok" ? renderCoachBox(c.cat, c.title, c.detail, false) : ""}
         <div class="ba-acts">
           ${c.href === "#/buhaudit/taxes" ? `<button type="button" class="btn btn-sm" data-go-tab="taxes">${t("Открыть налоги по компаниям", "Відкрити податки по компаніях", "Open company taxes")}</button>`
             : c.href === "#/buhaudit/dps" ? `<button type="button" class="btn btn-sm" data-go-tab="dps">${t("Открыть контроль ДПС", "Відкрити контроль ДПС", "Open DPS control")}</button>`
             : c.href ? `<a class="btn btn-sm" href="${esc(c.href)}">${t("Открыть раздел", "Відкрити розділ", "Open section")}</a>` : ""}
           ${c.action === "gl_seq_restore" && data.can_edit ? `<button type="button" class="btn btn-sm btn-primary" data-ba-seq>⚡ ${t("Восстановить последовательность", "Відновити послідовність", "Restore sequence")}</button>` : ""}
           ${c.sev !== "ok" ? `<button type="button" class="btn btn-sm" data-ba-task="${idx}">${t("Поставить задачу", "Поставити завдання", "Assign task")}</button>` : ""}
-          ${c.sev !== "ok" && askAi ? `<button type="button" class="btn btn-sm" data-ba-ask="${idx}">✨ ${t("Спросить Donai", "Запитати Donai", "Ask Donai")}</button>` : ""}
+          ${c.sev !== "ok" && askAi ? `<button type="button" class="btn btn-sm" data-ba-ask="${idx}">✨ ${t("Объяснить простыми словами (Donai)", "Пояснити простими словами (Donai)", "Explain simply (Donai)")}</button>` : ""}
         </div>
       </div>`).join("")}</div>`;
   }
@@ -1225,24 +1230,294 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
     }
   }
 
+  function getCoachGuide(category, title) {
+    const k = `${String(category || "")} ${String(title || "")}`.toLowerCase();
+    if (k.includes("лимит") || k.includes("ліміт")) {
+      return {
+        why: t("У каждого ФОП есть жёсткий годовой предел выручки (в 2026 году: 1 гр. ≈ 1,34 млн ₴, 2 гр. ≈ 6,67 млн ₴, 3 гр. ≈ 9,34 млн ₴). Если превысить хотя бы на 1 гривну — придётся заплатить 15% с суммы превышения и со следующего квартала ФОП потеряет право на упрощённую систему.", "У кожного ФОП є жорсткий річний ліміт доходу. Якщо перевищити — 15% податку з перевищення і втрата єдиного податку.", "Each FOP has a strict annual revenue limit; exceeding it triggers 15% penalty tax and loss of simplified status."),
+        steps: [
+          t("Откройте в Адонае отчёт этого ФОП и посмотрите все крупные поступления за год.", "Відкрийте звіт цього ФОП і перегляньте великі надходження за рік.", "Open this FOP's report and review large inflows."),
+          t("Проверьте, не попали ли в доход собственные переводы, возвраты или ошибочные зачисления — они НЕ считаются доходом ФОП.", "Перевірте, чи не потрапили в дохід власні перекази або повернення — вони НЕ є доходом.", "Check if own transfers or refunds were counted — they are NOT taxable income."),
+          t("Если оборот реальный и уже выше 85–90% — срочно сообщите руководителю и переключите терминал / оплату на другой ФОП с запасом.", "Якщо оборот реальний і вже вище 85–90% — терміново перемкніть термінал на інший ФОП із запасом.", "If real revenue is above 85–90%, switch terminals/inflows to another FOP immediately."),
+          t("Если лимит уже превышен — зафиксируйте точную дату и сумму превышения для декларации (налог 15% с превышения).", "Якщо ліміт перевищено — зафіксуйте дату й суму для декларації (15% з перевищення).", "If exceeded, record exact date and excess amount for 15% declaration.")
+        ],
+        pitfall: t("Частая ошибка новичков: паниковать, не проверив возвраты и переводы между своими счетами, ИЛИ забыть вовремя отключить эквайринг на точке — и терминал за выходные перевалит лимит.", "Часта помилка: забути вимкнути термінал на точці на вихідні — і ліміт перевищиться.", "Common mistake: forgetting to switch POS terminals before the weekend."),
+        checks: [
+          t("Проверил(а) выписку на собственные переводы и возвраты", "Перевірив(ла) виписку на власні перекази й повернення", "Checked statement for own transfers/refunds"),
+          t("Сверил(а) остаток лимита до конца года с руководителем", "Звірив(ла) залишок ліміту з керівником", "Confirmed remaining limit with owner"),
+          t("Переключил(а) терминал/оплаты или записал(а) дату контроля", "Перемкнув(ла) термінал/оплати або поставив(ла) дату контролю", "Switched terminal or set monitoring date")
+        ],
+        templates: [
+          t("Проверил(а) выписку ФОП: оборот реальный, остаток лимита ___ ₴. Согласовал(а) перевод терминала на другой ФОП до ___.", "Перевірив(ла) виписку ФОП: оборот реальний, залишок ___ ₴. Переводимо термінал до ___.", "Verified FOP inflows; remaining limit ___ UAH, switching POS by ___."),
+          t("В выписке были возвраты/собственные переводы на сумму ___ ₴ — реальный доход в пределах лимита.", "У виписці були повернення/власні перекази на ___ ₴ — реальний дохід у межах ліміту.", "Found refunds/own transfers of ___ UAH; real revenue is within limit.")
+        ],
+        recDays: 1
+      };
+    }
+    if (k.includes("налоги фоп") || k.includes("податки фоп") || k.includes("єп") || k.includes("вз")) {
+      return {
+        why: t("ФОП 1–2 группы обязаны оплатить Единый налог (ЄП) и Военный сбор (ВЗ) до 20-го числа текущего месяца. За опоздание даже на 1 день налоговая начисляет штраф 50% от ставки налога!", "ФОП 1–2 групи мають сплатити ЄП і ВЗ до 20-го числа. За запізнення навіть на 1 день — штраф 50%!", "FOP Group 1–2 must pay Single Tax & Military Levy by the 20th; even 1 day late triggers a 50% fine!"),
+        steps: [
+          t("Проверьте, не оплачивали ли этот налог с личной карты ФОП или в кассе банка (в выписке расчётного счёта тогда оплаты не будет).", "Перевірте, чи не сплачували податок з особистої картки (тоді його немає у виписці рахунку).", "Check if tax was paid from a personal card instead of the FOP bank account."),
+          t("Откройте Електронний кабінет ДПС (cabinet.tax.gov.ua → «Стан розрахунків з бюджетом») и посмотрите, зачислена ли сумма и нет ли долга.", "Відкрийте ЕК ДПС → «Стан розрахунків з бюджетом» і перевірте зарахування.", "Check E-Cabinet DPS -> Budget Settlements to confirm payment arrived."),
+          t("Если оплаты ещё нет — возьмите актуальный бюджетный IBAN (МФО 899998) прямо в ЕК ДПС и оплатите сегодня же.", "Якщо оплати немає — візьміть актуальний IBAN (МФО 899998) в ЕК ДПС і сплатіть сьогодні.", "If unpaid, take the current Treasury IBAN (MFO 899998) from DPS and pay today."),
+          t("Проверьте назначение платежа: должно начинаться со структурированного формата «101 ...» и правильного ІПН этого ФОП.", "Перевірте призначення платежу: «101 ...» і правильний ІПН цього ФОП.", "Verify payment purpose starts with '101 ...' and the exact FOP TIN.")
+        ],
+        pitfall: t("Частая ошибка новичков: оплатить по прошлогоднему шаблону — бюджетные счета Казначейства иногда меняются, и деньги зависают в «невыясненных», а в налоговой растёт долг.", "Часта помилка: платити за старим шаблоном — бюджетні рахунки іноді змінюються.", "Common mistake: reusing an outdated Treasury IBAN template."),
+        checks: [
+          t("Проверил(а), не было ли оплаты с личной карты / другого счёта", "Перевірив(ла) оплату з особистої картки / іншого рахунку", "Checked personal card / other accounts"),
+          t("Сверил(а) актуальный бюджетный IBAN (МФО 899998) в ЕК ДПС", "Звірив(ла) актуальний IBAN (МФО 899998) в ЕК ДПС", "Verified current Treasury IBAN in DPS"),
+          t("Налог оплачен, квитанция № / дата сохранены", "Податок сплачено, квитанція № / дата збережені", "Paid & receipt number recorded")
+        ],
+        templates: [
+          t("Налог уже оплачен с личной карты ___ (дата), квитанция №___. В ЕК ДПС зачислено, долга нет.", "Податок сплачено з особистої картки ___, квитанція №___. В ЕК ДПС боргу немає.", "Paid from personal card on ___, receipt #___. Confirmed in DPS."),
+          t("Оплатил(а) ЄП и ВЗ сегодня по актуальным реквизитам МФО 899998, квитанция №___. Завтра проверю зачисление в ЕК ДПС.", "Сплатив(ла) ЄП і ВЗ сьогодні за реквізитами МФО 899998, квитанція №___.", "Paid EP & VZ today to MFO 899998, receipt #___. Will verify tomorrow.")
+        ],
+        recDays: 1
+      };
+    }
+    if (k.includes("выписк") || k.includes("виписк") || k.includes("токен") || k.includes("банк и выписки")) {
+      return {
+        why: t("Если не работает загрузка банковской выписки, Адонай «ослеп» по этому ФОП/ТОВ: не видит реальные обороты, может пропустить превышение лимита и не видит оплату налогов.", "Якщо не працює завантаження виписки, Адонай не бачить обороти, ліміти й сплату податків цієї компанії.", "When bank sync stops, Adonai cannot see inflows, tax limits, or tax payments for this entity."),
+        steps: [
+          t("Зайдите в Приват24 для бизнеса именно под этим ФОП/ТОВ → раздел «Інтеграції / Автоклієнт».", "Зайдіть у Приват24 для бізнесу під цим ФОП/ТОВ → «Інтеграції / Автоклієнт».", "Open Privat24 for Business -> Integrations / Autoclient."),
+          t("Перевыпустите токен Автоклиента (он даётся только на чтение выписки, списать деньги им нельзя).", "Перевипустіть токен Автоклієнта (він лише на читання виписки).", "Regenerate the read-only Autoclient token."),
+          t("Откройте в Адонае «Справочники → Организации», найдите эту компанию, вставьте новый токен и нажмите «Проверить».", "Відкрийте «Довідники → Організації», вставте новий токен і натисніть «Перевірити».", "Paste the new token in Organizations and click Verify.")
+        ],
+        pitfall: t("Частая ошибка новичков: взять токен от одного ФОП и случайно вставить в карточку другого, или забыть нажать «Сохранить» после проверки.", "Часта помилка: переплутати токен між двома ФОПами.", "Common mistake: mixing up tokens between two different FOPs."),
+        checks: [
+          t("Перевыпустил(а) токен Автоклиента именно для этой организации", "Перевипустив(ла) токен саме для цієї організації", "Regenerated token for exact entity"),
+          t("Вставил(а) токен в Адонай → «Организации»", "Вставив(ла) токен в Адонай → «Організації»", "Saved token in Organizations"),
+          t("Статус токена стал зелёным («работает») и выписка подгрузилась", "Статус токена став «працює» і виписка завантажилась", "Status is green and transactions loaded")
+        ],
+        templates: [
+          t("Перевыпустил(а) токен в Приват24 для бизнеса и обновил(а) в Адонае — выписка за ___ загрузилась.", "Перевипустив(ла) токен у Приват24 і оновив(ла) в Адонаї — виписка завантажилась.", "Regenerated Privat24 token & updated in Adonai; statement synced."),
+          t("Жду доступ к Приват24 от владельца/директора, обновлю токен до ___.", "Чекаю доступ до Приват24, оновлю токен до ___.", "Waiting for Privat24 access; will update token by ___.")
+        ],
+        recDays: 2
+      };
+    }
+    if (k.includes("налоговая") || k.includes("податкова") || k.includes("дпс") || k.includes("долг")) {
+      return {
+        why: t("Налоговый долг даже в несколько гривен опасен: если долг свыше 3 060 ₴ висит два квартала подряд, налоговая может принудительно снять ФОП с единого налога! Плюс каждый день капает пеня.", "Податковий борг небезпечний: при боргу понад 3 060 ₴ два квартали поспіль ДПС може зняти ФОП із єдиного податку.", "Tax debt accrues daily penalties and over 3,060 UAH for 2 quarters can revoke Single Tax status."),
+        steps: [
+          t("Откройте Електронний кабінет ДПС (cabinet.tax.gov.ua) → «Стан розрахунків з бюджетом».", "Відкрийте ЕК ДПС → «Стан розрахунків з бюджетом».", "Open DPS E-Cabinet -> Budget Settlements."),
+          t("Найдите строку с минусом (недоимка/пеня): посмотрите, какой именно налог (ЄП, ВЗ, ЄСВ, ПДВ) и точную сумму с копейками.", "Знайдіть рядок із недоїмкою/пенею та точну суму до копійки.", "Find the exact tax type and debt amount to the kopiyka."),
+          t("Возьмите реквизиты IBAN именно из этой строки (не старые!) и оплатите сумму с небольшим запасом 5–10 ₴ на возможную пеню.", "Візьміть IBAN саме з цього рядка і сплатіть із запасом 5–10 ₴ на пеню.", "Use the exact IBAN from that row and pay with a tiny 5–10 UAH buffer for daily interest."),
+          t("Через 2 рабочих дня снова зайдите в ЕК ДПС и убедитесь, что долг стал 0,00 ₴.", "Через 2 робочі дні переконайтеся, що борг став 0,00 ₴.", "Recheck in 2 business days to verify balance is 0.00 UAH.")
+        ],
+        pitfall: t("Частая ошибка новичков: оплатить «ровно до копейки» старую сумму, а за день набежало 30 копеек пени — и долг снова висит.", "Часта помилка: заплатити без запасу на пеню, і борг у 30 копійок лишається.", "Common mistake: ignoring tiny daily interest so a 0.30 UAH debt remains."),
+        checks: [
+          t("Посмотрел(а) точную причину долга в ЕК ДПС", "Подивився(лась) точну причину боргу в ЕК ДПС", "Checked exact debt reason in DPS"),
+          t("Оплатил(а) по актуальному бюджетному IBAN с запасом на пеню", "Сплатив(ла) за актуальним IBAN із запасом на пеню", "Paid using current IBAN with penalty buffer"),
+          t("Записал(а) номер квитанции и дату контрольной проверки через 2 дня", "Записав(ла) квитанцію й дату перевірки через 2 дні", "Recorded receipt & 2-day recheck date")
+        ],
+        templates: [
+          t("Проверил(а) ЕК ДПС: долг ___ ₴ по налогу ___. Оплатил(а) сегодня по актуальному IBAN, квитанция №___. Перепроверю обнуление ___.", "Перевірив(ла) ЕК ДПС: борг ___ ₴. Сплатив(ла) сьогодні, квитанція №___.", "Verified DPS debt ___ UAH, paid today (receipt #___). Will verify 0 balance on ___.")
+        ],
+        recDays: 1
+      };
+    }
+    if (k.includes("проводк") || k.includes("последовател") || k.includes("послідовн") || k.includes("1с")) {
+      return {
+        why: t("Представьте документы как костяшки домино по датам. Если кто-то поправил старую накладную задним числом — «последовательность сбилась»: себестоимость, остатки и оборотно-сальдовая ведомость (ОСВ) после этой даты могут врать.", "Якщо хтось змінив старий документ заднім числом — «послідовність збилась», і собівартість та ОСВ можуть рахуватись неточно.", "Editing an older document breaks chronological costing; restoring sequence recalculates accurate balances."),
+        steps: [
+          t("Нажмите в «Аудите бухгалтерии → Сводка контроля» кнопку «⚡ Восстановить последовательность» (она ничего не удаляет, просто аккуратно пересчитывает проводки по порядку дат).", "Натисніть у «Сводці контролю» кнопку «⚡ Відновити послідовність».", "Click 'Restore sequence' in Audit Summary (safe recalculation, deletes nothing)."),
+          t("Подождите 1–3 минуты и обновите страницу — дата сбоя должна исчезнуть, а статус стать зелёным.", "Почекайте 1–3 хвилини й оновіть сторінку — статус має стати зеленим.", "Wait 1–3 minutes and refresh until status turns green."),
+          t("Откройте «Бухгалтерия → ОСВ» и проверьте, нет ли «красных» (отрицательных) остатков по счетам.", "Відкрийте «Бухгалтерія → ОСВ» і перевірте, чи немає від’ємних залишків.", "Check Trial Balance (OSV) for any negative balances.")
+        ],
+        pitfall: t("Частая ошибка новичков: бояться нажимать «Восстановить последовательность» (думая, что что-то сломается) и сдавать отчёт с кривой себестоимостью.", "Часта помилка: боятись натискати відновлення і робити звіт із неправильними залишками.", "Common mistake: being afraid to run sequence restore and reporting stale figures."),
+        checks: [
+          t("Запустил(а) восстановление последовательности проводок", "Запустив(ла) відновлення послідовності проводок", "Triggered ledger sequence restore"),
+          t("Дождался(лась) завершения и убедился(лась), что статус зелёный", "Дочекався(лась) завершення й зеленого статусу", "Confirmed green completed status"),
+          t("Проверил(а) ОСВ — явных красных минусов нет", "Перевірив(ла) ОСВ — мінусів немає", "Verified OSV has no obvious red negatives")
+        ],
+        templates: [
+          t("Запустил(а) восстановление последовательности проводок с ___. Расчёт завершён, ОСВ проверена — расхождений нет.", "Запустив(ла) відновлення послідовності з ___. ОСВ перевірено — розбіжностей немає.", "Ran ledger sequence restore from ___. Verified OSV — clean.")
+        ],
+        recDays: 1
+      };
+    }
+    if (k.includes("сверк") || k.includes("звірк") || k.includes("акт")) {
+      return {
+        why: t("Расхождение в акте сверки значит, что по нашему учёту мы должны (или нам должны) одну сумму, а у контрагента — другая. Если не разобрать сразу, потом невозможно доказать долг или закрыть год.", "Розбіжність в акті звірки означає, що у нас і в контрагента різні суми боргу. Якщо не розібрати вчасно — можна втратити гроші.", "Reconciliation mismatch means our books and the partner's books disagree on the balance."),
+        steps: [
+          t("Откройте раздел «Финансы → Акты сверок» и выберите контрагента с самой большой суммой расхождения.", "Відкрийте «Фінанси → Акти звірок» і оберіть контрагента з найбільшою різницею.", "Open Finance -> Reconciliations and start with the largest mismatch."),
+          t("Посмотрите, на какой именно документ не хватает пары: обычно это 1 из 4 причин — не проведённая накладная, возврат товара, оплата попала на другой договор или оплата прошла наличкой/другим ФОП.", "Знайдіть причину: непроведена накладна, повернення, інший договір або оплата готівкою/іншим ФОП.", "Locate the missing document: unposted invoice, return, wrong contract, or cash/other FOP payment."),
+          t("Свяжитесь с бухгалтером контрагента (попросите их акт сверки в Excel/PDF), донесите недостающий документ в 1С/Адонай и отметьте акт согласованным.", "Запросіть акт звірки в контрагента, внесіть відсутній документ і погодьте акт.", "Request partner's statement, post missing document, and mark agreed.")
+        ],
+        pitfall: t("Частая ошибка новичков: «просто подогнать цифру» без документа или откладывать сверку на конец квартала, когда уже никто не помнит, что было 2 месяца назад.", "Часта помилка: відкладати звірку на кінець кварталу, коли вже складно знайти документи.", "Common mistake: postponing reconciliation until quarter-end."),
+        checks: [
+          t("Открыл(а) проблемные акты и нашёл(ла) конкретные документы с разницей", "Відкрив(ла) проблемні акти й знайшов(ла) документи з різницею", "Identified exact mismatching documents"),
+          t("Запросил(а) подтверждение / акт у контрагента", "Запросив(ла) підтвердження / акт у контрагента", "Contacted counterparty for confirmation"),
+          t("Внёс(ла) исправления или указал(а) точную дату согласования", "Вніс(ла) виправлення або вказав(ла) дату погодження", "Posted fixes or set agreement date")
+        ],
+        templates: [
+          t("Разобрал(а) ___ актов сверки: найдена непроведённая накладная/возврат на ___ ₴, запросил(а) акт у контрагента, закрою до ___.", "Розібрав(ла) ___ актів звірки, запросив(ла) документи в контрагента, закрию до ___.", "Reviewed ___ reconciliation acts; requested missing invoice, closing by ___.")
+        ],
+        recDays: 3
+      };
+    }
+    if (k.includes("4дф") || k.includes("кадр") || k.includes("іпн") || k.includes("ведомост") || k.includes("зарплат")) {
+      return {
+        why: t("Без ІПН (РНОКПП) сотрудника налоговая просто НЕ примет отчёт 4ДФ — а за ошибки в 4ДФ предусмотрен штраф от 1 020 ₴. А незакрытый «черновик» ведомости значит, что зарплата ещё не утверждена и начисления могут быть неточными.", "Без ІПН працівника податкова не прийме 4ДФ (штраф від 1 020 ₴), а чернетка відомості означає, що нарахування ще не затверджені.", "Without employee TINs, 4DF payroll tax returns fail validation (fines from 1,020 UAH)."),
+        steps: [
+          t("Откройте «Кадры и Зарплата → Сотрудники» и отфильтруйте активных сотрудников без ІПН.", "Відкрийте «Кадри і Зарплата → Співробітники» та знайдіть активних без ІПН.", "Open HR & Payroll -> Staff and filter active staff missing TIN."),
+          t("Сначала проверьте: кто из них реально работает (нужен 10-значный ІПН из карточки или 1С), а кто уже уволен (поставьте дату увольнения, чтобы не висел в активных!).", "Перевірте: хто реально працює (допишіть 10-значний ІПН), а хто звільнений (поставте дату звільнення).", "Add 10-digit TIN for active staff and set termination date for former staff."),
+          t("Откройте «Кадры и Зарплата → Зарплата», проверьте черновики ведомостей: перепроверьте оклады, авансы и налоги (ПДФО 18%, ВЗ 5%, ЄСВ 22%) и подайте руководителю на утверждение.", "Відкрийте «Зарплата», перевірте чернетки відомостей і подайте керівнику на затвердження.", "Review draft payroll sheets and submit to owner for approval.")
+        ],
+        pitfall: t("Частая ошибка новичков: оставить уволенных людей в списке «активных» без ІПН или перепутать цифры в ІПН (у всех 10 цифр, кроме официального отказа по религии).", "Часта помилка: не проставляти дату звільнення колишнім працівникам.", "Common mistake: leaving former employees active without a termination date."),
+        checks: [
+          t("Проверил(а) список сотрудников без ІПН (отделил(а) работающих от уволенных)", "Перевірив(ла) список без ІПН (відокремив(ла) працюючих від звільнених)", "Separated active vs former staff without TIN"),
+          t("Внёс(ла) недостающие ІПН в карточки / запросил(а) фото документов", "Вніс(ла) ІПН або запросив(ла) фото документів", "Entered missing TINs or requested documents"),
+          t("Проверил(а) черновик зарплатной ведомости", "Перевірив(ла) чернетку зарплатної відомості", "Reviewed draft payroll sheet")
+        ],
+        templates: [
+          t("Разобрал(а) список сотрудников без ІПН: ___ уволенных закрыл(а) датой увольнения, по ___ работающим запросил(а) фото ІПН, внесу до ___.", "Розібрав(ла) список без ІПН: звільнених закрив(ла), по працюючих вношу ІПН до ___.", "Cleaned up staff without TIN: marked former staff, collecting remaining TINs by ___.")
+        ],
+        recDays: 3
+      };
+    }
+    if (k.includes("банк и касса") || k.includes("неразнес") || k.includes("касс")) {
+      return {
+        why: t("Если банковские строки остались без статьи затрат, а кассовые ордера без отметки «проверено» — руководитель видит искажённую прибыль и непонятные расходы.", "Якщо рядки банку без статей витрат, а каса не перевірена — звіт по витратах і прибутку буде неточним.", "Uncategorized bank lines and unchecked cash orders distort expense and profit reports."),
+        steps: [
+          t("Откройте «Финансы → Банк», включите фильтр «Без статьи» и проставьте понятные статьи затрат по назначению платежа.", "Відкрийте «Фінанси → Банк», увімкніть фільтр «Без статті» і рознесіть витрати.", "Open Finance -> Bank, filter uncategorized rows, and assign expense categories."),
+          t("Если по какой-то сумме непонятно, за что платили — НЕ угадывайте наугад! Поставьте вопрос руководителю или в комментарии.", "Якщо незрозуміло, за що оплата — НЕ вгадуйте, уточніть у керівника.", "Never guess unknown payments — ask the owner or leave a clear note."),
+          t("Откройте «Финансы → Касса», сверьте ПКО/РКО с документами и поставьте отметку проверки.", "Відкрийте «Фінанси → Каса», звірте ПКО/РКО й поставте відмітку перевірки.", "Open Cash, verify vouchers, and mark checked.")
+        ],
+        pitfall: t("Частая ошибка новичков: сваливать всё непонятное в статью «Прочие расходы» — потом руководитель вообще не понимает, куда ушли деньги.", "Часта помилка: списувати все незрозуміле в «Інші витрати».", "Common mistake: dumping unknown payments into 'Other expenses'."),
+        checks: [
+          t("Разнёс(ла) статьи по понятным банковским строкам", "Рознис(ла) статті по зрозумілих банківських рядках", "Categorized clear bank rows"),
+          t("По непонятным платежам выписал(а) вопросы (не угадывал(а) наугад)", "По незрозумілих платежах виписав(ла) питання", "Listed unclear payments instead of guessing"),
+          t("Проверил(а) кассовые ордера за месяц", "Перевірив(ла) касові ордери за місяць", "Checked monthly cash orders")
+        ],
+        templates: [
+          t("Разнёс(ла) ___ строк банка и проверил(а) кассу за месяц. Осталось ___ непонятных платежей — список уточнений передал(а) руководителю.", "Рознис(ла) ___ рядків банку й перевірив(ла) касу. По ___ платежах уточнюю.", "Categorized ___ bank rows & checked cash; sent ___ questions for unclear items.")
+        ],
+        recDays: 2
+      };
+    }
+    return {
+      why: t("Эта проверка помогает вовремя заметить ошибку в учёте до того, как её увидит налоговая или она исказит финансовый отчёт.", "Ця перевірка допомагає помітити помилку до податкової чи звіту.", "This check catches accounting discrepancies before tax filings or reports."),
+      steps: [
+        t("Внимательно прочитайте описание проблемы и откройте указанный раздел.", "Уважно прочитайте опис проблеми й відкрийте вказаний розділ.", "Read the finding carefully and open the linked section."),
+        t("Найдите конкретный документ или операцию, из-за которой возникло замечание.", "Знайдіть конкретний документ або операцію.", "Find the exact document or transaction causing the issue."),
+        t("Исправьте причину (или уточните у руководителя, если есть сомнения) и запишите конкретный результат и срок.", "Виправте причину й запишіть конкретний результат і термін.", "Fix the root cause and write the concrete result and due date.")
+      ],
+      pitfall: t("Не закрывайте вопрос словом «сделано» без пояснения — всегда пишите, какой документ, номер или дату вы проверили.", "Не пишіть просто «зроблено» — вказуйте документ, номер і дату.", "Always include concrete details (document, number, date) rather than just 'done'."),
+      checks: [
+        t("Проверил(а) первоисточник (выписку / документ / 1С)", "Перевірив(ла) першоджерело (виписку / документ / 1С)", "Checked source document/statement"),
+        t("Убедился(лась), что проблема реально устранена или есть чёткий план", "Переконався(лась), що проблему усунено або є план", "Confirmed fix or clear action plan")
+      ],
+      templates: [
+        t("Проверил(а) документы по вопросу: причина — ___. Исправлю до ___.", "Перевірив(ла) документи: причина — ___. Виправлю до ___.", "Checked source docs: root cause is ___. Will resolve by ___.")
+      ],
+      recDays: 2
+    };
+  }
+
+  function renderCoachBox(category, title, detail, openByDefault) {
+    const g = getCoachGuide(category, title);
+    return `<details class="ba-coach"${openByDefault ? " open" : ""}>
+      <summary>🎓 ${t("Подсказка бухгалтеру: что это значит и как исправить по шагам (1 → 2 → 3)", "Підказка бухгалтеру: що це означає і як виправити по кроках (1 → 2 → 3)", "Beginner guide: what this means & step-by-step fix")}</summary>
+      <div class="ba-coach-body">
+        <div class="ba-coach-why"><b>${t("Простыми словами (почему важно):", "Простими словами (чому важливо):", "In plain language:")}</b> ${esc(g.why)}</div>
+        <ol class="ba-coach-steps">${g.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+        <div class="ba-coach-pitfall">⚠️ <b>${t("На чём часто ошибаются:", "На чому часто помиляються:", "Common pitfall:")}</b> ${esc(g.pitfall)}</div>
+      </div>
+    </details>`;
+  }
+
+  function openBeginnerHandbook() {
+    openDrawer(`
+      <h2>🎓 ${t("Памятка начинающего бухгалтера (ФОП и ТОВ)", "Пам’ятка бухгалтера-початківця (ФОП і ТОВ)", "Junior Accountant Handbook")}</h2>
+      <p class="muted">${t("Короткая шпаргалка простыми словами: главные сроки, налоги, лимиты и золотые правила без штрафов.", "Коротка шпаргалка простими словами: головні терміни, податки, ліміти та правила без штрафів.", "Plain-language cheat sheet: key deadlines, taxes, limits, and mistake-proof rules.")}</p>
+
+      <div class="ba-guide-sec">
+        <h3>1. ${t("Главный календарь месяца (запомнить как таблицу умножения)", "Головний календар місяця", "Key monthly deadlines")}</h3>
+        <div class="ba-g-card best">
+          <div class="ba-g-row">📅 <b>${t("До 20-го числа КАЖДОГО месяца:", "До 20-го числа КОЖНОГО місяця:", "By the 20th EVERY month:")}</b> ${t("ФОП 1–2 группы платят <b>ЄП</b> (Единый налог) и <b>ВЗ</b> (Военный сбор). Опоздание даже на 1 день = штраф 50%!", "ФОП 1–2 групи сплачують <b>ЄП</b> та <b>ВЗ</b>. Запізнення на 1 день = штраф 50%!", "FOP Gr 1–2 pay EP & VZ. 1 day late = 50% penalty!")}</div>
+          <div class="ba-g-row">📅 <b>${t("До 20-го числа после конца квартала (янв/апр/июл/окт):", "До 20-го числа після кварталу:", "By the 20th after quarter-end:")}</b> ${t("Все ФОП платят <b>ЄСВ за себя</b> за квартал (минимум 22% от минзарплаты × 3 месяца).", "Усі ФОП сплачують <b>ЄСВ за себе</b> за квартал.", "All FOPs pay quarterly ESV.")}</div>
+          <div class="ba-g-row">📅 <b>${t("По ТОВ и наёмным сотрудникам:", "По ТОВ і найманих працівниках:", "LLCs & payroll:")}</b> ${t("Зарплатные налоги (ПДФО 18%, ВЗ 5%, ЄСВ 22%) платятся <b>в день выплаты</b> аванса/зарплаты. У каждого активного сотрудника обязан быть 10-значный ІПН для 4ДФ!", "Зарплатні податки сплачуються <b>у день виплати</b>. У кожного активного працівника має бути ІПН для 4ДФ!", "Payroll taxes are due on payday; every active employee needs a 10-digit TIN for 4DF.")}</div>
+        </div>
+      </div>
+
+      <div class="ba-guide-sec">
+        <h3>2. ${t("Словарь терминов Адоная простыми словами", "Словник термінів простими словами", "Plain-language glossary")}</h3>
+        <div class="ba-g-card">
+          <div class="ba-g-row"><b>МФО 899998</b> — ${t("это код Государственного Казначейства Украины. Все реальные налоги (ЄП, ВЗ, ЄСВ, ПДФО, ПДВ) уходят только на счета с МФО 899998. Адонай ищет оплаты налогов именно по этому МФО.", "код Держказначейства України. Усі податки йдуть на рахунки з МФО 899998.", "State Treasury bank code — all real taxes go to MFO 899998.")}</div>
+          <div class="ba-g-row"><b>${t("Годовой лимит ФОП", "Річний ліміт ФОП", "FOP annual limit")}</b> — ${t("максимальная выручка за год с 1 января по 31 декабря. В доход НЕ входят возвраты покупателям и переводы собственных денег. Как только видите 85% — сразу предупреждайте руководителя!", "максимальний дохід за рік. Повернення та власні кошти не входять. При 85% — одразу попередьте керівника!", "Annual revenue cap (excludes refunds & own transfers). Alert owner at 85%!")}</div>
+          <div class="ba-g-row"><b>${t("Последовательность проводок", "Послідовність проводок", "Ledger sequence")}</b> — ${t("если поправили старый документ задним числом, пересчёт сбивается. Просто нажмите «Восстановить последовательность» — система безопасно пересчитает всё по порядку.", "якщо змінили старий документ, просто натисніть «Відновити послідовність».", "Recalculates postings chronologically after backdated edits.")}</div>
+          <div class="ba-g-row"><b>${t("Акт сверки", "Акт звірки", "Reconciliation")}</b> — ${t("сравнение «сколько должны мы» и «сколько видит поставщик/покупатель». Ищите забытую накладную, возврат или оплату на другой договор.", "порівняння залишків із контрагентом. Шукайте забуту накладну, повернення або інший договір.", "Matches our balance vs counterparty's statement.")}</div>
+        </div>
+      </div>
+
+      <div class="ba-guide-sec">
+        <h3>3. ${t("5 золотых правил контроля (чтобы никогда не ошибиться)", "5 золотих правил контролю", "5 golden control rules")}</h3>
+        <div class="ba-g-card">
+          <ol class="ba-coach-steps">
+            <li>${t("<b>Никогда не угадывайте наугад.</b> Непонятный платёж, договор или сумма — лучше спросите руководителя или нажмите «Объясни простыми словами (Donai)».", "<b>Ніколи не вгадуйте навмання.</b> Краще уточніть у керівника або запитайте Donai.", "Never guess — ask the owner or Donai.")}</li>
+            <li>${t("<b>Всегда проверяйте реквизиты налога перед оплатой</b> в ЕК ДПС (старые шаблоны в банке иногда устаревают).", "<b>Перевіряйте реквізити податку</b> перед оплатою в ЕК ДПС.", "Verify tax IBANs before paying.")}</li>
+            <li>${t("<b>После любой оплаты налога через 2 дня проверьте ЕК ДПС,</b> что деньги дошли и долг = 0,00 ₴.", "<b>Через 2 дні перевірте ЕК ДПС,</b> що оплата дійшла.", "Verify tax arrival in DPS after 2 days.")}</li>
+            <li>${t("<b>В решении проблемы всегда пишите факты:</b> номер квитанции, сумму, дату, что конкретно сделано — никаких «сделала» или «ок».", "<b>У рішенні пишіть факти:</b> номер квитанції, суму, дату, що зроблено.", "Always write concrete facts (receipt #, date, amount).")}</li>
+            <li>${t("<b>Перед тем как поставить «Исправлено», пройдите все галочки самопроверки</b> — тогда руководитель сразу увидит, что ничего не забыто.", "<b>Перед статусом «Виправлено» пройдіть усі галочки самоперевірки.</b>", "Complete every self-check item before marking Fixed.")}</li>
+          </ol>
+        </div>
+      </div>
+    `);
+  }
+
   function openIssueAnswerDrawer(iss) {
     const isOwner = Boolean(teamData && teamData.is_owner);
+    const guide = getCoachGuide(iss.category, iss.title);
+    const savedChecks = Array.isArray(iss.checklist_done) ? iss.checklist_done : [];
+
+    const addDaysIso = (d) => {
+      const dt = new Date();
+      dt.setDate(dt.getDate() + d);
+      return dt.toISOString().slice(0, 10);
+    };
+    const defaultDue = iss.due_date || addDaysIso(iss.sev === "crit" ? 1 : guide.recDays || 3);
+
     openDrawer(`
-      <h2>✍️ ${t("Решение проблемы и срок", "Рішення проблеми та термін", "Issue solution & due date")}</h2>
-      <p class="muted">${esc(iss.category)} · ${esc(iss.company_name || "")} · ${t("Ответственный:", "Відповідальний:", "Assignee:")} <b>${esc(iss.assignee_name)}</b></p>
+      <h2>✍️ ${t("Решение проблемы и самопроверка", "Рішення проблеми та самоперевірка", "Issue solution & self-check")}</h2>
+      <p class="muted">${esc(iss.category)} · ${esc(iss.company_name || "")} · ${t("Ответственный:", "Відповідальний:", "Assignee:")} <b>${esc(iss.assignee_name || t("не назначен", "не призначено", "unassigned"))}</b></p>
       <div class="ba-card ${esc(iss.sev)}">
         <div class="ba-title">${esc(iss.title)}</div>
         <div class="ba-detail">${esc(iss.detail)}</div>
       </div>
+
+      ${renderCoachBox(iss.category, iss.title, iss.detail, true)}
+
       <form class="ba-form" data-iss-form>
+        <div class="ba-chk-box">
+          <div class="ba-chk-title">☑️ ${t("Чек-лист самопроверки (отметьте, что вы реально проверили):", "Чек-лист самоперевірки (відмітьте, що ви реально перевірили):", "Self-check checklist (tick what you actually verified):")}</div>
+          ${guide.checks.map((label, idx) => `<label class="ba-chk-item">
+            <input type="checkbox" name="chk" value="${esc(label)}"${savedChecks.includes(label) ? " checked" : ""}>
+            <span>${idx + 1}. ${esc(label)}</span>
+          </label>`).join("")}
+        </div>
+
         <label class="ba-field">
-          <span>${t("Решение проблемы (что делаем или уже исправили)", "Рішення проблеми (що робимо або вже виправили)", "Solution / action taken")}</span>
-          <textarea class="input" name="solution_text" rows="4" placeholder="${t("Например: оплатили ЄП с другого счёта, квитанция №..., или переводим терминал на другой ФОП до пятницы...", "Наприклад: сплатили ЄП, квитанція №..., або виправляємо до п’ятниці...", "Describe how this will be fixed...")}">${esc(iss.solution_text || "")}</textarea>
+          <span>${t("Что именно сделано или план исправления (с цифрами, датой или № квитанции)", "Що саме зроблено або план виправлення (з цифрами, датою або № квитанції)", "Concrete action taken or fix plan")}</span>
+          <textarea class="input" name="solution_text" rows="4" placeholder="${t("Напишите конкретно: что проверили, какая сумма/квитанция/документ и какой результат...", "Напишіть конкретно: що перевірили, яка сума/квитанція/документ...", "Write concrete details (receipt #, amount, exact step)...")}">${esc(iss.solution_text || "")}</textarea>
+          <div class="ba-tpl-row">
+            <span class="ba-tpl-lbl">${t("Готовый шаблон:", "Готовий шаблон:", "Template:")}</span>
+            ${guide.templates.map((tpl, i) => `<button type="button" class="ba-tpl-btn" data-tpl="${esc(tpl)}">💡 ${t("Вариант", "Варіант", "Option")} ${i + 1}</button>`).join("")}
+          </div>
         </label>
+
         <label class="ba-field">
-          <span>${t("Срок исправления", "Термін виправлення", "Due date")}</span>
-          <input class="input" type="date" name="due_date" value="${esc(iss.due_date || "")}">
+          <span>${t("Срок исправления", "Термін виправлення", "Due date")} ${iss.sev === "crit" ? `<span class="ba-tx-miss">(${t("срочно: рекомендуется 1–2 дня", "терміново: 1–2 дні", "urgent: 1–2 days")})</span>` : ""}</span>
+          <input class="input" type="date" name="due_date" value="${esc(defaultDue)}">
+          <div class="ba-tpl-row">
+            <button type="button" class="ba-tpl-btn" data-due-quick="${addDaysIso(0)}">${t("Сегодня", "Сьогодні", "Today")}</button>
+            <button type="button" class="ba-tpl-btn" data-due-quick="${addDaysIso(1)}">${t("Завтра", "Завтра", "Tomorrow")}</button>
+            <button type="button" class="ba-tpl-btn" data-due-quick="${addDaysIso(3)}">${t("Через 3 дня", "Через 3 дні", "In 3 days")}</button>
+          </div>
         </label>
+
         <label class="ba-field">
           <span>${t("Статус", "Статус", "Status")}</span>
           <select class="input" name="status">
@@ -1252,27 +1527,79 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
             ${isOwner ? `<option value="verified"${iss.status === "verified" ? " selected" : ""}>✓ ${t("Проверено и закрыто владельцем", "Перевірено й закрито власником", "Verified & closed")}</option>` : ""}
           </select>
         </label>
-        <button type="submit" class="btn btn-primary">${t("Сохранить решение и срок", "Зберегти рішення і термін", "Save solution & due date")}</button>
+
+        <div data-iss-ctrl></div>
+        <div class="ba-acts">
+          <button type="submit" class="btn btn-primary">${t("Сохранить решение и срок", "Зберегти рішення і термін", "Save solution & due date")}</button>
+          ${askAi ? `<button type="button" class="btn" data-drw-coach-ai>🤖 ${t("Спросить Donai как сделать", "Запитати Donai як зробити", "Ask Donai step-by-step")}</button>` : ""}
+        </div>
       </form>
     `);
 
-    const form = document.querySelector("#drawerBody [data-iss-form]");
+    const dBody = document.getElementById("drawerBody");
+    const form = dBody.querySelector("[data-iss-form]");
+    const solEl = form.querySelector("textarea[name=solution_text]");
+    const dueEl = form.querySelector("input[name=due_date]");
+    const ctrlBox = form.querySelector("[data-iss-ctrl]");
+
+    dBody.querySelectorAll("[data-tpl]").forEach((b) => {
+      b.onclick = () => { solEl.value = b.dataset.tpl; solEl.focus(); };
+    });
+    dBody.querySelectorAll("[data-due-quick]").forEach((b) => {
+      b.onclick = () => { dueEl.value = b.dataset.dueQuick; };
+    });
+    const aiHelp = dBody.querySelector("[data-drw-coach-ai]");
+    if (aiHelp && askAi) {
+      aiHelp.onclick = () => {
+        closeDrawer();
+        askAi(`${t("Объясни мне как начинающему бухгалтеру простыми словами и по шагам (1, 2, 3), что означает эта проблема в Адонае, чем она грозит и как её правильно исправить без ошибок:", "Поясни мені як бухгалтеру-початківцю простими словами по кроках, що означає ця проблема і як її правильно виправити:", "Explain step by step for a junior accountant how to fix this issue:")} «${iss.title}» (${iss.company_name || ""}). ${iss.detail || ""}`);
+      };
+    }
+
+    const vagueRe = /^(ок|ok|да|yes|сделано|сделала|сделал|готово|потом|посмотрю|исправлено|исправила|норм|хорошо|принято|зроблено|добре)[.!?\s]*$/i;
+
     form.onsubmit = async (ev) => {
       ev.preventDefault();
+      ctrlBox.innerHTML = "";
       const fd = new FormData(form);
       const sol = String(fd.get("solution_text") || "").trim();
       const due = String(fd.get("due_date") || "").trim();
+      const checked = Array.from(form.querySelectorAll("input[name=chk]:checked")).map((el) => el.value);
       let st = String(fd.get("status") || "in_progress");
       if (st === "open" && (sol || due)) st = "in_progress";
+
+      // Control guardrails for accountant answers (prevent vague answers & unchecked steps)
+      if (!isOwner) {
+        if (!sol || sol.length < 12 || vagueRe.test(sol)) {
+          ctrlBox.innerHTML = `<div class="ba-ctrl-err">⚠️ ${t("Пожалуйста, напишите конкретно (не просто «ок» или «сделано»): что именно проверили, номер квитанции/документа или чёткий план. Можно нажать кнопку «💡 Вариант 1» выше и подставить свои цифры.", "Будь ласка, напишіть конкретно (не просто «ок» чи «зроблено»): що саме перевірили, номер квитанції або план.", "Please write concrete details (receipt #, amount, exact step) rather than a vague 1-word answer.")}</div>`;
+          solEl.focus();
+          return;
+        }
+        if (st === "resolved" && checked.length < guide.checks.length) {
+          ctrlBox.innerHTML = `<div class="ba-ctrl-err">☑️ ${t("Чтобы отметить «Исправлено», сначала пройдите и отметьте все {n} пункта чек-листа самопроверки выше (отмечено {c} из {n}). Если ещё не всё проверили — поставьте статус «В работе».", "Щоб поставити «Виправлено», спочатку відмітьте всі {n} пункти самоперевірки вище (відмічено {c} з {n}). Інакше оберіть «У роботі».", "Please complete all {n} self-check items before marking Fixed ({c}/{n} ticked), or set status to In Progress.").replace(/\{n\}/g, String(guide.checks.length)).replace("{c}", String(checked.length))}</div>`;
+          return;
+        }
+        if (st === "in_progress" && !due) {
+          ctrlBox.innerHTML = `<div class="ba-ctrl-err">📅 ${t("Укажите конкретную дату, до какого числа проблема будет исправлена.", "Вкажіть конкретну дату, до якого числа проблему буде виправлено.", "Please set a concrete due date.")}</div>`;
+          dueEl.focus();
+          return;
+        }
+      }
+
       try {
         await Api.rpc("buh_audit_issue_save", {
-          p: { id: iss.id, solution_text: sol, due_date: due || null, status: st }
+          p: { id: iss.id, solution_text: sol, due_date: due || null, status: st, checklist_done: checked }
         });
         closeDrawer();
-        toast(t("Решение и срок сохранены", "Рішення та термін збережено", "Solution saved"));
+        toast(t("Решение, чек-лист и срок сохранены", "Рішення, чек-лист і термін збережено", "Solution & checklist saved"));
         await loadTeam(true);
-      } catch (_) {
-        toast(t("Не удалось сохранить ответ", "Не вдалося зберегти відповідь", "Save failed"), true);
+      } catch (err) {
+        const msg = String((err && err.message) || "");
+        if (msg.includes("solution_too_short")) {
+          ctrlBox.innerHTML = `<div class="ba-ctrl-err">⚠️ ${t("Напишите подробнее, что именно исправлено (минимум пару слов с конкретикой).", "Напишіть детальніше, що саме виправлено.", "Please provide a more concrete description.")}</div>`;
+        } else {
+          toast(t("Не удалось сохранить ответ", "Не вдалося зберегти відповідь", "Save failed"), true);
+        }
       }
     };
   }
@@ -1352,18 +1679,22 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
       </div>
 
       <div class="ba-list">
-        ${filteredIss.length ? filteredIss.map((iss) => `<div class="ba-card ${esc(iss.sev)}">
+        ${filteredIss.length ? filteredIss.map((iss) => {
+          const chkDone = Array.isArray(iss.checklist_done) ? iss.checklist_done : [];
+          return `<div class="ba-card ${esc(iss.sev)}">
           <div class="ba-card-top">
             <div>
-              <div class="ba-cat">${esc(iss.category)} · ${esc(iss.company_name || "")} · 👩‍💻 ${esc(iss.assignee_name)}</div>
+              <div class="ba-cat">${esc(iss.category)} · ${esc(iss.company_name || "")} · 👩‍💻 ${esc(iss.assignee_name || t("не назначен", "не призначено", "unassigned"))}</div>
               <div class="ba-title">${esc(iss.title)}</div>
             </div>
             ${stLabel(iss.status)}
           </div>
           ${iss.detail ? `<div class="ba-detail">${esc(iss.detail)}</div>` : ""}
+          ${renderCoachBox(iss.category, iss.title, iss.detail, false)}
           ${iss.solution_text || iss.due_date
             ? `<div class="ba-ans-box">
                 <div><b>${t("Решение бухгалтера:", "Рішення бухгалтера:", "Accountant solution:")}</b> ${esc(iss.solution_text || t("текст решения не указан", "текст не вказано", "no text yet"))}</div>
+                ${chkDone.length ? `<div class="ba-chk-pills">${chkDone.map((c) => `<span class="ba-chk-pill">☑ ${esc(c)}</span>`).join("")}</div>` : ""}
                 <div class="ba-ans-meta">
                   ${iss.due_date ? `<span class="ba-due${iss.overdue ? " over" : ""}">${iss.overdue ? "⏰ " + t("Просрочено:", "Прострочено:", "Overdue:") : "📅 " + t("Срок:", "Термін:", "Due:")} ${esc(fmtD(iss.due_date))}</span>` : `<span class="ba-tx-miss">${t("Срок не указан", "Термін не вказано", "No due date")}</span>`}
                   ${iss.answered_by_name ? `<span>${esc(iss.answered_by_name)}${iss.answered_at ? " · " + esc(fmtDT(iss.answered_at)) : ""}</span>` : ""}
@@ -1372,9 +1703,11 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
             : `<div class="ba-ans-box miss">⚠ ${t("Бухгалтер ещё не написал решение проблемы и срок исправления.", "Бухгалтер ще не написав рішення та термін виправлення.", "Waiting for accountant's solution and due date.")}</div>`}
           <div class="ba-acts">
             <button type="button" class="btn btn-sm btn-primary" data-iss-edit="${iss.id}">✍️ ${iss.solution_text ? t("Изменить решение / срок", "Змінити рішення / термін", "Edit solution") : t("Написать решение и срок", "Написати рішення і термін", "Add solution & due date")}</button>
+            ${askAi ? `<button type="button" class="btn btn-sm" data-iss-coach-ai="${iss.id}">🤖 ${t("Объясни простыми словами (Donai)", "Поясни простими словами (Donai)", "Explain simply (Donai)")}</button>` : ""}
             ${td.is_owner && iss.status !== "verified" ? `<button type="button" class="btn btn-sm" data-iss-verify="${iss.id}">✓ ${t("Подтвердить закрытие", "Підтвердити закриття", "Verify & close")}</button>` : ""}
           </div>
-        </div>`).join("") : `<div class="ba-box"><p class="muted">${t("В этом фильтре открытых вопросов нет — всё чисто!", "У цьому фільтрі відкритих питань немає!", "No open items in this filter!")}</p></div>`}
+        </div>`;
+        }).join("") : `<div class="ba-box"><p class="muted">${t("В этом фильтре открытых вопросов нет — всё чисто!", "У цьому фільтрі відкритих питань немає!", "No open items in this filter!")}</p></div>`}
       </div>
 
       <details class="ba-details-box">
@@ -1502,6 +1835,14 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
     if (issEdit && teamData) {
       const iss = (teamData.issues || []).find((x) => String(x.id) === String(issEdit.dataset.issEdit));
       if (iss) openIssueAnswerDrawer(iss);
+      return;
+    }
+    const issAi = e.target.closest("[data-iss-coach-ai]");
+    if (issAi && teamData && askAi) {
+      const iss = (teamData.issues || []).find((x) => String(x.id) === String(issAi.dataset.issCoachAi));
+      if (iss) {
+        askAi(`${t("Объясни мне как начинающему бухгалтеру простыми словами и по шагам (1, 2, 3), что означает эта проблема, чем она грозит и как её правильно исправить:", "Поясни мені як бухгалтеру-початківцю простими словами по кроках, що означає ця проблема і як її правильно виправити:", "Explain step by step for a junior accountant how to fix this:")} «${iss.title}» (${iss.company_name || ""}). ${iss.detail || ""}`);
+      }
       return;
     }
     const issVer = e.target.closest("[data-iss-verify]");
