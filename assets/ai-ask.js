@@ -55,7 +55,7 @@ window.adonaiAiAsk = ({ t, sees, about, cellMenu, rec, fmtD }) => {
   const lineMenu = (el, _, target) => {
     const r = rec(), td = target.closest("td"), h = [...el.closest("table").querySelectorAll("th")], i = td ? [...el.children].indexOf(td) : -1; if (!r || i < 0 || !h[i]) return [];
     const n = h.findIndex((x) => /^Номенклатура$/.test(txt(x).trim())), g = n >= 0 ? cut(txt(el.children[n]), 60) : "";
-    const c = cellOf(txt(h[i]) + (g && i !== n ? ", " + g : ""), txt(td)); return c ? [{ label: "✦ " + t("Спросить у ИИ"), run: () => start(r, c) }] : [];
+    const c = cellOf(txt(h[i]) + (g && i !== n ? ", " + g : ""), txt(td)) || cellOf(t("Товар"), g); return c ? [{ label: "✦ " + t("Спросить у ИИ"), run: () => start(r, c) }] : [];
   };
   const wire = (main, drawer) => { cellMenu(main, Object.keys(ROW).join(","), rowMenu); cellMenu(drawer, ".od-doc .od-t tbody tr", lineMenu); };
   return { R, item, cellOf, start, wire };
