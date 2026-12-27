@@ -7,7 +7,8 @@
 -- 2) зарплата продавцу: документ «Выплата зарплаты в рознице» по заявке на расход, которую в один-эс уже подготовили. Нет заявки или в ней меньше — не уходит.
 -- 3) кто повёз деньги поставщику (cash_op_day.via_name) — в «Выдать».
 -- Отправку не включает, строк в очереди не создаёт. Для кассы, которую ведёт один-эс, ничего не меняется.
--- Ставится после 20261229_cash_1c_once (и после 20261230_cash_day_site, если она есть). Откат: supabase/ops/cash_point_1c/rollback.sql
+-- 4) зарплата, внесённая в кассу Адоная черновиком, больше не ждёт ведомость из один-эс: это обычный ордер, и в один-эс он уходит сам.
+-- Ставится после 20261229_cash_1c_once и после 20261230_cash_table, если она есть (поэтому в имени z). Откат: supabase/ops/cash_point_1c/rollback.sql
 begin;
 do $$ begin if to_regprocedure('app_private.cash_1c_ready(bigint)') is null then raise exception 'сначала 20261229_cash_1c_once'; end if; end $$;
 
@@ -230,12 +231,17 @@ begin
     -- перестал быть расходом точки: его поступление услуг в один-эс больше не нужно
     ('public.exchange_cash_queue(text,integer)', $a$ for x in select key, value from jsonb_each_text(d->'f')$a$, $b$ if r.uid2 is not null and not (d->'f') ? 'vn' then s := s || 'vn_off=' || r.uid2 || E'\n'; end if;
       for x in select key, value from jsonb_each_text(d->'f')$b$, 1),
-    ('public.exchange_cash_queue(text,integer)', $a$sent_ver = coalesce(sent_ver, r.ver) where$a$, $b$sent_ver = coalesce(sent_ver, r.ver), req = coalesce(d->'f'->>'osn', req) where$b$, 1)
+    ('public.exchange_cash_queue(text,integer)', $a$sent_ver = coalesce(sent_ver, r.ver) where$a$, $b$sent_ver = coalesce(sent_ver, r.ver), req = coalesce(d->'f'->>'osn', req) where$b$, 1),
+    -- черновики в журнале (cash_table): 0 = место есть, только если она стоит
+    ('app_private.cash_fast_fn(jsonb)', $a$ = '1c' or r.data->>'kind' = 'salary' and app_private.cash_1c_kassa(v_desk) is not null then continue$a$, $b$ = '1c' then continue$b$, 0),
+    ('app_private.cash_fast_fn(jsonb)', $a$app_private.desk_ledger(v_desk, v_dt) = '1c' or x->>'kind' = 'salary' and app_private.cash_1c_kassa(v_desk) is not null then$a$, $b$app_private.desk_ledger(v_desk, v_dt) = '1c' then$b$, 0),
+    ('app_private.cash_wait_add(uuid,jsonb)', $a$ <> '1c' and not (v_kind is not distinct from 'salary' and app_private.cash_1c_kassa(v_desk) is not null) then raise$a$, $b$ <> '1c' then raise$b$, 0)
   ) v(fn, a, b, cnt) loop
+    continue when e.cnt = 0 and to_regprocedure(e.fn) is null;
     d := pg_get_functiondef(e.fn::regprocedure);
-    continue when position(e.b in d) > 0;
+    continue when position(e.b in d) > 0 or e.cnt = 0 and position(e.a in d) = 0;
     n := (length(d) - length(replace(d, e.a, ''))) / length(e.a);
-    if n <> e.cnt then raise exception '%: место для правки найдено % раз вместо %: %', e.fn, n, e.cnt, left(e.a, 70); end if;
+    if n <> greatest(e.cnt, 1) then raise exception '%: место для правки найдено % раз вместо %: %', e.fn, n, e.cnt, left(e.a, 70); end if;
     execute replace(d, e.a, e.b);
   end loop;
 end $do$;

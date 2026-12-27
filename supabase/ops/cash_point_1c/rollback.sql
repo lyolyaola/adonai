@@ -1,4 +1,4 @@
--- Откат 20261230_cash_point_1c.sql: отправка кассы как в 20261229_cash_1c_once.sql. Повторять можно.
+-- Откат 20261230_cash_z_point_1c.sql: отправка кассы как в 20261229_cash_1c_once.sql. Повторять можно.
 -- Столбцы uid2 и req и соответствия расходов остаются: в них ключи документов, которые уже лежат в один-эс, и ответы людей.
 begin;
 do $do$
@@ -84,6 +84,17 @@ begin
 end $f$;
 create or replace function app_private.cash_1c_salary(p_meta text, p_data jsonb) returns boolean language sql immutable set search_path to '' as $f$
   select p_meta = 'Документ.ВыплатаЗарплатыВРознице' or (p_meta = 'Документ.РасходныйКассовыйОрдер' and p_data->>'ВидОперации' ~ 'ЗаработнойПлат|Зарплат') $f$;
+-- черновики в журнале стоят: зарплата снова ждёт ведомость из один-эс, как в 20261230_cash_table.sql
+do $do$ declare e record; d text; begin
+  if to_regprocedure('app_private.cash_shop_1c(text)') is null then return; end if;
+  for e in select * from (values
+    ('app_private.cash_fast_fn(jsonb)', $a$else td end) = '1c' then continue$a$, $b$else td end) = '1c' or r.data->>'kind' = 'salary' and app_private.cash_1c_kassa(v_desk) is not null then continue$b$),
+    ('app_private.cash_fast_fn(jsonb)', $a$app_private.desk_ledger(v_desk, v_dt) = '1c' then$a$, $b$app_private.desk_ledger(v_desk, v_dt) = '1c' or x->>'kind' = 'salary' and app_private.cash_1c_kassa(v_desk) is not null then$b$),
+    ('app_private.cash_wait_add(uuid,jsonb)', $a$app_private.desk_ledger(v_desk, app_private.kyiv_day(v_at)) <> '1c' then raise$a$, $b$app_private.desk_ledger(v_desk, app_private.kyiv_day(v_at)) <> '1c' and not (v_kind is not distinct from 'salary' and app_private.cash_1c_kassa(v_desk) is not null) then raise$b$)
+  ) v(fn, a, b) loop
+    d := pg_get_functiondef(e.fn::regprocedure); if position(e.b in d) > 0 then continue; end if;
+    if position(e.a in d) = 0 then raise exception 'откат: % — место не найдено', e.fn; end if; execute replace(d, e.a, e.b);
+  end loop; end $do$;
 drop index if exists app_private.cash_1c_uid2;
 drop function if exists app_private.cash_1c_cost_options(bigint);
 drop function if exists app_private.cash_1c_point_doc(bigint, jsonb);
