@@ -163,8 +163,8 @@ create or replace function app_private.cash_person_ops() returns table (person t
       from public.cash_ops o where o.kind in ('accountable', 'accountable_return') and o.cancelled_at is null and o.op_at >= timestamptz '2026-01-01 00:00+02' and exists (select 1 from ok where ok.desk_id = o.desk_id and ok.company_id is not distinct from o.company_id)
     union all
     -- ждут один-эс: взял, вернул или сразу заплатил поставщику
-    select coalesce((select m.person from m where m.nm = app_private.cash_wait_nm(n.nm) limit 1), 'n:' || app_private.cash_wait_nm(n.nm)), n.nm, w.op_id, w.id, w.desk_id, w.op_at, 'А-' || w.id, w.direction, w.kind, w.amount, n.v, null
-      from app_private.cash_wait w cross join lateral (select case when w.kind in ('accountable', 'accountable_return') then w.counterparty_name else w.via_name end nm, w.kind not in ('accountable', 'accountable_return') v) n
+    select coalesce(m.person, 'n:' || app_private.cash_wait_nm(n.nm)), n.nm, w.op_id, w.id, w.desk_id, w.op_at, 'А-' || w.id, w.direction, w.kind, w.amount, n.v, null
+      from app_private.cash_wait w cross join lateral (select case when w.kind in ('accountable', 'accountable_return') then w.counterparty_name else w.via_name end nm, w.kind not in ('accountable', 'accountable_return') v) n left join m on m.nm = app_private.cash_wait_nm(n.nm)
      where w.cancelled_at is null and nullif(btrim(n.nm), '') is not null and (n.v or w.op_id is null) and exists (select 1 from ok where ok.desk_id = w.desk_id and ok.company_id is not distinct from w.company_id)),
   l as materialized (select x->>'op' onec, sum((x->>'sum')::numeric) s from app_private.onec_advances() r, jsonb_array_elements(r.links) x group by 1),
   c as materialized (select coalesce(z.op_id, w.op_id) op, case when coalesce(z.op_id, w.op_id) is null then z.wait_id end wait, sum(z.amount) s
@@ -175,7 +175,8 @@ create or replace function app_private.cash_person_ops() returns table (person t
   from a left join l on l.onec = a.onec_id left join c on case when a.op is not null then c.op = a.op else c.wait = a.wait end and not a.via $$;
 
 -- отчёт по людям: сколько взял, отчитался, вернул, остаток. Чек кассира, по которому в один-эс уже есть авансовый отчёт к тому же ордеру, второй раз не считается
-create or replace function app_private.cash_person_report(p_from date, p_to date, p_person text) returns jsonb language plpgsql stable security definer set search_path to '' as $$
+-- jit выключен: подготовка такого запроса заняла бы больше времени, чем он сам
+create or replace function app_private.cash_person_report(p_from date, p_to date, p_person text) returns jsonb language plpgsql stable security definer set search_path to '' set jit to off as $$
 declare t0 timestamptz := p_from::timestamp at time zone 'Europe/Kyiv'; t1 timestamptz := (p_to + 1)::timestamp at time zone 'Europe/Kyiv'; v_all boolean := app_private.cash_sees_all();
 begin
   return (with m as materialized (select * from app_private.cash_person_map()), ok as materialized (select * from app_private.cash_ok_set()), o as materialized (select * from app_private.cash_person_ops()),
@@ -183,13 +184,13 @@ begin
     r1 as materialized (select a.id, 'f:' || a.person person, a.at, a.no, a.data, case when v_all then a.amount
         else least(a.amount, coalesce((select sum(l.s) from l join public.cash_ops q on q.onec_id = l.onec and exists (select 1 from ok where ok.desk_id = q.desk_id and ok.company_id is not distinct from q.company_id) where l.rep = a.id), 0)) end amount from app_private.onec_advances() a),
     -- чеки кассира: сколько из каждого ещё не закрыто отчётом один-эс к тому же ордеру
-    c0 as materialized (select z.*, coalesce(z.op_id, w.op_id) op, coalesce((select m.person from m where m.nm = app_private.cash_wait_nm(z.person) limit 1), 'n:' || app_private.cash_wait_nm(z.person)) pk, sum(z.amount) over (partition by coalesce(z.op_id, w.op_id), case when coalesce(z.op_id, w.op_id) is null then z.wait_id end order by z.id) cum
-        from app_private.cash_person_costs z left join app_private.cash_wait w on w.id = z.wait_id where z.cancelled_at is null and app_private.desk_ok(z.desk_id)),
+    c0 as materialized (select z.*, coalesce(z.op_id, w.op_id) op, coalesce(m.person, 'n:' || app_private.cash_wait_nm(z.person)) pk, sum(z.amount) over (partition by coalesce(z.op_id, w.op_id), case when coalesce(z.op_id, w.op_id) is null then z.wait_id end order by z.id) cum
+        from app_private.cash_person_costs z left join app_private.cash_wait w on w.id = z.wait_id left join m on m.nm = app_private.cash_wait_nm(z.person) where z.cancelled_at is null and app_private.desk_ok(z.desk_id)),
     c as materialized (select c0.*, greatest(0, least(c0.amount, c0.cum - coalesce((select sum(l.s) from l join public.cash_ops q on q.onec_id = l.onec where q.id = c0.op), 0))) fresh from c0),
     -- то, что водитель внёс сам в маршрутном листе: показываем, а если кассир внёс тот же чек, не повторяем
-    f as materialized (select x.id, x.kind, x.amount, x.liters, x.vehicle_id, s.route_id, s.day, s.no, x.pay, x.note, d.name dname, coalesce('f:' || d.fiz_1c, (select m.person from m where m.nm = app_private.cash_wait_nm(d.name) limit 1), 'n:' || app_private.cash_wait_nm(d.name)) pk,
+    f as materialized (select x.id, x.kind, x.amount, x.liters, x.vehicle_id, s.route_id, s.day, s.no, x.pay, x.note, d.name dname, coalesce('f:' || d.fiz_1c, m.person, 'n:' || app_private.cash_wait_nm(d.name)) pk,
           row_number() over (partition by s.driver_id, s.day, x.kind, x.amount order by x.id) rn
-        from public.fleet_shift_costs x join public.fleet_shifts s on s.id = x.shift_id join public.fleet_drivers d on d.id = s.driver_id where x.cancelled_at is null and s.status <> 'cancelled' and s.day between p_from and p_to),
+        from public.fleet_shift_costs x join public.fleet_shifts s on s.id = x.shift_id join public.fleet_drivers d on d.id = s.driver_id left join m on m.nm = app_private.cash_wait_nm(d.name) where x.cancelled_at is null and s.status <> 'cancelled' and s.day between p_from and p_to),
     f1 as (select f.* from f where f.rn > (select count(*) from c where c.pk = f.pk and c.day = f.day and c.kind = f.kind and c.amount = f.amount)),
     ev as (select person, at, case when dir = 'out' then amount else 0 end took, case when via then amount else 0 end rep, case when kind = 'accountable_return' then amount else 0 end ret from o
       union all select person, at, 0, amount, 0 from r1 where amount <> 0
@@ -219,7 +220,7 @@ begin
             'vehicle', (select concat_ws(' ', v.name, v.plate) from public.fleet_vehicles v where v.id = e.vehicle_id), 'route', (select q.name from public.fleet_routes q where q.id = e.route_id)) order by e.day desc, e.id desc nulls last) from e where e.person = p_person), '[]'::jsonb) end));
 end $$;
 
-create or replace function app_private.cash_day_fn(p jsonb) returns jsonb language plpgsql security definer set search_path to '' as $$
+create or replace function app_private.cash_day_fn(p jsonb) returns jsonb language plpgsql security definer set search_path to '' set jit to off as $$
 declare D constant text := 'Справочник.Подразделения'; act text := p->>'action'; td date := app_private.kyiv_day(now()); v_desk uuid := nullif(p->>'desk', '')::uuid; v_day date := coalesce(nullif(p->>'day', '')::date, td);
   t0 timestamptz; t1 timestamptz; v_name text := nullif(btrim(coalesce(p->>'person', '')), ''); v_amt numeric; v_key uuid; v_id bigint; c app_private.cash_person_costs; r record; v_res jsonb; v_days int[];
 begin
@@ -282,13 +283,13 @@ begin
             select jsonb_build_object('wait', w.id, 'no', 'А-' || w.id, 'op_at', w.op_at, 'direction', w.direction, 'kind', w.kind, 'amount', w.amount, 'key', coalesce(w.counterparty_id::text, 'n:' || w.counterparty_name),
               'counterparty', coalesce((select k.name from public.counterparties k where k.id = w.counterparty_id), w.counterparty_name), 'dept', app_private.onec_ref_name(D || ':' || w.dept_1c), 'purpose', w.purpose, 'comment', w.comment, 'via', w.via_name, 'point', w.point,
               'src', 'wait', 'cancelled_at', w.cancelled_at, 'cancelled_by_name', w.cancelled_by_name, 'signed', (select count(*) from app_private.cash_wait_signs g where g.wait_id = w.id and g.voided_at is null)) from w where w.op_id is null) u(z)), '[]'::jsonb),
-        'costs', coalesce((select jsonb_agg(jsonb_build_object('id', z.id, 'person', z.person, 'pk', coalesce((select m.person from m where m.nm = app_private.cash_wait_nm(z.person) limit 1), 'n:' || app_private.cash_wait_nm(z.person)), 'kind', z.kind, 'amount', z.amount, 'liters', z.liters, 'vehicle_id', z.vehicle_id, 'route_id', z.route_id, 'note', z.note, 'photo', z.photo is not null,
-              'no_receipt', z.no_receipt, 'by', z.entered_by_name, 'cancelled_at', z.cancelled_at) order by z.id) from app_private.cash_person_costs z where z.desk_id = v_desk and z.day = v_day), '[]'::jsonb),
+        'costs', coalesce((select jsonb_agg(jsonb_build_object('id', z.id, 'person', z.person, 'pk', coalesce(m.person, 'n:' || app_private.cash_wait_nm(z.person)), 'kind', z.kind, 'amount', z.amount, 'liters', z.liters, 'vehicle_id', z.vehicle_id, 'route_id', z.route_id, 'note', z.note, 'photo', z.photo is not null,
+              'no_receipt', z.no_receipt, 'by', z.entered_by_name, 'cancelled_at', z.cancelled_at) order by z.id) from app_private.cash_person_costs z left join m on m.nm = app_private.cash_wait_nm(z.person) where z.desk_id = v_desk and z.day = v_day), '[]'::jsonb),
         'people', coalesce((select jsonb_agg(z order by z->>'counterparty') from (
             select jsonb_build_object('pk', coalesce(pp.person, d.pk), 'counterparty', coalesce(pp.name, d.name), 'driver', d.id, 'vehicle', d.vehicle_id, 'route', d.route_id, 'left', coalesce(pp.left_, 0), 'open', coalesce(pp.open, '[]'::jsonb), 'days', coalesce((select to_jsonb(t.days) from tpl t where t.side = 'adv' and app_private.cash_wait_nm(substr(t.key, 3)) = app_private.cash_wait_nm(coalesce(pp.name, d.name)) limit 1), '[]'::jsonb)) z
               from (select * from pp where pp.last > now() - interval '180 days' or abs(pp.left_) > 0.004) pp
-              full join (select distinct on (q.pk) q.* from (select coalesce('f:' || g.fiz_1c, (select m.person from m where m.nm = app_private.cash_wait_nm(g.name) limit 1), 'n:' || app_private.cash_wait_nm(g.name)) pk, coalesce((select f.name from public.onec_persons f where f.code_1c = g.fiz_1c), g.name) name, g.id, g.vehicle_id,
-                    (select e.id from public.fleet_routes e where e.driver_id = g.id and e.active and not e.removed_1c order by e.docs60 desc, e.id limit 1) route_id from public.fleet_drivers g where g.active and not g.removed_1c) q order by q.pk, q.id) d on d.pk = pp.person) u(z)), '[]'::jsonb),
+              full join (select distinct on (q.pk) q.* from (select coalesce('f:' || g.fiz_1c, m.person, 'n:' || app_private.cash_wait_nm(g.name)) pk, coalesce((select f.name from public.onec_persons f where f.code_1c = g.fiz_1c), g.name) name, g.id, g.vehicle_id,
+                    (select e.id from public.fleet_routes e where e.driver_id = g.id and e.active and not e.removed_1c order by e.docs60 desc, e.id limit 1) route_id from public.fleet_drivers g left join m on m.nm = app_private.cash_wait_nm(g.name) where g.active and not g.removed_1c) q order by q.pk, q.id) d on d.pk = pp.person) u(z)), '[]'::jsonb),
         'vehicles', coalesce((select jsonb_agg(jsonb_build_object('id', v.id, 'name', concat_ws(' ', v.name, v.plate)) order by v.name, v.plate) from public.fleet_vehicles v where v.active and not v.removed_1c), '[]'::jsonb),
         'routes', coalesce((select jsonb_agg(jsonb_build_object('id', v.id, 'name', v.name) order by v.name) from public.fleet_routes v where v.active and not v.removed_1c), '[]'::jsonb),
         -- кому на каждой точке платили зарплату за полгода
