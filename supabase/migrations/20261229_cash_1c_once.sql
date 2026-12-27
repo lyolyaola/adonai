@@ -17,7 +17,7 @@ create or replace function app_private.cash_1c_paired(p_op bigint) returns text 
 -- Слитый ордер уходит в один-эс только правкой того же документа и только пока касса ведётся на сайте.
 create or replace function app_private.cash_1c_sendable(p_op bigint) returns boolean language sql stable security definer set search_path to '' as $f$
   select app_private.cash_1c_paired(p_op) is null or exists (select 1 from app_private.cash_1c z join public.cash_ops o on o.id = z.op_id left join public.cash_ops p on p.id = o.pair_id
-    where z.op_id = p_op and z.linked and 'adonai' in (app_private.desk_ledger(o.desk_id, app_private.kyiv_day(o.op_at)), app_private.desk_ledger(p.desk_id, app_private.kyiv_day(o.op_at)))) $f$;
+    where z.op_id = p_op and z.linked and (app_private.desk_ledger(o.desk_id, app_private.kyiv_day(o.op_at)) = 'adonai' or (p.id is not null and app_private.desk_ledger(p.desk_id, app_private.kyiv_day(o.op_at)) = 'adonai'))) $f$;
 
 -- Документы один-эс, похожие на ордер, которого в один-эс ещё нет: та же касса, вид, день по Киеву и сумма, и не заведомо другой контрагент.
 -- Перемещений здесь нет: их двойник находит cash_1c_adopt. taken — документ уже стоит в кассе отдельной строкой.
