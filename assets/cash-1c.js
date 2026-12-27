@@ -8,10 +8,12 @@ window.adonaiCash1c = (ctx) => {
     contract: () => t("не выбран договор"), contract_org: () => t("договор другой организации"), split: () => t("расшифровка не сходится с ордером: откройте его и запишите заново"), cp: () => t("контрагент вписан словами, выберите его из справочника"),
     partner: () => t("этого контрагента нет в один-эс"), shop: () => t("не выбран магазин"), shop_new: () => t("у этого магазина в один-эс ещё не было выручки: первый ордер внесите там"),
     person: () => t("неясно, кто это в один-эс"), item: () => t("неясна статья для один-эс"), desk: () => t("у второй кассы нет пары в один-эс"), org: () => t("организации нет в один-эс"),
-    sample: () => t("такого ордера в один-эс ещё не было: внесите там первый и нажмите «Это он»"), issue: () => t("в один-эс нет выдачи этому человеку"), paired: () => t("этот ордер ведётся в один-эс, поправьте его там"), kind: () => t("этот вид не отправляется")
+    sample: () => t("такого ордера в один-эс ещё не было: внесите там первый и нажмите «Это он»"), issue: () => t("в один-эс нет выдачи этому человеку"), paired: () => t("этот ордер ведётся в один-эс, поправьте его там"), kind: () => t("этот вид не отправляется"),
+    dept: () => t("не выбрана точка"), cost: () => t("такого расхода у точек ещё не было: покажите один раз, на что он похож"), cost_txt: () => t("не написано, за что расход"),
+    pay_req: () => t("в один-эс нет заявки на эту зарплату"), pay_more: () => t("в заявке один-эс осталось меньше, чем выдали")
   };
   const why = (x) => x.why === "twin" ? t("такой же ордер там уже есть: {no}", { no: x.info || "" }) : x.why === "1c" ? t("один-эс не приняла: {m}", { m: x.info || "—" }) : WHY[x.why] ? WHY[x.why]() : x.why || "";
-  const CH = { removed: () => t("в один-эс его удалили"), alive: () => t("на сайте отменён, а в один-эс остался"), sum: () => t("в один-эс другая сумма"), ct: () => t("в один-эс другие договоры, накладные или суммы") };
+  const CH = { removed: () => t("в один-эс его удалили"), alive: () => t("на сайте отменён, а в один-эс остался"), sum: () => t("в один-эс другая сумма"), ct: () => t("в один-эс другие договоры, накладные или суммы"), vn: () => t("в один-эс изменили или удалили документ услуг этого расхода") };
   const when = (x) => x.at ? ctx.stamp(x.at) : "";  // когда выгрузился; после правки — когда ушла правка
   const txt = (x) => x.st === "ok" ? (x.linked ? t("Есть в один-эс: {no}", { no: x.no || "✓" }) : t("Выгружен в один-эс {at}: {no}", { at: when(x), no: x.no || "✓" })) : x.st === "draft" ? t("Выгружен в один-эс {at}: {no}, черновик, не проведён", { at: when(x), no: x.no || "" }) : x.st === "wait" ? (x.edit ? t("Исправлен, ждёт повторной отправки в один-эс") : t("Ждёт отправки в один-эс"))
     : x.st === "changed" ? t("Не совпадает с один-эс") + ": " + (CH[x.why] ? CH[x.why]() : "") : t("Не ушёл в один-эс") + ": " + why(x);
@@ -42,7 +44,7 @@ window.adonaiCash1c = (ctx) => {
 
   /* ---------- что поправить ---------- */
   const no = (x) => (x.dir === "in" ? t("ПКО") : t("РКО")) + (x.no ? "-" + x.no : "");
-  const FIX = { item: () => t("Статья в один-эс"), shop: () => t("Магазин в один-эс"), person: () => t("Кто это в один-эс") };
+  const FIX = { item: () => t("Статья в один-эс"), shop: () => t("Магазин в один-эс"), person: () => t("Кто это в один-эс"), cost: () => t("На что похож этот расход") };
   async function open() {
     ctx.openDrawer(`<h2 class="d-title">${esc(t("Касса и один-эс"))}</h2><div id="x1Body"><p class="faint">${esc(t("Загрузка…"))}</p></div>`);
     await draw();
@@ -56,7 +58,7 @@ window.adonaiCash1c = (ctx) => {
       ${r.owner ? `<form class="cf" id="x1Cfg"><label class="check-row"><input type="checkbox" name="send"${r.send ? " checked" : ""}> <span>${esc(t("Отправлять ордера в один-эс"))}</span></label>
         <div class="field"><label>${esc(t("Имя базы один-эс, которой можно их забирать"))}</label><input class="input" name="base" maxlength="200" value="${esc(r.base || "")}"></div><button class="btn btn-sm" type="submit">${esc(t("Сохранить"))}</button></form>` : ""}
       <div class="field-note">${esc(r.send ? t("Ждут отправки: {n}", { n: r.wait || 0 }) + ". " + (r.asked ? t("Один-эс забирала ордера: {at}", { at: ctx.stamp(r.asked) }) : t("Один-эс их ещё ни разу не забирала")) : t("Отправка выключена. Ордера на сайте остаются, в один-эс не уходят."))}</div>
-      ${rows.length ? `<div class="d-section">${esc(t("Поправить"))} · ${rows.length}</div>${rows.map((x, i) => `<div class="x1-it">${line(esc(no(x)) + " · " + esc(x.name || ""), esc(ctx.stamp(x.at) + " · " + x.desk + " · " + (x.st === "changed" ? txt(x) : why(x))) + (x.item && x.why === "item" ? " (" + esc(x.item) + ")" : ""), x.amount)}
+      ${rows.length ? `<div class="d-section">${esc(t("Поправить"))} · ${rows.length}</div>${rows.map((x, i) => `<div class="x1-it">${line(esc(no(x)) + " · " + esc(x.name || ""), esc(ctx.stamp(x.at) + " · " + x.desk + " · " + (x.st === "changed" ? txt(x) : why(x))) + (x.why === "cost" && x.purpose ? " (" + esc(x.purpose) + ")" : "") + (x.item && x.why === "item" ? " (" + esc(x.item) + ")" : ""), x.amount)}
         <div class="x1-a">${fixable(x) ? `<select class="select input input-sm" data-fix="${i}"><option value="">${esc(FIX[x.why]())}</option></select>` : ""}
           ${r.edit && x.why === "twin" ? (x.twins || []).filter((w) => !w.taken).slice(0, 3).map((w) => `<button type="button" class="btn btn-sm btn-primary" data-same="${i}" data-doc="${esc(w.id)}">${esc(t("Это он: {no}", { no: w.no || ctx.stamp(w.at) }))}</button>`).join("") + `<button type="button" class="btn btn-sm" data-apart="${i}">${esc(t("Это другой, отправить"))}</button>` : ""}
           <button type="button" class="btn btn-sm" data-go="${i}">${esc(t("Открыть ордер"))}</button>${r.edit && (x.st === "changed" || x.why === "1c") ? `<button type="button" class="btn btn-sm" data-again="${i}">${esc(t("Отправить ещё раз"))}</button>` : ""}</div></div>`).join("")}` : ""}
@@ -73,9 +75,11 @@ window.adonaiCash1c = (ctx) => {
     $$("[data-same]", el).forEach((b) => b.onclick = () => act({ action: "link", op: rows[b.dataset.same].op, doc: b.dataset.doc }, b, t("Связано: это один документ")));
     $$("[data-apart]", el).forEach((b) => b.onclick = () => { const x = rows[b.dataset.apart]; if (confirm(t("В один-эс уже есть {no} на ту же сумму. Отправить {our} ещё одним документом?", { no: x.info || "", our: no(x) }))) act({ action: "apart", op: x.op }, b); });
     const opts = {};
-    await Promise.all([...new Set($$("[data-fix]", el).map((s) => rows[s.dataset.fix].why))].map(async (k) => { try { opts[k] = (await Api.rpc("cash_1c", { p: { action: "options", kind: k } })) || []; } catch (_) { opts[k] = []; } }));
+    const okey = (x) => x.why === "cost" ? "cost " + x.desk_id : x.why, first = {};  // расходы у каждой кассы свои
+    $$("[data-fix]", el).forEach((s) => { const x = rows[s.dataset.fix]; if (!first[okey(x)]) first[okey(x)] = x; });
+    await Promise.all(Object.entries(first).map(async ([k, x]) => { try { opts[k] = (await Api.rpc("cash_1c", { p: { action: "options", kind: x.why, ...(x.why === "cost" ? { op: x.op } : {}) } })) || []; } catch (_) { opts[k] = []; } }));
     $$("[data-fix]", el).forEach((s) => {
-      const x = rows[s.dataset.fix], L = opts[x.why] || [], low = (v) => String(v || "").trim().toLowerCase();
+      const x = rows[s.dataset.fix], L = opts[okey(x)] || [], low = (v) => String(v || "").trim().toLowerCase();
       s.insertAdjacentHTML("beforeend", L.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}${o.code ? " · " + esc(o.code) : ""}</option>`).join(""));
       const same = x.why === "person" ? L.filter((o) => low(o.name) === low(x.name)) : []; // подсказка по имени; решает человек
       if (same.length === 1) s.closest(".x1-a").insertAdjacentHTML("afterbegin", `<button type="button" class="btn btn-sm btn-primary" data-sug>${esc(t("Это {n}", { n: same[0].name }))}</button>`);
