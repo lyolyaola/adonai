@@ -147,6 +147,7 @@ T('выпуски: разделы и короткий текст перенос�
 if OVER: done(); sys.exit(0)   # полный откат сводки проверяется без писем заводу и аудита
 # 8. Откат
 T('откат не идёт при включённой рассылке', 'выключить' in psql(D, '', '-f', R + '/ops/digest/rollback.sql'), True); q('update app_private.digest_settings set enabled = false')
+if q("select to_regclass('app_private.digest_faults') is not null") == 't': load(D, R + '/ops/digest_kinds/rollback.sql')   # порядок отката обратный установке: три вида, заводу, сводка
 if q("select to_regclass('app_private.milk_note_settings') is not null") == 't': load(D, R + '/ops/milk_notes/rollback.sql')   # письма заводу стоят поверх сводки, их убирают первыми
 load(D, R + '/ops/digest/rollback.sql')
 T('откат убирает всё своё', [q("select count(*) from pg_proc where proname like 'digest\\_%' or proname like 'dg\\_%'"), q("select count(*) from pg_class where relname like 'digest%'"), q("select pg_get_functiondef('app_private.site_releases_sync()'::regprocedure) ~ 'areas'"), q("select (select count(*) from cron.job where jobname like 'adonai-digest-%') + (select count(*) from vault.secrets where name = 'adonai_digest_key')")], ['0', '0', 'f', '0'])
