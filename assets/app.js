@@ -916,7 +916,7 @@
   const aiPause = () => L.lang === "uk" ? "Для захисту даних ШІ тимчасово вимкнено. Ви можете залишити зауваження." : L.lang === "en" ? "AI is paused to protect your data. You can still leave feedback." : "Для защиты данных ИИ временно отключён. Вы можете оставить замечание.";
   const Ai = (() => {
     const KEY = "adonai.ai.chat", SPK = "adonai.ai.voice";
-    let msgs = [], busy = false, rec = null, big = false, fb = null;
+    let msgs = [], busy = false, rec = null, big = false, fb = null, about = null;
     const mq = (q) => !!(window.matchMedia && window.matchMedia(q).matches);
     const phone = () => mq("(max-width: 640px)");
     const touch = () => mq("(pointer: coarse)");
@@ -937,18 +937,28 @@
     function draw() {
       const log = $("#aiLog"); if (!log) return;
       const f = $("#aiForm"); if (f) f.classList.toggle("hidden", !!fb);
+      drawAbout();
       const fbBtn = $('[data-ai="fb"]'); if (fbBtn) fbBtn.classList.toggle("on", !!fb);
       if (fb) { drawFb(log); return; }
       const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
       const think = (st) => `<span class="ai-think"><i></i><i></i><i></i>${st ? `<em>${esc(st)}</em>` : ""}</span>`;
       const typing = busy ? (live && live.text ? `<div class="ai-msg live">${fmt(live.text)}${live.st ? `<div>${think(live.st)}</div>` : ""}</div>`
         : `<div class="ai-msg typing">${think(live && live.st ? live.st : t("Думаю…"))}</div>`) : "";
-      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())}</div>` + (msgs.length || busy ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${fmt(m.text)}</div>`).join("") + typing
+      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())}</div>` + (msgs.length || busy ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${m.about ? `<small class="ai-re">${esc(m.about)}</small>` : ""}${fmt(m.text)}</div>`).join("") + typing
         : `<div class="ai-intro">${t("Спрашивайте про деньги, операции, заявки и кассы: отвечу цифрами. Попросите график, и я поставлю его на главную. Ничего не плачу и не отправляю.")}</div>
            <div class="ai-hints">${[t("Сколько денег на счетах?"), t("Топ-10 получателей платежей за месяц"), t("Приход по каждому ФОП по неделям за 3 месяца"), t("Расходы по контрагентам за прошлый месяц, круговая"), t("Заявки на согласовании")].map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>
 `);
       if (stick || !busy) log.scrollTop = log.scrollHeight;
     }
+    // «Спросить у ИИ» о записи: о чём речь, видно над полем; × убирает. Уходит вместе со следующим вопросом (assets/ai-ask.js).
+    function drawAbout() {
+      const el = $("#aiAbout"); if (!el) return;
+      el.classList.toggle("hidden", !about || !!fb); if (!about) { el.innerHTML = ""; return; }
+      el.innerHTML = `<div class="ai-ab"><span>${esc(about.kind)}</span><b title="${esc(about.name)}">${esc(about.name)}</b><button type="button" data-ai="noabout" aria-label="${esc(t("Убрать"))}">${I.x}</button></div>
+        ${about.cell ? `<div class="ai-ab-c">${esc(about.cell)}</div>` : ""}
+        <div class="ai-hints">${about.hints.map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>`;
+    }
+    function ask4(rec4) { open(); if (fb) { fb = null; } about = rec4; status(""); draw(); const i = $("#aiIn"); if (i) i.focus({ preventScroll: true }); }
     // The field grows with the text, up to about a third of the screen.
     function sizeIn() {
       const i = $("#aiIn"); if (!i) return;
@@ -968,6 +978,7 @@
         <button type="button" class="icon-btn ai-grow" data-ai="grow" title="${t("Развернуть")}" aria-label="${t("Развернуть")}">${I.chevron || "↕"}</button>
         <button type="button" class="icon-btn" data-ai="close" aria-label="${t("Закрыть")}">${I.x}</button></div>
         <div class="ai-log" id="aiLog" aria-live="polite"></div>
+        <div class="ai-about hidden" id="aiAbout"></div>
         <div class="ai-st hidden" id="aiSt" role="status"></div>
         <form class="ai-form" id="aiForm"><textarea class="input" id="aiIn" rows="2" maxlength="2000" enterkeyhint="send" placeholder="${esc(t("Спросите или попросите график…"))}" aria-label="${esc(t("Вопрос"))}"></textarea>
           <button type="submit" class="icon-btn ai-send" aria-label="${t("Отправить")}">${I.send}</button></form>`;
@@ -1078,7 +1089,7 @@
       const b = box(); if (!b) return;
       if (rec) { rec.onend = null; try { rec.abort(); } catch (_) {} rec = null; }
       if (canSay) speechSynthesis.cancel();
-      fb = null;
+      fb = null; about = null;
       if (window.visualViewport) { visualViewport.removeEventListener("resize", fit); visualViewport.removeEventListener("scroll", fit); }
       big = false;
       b.remove(); document.body.classList.remove("ai-open");
@@ -1097,6 +1108,7 @@
         if (!speak) speechSynthesis.cancel();
       }
       if (a === "mic") { if (rec) rec.stop(); else if (!SR) typeInstead(t("Этот браузер не распознаёт голос.")); else listen(b); }
+      if (a === "noabout") { about = null; drawAbout(); $("#aiIn").focus(); }
       if (a === "fb") { stopMic(); status(""); if (fb) { fb = null; draw(); } else openFb(); }
       if (a === "fbcancel") { stopMic(); status(""); fb = null; draw(); }
       if (a === "fbatt") addPhoto(attachPick(b));
@@ -1109,8 +1121,8 @@
       const q = i.value.trim(); if (!q) return;
       if (rec) { rec.onend = null; try { rec.abort(); } catch (_) {} rec = null; const mb = $('[data-ai="mic"]'); if (mb) mb.classList.remove("on"); }
       status("");
-      i.value = ""; sizeIn(); msgs.push({ role: "user", text: q }); busy = true; live = { text: "", st: "" }; store(); draw();
-      const hist = msgs.filter((m) => !m.err).slice(-20).map((m) => ({ role: m.role, text: m.text }));
+      i.value = ""; sizeIn(); msgs.push({ role: "user", text: q, ...(about ? { about: about.kind + " · " + about.name + (about.cell ? " · " + about.cell : ""), lead: about.lead } : {}) }); about = null; busy = true; live = { text: "", st: "" }; store(); draw();
+      const hist = msgs.filter((m) => !m.err).slice(-20).map((m) => ({ role: m.role, text: (m.lead ? m.lead + "\n" : "") + m.text }));
       const h = here();
       const setCharts = (list) => { if (!Array.isArray(list)) return; state.charts = list; state.chartsDefault = false; if (state.route === "home") Home.render($("#main")); };
       let paint = 0;
@@ -1184,8 +1196,8 @@
       return aiCall({ mode: "photo", lang: L.lang, file: { media_type: media, data } });
     }
     // Opens the assistant and sends a ready phrase, e.g. a chart hint from the home page.
-    function ask(text) { open(); if (busy || !text) return; if (fb) { fb = null; draw(); } const i = $("#aiIn"); if (!i) return; i.value = text; send(); }
-    return { open, close, readInvoice, ask, shrink, b64, on: externalAiEnabled, err: aiErr, ext: aiExt };
+    function ask(text) { open(); if (busy || !text) return; about = null; if (fb) { fb = null; draw(); } const i = $("#aiIn"); if (!i) return; i.value = text; send(); }
+    return { open, close, readInvoice, ask, about: ask4, shrink, b64, on: externalAiEnabled, err: aiErr, ext: aiExt };
   })();
   /* ---------------- profile photos: a small round picture per person ---------------- */
   const Photos = (() => {
@@ -1321,6 +1333,7 @@
       <aside class="drawer" id="drawer" aria-hidden="true"><div class="drawer-head"><div></div><button class="icon-btn" data-act="close" title="${t("Закрыть")}" aria-label="${t("Закрыть")}">${I.x}</button></div><div class="drawer-body" id="drawerBody"></div></aside>`;
     setTabTitle();
     if (window.adonaiAiFloat) window.adonaiAiFloat($("#aiFloat"), Api.user && Api.user.id, () => { closeMenu(); Ai.open(); });
+    if (Ask) Ask.wire($("#main"), $("#drawerBody"));
     Photos.load();
     root.addEventListener("click", onShellClick);
     const markDirty = (e) => { if (e.isTrusted && e.target.closest && e.target.closest("#drawerBody") && !e.target.closest("#jfWin") && e.target.matches("input, textarea, select")) drawerDirty = true; };
@@ -1413,6 +1426,7 @@
       if (act === "profile") { closeMenu(); openProfile(); }
       if (act === "rename") editName(a.closest(".site-name"));
       if (act === "ai") { closeMenu(); Ai.open(); }
+      if (act === "askrec" && Ask && drawerRec) Ask.start(drawerRec);
       if (act === "qsearch") { closeMenu(); if (window.AdonaiMorning) window.AdonaiMorning.openSearch(); }
       return;
     }
@@ -1424,9 +1438,13 @@
   // Drawer layers, as in 1C: a card opened from a form field lays over the form; Back returns to the form
   // exactly as it was (the form's own elements are kept aside, with what was typed and their handlers).
   const drawerStack = [];
+  // запись открытой карточки для «Спросить у ИИ»; формы и закрытые документы её не ставят
+  let drawerRec = null;
+  const Ask = window.adonaiAiAsk && Ai.on ? window.adonaiAiAsk({ t, fmtD, cellMenu, sees: (a) => a.some(accView), about: Ai.about, rec: () => drawerRec }) : null;
+  const askRec = (k, x) => { drawerRec = Ask ? Ask.R[k](x) : null; drawerBack(); };
   function drawerBack() {
     const h = $("#drawer .drawer-head > div"); if (!h) return;
-    h.innerHTML = `<button type="button" class="d-back" data-act="back" title="${esc(t("Назад"))}">${I.back}<span>${esc(t("Назад"))}</span></button>`;
+    h.innerHTML = `<button type="button" class="d-back" data-act="back" title="${esc(t("Назад"))}">${I.back}<span>${esc(t("Назад"))}</span></button>${drawerRec ? `<button type="button" class="d-ask" data-act="askrec">${I.sparkle}<span>${esc(t("Спросить у ИИ"))}</span></button>` : ""}`;
   }
   // Phone «назад» and unsaved forms (Оля, 20.12.2026: «захожу в приходный, хочу выйти с него, не сохраняя»).
   let drawerDirty = false, drawerTok = 0;
@@ -1447,20 +1465,20 @@
     if (popDrawer()) { drawerEntry(); return; }
     closeDrawer();
   });
-  function openDrawer(html) { drawerDirty = false; drawerEntry(); drawerStack.length = 0; drawerBack(); $("#drawerBody").innerHTML = html; $("#drawer").classList.add("show"); $("#drawer").setAttribute("aria-hidden", "false"); $("#scrim").classList.add("show"); }
+  function openDrawer(html) { drawerDirty = false; drawerRec = null; drawerEntry(); drawerStack.length = 0; drawerBack(); $("#drawerBody").innerHTML = html; $("#drawer").classList.add("show"); $("#drawer").setAttribute("aria-hidden", "false"); $("#scrim").classList.add("show"); }
   function pushDrawer(html) {
     const b = $("#drawerBody"), keep = document.createDocumentFragment();
     while (b.firstChild) keep.appendChild(b.firstChild);
-    drawerStack.push({ keep, top: b.scrollTop, dirty: drawerDirty }); drawerDirty = false;
+    drawerStack.push({ keep, top: b.scrollTop, dirty: drawerDirty, rec: drawerRec }); drawerDirty = false; drawerRec = null;
     b.innerHTML = html; b.scrollTop = 0; drawerBack();
   }
   function popDrawer() {
-    const s = drawerStack.pop(); if (!s) return false; drawerDirty = !!s.dirty;
+    const s = drawerStack.pop(); if (!s) return false; drawerDirty = !!s.dirty; drawerRec = s.rec || null;
     const b = $("#drawerBody"); b.innerHTML = ""; b.appendChild(s.keep); b.scrollTop = s.top; drawerBack();
     return true;
   }
   const closeTop = () => { if (!popDrawer()) closeDrawer(); };
-  function closeDrawer() { drawerDirty = false; if (ownEntry()) history.replaceState({ adDup: 1 }, "", location.href); drawerTok = 0; drawerStack.length = 0; drawerBack(); const d = $("#drawer"); if (!d) return; d.classList.remove("show"); d.setAttribute("aria-hidden", "true"); if (!$("#sidebar").classList.contains("open")) $("#scrim").classList.remove("show"); }
+  function closeDrawer() { drawerDirty = false; drawerRec = null; if (ownEntry()) history.replaceState({ adDup: 1 }, "", location.href); drawerTok = 0; drawerStack.length = 0; drawerBack(); const d = $("#drawer"); if (!d) return; d.classList.remove("show"); d.setAttribute("aria-hidden", "true"); if (!$("#sidebar").classList.contains("open")) $("#scrim").classList.remove("show"); }
   // A small arrow next to a field's label that opens the card of what is picked in it.
   const openBtn = (id) => `<button type="button" class="fld-open hidden" id="${id}" title="${esc(t("Открыть карточку"))}" aria-label="${esc(t("Открыть карточку"))}">${I.open}</button>`;
   // «…» inside a field: the whole directory to choose from, as in 1C.
@@ -1694,7 +1712,7 @@
   }
 
   // «Поступление товаров и услуг» (assets/receipts.js): что ему нужно от сайта
-  const rcCtx = () => ({ Api, esc, isoToday, toast, openDrawer, pushDrawer, closeDrawer, cpPeek: (id) => Cps.peek(id), coPeek: (id) => Cps.peekCompany(id) });
+  const rcCtx = () => ({ Api, esc, isoToday, toast, openDrawer, pushDrawer, closeDrawer, cpPeek: (id) => Cps.peek(id), coPeek: (id) => Cps.peekCompany(id), askRec });
   let pageTimer = null;
   function route() {
     clearInterval(pageTimer);
@@ -1731,7 +1749,7 @@
     if (id === "receipts") return window.adonaiReceipts(main, rcCtx());
     if (id === "trips") return window.adonaiTrips(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, shrink: Ai.shrink, b64: Ai.b64, card: (cid) => Cps.peek(cid) });
     if (id === "fleet") return window.adonaiFleet(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast, card: (cid) => Cps.peek(cid), cps: () => Cps.list(), shrink: Ai.shrink });
-    if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, view: id === "items" ? "items" : "orders" });
+    if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, askRec, view: id === "items" ? "items" : "orders" });
     if (id === "home") return Home.render(main);
     if (id === "cabinet") return window.adonaiCabinet(main, { Api, esc, money, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, openDrawer, closeDrawer, toast, openProfile });
     if (id === "audit") return Audit.render(main);
@@ -2196,6 +2214,7 @@
       if (!$("#dGl")) return;
       glBlock($("#dGl"), { tx: o.id }, isOwnerRole() || accEdit("bank.journal"), (acc) => { const x = ops.find((y) => String(y.id) === String(o.id)); if (x) { x.acc = acc; renderOps(); } });
     }
+    const askOp = (o) => ({ no: o.doc_no ? docNo("bank", o.doc_no) : "", at: o.op_date, sum: (o.direction === "C" ? "+" : "−") + money(o.amount) + " " + cur(o.currency), who: o.counterparty, co: o.company, dir: o.direction === "C" ? "in" : "out" });
     async function detail(id) {
       openDrawer(`<div class="d-hero"><div class="sk op-ava"></div><div class="sk sk-line"></div></div>`);
       try {
@@ -2235,6 +2254,7 @@
         });
         extraDetail(o, $("#dExtra"));
         updateBankPostings(o);
+        askRec("bank", askOp(o));
       } catch (e) {
         $("#drawerBody").innerHTML = `<div class="empty"><h3>${t("Не удалось открыть операцию")}</h3></div>`;
       }
@@ -2366,6 +2386,7 @@
       const list = [{ head: t("Отобрать по значению") }, ...opts.map(([k, l, v, run], n) => ({ label: l, val: v, main: n === 0 && i >= 0, run: () => { run(); go(); } }))];
       if (jAny()) list.push({ label: t("Снять все отборы"), run: jReset });
       list.push({ sep: true }, { label: t("Открыть"), run: () => detail(o.id) });
+      if (Ask) list.push(...Ask.item(Ask.R.bank(askOp(o)), i >= 0 ? Ask.cellOf(opts[0][1], opts[0][2]) : null).slice(1));
       return list;
     }
     function jChips() {
@@ -3580,6 +3601,7 @@
       if (state.director) fab.remove(); else floatBtn(fab, "adonai.fab.spend", () => openForm(null));
       $("#rTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; drawList(); } };
       $("#rList").onclick = (e) => { const c = e.target.closest("[data-rq]"); if (c) openDetail(Number(c.dataset.rq)); };
+      if (Ask) cellMenu($("#rList"), "[data-rq]", (el) => { const r = list.find((x) => x.id === Number(el.dataset.rq)), m = r && Ask.item(Ask.R.spend(askReq(r))); return m && m.length ? [{ label: t("Открыть"), run: () => openDetail(r.id) }, ...m.slice(1)] : []; });
       try { await loadAll(); }
       catch (_) { $("#rList").innerHTML = `<div class="card empty"><div class="big">${I.clipboard}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; return; }
       if (!tab) tab = pay ? (list.some((r) => r.status === "pending") ? "pending" : "topay") : "active";
@@ -3697,6 +3719,7 @@
     const ACT = { created: t("Создал(а) черновик"), submitted: t("Отправил(а) на согласование"), edited: t("Изменил(а)"), approved: t("Одобрил(а)"),
       rejected: t("Отклонил(а)"), cancelled: t("Отменил(а)"), paid: t("Отметил(а) оплату"), sent: t("Создал(а) платёж в Привате"),
       bank_error: t("Банк не принял платёж"), matched: t("Оплата найдена в выписке"), file_added: t("Приложил(а) файл"), file_removed: t("Убрал(а) файл"), bank_status: t("Статус в банке") };
+    const askReq = (r) => ({ id: r.id, no: docNo("spend", r.id), at: r.created_at, who: r.recipient_name, sum: money(r.amount) + " " + cur(r.currency) });
     async function openDetail(id) {
       touched = Date.now();
       let r = list.find((x) => x.id === id);
@@ -3766,6 +3789,7 @@
       const body = $("#drawerBody");
       $$("[data-copy]", body).forEach((b) => b.onclick = () => copyText(b.dataset.copy));
       $$("[data-do]", body).forEach((b) => b.onclick = () => act(r, b.dataset.do, b));
+      askRec("spend", askReq(r));
       const fi = $("#fileIn"); if (fi) fi.onchange = () => attach(r, fi.files[0]);
       const pi = $("#photoIn"); if (pi) pi.onclick = async () => { const ph = await takePhoto(); if (ph) attach(r, ph); };
       try {
@@ -4518,8 +4542,11 @@
     const linkFilter = (o) => o && (o.pair_id || (o.pays || []).length) ? { label: t("Связанные документы"), run: () => { dropAll(); flt.c = [{ f: "link", op: "in", v: [String(o.id)], n: [noOf(o)] }]; flt.def = false; setPer("all"); drawFilters(); reload(); } } : null;
     function rowMenu(el, cell, target) {
       const F = fast(), td = target && target.closest("td[data-k]"); if (!F || !td) return [];
-      F.select(el.dataset.dr || "o" + el.dataset.op, td.dataset.k); return F.menu(td);
+      F.select(el.dataset.dr || "o" + el.dataset.op, td.dataset.k);
+      const o = el.dataset.op && ((data && data.rows) || []).find((x) => String(x.id) === el.dataset.op), c = JG.find((x) => x.k === td.dataset.k);
+      return [...F.menu(td), ...(Ask && o ? Ask.item(Ask.R.cash(askCash(o)), c ? Ask.cellOf(c.n(), td.textContent) : null) : [])];
     }
+    const askCash = (o) => ({ no: noOf(o), at: o.op_at, sum: (o.direction === "in" ? "+" : "−") + money(o.amount) + " " + cur((deskOf(o.desk_id) || {}).currency || "UAH"), who: o.counterparty || o.onec_who || o.peer_desk, desk: o.desk_name || (deskOf(o.desk_id) || {}).name, dir: o.direction });
     // Журнал как в один-эс (Оля, 23.12.2026): ровная таблица, у каждой ячейки своё место, длинный текст прячется внутри ячейки
     // (полностью — в подсказке). Ширину колонки меняют, потянув край заголовка; порядок — перетащив заголовок или в «Колонки».
     // Ширина, порядок и скрытые колонки запоминаются в этом браузере для каждого человека.
@@ -4964,6 +4991,7 @@
         ${ok ? `<div class="d-actions"><button class="btn" id="opPrint">${t("Печать")}</button>${copyable(o) ? `<button class="btn" id="opCopy" title="${esc(t("Новый ордер с теми же данными, дата сегодня"))}">${t("Копировать")}</button>` : ""}${fromBank(o) ? "" : `<button class="btn btn-primary" id="opEdit">${t("Изменить")}</button>`}${o.spend_request_id ? "" : `<button class="btn btn-danger" id="opCancel">${move ? t("Отменить перемещение") : fromBank(o) ? t("Убрать из кассы") : t("Отменить запись")}</button>`}</div>`
           : copyable(o) ? `<div class="d-actions"><button class="btn" id="opCopy">${t("Копировать")}</button></div>` : ""}`);
       $$("[data-rcno]", $("#drawerBody")).forEach((b) => b.onclick = () => window.adonaiReceipts && window.adonaiReceipts.openDoc(rcCtx(), b.dataset.rck, null, { push: true, no: b.dataset.rcno, at: b.dataset.rcat || null }));
+      askRec("cash", askCash(o));
       const cpb = $("#opCopy"); if (cpb) cpb.onclick = () => copyOp(o);
       const ab = $("#opAdv"); if (ab) ab.onclick = () => openAdvance(o);
       if (!move) glBlock($("#opGl"), { op: o.id }, ok, () => { refresh(); });
@@ -7443,6 +7471,7 @@
         return;
       }
       const row = (k, v, copy) => v ? `<dl class="kv"><dt>${esc(k)}</dt><dd><span>${esc(v)}</span>${copy ? `<button class="copy" data-copy="${esc(copy === true ? v : copy)}" title="${t("Скопировать")}">${I.copy}</button>` : ""}</dd></dl>` : "";
+      askRec("cp", c);
       const others = (c.names || []).filter((n) => n && n !== c.name);
       const cos = coNames(c.companies);
       const parent = c.parent_id ? all.find((x) => x.id === c.parent_id) : null;
