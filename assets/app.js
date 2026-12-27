@@ -1242,7 +1242,7 @@
       try { await Api.rpc("set_my_photo", { p_img: null }); } catch (_) { toast(t("Не получилось. Попробуйте ещё раз.")); return false; }
       delete map[Api.user.id]; paint(); return true;
     }
-    return { load, ava, save, remove, has: (uid) => !!map[uid] };
+    return { load, ava, save, remove, square, has: (uid) => !!map[uid] };
   })();
   const pickFile = (accept) => new Promise((resolve) => {
     const inp = document.createElement("input");
@@ -1753,7 +1753,7 @@
     if (id === "reports") return Reports.render(main);
     if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
-    if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, attachPick, pastedImage, pasteKeys, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, myName: () => myFullName, ava: Photos.ava, route: () => state.route, count: chatCount });
+    if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, attachPick, pastedImage, pasteKeys, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, myName: () => myFullName, ava: Photos.ava, square: Photos.square, icons: I, route: () => state.route, count: chatCount });
     if (id === "contacts") return window.adonaiWorkContacts(main, { Api, lang:L.lang, route:()=>state.route });
     if (id === "tasks") return Tasks.render(main);
     if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, route: () => state.route });
@@ -2720,7 +2720,7 @@
 
     // Прозрачные шаблоны: просто расставляют галочки на экране — владелец сразу видит каждую галочку и правит вручную.
     const ACC_PRESETS = [
-      { id: "helper", name: t("★ Помощник владельца"), ownerOnly: true, allAreas: true, except: ["spend.bank"], allScopes: true },
+      { id: "helper", name: t("★ Администратор"), ownerOnly: true, allAreas: true, except: ["spend.bank"], allScopes: true },
       { id: "clear", name: t("Снять все"), v: [], e: [] },
       { id: "acct", name: t("Бухгалтерия"),
         v: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "salary.bank", "doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.companies", "ref.cps", "ref.persons", "ref.desks", "ref.staff", "acc.ledger", "acc.reports"],
@@ -2844,7 +2844,7 @@
             }
             if (noteEl) {
               if (pr.id === "helper") {
-                noteEl.textContent = t("Помощник сможет одобрять новых пользователей, настраивать права сотрудникам и помогать по всему сайту. Отправку платежей в Приват при желании отметьте вручную ниже — и нажмите «Сохранить права».");
+                noteEl.textContent = t("Администратор сможет одобрять новых пользователей, настраивать права сотрудникам и помогать по всему сайту. Отправку платежей в Приват при желании отметьте вручную ниже — и нажмите «Сохранить права».");
                 noteEl.classList.remove("hidden");
               } else {
                 noteEl.textContent = "";
@@ -2878,7 +2878,7 @@
             const nmEl = cardEl && $(".u-name", cardEl);
             if (nmEl) {
               const oldTag = $("[data-helper-tag]", nmEl);
-              if (isHelper && !oldTag) nmEl.insertAdjacentHTML("beforeend", ` <span class="ptag adm" data-helper-tag>${t("Помощник")}</span>`);
+              if (isHelper && !oldTag) nmEl.insertAdjacentHTML("beforeend", ` <span class="ptag adm" data-helper-tag>${t("Администратор")}</span>`);
               else if (!isHelper && oldTag) oldTag.remove();
             }
             toast(t("Права сохранены: {who}", { who: cur.name || "" }));
@@ -3023,7 +3023,7 @@
         <div class="u-top">
           ${Photos.ava(u.user_id, u.full_name || u.email, "u-ava")}
           <div class="u-id">
-            <div class="u-name">${esc(u.full_name || t("Без имени"))}${owner ? ` <span class="ptag adm">${t("Владелец")}</span>` : ""}${isHelper ? ` <span class="ptag adm" data-helper-tag>${t("Помощник")}</span>` : ""}${!owner && u.is_director ? ` <span class="ptag adm">${t("Директор")}</span>` : ""}</div>
+            <div class="u-name">${esc(u.full_name || t("Без имени"))}${owner ? ` <span class="ptag adm">${t("Владелец")}</span>` : ""}${isHelper ? ` <span class="ptag adm" data-helper-tag>${t("Администратор")}</span>` : ""}${!owner && u.is_director ? ` <span class="ptag adm">${t("Директор")}</span>` : ""}</div>
             <div class="u-mail"><span>${plainEmail(u.email)}</span>${u.phone ? `<span class="num">· ${esc(u.phone)}</span>` : ""}<span>· ${esc(when(u.created_at))}</span></div>
           </div>
           <div class="u-top-right">
