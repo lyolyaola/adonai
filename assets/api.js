@@ -217,9 +217,10 @@
       return { session: false };
     },
     // everywhere: ends the sessions on every device, not only this one.
+    // Без scope сервер закрывает все входы человека, поэтому обычный выход всегда с scope=local.
     async signOut(everywhere) {
       try {
-        if (session) await fetch(CFG.supabaseUrl + "/auth/v1/logout" + (everywhere ? "?scope=global" : ""), {
+        if (session) await fetch(CFG.supabaseUrl + "/auth/v1/logout?scope=" + (everywhere ? "global" : "local"), {
           method: "POST", headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + session.access_token }
         });
       } catch (_) { /* offline: still sign out locally */ }
