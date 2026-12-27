@@ -56,6 +56,7 @@ pg = await open('a1'); t = await tab(pg, 'dps'); T('бесплатный ток�
 // «Контрагенты (риски)», v206
 const has = (pg, x) => pg.$$eval(x, (L) => L.filter((e) => e.offsetParent !== null).length);
 pg = await open('b3'); T('контрагенты: без права «Контрагенты» вкладки нет', await has(pg, '[data-ba-tab="partners"]'), 0); await pg.close();
+psql("set session_replication_role=replica; insert into public.counterparties(code,name,kind) values ('99887766','Постачальник Тест','external') on conflict do nothing; insert into public.user_access(user_id,area,can_view,can_edit) values ('00000000-0000-0000-0000-0000000000b1','ref.cps',true,false) on conflict do nothing");
 pg = await open('b1'); t = await tab(pg, 'partners'); T('контрагенты: только смотрит — список есть, проверить нечем, курсы не обновить', [t.includes('Постачальник Тест'), await has(pg, '[data-pt-check], [data-pt-check-any], [data-nbu-sync]')], [true, 0]); await pg.close();
 pg = await open('a1'); t = await tab(pg, 'partners'); T('контрагенты: владелец проверяет', [t.includes('Постачальник Тест'), await has(pg, '[data-pt-check]') > 0, await has(pg, '[data-pt-check-any]'), await has(pg, '[data-nbu-sync]')], [true, true, 1, 1]); await shot(pg, 'контрагенты');
 await tab(pg, 'dps'); T('YouControl: подключает тот же, кто и другие ключи', await has(pg, '[data-gkey-open]') >= 3); await pg.close();
