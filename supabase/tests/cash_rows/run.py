@@ -45,8 +45,8 @@ bal = one(f"select app_private.cash_balance('{D[1]}')"); S(5105, 'purpose', 'О�
 T('то же значение: ничего не записано', (S(5105, 'purpose', 'Оплата 2', 'Оплата 2').get('same')), True)
 # чего нельзя
 E = lambda n, want, *a, **k: T(n, err(S(*a, **k)), want)
-E('ордер из один-эс', 'from_1c', 5001, 'purpose', 'x', 'Оплата по накладной 777', u='a1'); T('ордер из один-эс не изменился', R(5001)['purpose'], 'Оплата по накладной 777')
-for k, v, w in (('who', 9004, 9003), ('co', C[1], 'none'), ('tm', '2026-12-19', '2026-12-20'), ('sum', 5, 300), ('kind', 'other_out', 'supplier'), ('b', 'both', 'mgmt'), ('ct', 'x', ''), ('item', 5, ''), ('dept', 'G1', '')):
+E('ордер из один-эс: сумма', 'from_1c', 5001, 'sum', 5, 300, u='a1'); T('ордер из один-эс не изменился', R(5001)['amount'], 300)
+for k, v, w in (('tm', '2026-12-19', '2026-12-20'), ('sum', 5, 300), ('kind', 'other_out', 'supplier'), ('b', 'both', 'mgmt'), ('ct', 'x', ''), ('item', 5, ''), ('dept', 'G1', '')):
     E(f'один-эс: «{k}» закрыта (статья и подразделение у этого документа заданы там)', 'from_1c', 5001, k, v, w)
 b0 = R(5001); T('один-эс: комментарий записан, больше ничего не изменилось', (S(5001, 'comment', 'проверить', ''), {k for k in b0 if b0[k] != R(5001)[k]} - SKIP), ({'ok': True}, {'comment'}))
 E('ордер, привязанный к выписке', 'cell_bank', 5106, 'purpose', 'x', 'Из банка')
@@ -105,6 +105,41 @@ only('один-эс: пустая статья ставится', 5301, 'item', 
 m = R(5301); one("insert into public.onec_raw(meta, id, kind, doc_at, at, data, removed) values ('Документ.РасходныйКассовыйОрдер','X301','doc','2026-12-21 09:00+02', now(), '{\"Касса\":\"KS3\",\"СуммаДокумента\":\"99\",\"Номер\":\"ЦБ-301\",\"ВидОперации\":\"Перечисление:ОплатаПоставщику\",\"Основание\":\"Новое из один-эс\"}', false) returning 1")
 one("update app_private.onec_cash_desks set from_date='2026-01-01' where kassa_1c='KS3' returning 1"); y = one("select app_private.onec_cash_sync(100)"); n = R(5301); T('обмен принёс новую сумму и назначение, а комментарий, статья, подразделение и пометка целы', (n['amount'], n['purpose'], n['comment'], n['item_id'], n['dept_1c'], n['edited_at'] == m['edited_at']), (99, 'Новое из один-эс', 'сверить', 5, 'G1', True))
 j = {x['id']: x for x in rpc('cash_journal', 'a3', **{'from': '2026-12-20', 'to': '2026-12-21'})['rows']}; T('журнал говорит, что задано в один-эс', (j[5001]['fix_item'], j[5001]['fix_dept'], j[5301]['fix_item'], j[5301]['fix_dept']), (True, True, False, False))
+# контрагент, организация и назначение поверх один-эс: прежнее запоминается, обмен правку не стирает
+X = 5301; RAW = lambda **d: one("update public.onec_raw set at=clock_timestamp(), data = data || $j$" + json.dumps(d, ensure_ascii=False) + "$j$ where id='X301' returning 1") and one("select app_private.onec_cash_sync(100)")
+one("insert into public.onec_partners(code_1c, name, counterparty_id, deleted) values ('PS','АЗС Синя',9003,false),('PN','Новий',9006,false) returning 1"); one(f"insert into public.onec_orgs(code_1c, name, company_id) values ('O1','ТОВ Приклад','{C[1]}'),('O2','ФОП Зразок','{C[2]}') returning 1")
+RAW(**{'Контрагент': 'Справочник.Контрагенты:PS', 'Организация': 'Справочник.Организации:O1'}); z = R(X); T('исходно всё из один-эс', (z['counterparty_id'], z['company_id'], z['purpose'], z['own_1c']), (9003, C[1], 'Новое из один-эс', {}))
+one("insert into public.cash_op_signatures(op_id, role, image, signed_by_name) values (5301, 'cashier', 'x', 'Касирка') returning 1")
+ME = lambda f, v, w, **k: S(X, f, v, w, **k)
+def own(n, f, v, was, change, o1c):
+    a, l = R(X), rest(X); r = ME(f, v, was); b = R(X); T(n, (r, {k: b[k] for k in b if a[k] != b[k] and k not in SKIP | {'own_1c'}}, b['own_1c'], rest(X) == l, b['edited_by_name']), ({'ok': True}, change, o1c, True, 'Касирка'))
+P0 = {'id': 9003, 'name': 'АЗС Синя'}; bal0 = one(f"select app_private.cash_balance('{D[3]}')"); st0 = one("select md5(coalesce(string_agg(x::text, '|' order by x::text), '')) from app_private.settle_link x")
+E('чужая организация', 'not_allowed', X, 'co', C[2], C[1]); E('нет такого контрагента', 'bad_counterparty', X, 'who', 123456, 9003); E('контрагент буквами', 'bad_counterparty', X, 'who', 'abc', 9003); E('пустой контрагент', 'need_cp', X, 'who', '', 9003); E('уже поменяли рядом', 'cell_changed', X, 'who', 9004, 9006)
+for u, w in (('a4', 'директор'), ('a5', 'смотрящий'), ('a7', 'чужая касса')): E(f'поверх один-эс: {w}', 'not_allowed', X, 'who', 9004, 9003, u=u)
+own('контрагент', 'who', 9004, 9003, {'counterparty_id': 9004, 'counterparty_name': 'Кафе Мята'}, {'who': P0}); T('подпись снята', one("select voided_at is not null from public.cash_op_signatures where op_id=5301"), 't')
+own('контрагент ещё раз: запомнено то, что в один-эс, а не прошлая правка', 'who', 9006, 9004, {'counterparty_id': 9006, 'counterparty_name': 'Новий без історії'}, {'who': P0})
+own('назначение', 'purpose', 'За солярку', 'Новое из один-эс', {'purpose': 'За солярку'}, {'who': P0, 'purpose': 'Новое из один-эс'})
+own('организация', 'co', 'none', C[1], {'company_id': None}, {'who': P0, 'purpose': 'Новое из один-эс', 'co': C[1]})
+T('остаток кассы и связи расчётов прежние', (one(f"select app_private.cash_balance('{D[3]}')"), one("select md5(coalesce(string_agg(x::text, '|' order by x::text), '')) from app_private.settle_link x")), (bal0, st0))
+J1 = lambda u='a3', **k: {x['id']: x for x in rpc('cash_journal', u, **k)['rows']}
+T('журнал: что стоит в один-эс', J1()[X]['own'], {'who': 'АЗС Синя', 'co': 'ТОВ Приклад', 'purpose': 'Новое из один-эс'}); T('у остальных пусто, служебного поля нет', (J1()[5001]['own'], 'own_1c' in J1()[X]), (None, False))
+T('отбор «отличия от один-эс»', list(J1(conds=[{'f': 'own', 'op': 'in', 'v': ['1']}])), [X]); T('история словами', [ch(x) for x in hist(X)][:4], [{'company_id': ('ТОВ Приклад', 'none')}, {'purpose': ('Новое из один-эс', 'За солярку')}, {'counterparty_id': ('Кафе Мята', 'Новий без історії')}, {'counterparty_id': ('АЗС Синя', 'Кафе Мята')}])
+e = R(X)['edited_at']; RAW(**{'СуммаДокумента': '120', 'Номер': 'ЦБ-301а', 'Основание': 'Ещё новее', 'Контрагент': 'Справочник.Контрагенты:PA'}); z = R(X)
+T('в один-эс поменяли всё: сумма и номер новые, правки целы, пометка прежняя', (z['amount'], z['onec_no'], z['counterparty_id'], z['counterparty_name'], z['purpose'], z['company_id'], z['edited_at'] == e), (120, 'ЦБ-301а', 9006, 'Новий без історії', 'За солярку', None, True))
+T('запомнено свежее из один-эс', z['own_1c'], {'who': {'id': 9004, 'name': 'Кафе Мята'}, 'purpose': 'Ещё новее', 'co': C[1]})
+one("delete from public.user_scope where user_id='%s' and kind='company' returning 1" % U('a5')); T('организация один-эс закрыта правами: не названа', J1('a5')[X]['own']['co'], False)
+one(f"insert into public.user_scope(user_id, kind, ref) values ('{U('a5')}','company','*') returning 1"); one(f"delete from public.user_access where user_id='{U('a5')}' and area='data.free_text'"); T('тексты закрыты: прежнее назначение не показано', J1('a5')[X]['own']['purpose'], False)
+RAW(**{'Контрагент': 'Справочник.Контрагенты:PN'}); z = R(X); T('в один-эс поставили то же самое: расхождения нет', (z['counterparty_id'], sorted(z['own_1c'])), (9006, ['co', 'purpose']))
+RAW(**{'Контрагент': 'Справочник.Контрагенты:PS'}); T('и поле снова ведёт один-эс', R(X)['counterparty_id'], 9003)
+T('вписали как в один-эс: расхождения нет', (ME('purpose', 'Ещё новее', 'За солярку'), R(X)['purpose'], sorted(R(X)['own_1c'])), ({'ok': True}, 'Ещё новее', ['co']))
+rs = lambda f, u='a3': rpc('cash_cell', u, action='reset', id=X, field=f)
+T('«вернуть»: смотрящему нельзя', err(rs('co', 'a5')), 'not_allowed'); T('«вернуть как в один-эс»', (rs('co'), R(X)['company_id'], R(X)['own_1c']), ({'ok': True}, C[1], {})); T('повторно ничего не портит', (rs('co'), R(X)['company_id']), ({'ok': True}, C[1])); T('вернуть можно только эти поля', err(rs('sum')), 'unknown_action')
+ME('who', 9004, 9003); T('вернули контрагента', (rs('who'), R(X)['counterparty_id'], R(X)['counterparty_name'], R(X)['own_1c']), ({'ok': True}, 9003, 'АЗС Синя', {}))
+ME('who', 9004, 9003); one("update public.onec_raw set at=clock_timestamp(), removed=true where id='X301' returning 1"); one("select app_private.onec_cash_sync(100)"); T('распровели в один-эс: ордер отменён, правка цела', (R(X)['cancelled_at'] is not None, R(X)['counterparty_id'], err(rs('who'))), (True, 9004, 'cancelled'))
+one("update public.onec_raw set at=clock_timestamp(), removed=false where id='X301' returning 1"); one("select app_private.onec_cash_sync(100)"); T('провели снова: действует, правка цела', (R(X)['cancelled_at'], R(X)['counterparty_id'], R(X)['own_1c']), (None, 9004, {'who': P0}))
+one("update public.cash_ops set auto=true where id=5301 returning id"); E('пришёл из банка: закрыт', 'cell_bank', X, 'purpose', 'x', 'Ещё новее'); one("update public.cash_ops set auto=false where id=5301 returning id")
+one("update public.cash_ops set kind='to_desk' where id=5001 returning id"); E('перемещение из один-эс: контрагента нет', 'cell_form', 5001, 'who', 9004, 9003); one("update public.cash_ops set kind='supplier' where id=5001 returning id")
+T('в журнал регистрации служебное поле не пишется', one("select count(*) from public.audit_log where tbl='cash_ops' and (new_data ? 'own_1c' and action='update')"), '0')
 # новая строка
 TD = one("select (now() at time zone 'Europe/Kyiv')::date"); I = lambda n: f'10000000-0000-0000-0000-{n:012d}'
 row = {'id': I(1), 'data': dict(dt=TD, desk=D[1], cp=9001, kind='retail', co=C[1], purp='Выручка', cmt='  мелочь отдельно ', **{'in': 100})}
