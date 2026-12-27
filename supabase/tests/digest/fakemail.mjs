@@ -2,7 +2,7 @@
 // plan.<шаг>(адрес, номер письма) возвращает строку ответа вместо обычной; 'drop' — оборвать связь, 'hang' — молчать.
 import tls from "node:tls"; import { execFileSync } from "node:child_process"; import { readFileSync, writeFileSync, mkdtempSync } from "node:fs"; import { tmpdir } from "node:os";
 export const USER = "firma@test.invalid", PASS = "abcdefghijklmnop";
-export async function fakemail(plan = {}) {
+export async function fakemail(plan = {}, USER_ = USER) {
   const d = mkdtempSync(tmpdir() + "/fm-");
   const ssl = (...a) => execFileSync("openssl", a, { cwd: d, stdio: "ignore" });   // свой центр и сертификат сервера, как у настоящей почты
   ssl("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-subj", "/CN=stand", "-keyout", "ck", "-out", "ca");
@@ -19,7 +19,7 @@ export async function fakemail(plan = {}) {
         if (data) { data = false; const m = { from, to, raw: l }; const a = put("done", "250 2.0.0 OK"); if (a === "drop" || a === "hang" || /^250/.test(a)) box.push(m); continue; }   // письмо принято, даже если ответ потерялся
         log.push(l.replace(/^(AUTH PLAIN ).*/, "$1***"));
         if (/^EHLO/.test(l)) c.write("250-localhost\r\n250-AUTH PLAIN\r\n250 8BITMIME\r\n");
-        else if (/^AUTH PLAIN /.test(l)) { logins++; authed = Buffer.from(l.slice(11), "base64").toString() === `\0${USER}\0${PASS}`; put("auth", authed ? "235 2.7.0 Accepted" : "535-5.7.8 Username and Password not accepted\r\n535 5.7.8 BadCredentials"); }
+        else if (/^AUTH PLAIN /.test(l)) { logins++; authed = Buffer.from(l.slice(11), "base64").toString() === `\0${USER_}\0${PASS}`; put("auth", authed ? "235 2.7.0 Accepted" : "535-5.7.8 Username and Password not accepted\r\n535 5.7.8 BadCredentials"); }
         else if (/^QUIT/.test(l)) c.end("221 2.0.0 bye\r\n");
         else if (/^RSET/.test(l)) { to = []; c.write("250 2.0.0 OK\r\n"); }
         else if (!authed) c.write("530 5.7.0 Authentication Required\r\n");

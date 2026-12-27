@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """DIGEST-001: права каждого, очередь, отписка, языки, доставка. Люди и документы выдуманы, отправитель — заглушка в памяти."""
 import os, re; from qalib import *
-H = os.path.dirname(os.path.abspath(__file__)); R = H + '/../..'; D = 'digest'; NOW = '2026-12-24 08:05+02'; DAY = '2026-12-23'
-clone(D, 'tpl')
+H = os.path.dirname(os.path.abspath(__file__)); R = H + '/../..'; OVER = os.environ.get('DIGEST_TPL'); D = 'digest' + ('over' if OVER else ''); NOW = '2026-12-24 08:05+02'; DAY = '2026-12-23'
+clone(D, OVER or 'tpl')   # DIGEST_TPL: те же проверки сводки на базе, где в очереди уже все три вида писем
 if psql(D, "select to_regclass('app_private.digest_outbox') is null") == 't': [load(D, R + '/migrations/' + m) for m in ('20261227060000_morning_digest.sql', '20261227061000_digest_ledger.sql')]
 T('после миграции рассылка выключена, пробный круг пуст', psql(D, "select enabled, only_users, mail_user, send_url, (select count(*) from cron.job where command ilike '%digest%'), (select count(*) from vault.secrets where name ilike '%digest%') from app_private.digest_settings"), 'f|{}|||0|0')
 load(D, '/qa/tests/seed_stand.sql'); load(D, H + '/seed.sql')
@@ -142,6 +142,7 @@ T('таблицы сводки закрыты', [as_user(D, u, f'select count(*)
 T('служебный ключ: только функции отправителя', [q('set role service_role; select public.digest_send_next()').startswith('ERR'), q(f"set role service_role; select app_private.digest_data({uid('a1')}, '{DAY}')").startswith('ERR')], [False, True])
 T('выпуски: разделы и короткий текст переносятся в журнал', q("select pg_get_functiondef('app_private.site_releases_sync()'::regprocedure) ~ $x$'areas', e->'areas', 'news', e->'news'$x$"), 't')
 
+if OVER: done(); sys.exit(0)   # полный откат сводки проверяется без писем заводу и аудита
 # 8. Откат
 T('откат не идёт при включённой рассылке', 'выключить' in psql(D, '', '-f', R + '/ops/digest/rollback.sql'), True); q('update app_private.digest_settings set enabled = false'); load(D, R + '/ops/digest/rollback.sql')
 T('откат убирает всё своё', [q("select count(*) from pg_proc where proname like 'digest\\_%' or proname like 'dg\\_%'"), q("select count(*) from pg_class where relname like 'digest%'"), q("select pg_get_functiondef('app_private.site_releases_sync()'::regprocedure) ~ 'areas'"), q("select (select count(*) from cron.job where jobname like 'adonai-digest-%') + (select count(*) from vault.secrets where name = 'adonai_digest_key')")], ['0', '0', 'f', '0'])

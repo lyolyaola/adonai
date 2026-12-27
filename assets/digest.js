@@ -8,6 +8,7 @@
     unsubscribed: t("отключил сам", "вимкнув сам", "turned off by the user"), not_in_pilot: t("пока не в рассылке", "поки не в розсилці", "not in the mailing yet"), fired: t("уволен", "звільнений", "no longer employed"),
     not_active: t("нет доступа", "немає доступу", "no access"), address_changed: t("почта изменилась, письмо завтра", "пошта змінилася, лист завтра", "email changed, next letter tomorrow"),
     empty: t("событий не было", "подій не було", "no events"), too_late: t("не успели до обеда", "не встигли до обіду", "missed the morning window"), no_answer: t("служба не ответила", "служба не відповіла", "no answer from the mail service"),
+    error: t("сбой при подготовке письма", "збій під час підготовки листа", "failed to prepare the letter"),
     provider: t("отказ почтовой службы", "відмова поштової служби", "mail service refused")
   });
   const stat = (t) => ({
@@ -44,7 +45,10 @@
     if (!d || !host.isConnected) return;
     const day = (s) => s ? s.slice(8, 10) + "." + s.slice(5, 7) : "", bad = (r) => ["bounced", "failed", "unknown"].includes(r.status) || ["bounced", "email_unconfirmed", "email_mismatch", "no_email"].includes(r.why);
     const txt = (r) => [r.status ? `${t("за", "за", "for")} ${day(r.day)}: ${stat(t)[r.status]}${r.reason && why(t)[r.reason] ? " (" + why(t)[r.reason] + ")" : ""}` : "", r.why && r.why !== r.reason ? why(t)[r.why] || "" : ""].filter(Boolean).join(" · ") || t("ещё не отправлялось", "ще не надсилалося", "nothing sent yet");
-    const st = d.live && d.stop ? stop(t)[d.stop] || stop(t).other : "";
+    // сбой одного вида писем остальным не мешает, но виден здесь
+    const kinds = { digest: t("утренняя сводка", "ранкове зведення", "morning summary"), milk: t("замечания заводу", "зауваження заводу", "notes to the dairy"), buh_audit: t("аудит бухгалтерии", "аудит бухгалтерії", "accounting audit") };
+    const flt = (d.faults || []).map((k) => kinds[k]).filter(Boolean).join(", ");
+    const st = [d.live && d.stop ? stop(t)[d.stop] || stop(t).other : "", flt ? t("сбой при подготовке писем сегодня: ", "збій під час підготовки листів сьогодні: ", "letters failed to prepare today: ") + flt : ""].filter(Boolean).join(" · ");
     host.innerHTML = `<details class="card fade-in dg-box"${st ? " open" : ""}><summary><b>${esc(t("Утренняя сводка: доставка", "Ранкове зведення: доставка", "Morning summary: delivery"))}</b> <span class="muted">${esc(d.live ? t("включена", "увімкнено", "on") : t("рассылка выключена", "розсилку вимкнено", "mailing is off"))}</span></summary>${st ? `<div class="prof-row dg-bad">${esc(st)}</div>` : ""}
       ${(d.rows || []).map((r) => `<div class="prof-row"><span>${esc(r.name)}</span><span class="${bad(r) ? "dg-bad" : "muted"}">${esc(txt(r))}</span></div>`).join("")}</details>`;
   }
