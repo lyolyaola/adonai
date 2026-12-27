@@ -1,0 +1,26 @@
+/* Черновики дня в журнале кассы (assets/cash-grid.js): кто, приход, расход. Простая таблица, как в Excel */
+.cg { padding: 0; margin: 0 0 10px; border-radius: 12px; overflow: hidden; }
+.cg-top { display: flex; gap: 6px; padding: 6px 8px; } .cg-top select, .cg-top input { width: auto; height: 30px; margin: 0; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg-elev); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 600; }
+.cg-scr { max-height: min(48vh, 560px); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--line-strong); }
+.cg-t { display: block; width: 100%; font-size: 14px; } .cg-t thead, .cg-t tbody { display: block; } .cg-t thead { position: sticky; top: 0; z-index: 2; }
+/* одна сетка на все строки; то, что нужно только при расходе (на что, кому, договор), — второй строчкой под ней */
+.cg-t tr { display: grid; grid-template-columns: minmax(150px, 1.5fr) 112px 112px minmax(130px, 1.1fr) minmax(110px, .9fr) minmax(130px, 1.3fr); } .cg-nom tr { grid-template-columns: minmax(150px, 1.5fr) 112px 112px minmax(130px, 1.1fr) minmax(110px, .9fr); }
+.cg-t th, .cg-t td { min-width: 0; height: 30px; padding: 0 9px; line-height: 29px; border: 0 solid var(--line-strong); border-width: 0 1px 1px 0; text-align: left; } .cg-t th:last-child, .cg-t td.m, .cg-nom td.j { border-right: 0; } .cg-t td.all { grid-column: 1 / -1; }
+.cg-t th { background: var(--bg-soft); color: var(--text-2); font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cg-t td.n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cg-t .s { text-align: right; } .cg-t td.x { grid-column: 1 / -1; height: auto; line-height: 1.3; padding: 3px 9px 5px; border-right: 0; } .cg-t td.x:empty { display: none; } .cg-t tr:has(> td.x:not(:empty)) > td:not(.x) { border-bottom-color: transparent; }
+.cg-t td.j > select { display: block; width: 100%; height: 29px; margin: 0; padding: 0 5px; border: 0; border-radius: 0; background: transparent; color: var(--text); font: inherit; outline: 0; text-overflow: ellipsis; } .cg-t td.j > select:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+.cg-t td:has(> input), .cg-t td:has(> select) { padding: 0; } .cg-t td > input { display: block; width: 100%; height: 29px; margin: 0; padding: 0 9px; border: 0; border-radius: 0; background: transparent; color: var(--text); font: inherit; outline: 0; } .cg-t td.s > input { text-align: right; font-variant-numeric: tabular-nums; }
+.cg-t td > input:focus { box-shadow: inset 0 0 0 2px var(--accent); background: var(--bg-elev); } .cg-t td > input::placeholder { color: var(--text-3); }
+.cg-t .cg-on > .n { font-weight: 600; } .cg-t .cg-bad td { background: var(--out-soft); }
+.cg-x { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 2px 0; min-width: 0; } .cg-x .cd-seg button { height: 24px; padding: 0 8px; font-size: 12.5px; } .cg-x select, .cg-x input { flex: 0 1 190px; width: 190px; min-width: 90px; height: 25px; margin: 0; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--bg-elev); color: var(--text); font: inherit; font-size: 13px; }
+.cg-m { color: var(--text-2); font-size: 12.5px; overflow-wrap: anywhere; } .cg-err { color: var(--out); font-size: 12.5px; }
+.cg-bot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 9px; border-top: 1px solid var(--line-strong); font-size: 13.5px; } #cgSum.ok { color: var(--in); font-weight: 600; } #cgSum.e { color: var(--out); font-weight: 600; } #cgSum.w { color: #7a4b00; font-weight: 600; } .cg-bot #cgPost { width: auto; min-height: 0; height: 34px; min-width: 130px; padding: 0 18px; } .cg-bot .btn-sm { width: auto; height: 28px; min-height: 28px; margin-left: 4px; padding: 0 10px; }
+@media (max-width: 640px) {
+  .cg-top select, .cg-top input { flex: 1 1 0; min-width: 0; height: 40px; font-size: 16px; } .cg-scr { max-height: 62vh; }
+  /* на телефоне подразделение, проект и комментарий раскрываются у строки, где вписана сумма */
+  .cg-t tr, .cg-nom tr { grid-template-columns: repeat(2, minmax(0, 1fr)) 92px 92px; } .cg-t th.n, .cg-t td.n { grid-column: span 2; } .cg-t th.d, .cg-t th.j, .cg-t th.m { display: none; } .cg-t th:nth-child(3) { border-right: 0; }
+  .cg-t td { height: auto; min-height: 42px; } .cg-t td.n { display: flex; align-items: center; line-height: 1.25; padding: 6px 9px; white-space: normal; overflow-wrap: anywhere; } .cg-t td.n:has(> input) { padding: 0; } .cg-t td:nth-child(3) { border-right: 0; }
+  .cg-t td.d, .cg-t td.j, .cg-t td.m { display: none; } .cg-t tr:is(.cg-on, .cg-bad):not(.cg-new) > :is(td.d, td.j, td.m) { display: block; } .cg-t td.d { grid-column: span 2; } .cg-t td.j { grid-column: span 2; border-right: 0; } .cg-t td.m { grid-column: 1 / -1; }
+  .cg-t td > input, .cg-t td.j > select { height: 41px; font-size: 16px; } .cg-t td.x { min-height: 0; }
+  .cg-x { padding: 4px 0; } .cg-x .cd-seg { width: 100%; } .cg-x .cd-seg button { flex: 1; height: 38px; } .cg-x select, .cg-x input { flex: 1 1 100%; width: 100%; height: 40px; font-size: 16px; } .cg-bot #cgPost { height: 42px; }
+}

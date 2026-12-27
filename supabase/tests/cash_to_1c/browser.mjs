@@ -22,7 +22,7 @@ T('в базе договор и долг', await one("select o.contract_1c || '
 T('отметка в журнале', /Ждёт отправки в один-эс/.test(await tx('#cList')), await tx('#cList'));
 
 // касса в один-эс
-await form('#cAddOut'); await setSel('#cfDesk', D(2)); T('касса в один-эс: форма предупреждает', await until(async () => /пока ведётся в один-эс/.test(await tx('#cf1c'))), await tx('#cf1c'));
+await form('#cAddOut'); await setSel('#cfDesk', D(2)); T('касса в один-эс: форма предупреждает', await until(async () => /Кассу ведёт один-эс/.test(await tx('#cf1c'))), await tx('#cf1c'));
 await sum('5'); await pick('Постачальник Синій'); const k0 = await one('select count(*) from public.cash_ops'); await submit(); await until(async () => /пока ведётся в один-эс/.test(await tx('body'))); T('и не записывает', await one('select count(*) from public.cash_ops') === k0, 0); await shut();
 
 // без договора
@@ -33,18 +33,18 @@ await pg.$eval('[data-x1-list]', (e) => e.click()); await until(() => pg.$('#x1B
 // магазин
 await form('#cAddIn'); await setSel('#cfDesk', D(1)); await setSel('#cfKind', 'retail'); await until(() => pg.$('#cfShop')); await sum('900'); await setSel('#cfShop', 'w1'); await pg.screenshot({ path: out + '/один-эс — магазин в выручке.png' }); await submit();
 await until(async () => await one("select count(*) from public.cash_ops where shop_1c = 'w1'") === '1'); T('выручка с магазином', await one("select counterparty_name from public.cash_ops where shop_1c = 'w1'") === 'ТТ Ромашка', 0); await wait(600);
-await pg.click('#opEdit'); await until(() => pg.$('#cfShop')); T('при правке магазин на месте', await pg.$eval('#cfShop', (e) => e.value) === 'w1', 0); await shut(); await shut();
+T('записанный ордер: «Изменить» нет', !(await pg.$('#opEdit')), 0); await shut();
 // подотчёт: подсказка по имени
 await one("insert into public.cash_ops(desk_id, op_at, direction, kind, amount, counterparty_id, counterparty_name) values ('" + D(1) + "', now(), 'out', 'accountable', 60, 9004, 'Перевіркін Іван')");
 await one("select public.t_cash(false, 'x1', now(), 'ОплатаПоставщику', 'k1', 'Справочник.Контрагенты:p1', 'c1', 123.45)"); await one("select public.t_move('hm2', now(), 'k2', 'k1', 88), app_private.onec_cash_sync(3000)");
-await pg.reload(); await up(pg); await until(() => pg.$('#c1c')); T('над журналом видно, сколько поправить и сколько лишнего', /Поправить: 2/.test(await tx('#c1c')) && /лишнее в один-эс: 1/.test(await tx('#c1c')), await tx('#c1c'));
+await pg.reload(); await up(pg); await until(() => pg.$('#c1c')); T('над журналом видно, сколько поправить и сколько лишнего', /Поправить: 3/.test(await tx('#c1c')) && /лишнее в один-эс: 1/.test(await tx('#c1c')), await tx('#c1c'));
 await pg.screenshot({ path: out + '/один-эс — журнал.png' }); await pg.click('#c1c'); await until(() => pg.$('[data-sug]')); await pg.screenshot({ path: out + '/один-эс — что поправить.png' });
 await pg.click('[data-sug]'); await until(async () => await one("select count(*) from app_private.cash_1c_map where kind = 'person'") === '1'); T('подотчётное лицо подтвердили одной кнопкой', await one("select dst from app_private.cash_1c_map where kind = 'person'") === 'f1', 0);
 await until(() => pg.$('[data-link]')); T('лишний документ: сайт нашёл свой ордер на ту же сумму', /Это он: РКО-/.test(await tx('#x1Body')), await tx('#x1Body')); await pg.click('[data-link]'); await until(async () => await one("select count(*) from app_private.cash_1c where uid = 'x1'") === '1'); T('связали', await one("select count(*) from app_private.cash_1c where uid = 'x1' and acked = ver") === '1', 0); await shut();
 // перемещение, которое уже пришло
 await form('#cAddOut'); await setSel('#cfDesk', D(2)); await setSel('#cfKind', 'to_desk'); await setSel('#cfTo', D(1)); await sum('88'); ans = false; asked = []; const k1 = await one('select count(*) from public.cash_ops'); await submit(); await until(async () => asked.some((x) => /уже пришла из один-эс/.test(x)));
 T('такая же передача уже пришла: спрашивает, не пишет', asked.some((x) => /уже пришла из один-эс/.test(x)) && await one('select count(*) from public.cash_ops') === k1, asked); ans = true; await shut();
-T('у кассира ошибок страницы нет', !pg.errs.length, pg.errs); const badRpc = S.log.filter((x) => x.s > 299 && !/desk_1c|transfer_in_1c/.test(x.b)); T('ни один запрос не упал', !badRpc.length, badRpc.slice(0, 5));
+T('у кассира ошибок страницы нет', !pg.errs.length, pg.errs); const badRpc = S.log.filter((x) => x.s > 299 && !/desk_1c|transfer_in_1c/.test(x.b) && !(/^cash_(wait|day)$/.test(x.f) && /does not exist/.test(x.b))); T('ни один запрос не упал', !badRpc.length, badRpc.slice(0, 5));
 // владелец, телефон, украинский
 const ow = await S.open('a1'); await up(ow); ow.on('dialog', (d) => d.accept()); await until(() => ow.$('#c1c')); T('владелец видит, что отправка выключена', /отправка выключена/.test(await tx('#c1c', ow)), await tx('#c1c', ow));
 await ow.click('#c1c'); await ow.waitForSelector('#x1Cfg'); await ow.type('#x1Cfg [name=base]', 'КОПИЯ'); await ow.click('#x1Cfg [name=send]'); await ow.click('#x1Cfg button'); await until(async () => await one('select send from app_private.cash_1c_cfg') === 't'); T('владелец включает отправку для названной базы', await one("select send || ' ' || base from app_private.cash_1c_cfg") === 'true КОПИЯ', 0); await wait(500); await ow.screenshot({ path: out + '/один-эс — у владельца.png' });

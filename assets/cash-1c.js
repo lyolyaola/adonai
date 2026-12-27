@@ -8,11 +8,12 @@ window.adonaiCash1c = (ctx) => {
     contract: () => t("не выбран договор"), contract_org: () => t("договор другой организации"), split: () => t("расшифровка не сходится с ордером: откройте его и запишите заново"), cp: () => t("контрагент вписан словами, выберите его из справочника"),
     partner: () => t("этого контрагента нет в один-эс"), shop: () => t("не выбран магазин"), shop_new: () => t("у этого магазина в один-эс ещё не было выручки: первый ордер внесите там"),
     person: () => t("неясно, кто это в один-эс"), item: () => t("неясна статья для один-эс"), desk: () => t("у второй кассы нет пары в один-эс"), org: () => t("организации нет в один-эс"),
-    sample: () => t("такого ордера в один-эс ещё не было: внесите там первый и нажмите «Это он»"), issue: () => t("в один-эс нет выдачи этому человеку"), kind: () => t("этот вид не отправляется")
+    sample: () => t("такого ордера в один-эс ещё не было: внесите там первый и нажмите «Это он»"), issue: () => t("в один-эс нет выдачи этому человеку"), paired: () => t("этот ордер ведётся в один-эс, поправьте его там"), kind: () => t("этот вид не отправляется")
   };
-  const why = (x) => x.why === "1c" ? t("один-эс не приняла: {m}", { m: x.info || "—" }) : WHY[x.why] ? WHY[x.why]() : x.why || "";
-  const CH = { removed: () => t("в один-эс его удалили"), alive: () => t("на сайте отменён, а в один-эс остался"), sum: () => t("в один-эс другая сумма"), ct: () => t("в один-эс другие договоры или суммы по ним") };
-  const txt = (x) => x.st === "ok" ? t("В один-эс: {no}", { no: x.no || "✓" }) : x.st === "draft" ? t("Черновик в один-эс: {no}, не проведён", { no: x.no || "" }) : x.st === "wait" ? (x.edit ? t("Правка ждёт отправки в один-эс") : t("Ждёт отправки в один-эс"))
+  const why = (x) => x.why === "twin" ? t("такой же ордер там уже есть: {no}", { no: x.info || "" }) : x.why === "1c" ? t("один-эс не приняла: {m}", { m: x.info || "—" }) : WHY[x.why] ? WHY[x.why]() : x.why || "";
+  const CH = { removed: () => t("в один-эс его удалили"), alive: () => t("на сайте отменён, а в один-эс остался"), sum: () => t("в один-эс другая сумма"), ct: () => t("в один-эс другие договоры, накладные или суммы") };
+  const when = (x) => x.at ? ctx.stamp(x.at) : "";  // когда выгрузился; после правки — когда ушла правка
+  const txt = (x) => x.st === "ok" ? (x.linked ? t("Есть в один-эс: {no}", { no: x.no || "✓" }) : t("Выгружен в один-эс {at}: {no}", { at: when(x), no: x.no || "✓" })) : x.st === "draft" ? t("Выгружен в один-эс {at}: {no}, черновик, не проведён", { at: when(x), no: x.no || "" }) : x.st === "wait" ? (x.edit ? t("Исправлен, ждёт повторной отправки в один-эс") : t("Ждёт отправки в один-эс"))
     : x.st === "changed" ? t("Не совпадает с один-эс") + ": " + (CH[x.why] ? CH[x.why]() : "") : t("Не ушёл в один-эс") + ": " + why(x);
   const isBad = (x) => x.st === "bad" || x.st === "changed";
 
@@ -57,6 +58,7 @@ window.adonaiCash1c = (ctx) => {
       <div class="field-note">${esc(r.send ? t("Ждут отправки: {n}", { n: r.wait || 0 }) + ". " + (r.asked ? t("Один-эс забирала ордера: {at}", { at: ctx.stamp(r.asked) }) : t("Один-эс их ещё ни разу не забирала")) : t("Отправка выключена. Ордера на сайте остаются, в один-эс не уходят."))}</div>
       ${rows.length ? `<div class="d-section">${esc(t("Поправить"))} · ${rows.length}</div>${rows.map((x, i) => `<div class="x1-it">${line(esc(no(x)) + " · " + esc(x.name || ""), esc(ctx.stamp(x.at) + " · " + x.desk + " · " + (x.st === "changed" ? txt(x) : why(x))) + (x.item && x.why === "item" ? " (" + esc(x.item) + ")" : ""), x.amount)}
         <div class="x1-a">${fixable(x) ? `<select class="select input input-sm" data-fix="${i}"><option value="">${esc(FIX[x.why]())}</option></select>` : ""}
+          ${r.edit && x.why === "twin" ? (x.twins || []).filter((w) => !w.taken).slice(0, 3).map((w) => `<button type="button" class="btn btn-sm btn-primary" data-same="${i}" data-doc="${esc(w.id)}">${esc(t("Это он: {no}", { no: w.no || ctx.stamp(w.at) }))}</button>`).join("") + `<button type="button" class="btn btn-sm" data-apart="${i}">${esc(t("Это другой, отправить"))}</button>` : ""}
           <button type="button" class="btn btn-sm" data-go="${i}">${esc(t("Открыть ордер"))}</button>${r.edit && (x.st === "changed" || x.why === "1c") ? `<button type="button" class="btn btn-sm" data-again="${i}">${esc(t("Отправить ещё раз"))}</button>` : ""}</div></div>`).join("")}` : ""}
       ${ex.length ? `<div class="d-section">${esc(t("Лишнее в один-эс"))} · ${ex.length}</div><div class="field-note">${esc(t("Это набрали в один-эс, хотя касса ведётся на сайте. В кассе и в долгах их нет."))}</div>${ex.map((x, i) => `<div class="x1-it">${line(esc((x.move ? t("Перемещение") : x.dir === "in" ? t("ПКО") : t("РКО")) + " " + (x.no || "")) + " · " + esc(x.name || ""), esc(ctx.stamp(x.at) + " · " + x.desk), x.amount)}
         ${r.edit ? `<div class="x1-a">${(x.same || []).slice(0, 3).map((s) => `<button type="button" class="btn btn-sm btn-primary" data-link="${i}" data-op="${s.op}">${esc(t("Это он: {no}", { no: no(s) }))}</button>`).join("")}<button type="button" class="btn btn-sm" data-take="${i}">${esc(t("Принять в кассу"))}</button></div>` : ""}</div>`).join("")}` : ""}
@@ -68,6 +70,8 @@ window.adonaiCash1c = (ctx) => {
     $$("[data-again]", el).forEach((b) => b.onclick = () => act({ action: "again", op: rows[b.dataset.again].op }, b));
     $$("[data-take]", el).forEach((b) => b.onclick = () => { const x = ex[b.dataset.take]; if (confirm(t("Принять {no} в кассу? Его сумма войдёт в остаток и в долги.", { no: x.no || "" }))) act({ action: "take", doc: x.id }, b); });
     $$("[data-link]", el).forEach((b) => b.onclick = () => act({ action: "link", op: Number(b.dataset.op), doc: ex[b.dataset.link].id }, b, t("Связано: это один документ")));
+    $$("[data-same]", el).forEach((b) => b.onclick = () => act({ action: "link", op: rows[b.dataset.same].op, doc: b.dataset.doc }, b, t("Связано: это один документ")));
+    $$("[data-apart]", el).forEach((b) => b.onclick = () => { const x = rows[b.dataset.apart]; if (confirm(t("В один-эс уже есть {no} на ту же сумму. Отправить {our} ещё одним документом?", { no: x.info || "", our: no(x) }))) act({ action: "apart", op: x.op }, b); });
     const opts = {};
     await Promise.all([...new Set($$("[data-fix]", el).map((s) => rows[s.dataset.fix].why))].map(async (k) => { try { opts[k] = (await Api.rpc("cash_1c", { p: { action: "options", kind: k } })) || []; } catch (_) { opts[k] = []; } }));
     $$("[data-fix]", el).forEach((s) => {
@@ -90,16 +94,18 @@ window.adonaiCash1c = (ctx) => {
       if (cpNew) { chosen = ""; touched = false; item = null; itemOf = ""; }
       const my = ++seq; let r = null;
       if (p.kind !== "to_desk") { try { r = await Api.rpc("cash_1c", { p: { action: "refs", ...p } }); } catch (_) { r = null; } }
+      // кассу ведёт один-эс: ордер подождёт такой же оттуда, а договор и статью подставляем так же (Оля, 24 и 27.12.2026)
+      const w1c = !!(r && !r.on && r.ledger === "1c" && !o); if (w1c && p.cp) { try { const q = await Api.rpc("cash_day", { p: { action: "contracts", ...p } }); if (q && q.on) r = q; } catch (_) { /* без договора ордер тоже запишется */ } }
       if (my !== seq || !el.isConnected) return; res = r;
       const own = document.querySelector("#cfItemBox"); if (own) own.classList.remove("cf-off");
-      if (!r || !r.on) { last = ""; el.innerHTML = r && r.ledger === "1c" && !o ? `<div class="field-note cf-diff bad">${esc(t("Эта касса пока ведётся в один-эс: ордер вносят там, сюда он придёт сам."))}</div>` : ""; return; }
+      if (!r || !r.on) { last = ""; el.innerHTML = r && r.ledger === "1c" && !o ? `<div class="field-note cf-diff bad">${esc(t("Кассу ведёт один-эс: ордер будет ждать такой же оттуда и сольётся с ним в одну строку."))}</div>` : ""; return; }
       const L = r.contracts || [], cur = L.some((c) => c.id === chosen) ? chosen : touched ? "" : r.def || "";
       // Статья и показатели — из договора, как в один-эс (Оля, 24.12.2026); статью можно поменять в самом ордере
       const art = (r.items || []).length ? `<div class="field"><label for="cfArt">${esc(t("Статья"))}</label><select class="select input" id="cfArt"><option value="">${esc(t("Выберите статью"))}</option>${r.items.map((c) => `<option value="${esc(c.id)}">${esc([c.name, c.code].filter(Boolean).join(" · "))}</option>`).join("")}</select></div>` : "";
-      const html = r.contracts ? (!p.cp ? "" : L.length ? `<div class="cf-2"><div class="field cf-ctf"><label for="cfCt">${esc(t("Договор"))}</label><select class="select input" id="cfCt" data-native><option value="">${esc(t("Выберите договор"))}</option>${L.map((c) => `<option value="${esc(c.id)}"${c.id === cur ? " selected" : ""}>${esc([c.name, c.code].filter(Boolean).join(" · "))}</option>`).join("")}</select></div>${art}</div>
+      const html = (r.contracts ? (!p.cp ? "" : L.length ? `<div class="cf-2"><div class="field cf-ctf"><label for="cfCt">${esc(t("Договор"))}</label><select class="select input" id="cfCt" data-native><option value="">${esc(t("Выберите договор"))}</option>${L.map((c) => `<option value="${esc(c.id)}"${c.id === cur ? " selected" : ""}>${esc([c.name, c.code].filter(Boolean).join(" · "))}</option>`).join("")}</select></div>${art}</div>
           <div class="field-note cf-ct" id="cfCtInfo"></div>`
-        : `<div class="field-note cf-diff bad">${esc(t("У контрагента нет договора в один-эс: ордер не изменит долг и не уйдёт туда."))}</div>`)
-        : r.shops && r.in_1c ? `<div class="field"><label for="cfShop">${esc(t("Магазин"))}</label><select class="select input" id="cfShop"><option value="">${esc(t("Выберите магазин"))}</option>${r.shops.map((c) => `<option value="${esc(c.id)}"${c.id === shop ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>` : "";
+        : r.ledger === "1c" ? "" : `<div class="field-note cf-diff bad">${esc(t("У контрагента нет договора в один-эс: ордер не изменит долг и не уйдёт туда."))}</div>`)
+        : r.shops && r.in_1c ? `<div class="field"><label for="cfShop">${esc(t("Магазин"))}</label><select class="select input" id="cfShop"><option value="">${esc(t("Выберите магазин"))}</option>${r.shops.map((c) => `<option value="${esc(c.id)}"${c.id === shop ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>` : "") + (r.ledger === "1c" ? `<div class="field-note">${esc(t("Кассу ведёт один-эс: ордер будет ждать такой же оттуда и сольётся с ним в одну строку."))}</div>` : "");
       if (own) own.classList.toggle("cf-off", !!(art && r.contracts && p.cp && L.length));  // своя статья сайта не нужна, пока статья берётся из договора; её значение не теряется
       // то же самое не перерисовываем: иначе поле меняется под рукой и выбор теряется
       const h0 = $("#cfCt, #cfShop", el); if (html && html === last && h0 && h0.value === (r.contracts ? cur : shop)) return; last = html; el.innerHTML = html;
@@ -116,13 +122,14 @@ window.adonaiCash1c = (ctx) => {
         const v = !fresh && itemOf === s.value && item !== null ? item : has(i.item) ? i.item : item || "";
         aS.value = has(v) ? v : ""; item = aS.value; itemOf = s.value;
       }
-      const P = !c ? [t("Без договора ордер не изменит долг и не уйдёт в один-эс.")] : [i.agent && t("Ответственный: {n}", { n: i.agent }), i.region && t("Маршрут: {n}", { n: i.region }), i.form, i.limit && t("Долг не больше {s}", { s: money(i.limit) }),
+      const P = !c ? [res.ledger === "1c" ? "" : t("Без договора ордер не изменит долг и не уйдёт в один-эс.")].filter(Boolean) : [i.agent && t("Ответственный: {n}", { n: i.agent }), i.region && t("Маршрут: {n}", { n: i.region }), i.form, i.limit && t("Долг не больше {s}", { s: money(i.limit) }),
         i.days && t("Отсрочка, дней: {n}", { n: i.days }), i.till && t("Договор до {d}", { d: i.till.split("-").reverse().join(".") }), i.comment, aS && !i.item && t("статьи в договоре нет")].filter(Boolean);
       const n = $("#cfCtInfo", el); n.textContent = P.join(" · "); n.classList.toggle("bad", !!(c && i.till && i.till < get().day)); n.classList.toggle("hidden", !P.length);
     }
     const value = () => { const c = $("#cfCt", el), s = $("#cfShop", el), p = {}; if (c) p.contract_1c = c.value; if (s && (s.value || shopT)) p.shop_1c = s.value; const a = $("#cfArt", el); if (a) p.item_1c = a.value; return p; };
     // договор не выбран, а выбрать есть из чего — спросить один раз
     const ask = () => { const c = $("#cfCt", el), s = $("#cfShop", el);
+      if (res && res.ledger === "1c") return true;  // ордер только ждёт пару: договор в нём для справки
       if (c && !c.value) return confirm(t("Договор не выбран: долг не изменится, в один-эс ордер не уйдёт. Записать так?")); if (s && !s.value) return confirm(t("Магазин не выбран: в один-эс ордер не уйдёт. Записать так?")); return true; };
     return { upd, value, ask };
   }

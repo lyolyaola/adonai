@@ -26,8 +26,8 @@ export async function site({ root, db, br }) {
     }
     if (p.startsWith('/rest/v1/') && method === 'GET') {
       const tb = id(p.slice(9)), w = [], o = [];
-      for (const [k, v] of url.searchParams) { if (k === 'order') v.split(',').forEach((x) => { const [c, d] = x.split('.'); o.push(id(c) + (d === 'desc' ? ' desc' : '')); }); else if (/^eq\./.test(v)) w.push(`${id(k)}::text = ${L(v.slice(3))}`); }
-      return out(await psql(as(u, `select coalesce(json_agg(z),'[]') from (select * from public.${tb}${w.length ? ' where ' + w.join(' and ') : ''}${o.length ? ' order by ' + o.join(',') : ''} limit 500) z`)));
+      for (const [k, v] of url.searchParams) { if (k === 'order') v.split(',').forEach((x) => { const [c, d] = x.split('.'); o.push(id(c) + (d === 'desc' ? ' desc' : '')); }); else if (/^eq\./.test(v)) w.push(`${id(k)}::text = ${L(v.slice(3))}`); else if (/^gt\.\d+$/.test(v)) w.push(`${id(k)} > ${v.slice(3)}`); }
+      const r = out(await psql(as(u, `select coalesce(json_agg(z),'[]') from (select * from public.${tb}${w.length ? ' where ' + w.join(' and ') : ''}${o.length ? ' order by ' + o.join(',') : ''} limit 500) z`))); try { const n = JSON.parse(r.body).length; if (r.status === 200) r.range = `${n ? '0-' + (n - 1) : '*'}/${n}`; } catch { /* ошибка сервера */ } return r;
     }
     return { status: 200, body: '[]' };
   }
@@ -50,7 +50,7 @@ export async function site({ root, db, br }) {
       if (net.down) return q.abort('connectionfailed');
       const r = await api(u, q.method(), x, q.postData());
       if (net.dropReply && (q.postData() || '').includes(net.dropReply)) { net.dropReply = ''; return q.abort('connectionreset'); }
-      q.respond({ status: r.status, headers: H, body: r.body }).catch(() => {});
+      q.respond({ status: r.status, headers: r.range ? { ...H, 'content-range': r.range, 'access-control-expose-headers': 'content-range' } : H, body: r.body }).catch(() => {});
     });
     await pg.evaluateOnNewDocument((s, l) => { localStorage.setItem('adonai.session.v1', s); localStorage.setItem('adonai.lang', l); }, JSON.stringify({ access_token: 'x', refresh_token: 'x', expires_at: 4e9, user: { id: uid(u), email: u + '@test' } }), lang);
     await pg.goto(base + '/index.html' + hash); return pg;

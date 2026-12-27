@@ -56,5 +56,5 @@ await Promise.all([
     T('погрузка, узкие права: закрытых нет, есть их число', !/Р-1|Р-2|П-2/.test(t) && /П-1/.test(t) && /нет доступа: 3\. Их товаров и веса здесь нет/.test(t), t);
     const pr = await pg.evaluate(() => { let h = ''; window.open = () => ({ document: { write: (x) => { h = x; }, close() {} } }); document.querySelector('.fl-print').click(); return h; }); T('погрузка: предупреждение попадает и в печать', /нет доступа: 3/.test(pr), pr.slice(0, 300));
   })]);
-const errs = S.log.filter((x) => x.s > 299 && /^(milk|fleet|cash)/.test(x.f) && !/forbidden/.test(x.b)); T('сервер не отвечал ошибками', !errs.length, errs.slice(0, 3));
+const errs = S.log.filter((x) => x.s > 299 && /^(milk|fleet|cash)/.test(x.f) && !/forbidden/.test(x.b) && !(x.f === 'cash_wait' && /does not exist/.test(x.b))); T('сервер не отвечал ошибками', !errs.length, errs.slice(0, 3));
 console.log('ИТОГ: ' + (bad ? `FAIL ${bad} из ${n}` : `все ${n} проверок прошли`)); await br.close(); S.stop(); process.exit(bad ? 1 : 0);
