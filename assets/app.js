@@ -3387,45 +3387,33 @@
         const r = await Api.rpc("app_home_charts_save", { p: { charts: list } });
         state.charts = Array.isArray(r) ? r : []; state.chartsDefault = list === null;
         if (note) toast(note);
-        if (state.route === "home") render($("#main"));
+        if (state.route === "home") {
+          const pane = $("#hiPane-charts");
+          if (pane) renderChartsInto(pane); else render($("#main"));
+        }
       } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
     }
 
     const wideOf = (c) => c.q ? ["kpi", "forecast", "bar", "line", "stack", "limit"].includes(c.type) : !(c.type === "hbar" || c.type === "pie");
-    function render(main) {
+    function renderChartsInto(pane) {
       const list = state.charts || [];
       const hints = HINTS();
-      main.innerHTML = `<div id="hmWrap">
-        <div class="page-head fade-in"><div><h1 class="page-title">${t("Главная")}</h1></div></div>
-        <div id="amHost"></div>
-        ${list.length ? `<div class="hm-sec-label fade-in">${L.lang === "uk" ? "Показники й графіки" : L.lang === "en" ? "Metrics & charts" : "Показатели и графики"}</div><div class="ch-grid fade-in">${list.map((c) => `<div class="card ch ${wideOf(c) ? "ch-wide" : ""} cht-${esc(c.type || "bar")}" data-ch="${esc(c.id)}">
+      pane.innerHTML = `<div id="hmChartsHost">
+        ${list.length ? `<div class="ch-grid fade-in">${list.map((c) => `<div class="card ch ${wideOf(c) ? "ch-wide" : ""} cht-${esc(c.type || "bar")}" data-ch="${esc(c.id)}">
             <div class="ch-head"><div class="ch-t"><b>${esc(name(c))}</b><span class="ch-sub"></span></div>
               <button type="button" class="icon-btn ch-x-btn" data-rm="${esc(c.id)}" title="${t("Убрать с главной")}" aria-label="${t("Убрать с главной")}">${I.x}</button></div>
             <div class="ch-body"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`).join("")}</div>`
           : `<div class="card ch-none fade-in">${t("Графиков нет. Попросите помощника построить нужный.")}</div>`}
         <details class="ch-hints-fold fade-in"><summary>${I.sparkle}<span>${L.lang === "uk" ? "Додати або налаштувати графіки" : L.lang === "en" ? "Add or customize charts" : "Добавить или настроить графики"}</span>${state.chartsDefault ? "" : `<button type="button" class="link-btn ch-reset-inline" id="chReset">${t("Вернуть стандартные")}</button>`}</summary>
           <div class="ch-chips">${hints.map((h) => `<button type="button" class="chip" data-hint>${esc(h)}</button>`).join("")}</div></details></div>`;
-      if (window.AdonaiMorning) {
-        window.AdonaiMorning.render($("#amHost"), { Api, esc, money, ago, lang: L.lang, I });
-      }
-      if ((state.role === "owner" || state.director) && canSee(state.role,"bank") && window.adonaiReview) {
-        const panel = document.createElement("div");
-        $("#amHost").after(panel);
-        window.adonaiReview(panel,{Api,esc,money,isoToday,addDays,docNo,lang:L.lang,detail:Bank.detail});
-      }
-      // Оля 21.12.2026: анализ молока по годам на «Главной», «чтобы директора видели».
-      if (canSee(state.role, "milk") && window.milkHome) {
-        const mp = document.createElement("div");
-        $("#hmWrap .page-head").after(mp);
-        window.milkHome(mp, { Api, esc });
-      }
-      $("#hmWrap").onclick = (e) => {
+      const host = $("#hmChartsHost");
+      host.onclick = (e) => {
         const rm = e.target.closest("[data-rm]");
         if (rm) { const id = rm.dataset.rm, c = list.find((x) => x.id === id); save(list.filter((x) => x.id !== id), t("Убрано: {n}", { n: c ? name(c) : "" })); return; }
         const h = e.target.closest("[data-hint]"); if (h) { Ai.ask(t("Построй на главной график: ") + h.textContent); return; }
         if (e.target.closest("#chReset")) save(null, t("Стандартные графики вернулись"));
       };
-      $("#hmWrap").addEventListener("click", async (e) => {
+      host.addEventListener("click", async (e) => {
         const g = e.target.closest("[data-tg]");
         if (g) {
           const c = list.find((x) => x.id === (g.closest("[data-ch]") || {}).dataset?.ch);
@@ -3438,6 +3426,28 @@
         if (r) { const box = r.parentNode.querySelector(`[data-lme="${r.dataset.lm}"]`); if (box) box.hidden = !box.hidden; }
       });
       list.forEach(load);
+    }
+
+    function render(main) {
+      if (window.adonaiHomeCockpit) {
+        window.adonaiHomeCockpit(main, {
+          Api, esc, toast, openDrawer, closeDrawer, I, lang: L.lang,
+          me: () => Api.user && Api.user.id,
+          onTaskChanged: () => Tasks.count(),
+          metrics: {
+            hasMoney: !!window.AdonaiMorning,
+            hasCharts: true,
+            hasMilk: canSee(state.role, "milk") && !!window.milkHome,
+            hasReview: (state.role === "owner" || state.director) && canSee(state.role, "bank") && !!window.adonaiReview,
+            renderMoney: (pane) => window.AdonaiMorning.render(pane, { Api, esc, money, ago, lang: L.lang, I, metricsOnly: true }),
+            renderCharts: (pane) => renderChartsInto(pane),
+            renderMilk: (pane) => window.milkHome(pane, { Api, esc }),
+            renderReview: (pane) => window.adonaiReview(pane, { Api, esc, money, isoToday, addDays, docNo, lang: L.lang, detail: Bank.detail })
+          }
+        });
+        return;
+      }
+      renderChartsInto(main);
     }
     return { render };
   })();
