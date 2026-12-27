@@ -37,6 +37,8 @@ interface AuthResult {
   userId?: string;
   userName?: string;
   canManage?: boolean;
+  companies?: string[];
+  allCompanies?: boolean;
 }
 
 interface CompanyRow {
@@ -69,18 +71,27 @@ async function verifyAccess(req: Request): Promise<AuthResult> {
   if (!accRes.ok) return { ok: false, status: 403, error: "not_allowed" };
   const rawAcc = await accRes.json().catch(() => null);
   const acc = Array.isArray(rawAcc) ? rawAcc[0] : rawAcc;
-  const areas = acc && acc.areas && typeof acc.areas === "object" ? acc.areas : {};
-  const isOwner = acc && acc.role === "owner";
-  const isDir = Boolean(acc && acc.director);
-  const canView = Boolean(isOwner || areas["acc.ledger"] || areas["acc.rules"] || areas["acc.reports"] || areas["bank.journal"]);
-  const canManage = Boolean(!isDir && (isOwner || areas["acc.rules"] === "e" || areas["bank.journal"] === "e"));
-  if (!canView) return { ok: false, status: 403, error: "not_allowed" };
+  if (!acc || !acc.role) return { ok: false, status: 403, error: "not_allowed" };
+
+  // BUH-AUDIT-001: кому и по каким организациям можно подключать и обновлять ДПС, решает база (замок раздела, право, организации).
+  // Нет ответа базы — нет доступа. Смотреть раздел можно и без этого, данные отдаёт dps_ecabinet_data.
+  const canRes = await fetch(`${supabaseUrl}/rest/v1/rpc/dps_ecabinet_access`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: "{}"
+  });
+  const can = canRes.ok ? await canRes.json().catch(() => null) : null;
+  const companies = can && Array.isArray(can.companies) ? can.companies.map(String) : [];
+  const canManage = companies.length > 0;
+  if (!canManage) return { ok: false, status: 403, error: "not_allowed" };
 
   return {
     ok: true,
     userId: String(user.id),
     userName: String(acc?.full_name || user.email || "Владелец"),
-    canManage
+    canManage,
+    companies,
+    allCompanies: can.all === true
   };
 }
 
@@ -202,7 +213,9 @@ async function checkPartnerViaDpsOpen(code: string, nameHint: string, token: str
   const fullName = String(regObj?.FULL_NAME || nameHint || "").trim();
   const regStatus = closedDate ? `⚠ Знято з обліку (${closedDate})` : regObj?.TIN_S ? "На обліку в ДПС (діючий)" : "Не знайдено в реєстрі обліку";
 
-  let vatStatus = "Не платник ПДВ";
+  if (!regRes.ok) return { ok: false, error: diagnoseDpsOpenError(regRes.status, regRes.raw) };
+  // реестр ПДВ не ответил — статус не известен, а не «не платник»
+  let vatStatus = vatRes.ok ? "Не платник ПДВ" : "ПДВ не перевірено";
   let vatCancelled = false;
   if (vatRes.ok && Array.isArray(vatRes.data) && vatRes.data.length) {
     const activeRec = (vatRes.data as Array<Record<string, unknown>>).find((x) => !x.datAnul);
@@ -215,7 +228,7 @@ async function checkPartnerViaDpsOpen(code: string, nameHint: string, token: str
     }
   }
   const rroArr = rroRes.ok ? (Array.isArray(rroRes.data) ? rroRes.data : []) : [];
-  const riskLevel = closedDate ? "crit" : vatCancelled ? "warn" : "ok";
+  const riskLevel = closedDate ? "crit" : vatCancelled || !vatRes.ok ? "warn" : "ok";
   const note = [
     "Перевірено через відкриті реєстри ДПС",
     regObj?.C_STI_MAIN_NAME ? `ДПІ: ${String(regObj.C_STI_MAIN_NAME).slice(0, 80)}` : "",
@@ -245,9 +258,11 @@ async function runGlobalDpsOpenSync(
   if (validateOnlyFirst) return { ok: true };
 
   const vatMap = new Map<string, { status: string; ipn: string; cancelled: boolean }>();
+  const vatUnknown = new Set<string>(); // реестр ПДВ не ответил: прежний статус в базе не трогаем
   for (let i = 0; i < companies.length; i += 10) {
     const chunk = companies.slice(i, i + 10);
     const vRes = await dpsOpenPost("/pdv_act/list", { kodPdvList: null, tinList: chunk.map((c) => c.tax_id).join(" "), name: null, token }, 14000);
+    if (!vRes.ok) chunk.forEach((c) => vatUnknown.add(c.tax_id));
     if (vRes.ok && Array.isArray(vRes.data)) {
       for (const row of vRes.data as Array<Record<string, unknown>>) {
         const t = String(row.tin || "").trim();
@@ -281,7 +296,7 @@ async function runGlobalDpsOpenSync(
             : "";
 
         const vatInfo = vatMap.get(co.tax_id);
-        const vatStatus = vatInfo ? vatInfo.status : "Не платник ПДВ";
+        const vatStatus = vatInfo ? vatInfo.status : vatUnknown.has(co.tax_id) ? "" : "Не платник ПДВ";
         let stoppedNote = "";
         if (vatInfo && !vatInfo.cancelled && vatInfo.ipn) {
           const stRes = await dpsOpenPost("/inv-stopped", { ipn: vatInfo.ipn, num: null, crtDate: null, token }, 8000);
@@ -447,13 +462,17 @@ async function fetchYouScoreEntity(code: string, nameHint: string, apiKey: strin
     return { ok: false, status: usrRes.status, error: `YouControl (YouScore) отклонил ключ (код ${usrRes.status}). Проверьте API-ключ и активный пакет YouScore.` };
   }
 
+  // без основного ответа вывода «в норме» быть не может
+  if (!usrRes.ok) return { ok: false, status: usrRes.status, error: `YouControl (YouScore) не вернул данные (код ${usrRes.status}).` };
+
   const usr = (usrRes.ok && usrRes.data && typeof usrRes.data === "object" ? usrRes.data : {}) as Record<string, unknown>;
   const fullName = String(usr.name || usr.fullName || usr.shortName || nameHint || "").trim();
   const regStatus = String(usr.status || usr.state || "").trim();
   const isClosed = /припин|ліквід|банкрут|закрит/i.test(regStatus);
 
-  // VAT
-  let vatStatus = "Не платник ПДВ";
+  // VAT: сбой запроса — «не проверено», а не «не платник»
+  const vatKnown = vatRes.ok || vatRes.status === 404;
+  let vatStatus = vatKnown ? "Не платник ПДВ" : "";
   let vatCancelled = false;
   if (vatRes.ok && vatRes.data && typeof vatRes.data === "object") {
     const v = vatRes.data as Record<string, unknown>;
@@ -495,6 +514,7 @@ async function fetchYouScoreEntity(code: string, nameHint: string, apiKey: strin
     else if (riskFactorsCnt > 0) riskScore = `Факторів ризику: ${riskFactorsCnt}`;
     else riskScore = "Низький ризик";
   }
+  const partial = !vatKnown || !expRes.ok || (!enfRes.ok && enfRes.status !== 404);
 
   let enfCnt = 0;
   if (enfRes.ok && enfRes.data) {
@@ -505,12 +525,13 @@ async function fetchYouScoreEntity(code: string, nameHint: string, apiKey: strin
     }
   }
 
-  const riskLevel = (isClosed || enfCnt > 0 || hasCritFactor) ? "crit" : (vatCancelled || riskFactorsCnt > 0) ? "warn" : "ok";
+  const riskLevel = (isClosed || enfCnt > 0 || hasCritFactor) ? "crit" : (vatCancelled || riskFactorsCnt > 0 || partial) ? "warn" : "ok";
   const notes = [
     "Перевірено через YouControl (YouScore)",
     regStatus ? `ЄДР: ${regStatus}` : "",
     riskScore ? `ExpressAnalysis: ${riskScore}` : "",
-    enfCnt > 0 ? `⚠ Виконавчі провадження: ${enfCnt}` : ""
+    enfCnt > 0 ? `⚠ Виконавчі провадження: ${enfCnt}` : "",
+    partial ? "Частину реєстрів не перевірено" : ""
   ].filter(Boolean);
 
   return {
@@ -588,6 +609,36 @@ function validateReadOnlySig(rawInput: string): { ok: true; b64: string } | { ok
     return { ok: false, code: "not_cms_p7s", error: "Это не подпись .p7s (возможно, выбран сам файл ключа Key-6.dat). Приватный ключ загружать НЕ нужно — подпишите файл с кодом компании на czo.gov.ua/sign и загрузите получившийся .p7s." };
   }
   return { ok: true, b64: cleaned };
+}
+
+// Какой текст подписан внутри .p7s (CMS: ContentInfo → SignedData → encapContentInfo → eContent). null — прочитать не удалось.
+function signedText(b64: string): string | null {
+  try {
+    const bin = atob(b64), u = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    type Node = { tag: number; from: number; to: number; next: number };
+    const at = (i: number, end: number, depth = 0): Node => {
+      if (depth > 40 || i + 2 > end) throw new Error("der");
+      const tag = u[i];
+      let len = u[i + 1], from = i + 2;
+      if (len === 0x80) {                       // длина не указана: до пары нулей
+        let j = from;
+        while (!(u[j] === 0 && u[j + 1] === 0)) { if (j >= end) throw new Error("der"); j = at(j, end, depth + 1).next; }
+        return { tag, from, to: j, next: j + 2 };
+      }
+      if (len & 0x80) { const k = len & 0x7f; if (k > 4) throw new Error("der"); len = 0; for (let j = 0; j < k; j++) len = len * 256 + u[from++]; }
+      if (from + len > end) throw new Error("der");
+      return { tag, from, to: from + len, next: from + len };
+    };
+    const kids = (n: Node) => { const out: Node[] = []; for (let i = n.from; i < n.to;) { const k = at(i, n.to); out.push(k); i = k.next; } return out; };
+    const text = (n: Node): string => n.tag & 0x20 ? kids(n).map(text).join("") : String.fromCharCode(...u.slice(n.from, n.to));
+    const root = kids(at(0, u.length));         // [OID signedData, [0]]
+    if (root[0].tag !== 0x06 || root[1].tag !== 0xa0) return null;
+    const signed = kids(kids(root[1])[0]);      // [version, digestAlgorithms, encapContentInfo, …]
+    const encap = kids(signed[2]);              // [OID data, [0] eContent]
+    if (signed[2].tag !== 0x30 || !encap[1] || encap[1].tag !== 0xa0) return null;
+    const content = kids(encap[1])[0];
+    return (content.tag & 0x1f) === 0x04 && content.to - content.from < 4096 ? text(content) : null;
+  } catch { return null; }
 }
 
 function diagnoseDpsError(status: number, rawText: string): string {
@@ -688,7 +739,7 @@ Deno.serve(async (req: Request) => {
 
   if (mode === "ping") return reply(req, { ok: true, readonly: true, can_manage: auth.canManage });
 
-  // NBU official exchange rates — free, read-only, available to any audit viewer!
+  // Курсы НБУ бесплатны, но обновление пишет в базу: просмотр раздела его не даёт (доступ проверен выше)
   if (mode === "nbu_rates") {
     const res = await syncNbuRates();
     return reply(req, res, 200);
@@ -696,6 +747,17 @@ Deno.serve(async (req: Request) => {
 
   if (!auth.canManage) {
     return reply(req, { error: "Подключать сервисы и запускать проверки может только владелец или главный бухгалтер." }, 403);
+  }
+
+  const mine = new Set(auth.companies || []);
+  const askedCompany = String(body.company_id || "").trim();
+  if (askedCompany && !mine.has(askedCompany)) {
+    return reply(req, { error: "Нет доступа к этой организации." }, 403);
+  }
+
+  // Общий ключ проверяет сразу все организации и любых контрагентов, поэтому и доступ к нему нужен по всем
+  if ((mode.startsWith("global_") || mode === "partner_check") && !auth.allCompanies) {
+    return reply(req, { error: "Общий ключ ДПС доступен тому, кому открыты все организации." }, 403);
   }
 
   // --- GLOBAL 1-KEY CONNECT (opendatabot | youscore | dps_open) ---
@@ -807,6 +869,18 @@ Deno.serve(async (req: Request) => {
     if (!companyId) return reply(req, { error: "Не выбрана организация" }, 400);
     const check = validateReadOnlySig(sigInput);
     if (!check.ok) return reply(req, { ok: false, code: check.code, error: check.error }, 400);
+
+    // Подписан должен быть код именно этой организации: иначе под ней сохранились бы данные другой. Чья сама подпись, проверяет ДПС.
+    const co = ((await srvRpc("dps_srv_companies_list")) as CompanyRow[]).find((x) => String(x.id) === companyId);
+    if (!co) return reply(req, { error: "Организация не активна." }, 400);
+    const signed = signedText(check.b64);
+    if (signed === null) {
+      return reply(req, { ok: false, code: "no_signed_code", error: "В файле не видно, какой код подписан. На czo.gov.ua/sign выберите «Дані та підпис в одному файлі»." }, 400);
+    }
+    if (signed.replace(/[\u0000\s]|^\u00ff\u00fe|^\u00ef\u00bb\u00bf/g, "") !== String(co.tax_id).trim()) {
+      return reply(req, { ok: false, code: "other_company", error: "В файле подписан код другой организации. Скачайте файл с кодом этой организации и подпишите его." }, 400);
+    }
+
     const syncRes = await runReadOnlySync(companyId, check.b64, auth.userId || "", auth.userName || "");
     if (!syncRes.ok) return reply(req, { ok: false, error: syncRes.error }, 200);
     await srvRpc("dps_srv_token_save", { p: { company_id: companyId, auth_sig_b64: check.b64, user_id: auth.userId || "", user_name: auth.userName || "" } });
@@ -815,8 +889,9 @@ Deno.serve(async (req: Request) => {
 
   if (mode === "sync") {
     const companyId = String(body.company_id || "").trim() || null;
-    const list = (await srvRpc("dps_srv_token_list", { p_company_id: companyId })) as Array<{ company_id: string; tax_id: string; company_name: string; auth_sig_b64: string }>;
-    if (!Array.isArray(list) || !list.length) return reply(req, { ok: false, error: "Нет подключённых личных кабинетов ДПС." }, 200);
+    const all = (await srvRpc("dps_srv_token_list", { p_company_id: companyId })) as Array<{ company_id: string; tax_id: string; company_name: string; auth_sig_b64: string }>;
+    const list = Array.isArray(all) ? all.filter((x) => mine.has(String(x.company_id))) : [];
+    if (!list.length) return reply(req, { ok: false, error: "Нет подключённых личных кабинетов ДПС." }, 200);
     const results = [];
     for (const item of list) {
       const r = await runReadOnlySync(item.company_id, item.auth_sig_b64, auth.userId || "", auth.userName || "");

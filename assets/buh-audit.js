@@ -20,6 +20,20 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
     return isNaN(d) ? fmtD(s) : d.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
   };
 
+  // BUH-AUDIT-001: сервер отдаёт только то, на что есть право; здесь честно говорим, чего человек не видит
+  const noAcc = () => t("нет доступа", "немає доступу", "no access");
+  const MISS = {
+    companies: ["другие организации", "інші організації", "other companies"],
+    acc: ["проводки", "проводки", "ledger"],
+    bank: ["банк и лимиты", "банк і ліміти", "bank and limits"],
+    recon: ["акты сверок", "акти звірок", "reconciliations"],
+    cash: ["касса", "каса", "cash"],
+    desks: ["другие кассы", "інші каси", "other cash desks"],
+    salary: ["зарплата", "зарплата", "payroll"]
+  };
+  const missing = () => ((data && data.missing) || []).map((k) => MISS[k] ? t(...MISS[k]) : k);
+  const lacks = (k) => ((data && data.missing) || []).includes(k);
+
   main.innerHTML = `<div class="ba-head">
       <div>
         <h1 class="page-title">${t("Аудит бухгалтерии", "Аудит бухгалтерії", "Accounting audit")}</h1>
@@ -29,7 +43,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
         <button type="button" class="btn" data-ba-prev aria-label="${t("Предыдущий месяц", "Попередній місяць", "Previous month")}">‹</button>
         <input type="month" class="input" data-ba-month value="${month}">
         <button type="button" class="btn" data-ba-next aria-label="${t("Следующий месяц", "Наступний місяць", "Next month")}">›</button>
-        <button type="button" class="btn btn-primary" data-ba-run>↻ ${t("Проверить всё сейчас", "Перевірити все зараз", "Run full audit")}</button>
+        <button type="button" class="btn btn-primary" data-ba-run hidden>↻ ${t("Проверить всё сейчас", "Перевірити все зараз", "Run full audit")}</button>
         <button type="button" class="btn" data-ba-guide>📖 ${t("Справка и риски", "Довідка і ризики", "Safety guide")}</button>
         ${askAi ? `<button type="button" class="btn" data-ba-ai>✨ ${t("Разбор с Donai", "Розбір із Donai", "Ask Donai")}</button>` : ""}
       </div>
@@ -72,12 +86,15 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
   if (aiBtn && askAi) {
     aiBtn.onclick = () => {
       if (!data) return;
-      const issues = (data.checks || []).filter((c) => c.sev !== "ok").map((c) => `- [${c.sev === "crit" ? "КРИТИЧНО" : "ВНИМАНИЕ"}] ${c.title}: ${c.detail}`).join("\n");
+      const issues = (data.checks || []).filter((c) => c.sev !== "ok" && c.sev !== "na").map((c) => `- [${c.sev === "crit" ? "КРИТИЧНО" : "ВНИМАНИЕ"}] ${c.title}: ${c.detail}`).join("\n");
       const prompt = issues
         ? t("Проведи разбор результатов аудита бухгалтерии за {m} (индекс {s}%) и предложи пошаговый план, что исправить в первую очередь:\n{i}",
             "Проведи розбір результатів аудиту бухгалтерії за {m} (індекс {s}%) і запропонуй покроковий план:\n{i}",
             "Review accounting audit for {m} (score {s}%) and suggest an action plan:\n{i}")
-            .replace("{m}", data.month).replace("{s}", String(data.score)).replace("{i}", issues)
+            .replace("{m}", data.month).replace("{s}%", data.full ? `${data.score}%` : t("не посчитан, проверено не всё", "не пораховано, перевірено не все", "not scored, partial")).replace("{i}", issues)
+        : !data.full ? t("Аудит бухгалтерии за {m} неполный, не проверено: {x}. В проверенной части замечаний нет. Что стоит посмотреть самому?",
+            "Аудит бухгалтерії за {m} неповний, не перевірено: {x}. У перевіреній частині зауважень немає. Що варто подивитися самому?",
+            "The accounting audit for {m} is partial, not checked: {x}. No issues in the checked part. What should I look at?").replace("{m}", data.month).replace("{x}", missing().join(", "))
         : t("Аудит бухгалтерии за {m} показал 100% — что ещё стоит перепроверить перед сдачей отчётности в ДПС?",
             "Аудит бухгалтерії за {m} показав 100% — що ще варто перевірити перед здачею звітності до ДПС?",
             "Accounting audit for {m} is 100% — what else should we verify before tax filing?").replace("{m}", data.month);
@@ -215,7 +232,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
         <div class="ba-card-top">
           <div>
             <div class="ba-cat">${esc(c.cat)}</div>
-            <div class="ba-title">${c.sev === "crit" ? "🔴 " : c.sev === "warn" ? "🟡 " : "🟢 "}${esc(c.title)}</div>
+            <div class="ba-title">${c.sev === "crit" ? "🔴 " : c.sev === "warn" ? "🟡 " : c.sev === "na" ? "⚪ " : "🟢 "}${esc(c.title)}</div>
           </div>
         </div>
         <div class="ba-detail">${esc(c.detail)}</div>
@@ -225,8 +242,8 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
             : c.href === "#/buhaudit/dps" ? `<button type="button" class="btn btn-sm" data-go-tab="dps">${t("Открыть контроль ДПС", "Відкрити контроль ДПС", "Open DPS control")}</button>`
             : c.href ? `<a class="btn btn-sm" href="${esc(c.href)}">${t("Открыть раздел", "Відкрити розділ", "Open section")}</a>` : ""}
           ${c.action === "gl_seq_restore" && data.can_edit ? `<button type="button" class="btn btn-sm btn-primary" data-ba-seq>⚡ ${t("Восстановить последовательность", "Відновити послідовність", "Restore sequence")}</button>` : ""}
-          ${c.sev !== "ok" ? `<button type="button" class="btn btn-sm" data-ba-task="${idx}">${t("Поставить задачу", "Поставити завдання", "Assign task")}</button>` : ""}
-          ${c.sev !== "ok" && askAi ? `<button type="button" class="btn btn-sm" data-ba-ask="${idx}">✨ ${t("Спросить Donai", "Запитати Donai", "Ask Donai")}</button>` : ""}
+          ${c.sev === "crit" || c.sev === "warn" ? `<button type="button" class="btn btn-sm" data-ba-task="${idx}">${t("Поставить задачу", "Поставити завдання", "Assign task")}</button>` : ""}
+          ${(c.sev === "crit" || c.sev === "warn") && askAi ? `<button type="button" class="btn btn-sm" data-ba-ask="${idx}">✨ ${t("Спросить Donai", "Запитати Donai", "Ask Donai")}</button>` : ""}
         </div>
       </div>`).join("")}</div>`;
   }
@@ -254,7 +271,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
         <button type="button" class="ba-chip${coFilter === "warn" ? " on" : ""}" data-co-flt="warn">${t("Требуют внимания", "Потребують уваги", "Needs attention")}</button>
         <button type="button" class="ba-chip${coFilter === "fop" ? " on" : ""}" data-co-flt="fop">${t("ФОП", "ФОП", "FOPs")}</button>
         <button type="button" class="ba-chip${coFilter === "tov" ? " on" : ""}" data-co-flt="tov">${t("ТОВ", "ТОВ", "LLCs")}</button>
-        <span class="muted">${t("Всего уплачено в Казначейство (МФО 899998):", "Усього сплачено до Казначейства:", "Total Treasury payments:")} <b>ЄП ${esc(fmtM(totEp))} · ВЗ ${esc(fmtM(totVz))} · ЄСВ ${esc(fmtM(totEsv))} · ПДФО ${esc(fmtM(totPdfo))}</b></span>
+        ${lacks("bank") ? `<span class="muted">${t("Обороты, лимиты и уплата налогов:", "Обороти, ліміти та сплата податків:", "Turnover, limits and tax payments:")} ${noAcc()}</span>` : `<span class="muted">${t("Всего уплачено в Казначейство (МФО 899998):", "Усього сплачено до Казначейства:", "Total Treasury payments:")} <b>ЄП ${esc(fmtM(totEp))} · ВЗ ${esc(fmtM(totVz))} · ЄСВ ${esc(fmtM(totEsv))} · ПДФО ${esc(fmtM(totPdfo))}</b></span>`}
       </div>
       <div class="ba-tbl-wrap"><table class="ba-tbl">
         <thead><tr>
@@ -285,7 +302,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
           const dpsHtml = c.dps_checked_at
             ? (Number(c.dps_debt || 0) > 0
               ? `<span class="ba-pill crit">${t("Долг", "Борг", "Debt")} ${esc(fmtM(c.dps_debt))}</span>`
-              : `<span class="ba-tx-ok">✓ ${t("Без долга", "Без боргу", "No debt")}</span><span class="ba-tx-dt">${esc(fmtD(c.dps_checked_at))}</span>`)
+              : c.dps_debt == null ? `<span class="muted">${t("долг не проверялся", "борг не перевірявся", "debt not checked")}</span>` : `<span class="ba-tx-ok">✓ ${t("Без долга", "Без боргу", "No debt")}</span><span class="ba-tx-dt">${esc(fmtD(c.dps_checked_at))}</span>`)
             : `<span class="muted">${t("не сверено", "не звірено", "unchecked")}</span>`;
           return `<tr>
             <td>
@@ -294,7 +311,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
             </td>
             <td class="ba-lim">${lp !== null ? `
               <progress class="ba-lim-bar${limCls}" max="100" value="${Math.min(100, Math.round(lp))}"></progress>
-              <div class="ba-lim-t"><b>${lp}%</b> · ${esc(fmtM(c.year_inc))}</div>` : `<span class="muted">${esc(fmtM(c.year_inc))}</span>`}
+              <div class="ba-lim-t"><b>${lp}%</b> · ${esc(fmtM(c.year_inc))}</div>` : `<span class="muted">${c.year_inc === null ? noAcc() : esc(fmtM(c.year_inc))}</span>`}
             </td>
             <td class="ba-num">${epHtml}</td>
             <td class="ba-num">${vzHtml}</td>
@@ -459,9 +476,9 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
       <p class="muted">${t("Електронний кабінет ДПС (только чтение)", "Електронний кабінет ДПС (тільки читання)", "DPS E-Cabinet (read-only)")} · ${esc(co.tax_id)}${conn.last_sync_at ? ` · ${t("обновлено", "оновлено", "synced")} ${esc(fmtDT(conn.last_sync_at))}` : ""}</p>
       ${conn.last_error ? `<div class="ba-err">${esc(conn.last_error)}</div>` : ""}
       <div class="ba-acts">
-        ${data && data.can_edit ? `<button type="button" class="btn btn-sm btn-primary" data-live-sync>↻ ${t("Обновить из ДПС сейчас", "Оновити з ДПС зараз", "Sync from DPS now")}</button>` : ""}
-        ${data && data.can_edit ? `<button type="button" class="btn btn-sm" data-live-reconn>🔐 ${t("Обновить подпись .p7s", "Оновити підпис .p7s", "Replace .p7s")}</button>` : ""}
-        ${data && data.can_edit && conn.connected ? `<button type="button" class="btn btn-sm" data-live-disconn>${t("Отключить ДПС", "Відключити ДПС", "Disconnect")}</button>` : ""}
+        ${data && data.can_dps ? `<button type="button" class="btn btn-sm btn-primary" data-live-sync>↻ ${t("Обновить из ДПС сейчас", "Оновити з ДПС зараз", "Sync from DPS now")}</button>` : ""}
+        ${data && data.can_dps ? `<button type="button" class="btn btn-sm" data-live-reconn>🔐 ${t("Обновить подпись .p7s", "Оновити підпис .p7s", "Replace .p7s")}</button>` : ""}
+        ${data && data.can_dps && conn.connected ? `<button type="button" class="btn btn-sm" data-live-disconn>${t("Отключить ДПС", "Відключити ДПС", "Disconnect")}</button>` : ""}
       </div>
 
       <div class="ba-d-sec">
@@ -507,7 +524,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
         ${incoming.length ? `<table class="ba-mini-tbl">
           <thead><tr><th>${t("Документ", "Документ", "Document")}</th><th>${t("Дата", "Дата", "Date")}</th></tr></thead>
           <tbody>${incoming.slice(0, 10).map((m) => `<tr>
-            <td>${Number(m.is_read) === 0 ? `<span class="ba-tx-miss">${t("Новое", "Нове", "Unread")}</span> ` : ""}<b>${esc(m.name || m.cdoc)}</b></td>
+            <td>${Number(m.is_read) === 0 ? `<span class="ba-tx-miss">${t("Новое", "Нове", "Unread")}</span> ` : ""}<b>${esc(m.name || m.cdoc || t("Название скрыто: нет права на комментарии", "Назву приховано: немає права на коментарі", "Title hidden"))}</b></td>
             <td class="ba-num">${esc(m.date_in || "—")}</td>
           </tr>`).join("")}</tbody>
         </table>` : `<p class="muted">${t("Входящих писем от ДПС нет.", "Вхідних листів від ДПС немає.", "No incoming letters.")}</p>`}
@@ -844,7 +861,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
       }
       if (redraw) draw();
     } catch (_) {
-      /* ignore */
+      toast(t("Не удалось загрузить контрагентов", "Не вдалося завантажити контрагентів", "Could not load counterparties"), true);
     }
   }
 
@@ -881,7 +898,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
           ? rates.map((r) => `<span class="ba-nbu-chip">${esc(r.cc)} <b>${Number(r.rate || 0).toFixed(2)} ₴</b></span>`).join("")
           : `<span class="muted">${t("Бесплатный официальный справочник НБУ (без ключей) — нажмите «Обновить»", "Безкоштовний довідник НБУ — натисніть «Оновити»", "Free NBU rates — click Refresh")}</span>`}
       </div>
-      <button type="button" class="btn btn-sm" data-nbu-sync>↻ ${t("Обновить курсы НБУ", "Оновити курси НБУ", "Refresh NBU")}</button>
+      ${data && data.can_dps ? `<button type="button" class="btn btn-sm" data-nbu-sync>↻ ${t("Обновить курсы НБУ", "Оновити курси НБУ", "Refresh NBU")}</button>` : ""}
     </div>`;
   }
 
@@ -905,13 +922,13 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
           <input type="text" class="input" data-pt-q value="${esc(partnerQ)}" placeholder="${t("Поиск поставщика/клиента по названию или ЄДРПОУ/ІПН...", "Пошук постачальника/клієнта за назвою чи ЄДРПОУ/ІПН...", "Search supplier/buyer by name or EDRPOU/INN...")}">
           <button type="button" class="btn btn-sm" data-pt-search>🔎 ${t("Найти", "Знайти", "Search")}</button>
         </div>
-        <div class="ba-pt-form">
+        ${data && data.can_dps_all ? `<div class="ba-pt-form">
           <input type="text" class="input" data-pt-any placeholder="${t("Проверить любой новый ЄДРПОУ / ІПН...", "Перевірити будь-який ЄДРПОУ / ІПН...", "Check any new EDRPOU / INN...")}">
           <button type="button" class="btn btn-sm btn-primary" data-pt-check-any>🔍 ${t("Проверить код", "Перевірити код", "Check code")}</button>
-        </div>
+        </div>` : ""}
       </div>
 
-      ${!hasKey ? `<div class="ba-warn-box">
+      ${!hasKey && data && data.can_dps_all ? `<div class="ba-warn-box">
         💡 <b>${t("Автопроверка внутри Адоная ждёт 1 ключ:", "Автоперевірка всередині Адонаю чекає 1 ключ:", "In-app screening uses your 1 key:")}</b>
         ${t("Подключите OpenDataBot или YouControl на вкладке «Налоговая и сервисы» — и кнопка «🔍 Проверить» заработает для всех ваших поставщиков и клиентов прямо здесь. А ссылки <b>ODB ↗</b> и <b>YC ↗</b> справа уже работают бесплатно прямо сейчас!", "Підключіть OpenDataBot або YouControl на вкладці «Податкова і сервіси» — і кнопка «🔍 Перевірити» запрацює прямо тут. Посилання <b>ODB ↗</b> і <b>YC ↗</b> вже працюють безкоштовно!", "Connect OpenDataBot or YouControl on the Tax & Services tab for 1-click checks. ODB ↗ and YC ↗ links already work for free right now!")}
       </div>` : ""}
@@ -939,7 +956,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
             : `<span class="muted">${t("Нажмите «Проверить» или откройте в ODB / YC", "Натисніть «Перевірити» або відкрийте ODB / YC", "Click Check or open ODB / YC")}</span>`}</td>
           <td class="ba-num">${esc(fmtD(r.last_op))}</td>
           <td><div class="ba-row-acts">
-            ${data && data.can_edit ? `<button type="button" class="btn btn-sm${hasKey ? " btn-primary" : ""}" data-pt-check="${esc(r.code)}" data-pt-name="${esc(r.name)}">🔍 ${t("Проверить", "Перевірити", "Check")}</button>` : ""}
+            ${data && data.can_dps_all ? `<button type="button" class="btn btn-sm${hasKey ? " btn-primary" : ""}" data-pt-check="${esc(r.code)}" data-pt-name="${esc(r.name)}">🔍 ${t("Проверить", "Перевірити", "Check")}</button>` : ""}
             ${(r.risk_level === "crit" || r.risk_level === "warn") ? `<button type="button" class="btn btn-sm" data-pt-task="${esc(r.code)}" data-pt-name="${esc(r.name)}" data-pt-note="${esc(r.note || r.reg_status || "")}">${t("Дать задачу", "Дати задачу", "Assign")}</button>` : ""}
             <span class="ba-pt-ext">
               <a href="https://opendatabot.ua/c/${esc(r.code)}" target="_blank" rel="noopener" title="Открыть в OpenDataBot">ODB ↗</a>
@@ -983,8 +1000,8 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
       return `<span class="muted">${t("не проверялась", "не перевірялась", "not checked")}</span>`;
     };
 
-    return `${renderNbuBar()}
-    <div class="ba-onekey">
+    // общий ключ — на все организации сразу: кому открыты не все, тому этот блок ни к чему
+    return `${renderNbuBar()}${data.can_dps_all || gKeys.length ? `<div class="ba-onekey">
       <div class="ba-onekey-h">
         <h3>🔑 ${t("Безопасные сервисы аудита — 1 ключ сразу на все {n} компаний и контрагентов", "Безпечні сервіси аудиту — 1 ключ одразу на всі {n} компаній і контрагентів", "Safe audit services — 1 key for all {n} companies & partners").replace("{n}", String(activeCos.length))}</h3>
         <span class="ba-st on">🔒 ${t("Только чтение · без КЭП", "Тільки читання · без КЕП", "Read-only · no KEP")}</span>
@@ -1002,7 +1019,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
             ${odbKey && odbKey.last_sync_at ? `<div class="ba-co-sub">${t("Последняя проверка:", "Остання перевірка:", "Last scan:")} ${esc(fmtDT(odbKey.last_sync_at))} · ${t("компаний:", "компаній:", "entities:")} ${odbKey.synced_count}</div>` : ""}
             ${odbKey && odbKey.last_error ? `<div class="ba-err">${esc(odbKey.last_error)}</div>` : ""}
           </div>
-          ${data.can_edit ? `<div class="ba-acts">
+          ${data.can_dps_all ? `<div class="ba-acts">
             ${odbKey
               ? `<button type="button" class="btn btn-sm btn-primary" data-gkey-sync="opendatabot">↻ ${t("Проверить всех", "Перевірити всіх", "Check all")}</button>
                  <button type="button" class="btn btn-sm" data-gkey-open="opendatabot">${t("Настроить", "Налаштувати", "Manage")}</button>`
@@ -1020,7 +1037,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
             ${ysKey && ysKey.last_sync_at ? `<div class="ba-co-sub">${t("Последняя проверка:", "Остання перевірка:", "Last scan:")} ${esc(fmtDT(ysKey.last_sync_at))} · ${t("компаний:", "компаній:", "entities:")} ${ysKey.synced_count}</div>` : ""}
             ${ysKey && ysKey.last_error ? `<div class="ba-err">${esc(ysKey.last_error)}</div>` : ""}
           </div>
-          ${data.can_edit ? `<div class="ba-acts">
+          ${data.can_dps_all ? `<div class="ba-acts">
             ${ysKey
               ? `<button type="button" class="btn btn-sm btn-primary" data-gkey-sync="youscore">↻ ${t("Проверить всех", "Перевірити всіх", "Check all")}</button>
                  <button type="button" class="btn btn-sm" data-gkey-open="youscore">${t("Настроить", "Налаштувати", "Manage")}</button>`
@@ -1038,7 +1055,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
             ${dpsOpenKey && dpsOpenKey.last_sync_at ? `<div class="ba-co-sub">${t("Последняя проверка:", "Остання перевірка:", "Last scan:")} ${esc(fmtDT(dpsOpenKey.last_sync_at))} · ${t("компаний:", "компаній:", "entities:")} ${dpsOpenKey.synced_count}</div>` : ""}
             ${dpsOpenKey && dpsOpenKey.last_error ? `<div class="ba-err">${esc(dpsOpenKey.last_error)}</div>` : ""}
           </div>
-          ${data.can_edit ? `<div class="ba-acts">
+          ${data.can_dps_all ? `<div class="ba-acts">
             ${dpsOpenKey
               ? `<button type="button" class="btn btn-sm btn-primary" data-gkey-sync="dps_open">↻ ${t("Проверить всех", "Перевірити всіх", "Check all")}</button>
                  <button type="button" class="btn btn-sm" data-gkey-open="dps_open">${t("Настроить", "Налаштувати", "Manage")}</button>`
@@ -1051,22 +1068,22 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
         <p>❓ <b>${t("Боитесь подключать или директора задают вопросы?", "Боїтесь підключати або директори ставлять питання?", "Questions from directors about safety & risks?")}</b> ${t("Откройте честную памятку: что именно уходит наружу, видит ли ДПС связь между ФОПами и чем мы рискуем.", "Відкрийте чесну пам’ятку: що саме йде назовні, чи бачить ДПС зв’язок між ФОПами та чим ми ризикуємо.", "Open the plain-language guide covering data privacy, FOP isolation, and all risks.")}</p>
         <button type="button" class="btn btn-sm" data-ba-guide>📖 ${t("Справка для владельца и директоров", "Довідка для власника і директорів", "Guide for owners & directors")}</button>
       </div>
-    </div>
+    </div>` : ""}
 
     <div class="ba-dps-grid">
       <div class="ba-box">
         <h3>📅 ${t("Налоговый календарь Украины", "Податковий календар України", "Ukraine tax calendar")} (${esc(data.month)})</h3>
         <div class="ba-cal-row">
           <span class="ba-cal-dt">${t("До 20 числа", "До 20 числа", "By 20th")}</span>
-          <div><b>${t("Єдиний податок (ФОП 2 гр. — 1 729,40 ₴)", "Єдиний податок (ФОП 2 гр. — 1 729,40 ₴)", "Single tax (FOP Grp 2)")}</b><div class="muted">${t("Найдено в выписке МФО 899998:", "Знайдено у виписці:", "Paid in bank:")} <b>${paidEp} из ${activeFops.length} ФОП</b></div></div>
+          <div><b>${t("Єдиний податок (ФОП 2 гр. — 1 729,40 ₴)", "Єдиний податок (ФОП 2 гр. — 1 729,40 ₴)", "Single tax (FOP Grp 2)")}</b><div class="muted">${t("Найдено в выписке МФО 899998:", "Знайдено у виписці:", "Paid in bank:")} <b>${lacks("bank") ? noAcc() : `${paidEp} из ${activeFops.length} ФОП`}</b></div></div>
         </div>
         <div class="ba-cal-row">
           <span class="ba-cal-dt">${t("До 20 числа", "До 20 числа", "By 20th")}</span>
-          <div><b>${t("Військовий збір ФОП (864,70 ₴ / мес.)", "Військовий збір ФОП (864,70 ₴ / міс.)", "Military tax (FOP)")}</b><div class="muted">${t("Найдено в выписке МФО 899998:", "Знайдено у виписці:", "Paid in bank:")} <b>${paidVz} из ${activeFops.length} ФОП</b></div></div>
+          <div><b>${t("Військовий збір ФОП (864,70 ₴ / мес.)", "Військовий збір ФОП (864,70 ₴ / міс.)", "Military tax (FOP)")}</b><div class="muted">${t("Найдено в выписке МФО 899998:", "Знайдено у виписці:", "Paid in bank:")} <b>${lacks("bank") ? noAcc() : `${paidVz} из ${activeFops.length} ФОП`}</b></div></div>
         </div>
         <div class="ba-cal-row">
           <span class="ba-cal-dt">${t("До 19 числа", "До 19 числа", "By 19th")}</span>
-          <div><b>${t("ЄСВ за ФОП за квартал (5 707,02 ₴) и ЄСВ по зарплате", "ЄСВ за ФОП за квартал (5 707,02 ₴) та ЄСВ із зарплати", "Quarterly FOP ESV & payroll ESV")}</b><div class="muted">${t("Оплаты ЄСВ в выбранном месяце:", "Сплати ЄСВ у цьому місяці:", "ESV payments this month:")} <b>${paidEsv} ФОП</b></div></div>
+          <div><b>${t("ЄСВ за ФОП за квартал (5 707,02 ₴) и ЄСВ по зарплате", "ЄСВ за ФОП за квартал (5 707,02 ₴) та ЄСВ із зарплати", "Quarterly FOP ESV & payroll ESV")}</b><div class="muted">${t("Оплаты ЄСВ в выбранном месяце:", "Сплати ЄСВ у цьому місяці:", "ESV payments this month:")} <b>${lacks("bank") ? noAcc() : `${paidEsv} ФОП`}</b></div></div>
         </div>
         <div class="ba-cal-row">
           <span class="ba-cal-dt">${t("До 20 / 30", "До 20 / 30", "By 20th/30th")}</span>
@@ -1078,17 +1095,17 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
         <h3>🛡 ${t("Что контролируется автоматически", "Що контролюється автоматично", "Active audit channels")}</h3>
         <div class="ba-conn-row">
           <div><b>${t("Выписки банков (Казначейство МФО 899998)", "Виписки банків (Казначейство МФО 899998)", "Bank statements (Treasury MFO 899998)")}</b><div class="muted">${t("Автоматический контроль оплат ЄП, ВЗ, ЄСВ, ПДФО, ПДВ и годовых лимитов 24/7", "Автоматичний контроль оплат ЄП, ВЗ, ЄСВ, ПДФО, ПДВ і лімітів 24/7", "Automatic tax payment & annual limit monitoring")}</div></div>
-          <span class="ba-st on">✓ ${t("Работает", "Працює", "Active")}</span>
+          ${lacks("bank") ? `<span class="muted">${noAcc()}</span>` : `<span class="ba-st on">✓ ${t("Работает", "Працює", "Active")}</span>`}
         </div>
         <div class="ba-conn-row">
           <div><b>${t("1С, Проводки, Касса, Акты сверок, Кадры", "1С, Проводки, Каса, Акти звірок, Кадри", "1C, Ledger, Cash, Reconciliations, HR")}</b><div class="muted">${t("Автоматический поиск сбитых последовательностей, расхождений и недостающих ІПН", "Автоматичний пошук збитих послідовностей, розбіжностей і відсутніх ІПН", "Continuous internal accounting audit")}</div></div>
-          <span class="ba-st on">✓ ${t("Работает", "Працює", "Active")}</span>
+          ${["acc", "recon", "cash", "salary"].some(lacks) ? `<span class="muted">${t("проверено не всё", "перевірено не все", "partly checked")}</span>` : `<span class="ba-st on">✓ ${t("Работает", "Працює", "Active")}</span>`}
         </div>
         <div class="ba-conn-row">
           <div><b>${t("Дополнительно: личный ЕК ДПС по конкретной компании", "Додатково: особистий ЕК ДПС по конкретній компанії", "Optional: Private E-Cabinet per company")}</b><div class="muted">${t("Если по главным ТОВ нужны ещё и письма от ДПС, квитанции №2 и точные бюджетные IBAN — можно подключить отдельно файлом .p7s в таблице ниже.", "Якщо по головних ТОВ потрібні ще й листи від ДПС, квитанції №2 та бюджетні IBAN — підключається окремо файлом .p7s у таблиці нижче.", "Optional deeper mode via read-only .p7s signature per company.")}</div></div>
           <span class="ba-st ${connCnt > 0 ? "on" : "ready"}">${connCnt}/${cos.length}</span>
         </div>
-        ${data.can_edit && connCnt > 0 ? `<div class="ba-acts"><button type="button" class="btn btn-sm btn-primary" data-dps-sync-all>↻ ${t("Обновить личные кабинеты ДПС", "Оновити особисті кабінети ДПС", "Sync private E-Cabinets")} (${connCnt})</button></div>` : ""}
+        ${data.can_dps && connCnt > 0 ? `<div class="ba-acts"><button type="button" class="btn btn-sm btn-primary" data-dps-sync-all>↻ ${t("Обновить личные кабинеты ДПС", "Оновити особисті кабінети ДПС", "Sync private E-Cabinets")} (${connCnt})</button></div>` : ""}
       </div>
     </div>
 
@@ -1105,12 +1122,12 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
         <tbody>${cos.map((c) => `<tr>
           <td><b>${esc(c.name)}</b><div class="ba-co-sub">${esc(c.tax_id)}</div></td>
           <td>${srcBadge(c)}</td>
-          <td>${c.dps_checked_at ? (Number(c.dps_debt || 0) > 0 ? `<span class="ba-pill crit">${esc(fmtM(c.dps_debt))}</span>` : `<span class="ba-tx-ok">0,00 ₴</span>`) : `<span class="muted">—</span>`}</td>
+          <td>${c.dps_checked_at ? (Number(c.dps_debt || 0) > 0 ? `<span class="ba-pill crit">${esc(fmtM(c.dps_debt))}</span>` : c.dps_debt == null ? `<span class="muted">${t("долг не проверялся", "борг не перевірявся", "debt not checked")}</span>` : `<span class="ba-tx-ok">0,00 ₴</span>`) : `<span class="muted">—</span>`}</td>
           <td>${esc([c.dps_ep_status, c.dps_vat_status, c.dps_rro_status].filter(Boolean).join(" · ") || "—")}${c.dps_note ? `<div class="ba-co-sub">${esc(c.dps_note)}</div>` : ""}</td>
           <td><div class="ba-row-acts">
             ${c.dps_connected ? `<button type="button" class="btn btn-sm btn-primary" data-dps-live="${esc(c.id)}">${t("Данные ЕК", "Дані ЕК", "E-Cabinet")}</button>` : ""}
-            ${c.dps_connected && data.can_edit ? `<button type="button" class="btn btn-sm" data-dps-sync-one="${esc(c.id)}" title="${t("Обновить из ДПС", "Оновити з ДПС", "Sync")}">↻</button>` : ""}
-            ${!c.dps_connected && data.can_edit ? `<button type="button" class="btn btn-sm" data-dps-connect="${esc(c.id)}">🔐 ${t("Личный ЕК (.p7s)", "Особистий ЕК (.p7s)", "Private (.p7s)")}</button>` : ""}
+            ${c.dps_connected && data.can_dps ? `<button type="button" class="btn btn-sm" data-dps-sync-one="${esc(c.id)}" title="${t("Обновить из ДПС", "Оновити з ДПС", "Sync")}">↻</button>` : ""}
+            ${!c.dps_connected && data.can_dps ? `<button type="button" class="btn btn-sm" data-dps-connect="${esc(c.id)}">🔐 ${t("Личный ЕК (.p7s)", "Особистий ЕК (.p7s)", "Private (.p7s)")}</button>` : ""}
             ${data.can_edit ? `<button type="button" class="btn btn-sm" data-dps-cid="${esc(c.id)}">${t("Вручную", "Вручну", "Manual")}</button>` : ""}
           </div></td>
         </tr>`).join("")}</tbody>
@@ -1129,29 +1146,31 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
   function draw() {
     if (!data || !bodyEl.isConnected) return;
     const sc = Number(data.score || 0);
-    const ringCls = sc >= 85 ? "ok" : sc >= 60 ? "warn" : "crit";
+    main.querySelector("[data-ba-run]").hidden = !data.can_run;
+    const ringCls = !data.full ? "na" : sc >= 85 ? "ok" : sc >= 60 ? "warn" : "crit";
     const cnt = data.counts || { crit: 0, warn: 0, ok: 0 };
 
     bodyEl.innerHTML = `
       <div class="ba-hero">
         <div class="ba-score-wrap">
-          <div class="ba-ring ${ringCls}"><b>${sc}%</b><small>${t("индекс", "індекс", "score")}</small></div>
+          <div class="ba-ring ${ringCls}"><b>${data.full ? `${sc}%` : "—"}</b><small>${t("индекс", "індекс", "score")}</small></div>
           <div>
-            <div class="ba-hero-t">${sc >= 85 ? t("Бухгалтерия под контролем", "Бухгалтерія під контролем", "Accounting is healthy") : sc >= 60 ? t("Есть вопросы для бухгалтера", "Є питання для бухгалтера", "Items need review") : t("Есть критические риски — проверьте сразу", "Є критичні ризики — перевірте одразу", "Critical risks detected")}</div>
-            <div class="ba-hero-s">${t("Проверено 6 контуров учёта и {n} организаций за {m}", "Перевірено 6 контурів обліку та {n} організацій за {m}", "Checked 6 accounting areas and {n} entities for {m}").replace("{n}", String((data.companies || []).length)).replace("{m}", data.month)}</div>
+            <div class="ba-hero-t">${!data.full ? t("Аудит неполный", "Аудит неповний", "Partial audit") : sc >= 85 ? t("Бухгалтерия под контролем", "Бухгалтерія під контролем", "Accounting is healthy") : sc >= 60 ? t("Есть вопросы для бухгалтера", "Є питання для бухгалтера", "Items need review") : t("Есть критические риски — проверьте сразу", "Є критичні ризики — перевірте одразу", "Critical risks detected")}</div>
+            <div class="ba-hero-s">${!data.full ? `${t("Общей оценки нет. Вам не открыто:", "Загальної оцінки немає. Вам не відкрито:", "No overall score. Not open to you:")} ${esc(missing().join(", "))}` : t("Проверено 6 контуров учёта и {n} организаций за {m}", "Перевірено 6 контурів обліку та {n} організацій за {m}", "Checked 6 accounting areas and {n} entities for {m}").replace("{n}", String((data.companies || []).length)).replace("{m}", data.month)}</div>
           </div>
         </div>
         <div class="ba-pills">
           <span class="ba-pill crit">🔴 ${t("Критично:", "Критично:", "Critical:")} ${cnt.crit}</span>
           <span class="ba-pill warn">🟡 ${t("Проверить:", "Перевірити:", "Warnings:")} ${cnt.warn}</span>
           <span class="ba-pill ok">🟢 ${t("В норме:", "У нормі:", "OK:")} ${cnt.ok}</span>
+          ${cnt.na ? `<span class="ba-pill na">⚪ ${t("Не проверено:", "Не перевірено:", "Not checked:")} ${cnt.na}</span>` : ""}
         </div>
       </div>
       <div class="ba-tabs">
         <button type="button" class="ba-tab${tab === "summary" ? " on" : ""}" data-ba-tab="summary">${t("Сводка контроля", "Зведення контролю", "Audit summary")}</button>
         <button type="button" class="ba-tab${tab === "taxes" ? " on" : ""}" data-ba-tab="taxes">${t("Налоги по компаниям", "Податки по компаніях", "Company taxes")} (${(data.companies || []).length})</button>
         <button type="button" class="ba-tab${tab === "dps" ? " on" : ""}" data-ba-tab="dps">${t("Налоговая и сервисы", "Податкова і сервіси", "Tax & services")}</button>
-        <button type="button" class="ba-tab${tab === "partners" ? " on" : ""}" data-ba-tab="partners">🤝 ${t("Контрагенты (риски)", "Контрагенти (ризики)", "Counterparties")}${partnerData && partnerData.stats ? ` (${partnerData.stats.total})` : ""}</button>
+        ${data.can_partners === false ? "" : `<button type="button" class="ba-tab${tab === "partners" ? " on" : ""}" data-ba-tab="partners">🤝 ${t("Контрагенты (риски)", "Контрагенти (ризики)", "Counterparties")}${partnerData && partnerData.stats ? ` (${partnerData.stats.total})` : ""}</button>`}
       </div>
       <div data-ba-panel>${tab === "taxes" ? renderTaxesTab() : tab === "dps" ? renderDpsTab() : tab === "partners" ? renderPartnersTab() : renderSummaryTab()}</div>`;
   }
@@ -1298,6 +1317,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
         Api.rpc("buh_audit_partners", { p: { q: partnerQ, filter: partnerFlt } }).catch(() => null)
       ]);
       data = ov;
+      if (data.can_partners === false && tab === "partners") tab = "summary";
       if (pd) {
         partnerData = pd;
         if (Array.isArray(pd.nbu) && pd.nbu.length) nbuRates = pd.nbu;

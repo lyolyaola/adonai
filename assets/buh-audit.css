@@ -9,6 +9,7 @@
 .ba-ring.ok { background: #ecfdf5; color: #047857; border: 2px solid #6ee7b7; }
 .ba-ring.warn { background: #fffbeb; color: #b45309; border: 2px solid #fcd34d; }
 .ba-ring.crit { background: #fef2f2; color: #b91c1c; border: 2px solid #fca5a5; }
+.ba-ring.na { background: var(--surf); color: var(--muted, #64748b); border: 2px dashed var(--line); }
 .ba-ring b { font-size: 22px; line-height: 1; }
 .ba-ring small { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-top: 2px; }
 .ba-hero-t { font-size: 16px; font-weight: 800; color: var(--ink); }
@@ -17,6 +18,7 @@
 .ba-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 700; }
 .ba-pill.crit { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
 .ba-pill.warn { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+.ba-pill.na { background: var(--surf); color: var(--muted, #64748b); border: 1px solid var(--line); }
 .ba-pill.ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
 .ba-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .ba-tab { padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surf); color: var(--ink); font-size: 13.5px; font-weight: 600; cursor: pointer; }
@@ -25,6 +27,7 @@
 .ba-card { background: var(--surf); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
 .ba-card.crit { border-left-color: #dc2626; }
 .ba-card.warn { border-left-color: #f59e0b; }
+.ba-card.na { border-left-style: dashed; opacity: .85; }
 .ba-card.ok { border-left-color: #10b981; }
 .ba-card-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .ba-cat { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
@@ -139,3 +142,4 @@
   .ba-tbl th:nth-child(5), .ba-tbl td:nth-child(5),
   .ba-tbl th:nth-child(6), .ba-tbl td:nth-child(6) { display: none; }
 }
+.ba-head-acts [hidden] { display: none; }
