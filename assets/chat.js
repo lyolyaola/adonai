@@ -257,6 +257,23 @@
       inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); sendText(); } });
     }
     $("#chMsgs").onclick = (e) => {
+      const act = e.target.closest("[data-msg-actions]");
+      if (act) {
+        const current=thread, m=current?.msgs.find(x=>String(x.id)===act.dataset.msgActions);
+        if(!m || !m.text)return;
+        window.adonaiMessageActions?.({Api:ctx.Api,lang:ctx.lang,toast:ctx.toast,text:m.text,source:m.author_name||"",
+          ...(current.can_write ? {reply:(text)=>{
+            if(thread!==current || cur!==current.id)return;
+            const i=$("#chIn");if(!i)return;
+            const quote="> "+text.replace(/\n/g,"\n> ")+"\n\n"+i.value;
+            if(quote.length>i.maxLength)return ctx.toast(tr("Цитата слишком длинная","Цитата задовга","Quote too long"));
+            i.value=quote;grow();i.focus();
+          }} : {}),afterSend:(sent,room)=>{
+            if(thread?.id===room && cur===room && !thread.msgs.some(x=>x.id===sent.id))appendMsgs([sent],true);
+            loadList().catch(()=>{});
+          }});
+        return;
+      }
       const im = e.target.closest("[data-img]"); if (im) { ctx.openDrawer(`<img class="ch-big" src="${files.get(im.dataset.img) || ""}" alt="">`); return; }
       const f = e.target.closest("[data-file]"); if (f) { e.preventDefault(); openFile(f.dataset.file, f.dataset.name); }
     };
@@ -303,7 +320,7 @@
       : !me && thread.kind !== "direct" ? `<div class="ch-who ch-k${color(m.author_name)}">${ctx.esc(m.author_name || "")}</div>` : "";
     const fmtd = ai ? ctx.esc(m.text || "").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>") : null;
     const text2 = ai ? (m.text ? `<div class="ch-tx">${fmtd}</div>` : "") : text;
-    return `${day}<div class="ch-m${me ? " me" : ""}${ai ? " ch-ai-message" : ""}" data-id="${m.id}">${ava}${who}${body}${text2}<div class="ch-t">${t.time}${me ? ` <span class="ch-receipt" aria-label="${tr("Отправлено","Надіслано","Sent")}">✓</span>` : ""}</div></div>`;
+    return `${day}<div class="ch-m${me ? " me" : ""}${ai ? " ch-ai-message" : ""}" data-id="${m.id}">${ava}${who}${body}${text2}<div class="ch-t">${t.time}${me ? ` <span class="ch-receipt" aria-label="${tr("Отправлено","Надіслано","Sent")}">✓</span>` : ""}${m.text ? ` <button type="button" class="msg-actions-btn" data-msg-actions="${ctx.esc(String(m.id))}" title="${tr("Действия с сообщением","Дії з повідомленням","Message actions")}" aria-label="${tr("Действия с сообщением","Дії з повідомленням","Message actions")}">···</button>` : ""}</div></div>`;
   }
   function drawMsgs(toEnd) {
     const box = $("#chMsgs"); if (!box || !thread) return;

@@ -992,7 +992,7 @@
       const think = (st) => `<span class="ai-think"><i></i><i></i><i></i>${st ? `<em>${esc(st)}</em>` : ""}</span>`;
       const typing = busy ? (live && live.text ? `<div class="ai-msg ai-live">${fmt(live.text)}${live.st ? `<div>${think(live.st)}</div>` : ""}</div>`
         : `<div class="ai-msg typing">${think(live && live.st ? live.st : t("Думаю…"))}</div>`) : "";
-      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())} ${esc(aiInp())}</div>` + (msgs.length || busy ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${m.about ? `<small class="ai-re">${esc(m.about)}</small>` : ""}${m.pics ? seen.get(m) ? `<span class="ai-pics-in">${seen.get(m).map((p) => `<img src="${p.url}" alt="">`).join("")}</span>` : `<small class="ai-re">${esc(t("Снимков: {n}", { n: m.pics }))}</small>` : ""}${fmt(m.text)}</div>${goBtns(m)}`).join("") + typing
+      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())} ${esc(aiInp())}</div>` + (msgs.length || busy ? msgs.map((m, idx) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${m.about ? `<small class="ai-re">${esc(m.about)}</small>` : ""}${m.pics ? seen.get(m) ? `<span class="ai-pics-in">${seen.get(m).map((p) => `<img src="${p.url}" alt="">`).join("")}</span>` : `<small class="ai-re">${esc(t("Снимков: {n}", { n: m.pics }))}</small>` : ""}${fmt(m.text)}<button type="button" class="msg-actions-btn" data-ai="msg-actions" data-msg-index="${idx}" title="${esc(L.lang === "uk" ? "Дії з повідомленням" : L.lang === "en" ? "Message actions" : "Действия с сообщением")}" aria-label="${esc(L.lang === "uk" ? "Дії з повідомленням" : L.lang === "en" ? "Message actions" : "Действия с сообщением")}">···</button></div>${goBtns(m)}`).join("") + typing
         : about ? "" : `<div class="ai-intro">${t("Спрашивайте про деньги, операции, заявки и кассы: отвечу цифрами. Попросите график, и я поставлю его на главную. Ничего не плачу и не отправляю.")}</div>
            <div class="ai-hints">${[t("Где акты сверки?"), t("Сколько денег на счетах?"), t("Топ-10 получателей платежей за месяц"), t("Приход по каждому ФОП по неделям за 3 месяца"), t("Расходы по контрагентам за прошлый месяц, круговая"), t("Заявки на согласовании")].map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>
 `);
@@ -1155,6 +1155,16 @@
       const np = e.target.closest("[data-ai-nopic]"); if (np) { pics.drop(Number(np.dataset.aiNopic)); return; }
       const b = e.target.closest("[data-ai]"); if (!b) return;
       const a = b.dataset.ai;
+      if (a === "msg-actions") {
+        const m = msgs[Number(b.dataset.msgIndex)]; if (!m || owner !== keyFor()) return;
+        window.adonaiMessageActions?.({Api, lang:L.lang, toast, text:m.text, source:m.role === "assistant" ? "Donai" : (L.lang === "uk" ? "Моє питання до Donai" : L.lang === "en" ? "My question to Donai" : "Мой вопрос Donai"),reply: (text) => {
+          const i = $("#aiIn"); if(!i || owner !== keyFor())return;
+          const quoted = "> " + text.replace(/\n/g, "\n> ") + "\n\n" + i.value;
+          if(quoted.length > i.maxLength) { toast(L.lang === "uk" ? "Цитата задовга" : L.lang === "en" ? "Quote too long" : "Цитата слишком длинная"); return; }
+          i.value=quoted;sizeIn();i.focus();
+        }});
+        return;
+      }
       if (a === "close") close();
       if (a === "grow") grow();
       if (a === "clear") { if (busy) return; msgs = []; store(); if (canSay) speechSynthesis.cancel(); draw(); $("#aiIn").focus(); }

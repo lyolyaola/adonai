@@ -2771,3 +2771,17 @@ body.jg-max .main.main-full { padding-top: 14px; }
 }
 @media(max-width:640px){.wc-search{max-width:none}.wc-private-form .input,.wc-search{font-size:16px}.wc-private-form .input,.wc-private-form label{width:100%}}
 .ai-go { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 8px; } .ai-go .btn { min-height: 40px; padding: 0 14px; } .ai-go svg.i { width: 16px; height: 16px; }
+
+/* Compact actions on each finished text message, including touch screens. */
+.msg-actions-btn { border:0; border-radius:7px; background:transparent; color:inherit; font:inherit; font-weight:800; min-width:30px; min-height:28px; padding:0 6px; cursor:pointer; opacity:.8; }
+.msg-actions-btn:hover,.msg-actions-btn:focus-visible { background:rgba(128,128,128,.16); opacity:1; }
+.ai-msg .msg-actions-btn { display:block; margin:1px 0 -4px auto; }
+.msg-actions-dialog { background:var(--bg,#fff); color:var(--text,#222); border:1px solid var(--line,#ddd); border-radius:16px; padding:18px; width:min(380px,calc(100% - 28px)); max-height:90dvh; overflow:auto; box-shadow:0 12px 48px #0003; }
+.msg-actions-dialog::backdrop { background:#0005; }
+.msg-actions-dialog h3 { margin:0 0 12px; font-size:16px; }
+.msg-actions-content { display:grid; gap:8px; }
+.msg-actions-content .btn,.msg-actions-dialog > .btn { justify-content:center; width:100%; min-height:40px; }
+.msg-actions-content select,.msg-actions-preview { width:100%; min-width:0; }
+.msg-actions-preview { min-height:90px; max-height:38vh; resize:vertical; white-space:pre-wrap; }
+.msg-actions-warn,.msg-actions-status { font-size:13px; line-height:1.4; margin:6px 0; }
+.msg-actions-dialog > .btn { margin-top:8px; }
