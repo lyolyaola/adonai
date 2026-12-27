@@ -49,7 +49,8 @@ await p.evaluate(async()=>{document.getElementById('root').innerHTML='<a data-na
 });
 await p.locator('.ch-head .ch-dotlink').waitFor();
 T('Dot shortcut points to official separate ChatGPT channel',await p.locator('.ch-head .ch-dotlink').getAttribute('href')==='https://chatgpt.com/dots'&&await p.locator('.ch-head .ch-dotlink').getAttribute('rel')==='noopener noreferrer'&&await p.locator('.ch-dotrow .ch-dotlink').count()===1);
-T('built-in Claude assistant separate and preserved',await p.locator('[data-a="ai"]').count()===1);
+T('Claude assistant disabled inside conversations',await p.locator('[data-a="ai"]').count()===0);
+T('old leader and Claude visibility warning removed',await p.locator('.ch-note').count()===0);
 T('no runtime errors',errors.length===0);
 console.log(n+'/'+n+' PASS - isolated Chromium with mocked unread RPC and live pointer input');
 }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
