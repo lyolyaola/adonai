@@ -4,6 +4,15 @@ import { Buffer } from "node:buffer";
 
 const ALLOWED_ORIGINS = ["https://lyolyaola.github.io"];
 const REDIRECT_URL = "https://lyolyaola.github.io/adonai/";
+class Lost extends Error {}   // текст письма отдан, ответа почты нет: могло уйти
+const WHY: Record<string, string> = {
+  off: "Утренняя рассылка выключена, письмо не отправлено.", not_active: "Письмо не отправлено: у бухгалтера ещё нет входа на сайт.", email_unconfirmed: "Письмо не отправлено: почта бухгалтера не подтверждена.",
+  email_mismatch: "Письмо не отправлено: почта назначения не совпадает с почтой входа.", fired: "Письмо не отправлено: сотрудник уволен.", unsubscribed: "Письмо не отправлено: рассылка этому бухгалтеру отключена.",
+  bounced: "Письмо не отправлено: письма на этот адрес возвращаются.", not_in_pilot: "Письмо не отправлено: бухгалтера ещё не добавили в рассылку.", no_rights: "Письмо не отправлено: у бухгалтера нет доступа к этому разделу.",
+  empty: "Открытых вопросов для этого бухгалтера нет, письмо не нужно.", already: "Сегодня письмо уже отправляли, второе не ушло.", address_changed: "Почта бухгалтера изменилась, письмо уйдёт завтра.",
+  login: "Почта не приняла пароль приложения, письмо не ушло.", unknown: "Почта не ответила, ушло ли письмо, неизвестно. Второй раз сегодня не отправим.", perm: "Почта отклонила адрес, письмо не ушло.",
+  temp: "Почта сейчас не отвечает, письмо пока не ушло.", error: "Письмо не отправлено: сбой при подготовке."
+};
 
 function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get("origin") || "";
@@ -69,7 +78,7 @@ async function srvRpc(name: string, payload: Record<string, unknown> = {}) {
   return json;
 }
 
-async function sendSmtpGmail(opts: { user: string; pass: string; to: string; subject: string; text: string }) {
+async function sendSmtpGmail(opts: { user: string; pass: string; to: string; key: string; subject: string; text: string }) {
   const host = Deno.env.get("DIGEST_SMTP_HOST") || "smtp.gmail.com";
   const port = Number(Deno.env.get("DIGEST_SMTP_PORT") || 465);
   const pass = opts.pass.replace(/\s+/g, "");
@@ -78,7 +87,7 @@ async function sendSmtpGmail(opts: { user: string; pass: string; to: string; sub
   const word = (s: string) => `=?UTF-8?B?${b64(s.replace(/[\r\n]+/g, " "))}?=`;
   const escHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] || c));
   const html = `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#17202e"><div style="max-width:640px;white-space:pre-line">${escHtml(opts.text).replace(/(https:\/\/[^\s<]+)/g, '<a href="$1" style="color:#4f46e5;font-weight:700">$1</a>')}</div></body></html>`;
-  const key = `buh-${Date.now()}`;
+  const key = opts.key;   // номер строки очереди: одно письмо — один номер
   const br = `=_${key}`;
   const part = (ct: string, body: string) => `--${br}\r\nContent-Type: text/${ct}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${lines(body)}\r\n`;
   const raw = `From: ${word("Адонай · Аудит")} <${opts.user}>\r\nTo: <${opts.to}>\r\nSubject: ${word(opts.subject)}\r\nDate: ${new Date().toUTCString().replace("GMT", "+0000")}\r\nMessage-ID: <${key}@lyolyaola.github.io>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary="${br}"\r\n\r\n${part("plain", opts.text)}${part("html", html)}--${br}--\r\n`;
@@ -113,7 +122,9 @@ async function sendSmtpGmail(opts: { user: string; pass: string; to: string; sub
     const rcpt = await say(`RCPT TO:<${opts.to}>`);
     if (rcpt !== 250 && rcpt !== 251) throw new Error("smtp_rcpt");
     if (await say("DATA") !== 354) throw new Error("smtp_data");
-    if (await say(raw + ".") !== 250) throw new Error("smtp_send");
+    let done: number;
+    try { done = await say(raw + "."); } catch { throw new Lost("no_answer"); }
+    if (done !== 250) throw new Error("smtp_send");
     s.end("QUIT\r\n");
   } finally {
     try { s.destroy(); } catch { /* ignore */ }
@@ -212,20 +223,25 @@ Deno.serve(async (req: Request) => {
         targets = dbTargets.map((x) => String(x || "").trim().toLowerCase()).filter(Boolean);
       }
     }
+    // Письмо выдаёт база: та же очередь, что у утренней рассылки. Вход, права и адрес проверяются там же, второго письма за день не будет
     const sent: string[] = [];
+    let why = "";
     for (const to of targets) {
-      const m = (await srvRpc("buh_srv_mail_build", { p_email: to })) as Record<string, unknown> | null;
-      if (!m || !m.subject || !m.text) continue;
-      await sendSmtpGmail({
-        user: "adonaytov@gmail.com",
-        pass: smtpPass,
-        to,
-        subject: String(m.subject),
-        text: String(m.text)
-      });
-      await srvRpc("buh_srv_digest_mark", { p_email: to, p_status: "sent" });
-      sent.push(to);
+      const b = (await srvRpc("buh_srv_digest_claim", { p_email: to })) as { id?: number; key?: string; to?: string; skip?: string; mail?: { subject: string; text: string } } | null;
+      if (!b || !b.id || !b.to || !b.mail) { why = (b && b.skip) || "error"; continue; }
+      let how = "sent", code: string | null = null;
+      try {
+        await sendSmtpGmail({ user: "adonaytov@gmail.com", pass: smtpPass, to: b.to, key: String(b.key), subject: String(b.mail.subject), text: String(b.mail.text) });
+      } catch (e) {
+        code = e instanceof Error ? e.message.replace(/[^a-z_]/g, "").slice(0, 40) : "error";
+        // письмо отдано, ответа нет: второй раз не слать; пароль не подошёл: попытку не тратить; адрес отклонён: не повторять
+        how = e instanceof Lost ? "unknown" : code === "smtp_auth_failed" ? "wait" : code === "smtp_rcpt" ? "perm" : "temp";
+      }
+      await srvRpc("digest_send_result", { p_id: b.id, p_result: how, p_provider_id: how === "sent" ? String(b.key) : null, p_code: code });
+      if (how === "sent") sent.push(b.to);
+      else { why = how === "wait" ? "login" : how; if (how === "wait") break; }
     }
+    if (!sent.length) return reply(req, { ok: false, sent_count: 0, why, error: WHY[why] || WHY.error }, 200);
     return reply(req, { ok: true, sent_count: sent.length, sent }, 200);
   }
 

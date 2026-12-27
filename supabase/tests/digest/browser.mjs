@@ -23,6 +23,9 @@ const box = await a.locator('.dg-box').innerText(); T('владелец види
 T('почта работает: строки о сбое нет', await a.locator('.dg-box > .dg-bad').count(), 0);
 q(`update app_private.digest_settings set last_stop = 'login'`); await open(a, '#/users'); await a.waitForSelector('.dg-box > .dg-bad'); await a.screenshot({ path: `${OUT}/digest-stop.png` });
 T('пароль почты не подошёл: владелец видит причину сразу, без нажатий', [await a.locator('.dg-box > .dg-bad').isVisible(), await a.locator('.dg-box > .dg-bad').innerText()], [true, 'почта не пустила: нужен новый пароль приложения']); q('update app_private.digest_settings set last_stop = null');
+if (q("select to_regclass('app_private.digest_faults') is not null") === 't') {   // сбой одного вида писем: остальные идут, владелец видит, какой
+  q("insert into app_private.digest_faults(day, kind, step, code) values ((now() at time zone 'Europe/Kyiv')::date, 'buh_audit', 'prepare', '23514')"); await open(a, '#/users'); await a.waitForSelector('.dg-box > .dg-bad');
+  T('сбой одного вида писем виден владельцу словами', await a.locator('.dg-box > .dg-bad').innerText(), 'сбой при подготовке писем сегодня: аудит бухгалтерии'); await a.screenshot({ path: `${OUT}/digest-fault.png` }); q('delete from app_private.digest_faults'); }
 for (const [h, name] of [['#/receipts?d=2026-12-20&k=ntt', 'Поступление в НТТ'], ['#/sales?d=2026-12-20&k=sale', 'Реализация']]) { await open(a, h); await a.waitForSelector('#djA');
   T(`ссылка на документы: ${name}, нужный день`, [await a.locator('#djA').inputValue(), await a.locator('#djB').inputValue(), await a.locator('.dj-kinds [aria-selected=true]').innerText()], ['2026-12-20', '2026-12-20', name]); }
 await open(a, '#/trips?d=2026-12-20'); await a.waitForSelector('.fl-bar input[type=date]'); T('ссылка на путевые листы: день', await a.locator('.fl-bar input[type=date]').inputValue(), '2026-12-20');
