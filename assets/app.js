@@ -451,7 +451,24 @@
   }
 
   /* ---------------- boot ---------------- */
+  /* Нет связи при загрузке (Оля, 27.12.2026: «Исправить и выпустить»): вход остаётся, сайт сам пробует ещё раз. Раньше любой оборванный
+     запрос закрывал вход и показывал страницу входа. Настоящий отказ сервера сюда не попадает (Api.temporary). */
+  let bootNo = 0, linkTry = 0, linkTimer = null;
+  const inTime = (p) => { let h; return Promise.race([p, new Promise((_, no) => { h = setTimeout(() => no(Object.assign(new Error("timeout"), { name: "TimeoutError" })), 20000); })]).finally(() => clearTimeout(h)); };
+  function noLink(e) {
+    const n = linkTry++, again = () => { if (linkTimer) boot(); };
+    linkTimer = setTimeout(again, [700, 2000, 4000, 8000, 15000][n] || 30000);
+    if (n < 2 && navigator.onLine !== false && e.name !== "TimeoutError" || $("#noLink")) return; // короткий обрыв: просто ждём на заставке
+    statusScreen({ icon: "clock", title: t("Нет связи с сервером"), text: t("Вход сохранён, пароль вводить не нужно. Когда связь появится, сайт откроется сам."),
+      art: [t("Ждём связь"), t("Проверьте интернет.")], extra: '<i id="noLink" hidden></i>' });
+    $("#reload").onclick = again;
+    $("#out").onclick = async () => { bootNo++; clearTimeout(linkTimer); linkTimer = null; linkTry = 0; await Api.signOut(); renderLogin(); };
+    hideSplash();
+  }
+  window.addEventListener("online", () => { if (linkTimer) boot(); });
   async function boot() {
+    const my = ++bootNo, old = () => my !== bootNo; // начата новая попытка или человек вышел: эта больше ничего не рисует
+    clearTimeout(linkTimer); linkTimer = null;
     stopForgot();
     await Api.ready;
     if (Api.recovery) { renderNewPassword(); hideSplash(); return; }
@@ -466,11 +483,13 @@
     syncLang();
     // Code from the phone: someone who turned it on is asked for it after the password, also after a reload.
     // Код из письма (Оля, 20.12: «Да, код по почте»): a new device gets a code by mail after the password; a known one is remembered 90 days.
-    let dev = null; try { dev = await Api.rpc("security_device_state", { p: { device: Api.device.get() } }); } catch (_) { dev = null; }
+    let dev = null; try { dev = await inTime(Api.rpc("security_device_state", { p: { device: Api.device.get() } })); } catch (e) { if (old()) return; if (Api.temporary(e)) return noLink(e); dev = null; }
+    if (old()) return;
     if (dev && dev.required && !dev.trusted) { renderEmailCode(dev.email || (Api.user && Api.user.email) || ""); hideSplash(); return; }
     if (dev && dev.remember) { try { const r = await Api.rpc("security_device_trust", { p: {} }); if (r && r.device) Api.device.set(r.device); } catch (_) {} }
     try {
-      const acc = await Api.rpc("app_my_access");
+      const acc = await inTime(Api.rpc("app_my_access"));
+      if (old()) return;
       state.role = acc ? acc.role : null;
       state.admin = !!(acc && acc.admin);
       state.accountant = !!(acc && acc.accountant);
@@ -486,8 +505,11 @@
       state.sections = state.director ? [] : (acc && Array.isArray(acc.edit_sections) ? acc.edit_sections : state.view);
       state.title = acc && typeof acc.title === "string" ? acc.title : "";
     } catch (e) {
+      if (old()) return;
+      if (Api.temporary(e)) return noLink(e);
       await Api.signOut(); renderLogin(); hideSplash(); return;
     }
+    linkTry = 0;
     if (!state.role) { await renderWaiting(); hideSplash(); return; }
     state.milkLab=false;
     if(state.role!=="owner"&&!state.director){try{state.milkLab=(await Api.rpc("milk_camera",{p:{action:"access"}}))===true}catch{}}
