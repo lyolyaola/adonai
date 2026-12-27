@@ -117,6 +117,24 @@ T('заблокированный остался заблокированным,
 T('запрет, который стоял до нас, вернулся как был', psql(f"select banned_until::date from auth.users where id = '{U('b9')}'"), '2027-05-05')
 T('старые сеансы после снятия не ожили', [sees('b5', '51'), sees('b7', '71')], [NO, NO])
 T('отключённый раньше сотрудник доступа не получил', sees('b8', '81'), NO); ctl('a1', '01', action='unblock', user=U('b2'))
+# 5а. пометка «Claude, проверка»
+sessions(); UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-Agent/1.0) Chrome/158.0.0.0 Safari/537.36'; CH = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36'
+def login(sid, ua, ago='1 minute', alert='null'): return psql(f"insert into auth.sessions(id, user_id, user_agent, created_at) values ('{S(sid)}','{U('a1')}','{ua}', now() - interval '{ago}') on conflict (id) do update set user_agent = excluded.user_agent, created_at = excluded.created_at; delete from app_private.sec_logins where session_id = '{S(sid)}'; insert into app_private.sec_logins(session_id, user_id, at, user_agent, device, source, evaluated, new_device, alert_id) values ('{S(sid)}','{U('a1')}', now() - interval '{ago}', '{ua}', app_private.sec_ua('{ua}')->>'browser' || ' · Linux', 'site', true, true, {alert})")
+mk = lambda sid, task='Фото в кабинете', at="now() - interval '1 minute'": psql(f"select app_private.sec_mark_claude('{S(sid)}', '{task}', {at})")
+row = lambda sid: next((x for x in ctl('a1', '01', action='state')['users'][0]['sessions'] if x['id'] == S(sid)), None)
+al = psql("insert into app_private.sec_alerts(kind, ref_key, level, title, body) values ('login_country', 'проба', 'red', 'Вход из другой страны: Т', 'проверка') returning id")
+T('подготовка входов', [login('91', UA, alert=al), login('92', UA), login('93', CH), login('94', UA, '2 days')], [''] * 4)
+T('до пометки: браузер зовёт себя Claude, сайт говорит «не подтверждено»', [(row(x)['claude'], row(x)['claims']) for x in ('91', '93')], [(None, True), (None, False)])
+for who, k in (('владелец', dict(uid='a1', sid='01')), ('сотрудник', dict(uid='b1', sid='11')), ('без входа', dict(uid=None, sid=None, role='anon')), ('сервисный ключ', dict(uid=None, sid=None, role='service_role'))):
+    T(f'{who}: пометить вход нельзя, таблица закрыта', ['permission denied' in q(k['uid'], k['sid'], x, role=k.get('role', 'authenticated')) for x in (f"select app_private.sec_mark_claude('{S('91')}', 'чужой', now())", f"insert into app_private.sec_marks values ('{S('91')}','{U('a1')}','чужой', now())", 'select * from app_private.sec_marks')], [True] * 3)
+T('обычный браузер, старый вход, другое время, несуществующий, без задачи: отказ', [x in mk(*a) for x, a in (('не браузер Claude', ('93',)), ('старые входы', ('94', 'задача', "now() - interval '2 days'")), ('не совпало', ('92', 'задача', "now() - interval '9 minutes'")), ('такого входа нет', ('99',)), ('нужна задача', ('92', ' ')))], [True] * 5)
+T('пометка ставится один раз', [mk('91'), mk('91', 'другая задача')], ['помечен', 'уже помечен'])
+T('помечен только этот вход, с задачей и без «новое»', [(row(x)['claude'], row(x)['new']) for x in ('91', '92', '93')], [('Фото в кабинете', False), (None, True), (None, True)])
+T('в истории входов тоже', json.loads(q('a1', '01', "select json_agg(x->>'claude') filter (where x->>'claude' is not null) from json_array_elements(public.security_overview('{\"days\":30}')->'logins') x")), ['Фото в кабинете'])
+T('тревога из-за этого входа объяснена и прочитана', psql(f"select title || '|' || (body like '%Задача: Фото в кабинете%') || '|' || (seen_at is not null) from app_private.sec_alerts where id = {al}"), 'Claude, проверка: Вход из другой страны: Т|true|true')
+T('в журнале одна строка от имени Claude', psql("select count(*) || ' ' || min(user_name) || ' ' || bool_and(user_id is null) from public.audit_log where action = 'sec_claude'"), '1 Claude true')
+T('помеченный вход закрывается как любой другой', [ctl('a1', '01', action='end', session=S('91'))['n'], row('91')], [1, None])
+psql(f"delete from app_private.sec_logins where session_id in ('{S('91')}','{S('92')}','{S('93')}','{S('94')}'); delete from auth.sessions where id in ('{S('92')}','{S('93')}','{S('94')}'); delete from app_private.sec_alerts where id = {al}")
 # 6. кто может командовать
 sessions(); ACT = [dict(action='state'), dict(action='end', session=S('21')), dict(action='end_user', user=U('b2')), dict(action='block', user=U('b2')), dict(action='unblock', user=U('b2')), dict(action='end_all'), dict(action='lock'), dict(action='unlock')]
 for u, s, n in (('b5', '51', 'директор'), ('b7', '71', 'администратор'), ('b1', '11', 'сотрудник')): T(f'{n}: все команды и состояние закрыты', ['not_allowed' in str(ctl(u, s, **dict(a))) for a in ACT], [True] * 8)

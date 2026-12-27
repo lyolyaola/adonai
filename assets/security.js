@@ -48,12 +48,16 @@
   const people = (n) => { const a = n % 10, b = n % 100; return n + " " + tr(a === 1 && b !== 11 ? "человек" : a > 1 && a < 5 && (b < 11 || b > 14) ? "человека" : "человек", a === 1 && b !== 11 ? "людина" : a > 1 && a < 5 && (b < 11 || b > 14) ? "людини" : "людей", n === 1 ? "person" : "people"); };
   const sess = (n) => { const a = n % 10, b = n % 100, few = a > 1 && a < 5 && (b < 11 || b > 14); return n + " " + tr(a === 1 && b !== 11 ? "вход" : few ? "входа" : "входов", a === 1 && b !== 11 ? "вхід" : few ? "входи" : "входів", n === 1 ? "sign-in" : "sign-ins"); };
   // «Chrome · Mac ×3, Safari · iPhone»: с каких устройств вошёл человек, одной строкой
-  const devs = (s) => { const m = new Map(); s.forEach((x) => { const d = x.device || noDev(); m.set(d, (m.get(d) || 0) + 1); }); return [...m].map(([d, n]) => esc(d) + (n > 1 ? " ×" + n : "")).join(", "); };
+  const devs = (s) => { const m = new Map(); s.forEach((x) => { const d = x.claude ? BYCLAUDE() : x.device || noDev(); m.set(d, (m.get(d) || 0) + 1); }); return [...m].map(([d, n]) => esc(d) + (n > 1 ? " ×" + n : "")).join(", "); };
+  // Пометку ставит только служебная запись в базе. Название браузера «Claude» без неё — не доказательство, об этом и пишем.
+  const BYCLAUDE = () => tr("Claude, проверка", "Claude, перевірка", "Claude, check");
+  const mark = (x) => x.claude ? ` <em class="sec-cl">${BYCLAUDE()}</em>` : x.claims ? ` <em class="sec-fake">${tr("называет себя Claude, не подтверждено", "називає себе Claude, не підтверджено", "claims to be Claude, not confirmed")}</em>` : "";
+  const forTask = (x) => x.claude ? `<span class="sec-task">${tr("Задача: ", "Завдання: ", "Task: ")}${esc(x.claude)}</span>` : "";
   const noDev = () => tr("Неизвестное устройство", "Невідомий пристрій", "Unknown device");
   // Строки входов: устройство, откуда, когда был; справа «Выйти». Давние свёрнуты.
   const SHOW = 5;
   function rows(list) {
-    const row = (s) => `<div class="sec-ses"><div><b>${esc(s.device || noDev())}${s.new ? ` <em class="sec-new">${tr("новое", "нове", "new")}</em>` : ""}</b><span>${s.me ? "" : tr("был ", "був ", "seen ") + when(s.seen) + " · "}${tr("вошёл ", "увійшов ", "signed in ")}${when(s.at)}${s.country ? " · " + esc(s.country) : ""}${s.ip ? " · " + esc(s.ip) : ""}</span></div>${s.me ? `<i>${tr("вы сейчас здесь", "ви зараз тут", "this device")}</i>` : `<button type="button" class="btn btn-sm" data-end="${esc(s.id)}">${tr("Выйти", "Вийти", "Sign out")}</button>`}</div>`;
+    const row = (s) => `<div class="sec-ses"><div><b>${esc(s.device || noDev())}${s.new ? ` <em class="sec-new">${tr("новое", "нове", "new")}</em>` : ""}${mark(s)}</b>${forTask(s)}<span>${s.me ? "" : tr("был ", "був ", "seen ") + when(s.seen) + " · "}${tr("вошёл ", "увійшов ", "signed in ")}${when(s.at)}${s.country ? " · " + esc(s.country) : ""}${s.ip ? " · " + esc(s.ip) : ""}</span></div>${s.me ? `<i>${tr("вы сейчас здесь", "ви зараз тут", "this device")}</i>` : `<button type="button" class="btn btn-sm" data-end="${esc(s.id)}">${tr("Выйти", "Вийти", "Sign out")}</button>`}</div>`;
     const more = list.length - SHOW;
     return list.slice(0, SHOW).map(row).join("") + (more > 0 ? `<button type="button" class="link-btn sec-more">${tr("Показать ещё ", "Показати ще ", "Show more: ")}${more}</button><div class="hidden">${list.slice(SHOW).map(row).join("")}</div>` : "");
   }
@@ -152,7 +156,7 @@
     const l = data.logins;
     if (!l.length) return `<div class="sec-none">${tr("Входов за 30 дней нет", "Входів за 30 днів немає", "No sign-ins")}</div>`;
     return `<div class="tbl-wrap"><table class="sec-tbl"><thead><tr><th>${tr("Когда", "Коли", "When")}</th><th>${tr("Кто", "Хто", "Who")}</th><th>${tr("Устройство", "Пристрій", "Device")}</th><th>${tr("Откуда", "Звідки", "Where")}</th></tr></thead><tbody>
-      ${l.map((x) => `<tr class="${x.alert ? "flag" : ""}"><td class="nw">${when(x.at)}</td><td>${esc(x.who)}</td><td>${esc(x.device)}${x.new ? ` <em class="sec-new">${tr("новое", "нове", "new")}</em>` : ""}</td><td class="sec-ip">${esc(x.country || tr("страна не известна", "країна невідома", "unknown"))}${x.ip ? `<span>${esc(x.ip)}</span>` : ""}</td></tr>`).join("")}
+      ${l.map((x) => `<tr class="${x.alert && !x.claude ? "flag" : ""}"><td class="nw">${when(x.at)}</td><td>${esc(x.who)}</td><td>${esc(x.device)}${x.new ? ` <em class="sec-new">${tr("новое", "нове", "new")}</em>` : ""}${mark(x)}${forTask(x)}</td><td class="sec-ip">${esc(x.country || tr("страна не известна", "країна невідома", "unknown"))}${x.ip ? `<span>${esc(x.ip)}</span>` : ""}</td></tr>`).join("")}
     </tbody></table></div>`;
   }
 
