@@ -53,10 +53,64 @@
   };
   const peerOf = (r) => {
     if (!r || r.kind !== "direct") return null;
+    const f = faces.get(r.id); if (f && f.peer) return f.peer;
     if (r.last && r.last.author_id && r.last.author_id !== ctx.me()) return r.last.author_id;
     const m = (r.msgs || []).find((x) => !x.ai && x.author_id !== ctx.me());
     return m ? m.author_id : idByName(r.title);
   };
+  // Группы и общий чат: выбранное фото или значок, иначе простой значок (Оля, 27.12.2026).
+  const faces = new Map(); // чат -> { icon, img, v, edit, peer }
+  const FACES = [["people", "users"], ["cash", "wallet"], ["box", "box"], ["truck", "truck"], ["milk"], ["shop", "store"], ["factory", "factory"], ["doc", "clipboard"], ["phone"], ["star"], ["heart"], ["bell"]];
+  const OWN = {
+    milk: '<path d="M9 3h6M10 3v4l-2 3v10a1 1 0 001 1h6a1 1 0 001-1V10l-2-3V3M8 14h8"/>',
+    phone: '<path d="M6 3h3l2 5-2.5 1.5a11 11 0 006 6L16 13l5 2v3a3 3 0 01-3 3A15 15 0 013 6a3 3 0 013-3z"/>',
+    star: '<path d="M12 3l2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17.100l-5.600 3.100 1.200-6.300L3 9.600l6.300-.8z"/>',
+    heart: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0112 7a4.200 4.200 0 018 2.200C20 15 12 20 12 20z"/>'
+  };
+  const glyph = (k) => OWN[k] ? ic(OWN[k]) : k === "bell" ? IC.bell : (ctx.icons && ctx.icons[(FACES.find((x) => x[0] === k) || [])[1] || k]) || "";
+  const roomFace = (r, name) => {
+    if (r.kind === "direct") return face(peerOf(r), name);
+    const f = faces.get(r.id) || {}, g = glyph(f.icon || (r.kind === "all" ? "building" : "people"));
+    return f.img ? `<span class="ch-av has-img"><img src="${ctx.esc(f.img)}" alt=""></span>` : `<span class="ch-av ch-c${color(name)}">${g || ctx.esc(ini(name))}</span>`;
+  };
+  const drawHead = () => {
+    const h = $("#chHav"); if (!h || !thread) return;
+    const name = thread.kind === "all" ? tr("Общий чат", "Загальний чат", "Everyone") : thread.title || "—", f = faces.get(thread.id), pic = roomFace(thread, name);
+    h.innerHTML = f && f.edit ? `<button type="button" class="ch-fbtn" id="chFace" title="${tr("Значок или фото группы", "Значок або фото групи", "Group icon or photo")}">${pic}<i>${ctx.icons ? ctx.icons.pen : ""}</i></button>` : pic;
+    const b = $("#chFace"); if (b) b.onclick = editFace;
+  };
+  async function loadFaces() {
+    const have = {}; faces.forEach((f, id) => { if (f.img) have[id] = f.v; });
+    let d; try { d = await ctx.Api.rpc("chat_faces", { p: { have } }); } catch (_) { return; } // остаются простые значки
+    let changed = false;
+    for (const x of d || []) {
+      const o = faces.get(x.room) || {}, n = { icon: x.icon, v: x.v, edit: x.edit, peer: x.peer, img: x.img || (o.v === x.v ? o.img : null) };
+      if (o.v !== n.v || o.edit !== n.edit || o.peer !== n.peer) { faces.set(x.room, n); changed = true; }
+    }
+    if (changed) { drawList(); drawHead(); }
+  }
+  function editFace() {
+    const id = thread.id, f = faces.get(id) || {};
+    ctx.openDrawer(`<div class="ch-new"><h2>${tr("Значок группы", "Значок групи", "Group icon")}</h2>
+      <div class="ch-faces">${FACES.map(([k]) => `<button type="button" class="${f.icon === k ? "on" : ""}" data-f="${k}" aria-label="${k}">${glyph(k)}</button>`).join("")}</div>
+      <button type="button" class="btn btn-primary" data-fp>${tr("Поставить фото", "Поставити фото", "Use a photo")}</button>
+      ${f.icon || f.img ? `<button type="button" class="btn" data-fx>${tr("Убрать", "Прибрати", "Remove")}</button>` : ""}</div>`);
+    const box = document.querySelector(".ch-new");
+    const save = async (p) => {
+      try { await ctx.Api.rpc("chat_face_set", { p: { room: id, ...p } }); } catch (ex) { fail(ex); return; }
+      ctx.closeDrawer(); await loadFaces();
+    };
+    box.onclick = async (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.f) return save({ icon: b.dataset.f });
+      if ("fx" in b.dataset) return save({});
+      if ("fp" in b.dataset) {
+        const file = await ctx.attachPick(b, "image/*"); if (!file) return;
+        let img; try { img = await ctx.square(file); } catch (_) { ctx.toast(tr("Не получилось прочитать фото", "Не вдалося прочитати фото", "Couldn't read the photo")); return; }
+        save({ img });
+      }
+    };
+  }
   const rnd = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
   const fmt = (s) => ctx.esc(s).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>').replace(/\n/g, "<br>");
   const fail = (ex) => {
@@ -110,7 +164,7 @@
       const name = r.kind === "all" ? tr("Общий чат", "Загальний чат", "Everyone") : r.title || "—";
       const sub = "";
       return `<button class="ch-row${cur === r.id ? " on" : ""}" data-room="${r.id}">
-        ${face(peerOf(r), name)}
+        ${roomFace(r, name)}
         <span class="ch-rt"><b>${ctx.esc(name)}${sub ? ` <i>${sub}</i>` : ""}</b><span>${ctx.esc(lastLine(r))}</span></span>
         <span class="ch-rm">${t ? (t.day === today() ? t.time : t.day) : ""}${r.unread && r.mine ? `<span class="badge-count">${r.unread}</span>` : ""}</span></button>`;
     }).join("") : `<div class="ch-none">${tr("Ничего не нашлось", "Нічого не знайшлося", "Nothing found")}</div>`;
@@ -168,7 +222,7 @@
       : (thread.members || []).join(", ");
     room.innerHTML = `
       <div class="ch-head"><button class="ch-back" id="chBack" aria-label="${tr("Назад", "Назад", "Back")}">${IC.back}</button>
-        <span class="ch-hav" id="chHav">${face(peerOf(thread), name)}</span>
+        <span class="ch-hav" id="chHav"></span>
         <div class="ch-ht"><b>${ctx.esc(name)}</b><span>${ctx.esc(sub)}</span></div>${dotLink()}<button type="button" class="ch-sound" id="chSound" disabled aria-label="${tr("Настройка звука","Налаштування звуку","Sound setting")}">${IC.bell}</button></div>
       ${thread.kind === "group" && thread.can_write ? `<div id="chPresence" class="ch-presence" title="${tr("Статус в Адонае. Обновляется автоматически, без отключения; не означает рабочее время.", "Статус в Адонаї. Оновлюється автоматично, без вимкнення; не означає робочий час.", "Adonai presence. Updates automatically; not working hours.")}">${tr("Уточняем статус…", "Уточнюємо статус…", "Checking presence…")}</div>` : ""}
       ${ctx.ai && thread.can_write ? `<div class="ch-note ch-ainote">${IC.spark}<span>${ctx.esc(tr("Чтобы спросить ИИ-помощника, начните сообщение с «ИИ,» или нажмите звёздочку. Его ответ видят все в этой переписке.", "Щоб запитати ШІ-помічника, почніть повідомлення з «ШІ,» або натисніть зірочку. Його відповідь бачать усі в цьому листуванні.", "To ask the AI assistant, start with «AI,» or tap the star. Everyone in this chat sees its answer.") + " " + ctx.aiExt())}</span></div>` : ""}
@@ -180,7 +234,7 @@
         ${ctx.ai ? `<button class="ch-ic ch-aib" data-a="ai" title="${tr("Отправить и спросить ИИ", "Надіслати й запитати ШІ", "Send and ask the AI")}">${IC.spark}</button>` : ""}
         <button class="ch-ic ch-send" data-a="send" title="${tr("Отправить", "Надіслати", "Send")}">${IC.send}</button>
       </div>` : `<div class="ch-ro">${tr("Вы читаете эту переписку. Писать в неё могут только её участники.", "Ви читаєте це листування. Писати можуть лише його учасники.", "You can read this chat. Only its members can write.")}</div>`}`;
-    loadSound(id);
+    drawHead(); loadSound(id);
     $("#chBack").onclick = () => { cur = null; stopRec(true); $("#ch").classList.remove("open"); drawList(); };
     const bar = $("#chBar");
     if (bar) {
@@ -456,7 +510,7 @@
         if (e.target.id === "chGMake") {
           const title = (body.querySelector("#chGName").value || "").trim();
           if (!pick.size) { ctx.toast(tr("Отметьте, кто будет в группе", "Позначте, хто буде в групі", "Pick the members")); return; }
-          try { const id = await ctx.Api.rpc("chat_group", { p: { title, members: [...pick] } }); ctx.closeDrawer(); await loadList(); open(Number(id)); } catch (ex) { fail(ex); }
+          try { const id = await ctx.Api.rpc("chat_group", { p: { title, members: [...pick] } }); ctx.closeDrawer(); await loadList(); await loadFaces(); open(Number(id)); } catch (ex) { fail(ex); }
         }
       };
       body.onchange = (e) => { const g = e.target.closest("[data-g]"); if (g) { if (g.checked) pick.add(g.dataset.g); else pick.delete(g.dataset.g); } };
@@ -509,15 +563,16 @@
     try { await loadList(); } catch (_) { $("#chRows").innerHTML = `<div class="ch-none">${tr("Не получилось загрузить", "Не вдалося завантажити", "Couldn't load")}</div>`; return; }
     ctx.Api.rpc("chat_people", { p: {} }).then((d) => { // чтобы узнать собеседника по имени
       people = d || []; drawList();
-      const h = $("#chHav"); if (h && thread && thread.kind === "direct") h.innerHTML = face(peerOf(thread), thread.title || "—");
+      drawHead();
       refreshPresence(true);
     }).catch(() => {});
+    loadFaces(); let tick = 0;
     const want = Number((location.hash.match(/^#\/chat\/(\d+)/) || [])[1]);
     const wide = matchMedia("(min-width: 721px)").matches;
     if (want && rooms.some((r) => r.id === want)) open(want);
     else if (wide && rooms.length) open(rooms[0].id);
     timer = setInterval(() => { if (ctx.route() !== "chat") { clearInterval(timer); clearInterval(listTimer); stopRec(true); return; } poll(); }, 4000);
-    listTimer = setInterval(() => { if (document.visibilityState === "visible" && ctx.route() === "chat") loadList().catch(() => {}); }, 15000);
+    listTimer = setInterval(() => { if (document.visibilityState === "visible" && ctx.route() === "chat") { loadList().catch(() => {}); if (++tick % 4 === 0) loadFaces(); } }, 15000);
   };
   /* Global floating chat launcher. Use the existing unread request; no new data access. */
   const FLOAT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H5l1.6-3.6A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8 11.5h.01m4.5 0h.01m4.5 0h.01" stroke-width="2.5"/></svg>';

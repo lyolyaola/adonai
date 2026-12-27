@@ -49,7 +49,7 @@ await open(a, '#/chat/901', '[data-id="9004"]'); await a.waitForTimeout(1500);
 const row = (r) => a.locator(`[data-room="${r}"] .ch-av`), msg = (m) => a.locator(`[data-id="${m}"] .ch-av`);
 check('чат, список: личная с кассиром 1 — его фото (последним писала я)', await who(row(902)), ['фото касира 1']);
 check('чат, список: личная с кассиром 2 — буква', await who(row(903)), ['Т']);
-check('чат, список: группа — буква', await who(row(901)), ['К']);
+check('чат, список: группа — значок', await row(901).locator('svg').count(), 1);
 check('чат, сообщения: фото у первого из подряд идущих', [await who(msg(9001)), await who(msg(9002)), await who(msg(9003)), await who(msg(9004))], [['фото касира 1'], [], ['Т'], ['фото власника']]);
 check('чат, «В сети»: участники', (await who(a.locator('#chPresence .ch-av'))).sort(), ['Т', 'фото власника', 'фото касира 1']);
 await a.fill('#chIn', 'Ще одне'); await a.click('[data-a="send"]'); await a.waitForTimeout(1500);
