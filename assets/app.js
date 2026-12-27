@@ -7526,9 +7526,12 @@
     }
 
     async function load() {
-      const { data } = await Api.select("site_counterparties", [["select", "*"], ["order", "last_op.desc.nullslast"]], { range: [0, 4999] });
-      all = data || []; loaded = true;
+      const rows = await Api.all("site_counterparties", "*");
+      all = rows.sort((a, b) => String(b.last_op || "").localeCompare(String(a.last_op || ""))); loaded = true;
     }
+    // Справочник длинный: кто бы ни попросил его одновременно, грузим один раз.
+    let loading = null;
+    const ready = () => loaded ? Promise.resolve() : loading || (loading = load().finally(() => { loading = null; }));
 
     async function render(main) {
       main.innerHTML = `
@@ -7560,8 +7563,9 @@
       $("#cpSort").onchange = (e) => { sort = e.target.value; draw(); };
       $("#cpKinds").onclick = (e) => { const b = e.target.closest("[data-k]"); if (b) { kind = b.dataset.k; draw(); } };
       $("#cpList").onclick = (e) => { const r = e.target.closest("[data-cp]"); if (r) openCard(Number(r.dataset.cp)); };
+      if (loaded) draw();
       try { await load(); }
-      catch (_) { $("#cpList").innerHTML = `<div class="empty"><div class="big">${I.handshake}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; return; }
+      catch (_) { const box = $("#cpList"); if (box && loaded) toast(t("Не получилось загрузить")); else if (box) box.innerHTML = `<div class="empty"><div class="big">${I.handshake}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; return; }
       draw();
       const m = location.hash.match(/^#\/counterparties\/(\d+)/);
       if (m) openCard(Number(m[1]));
@@ -7702,7 +7706,7 @@
       const skel = `<div class="d-hero"><div class="sk op-ava"></div><div class="sk sk-line"></div></div>`;
       if (mode === "push") pushDrawer(skel); else if (mode === "here") $("#drawerBody").innerHTML = skel; else openDrawer(skel);
       const over = mode === "push" || (mode === "here" && drawerStack.length > 0);
-      if (!loaded) { try { await load(); } catch (_) { /* below */ } }
+      try { await ready(); } catch (_) { /* below */ }
       const c = all.find((x) => x.id === id);
       if (!c) { if (over) { popDrawer(); toast(t("Карточка недоступна")); } else closeDrawer(); return; }
       let accs = [], ops = [], total = 0;
@@ -7967,11 +7971,11 @@
     // Opens a card over the current form (1C style). Own companies open as their counterparty card.
     const peek = (id) => openCard(Number(id), "push");
     async function peekCompany(companyId) {
-      if (!loaded) { try { await load(); } catch (_) { /* below */ } }
+      try { await ready(); } catch (_) { /* below */ }
       const c = all.find((x) => x.kind === "own" && String(x.company_id) === String(companyId));
       if (c) openCard(c.id, "push"); else toast(t("Карточка недоступна"));
     }
-    const list = async () => { if (!loaded) await load(); return all; };
+    const list = async () => { await ready(); return all; };
     const kindName = (k) => (KINDS[k] || [])[1] || "";
     return { render, peek, peekCompany, list, kindName, get loaded() { return loaded; } };
   })();
