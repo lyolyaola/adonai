@@ -37,7 +37,7 @@ await line(-400, 'синій', 'Синій'); await pg.click('#cfBar [data-cf-b=
 await wait(300); await (await pg.$('#cwBody tr.cw-ask td[data-k="who"]')).click(); await until(() => pg.$('[data-pick]')); T('показаны оба ордера и «Ни один из них»', (await pg.$$('[data-pick]')).length === 2 && /Ни один из них/.test(await txt('#cwNone')), 0); await shot('7 какой из них');
 await (await pg.$('[data-pick]')).click(); await until(async () => !(await pg.$('#cwBody tr.cw-ask'))); T('выбран один, второй остался просто «1С»', (await list('#cGrid tr[data-op] td[data-k="src"]')).filter((x) => x === '1С + Адонай').length === 1 && await one("select count(*) from public.cash_ops where onec_no in ('П1','П2') and cancelled_at is null") === '2', await list('#cGrid td[data-k="src"]'));
 // копировать ордер один-эс с магазином без карточки
-await wait(300); await (await pg.$(`#cGrid tr[data-op="${op}"] td[data-k="no"]`)).click(); await until(() => pg.$('#opCopy')); await pg.click('#opCopy'); await wait(500); await K.press('Escape'); await wait(200);
+await wait(300); await (await pg.$(`#cGrid tr[data-op="${op}"] td[data-k="no"]`)).click(); await until(() => pg.$('#opCopy')); await wait(700); await pg.click('#opCopy'); await wait(500); await K.press('Escape'); await wait(200);
 T('копия ордера один-эс: магазин и касса подставились', await txt('#cfBody tr[data-dr] td[data-k="who"]') === 'ТТ Ромашка' && await txt('#cfBody tr[data-dr] td[data-k="desk"]') === 'Каса Північ', await list('#cfBody tr td')); await pg.click('#cfBar [data-cf-b="post"]'); await until(async () => /Записано: 1/.test(await msg())); await wait(500);
 T('копия ждёт свой ордер, со своим образцом не сливается', !!(await pg.$('#cwBody tr[data-wt]:not(.cw-x)')), await list('#cwBody tr'));
 // большое окно «+ Расход»

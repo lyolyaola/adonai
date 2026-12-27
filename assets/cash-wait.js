@@ -48,6 +48,9 @@ window.adonaiCashWait = (ctx) => {
   }
 
   /* ---------- карточка ордера, который ждёт ---------- */
+  // подпись ставят сразу, не дожидаясь один-эс: когда ордер сольётся, она перейдёт на него
+  const signs = (o, imgs, can) => `<div class="sig-h">${esc(t("Подписи"))}</div><div class="sig-row">${["party", "cashier"].map((role) => { const s = (o.signs || []).find((x) => x.role === role), im = (imgs || []).find((x) => x.role === role);
+    return `<div class="sig-slot"><div class="sig-l">${esc(ctx.SIGN_ROLE(o)[role])}</div>${s ? `<div class="sig-img">${im ? `<img src="${esc(im.image)}" alt="${esc(t("Подпись"))}">` : ""}</div><div class="sig-m">${esc(ctx.stamp(s.at) + (s.by ? ", " + s.by : ""))}</div>` : `<div class="sig-none">${esc(t("Без подписи"))}</div>`}${can ? `<button type="button" class="link-btn" data-sign="${role}">${esc(s ? t("Подписать заново") : t("Подписать"))}</button>` : ""}</div>`; }).join("")}</div>`;
   async function act(p, b, ok, after) {
     if (b) b.disabled = true;
     try { await Api.rpc("cash_wait", { p }); ctx.toast(ok); ctx.closeDrawer(); await ctx.refresh(); if (after) after(); } catch (e) { if (b) b.disabled = false; ctx.toast(ctx.errText(e)); }
@@ -65,11 +68,16 @@ window.adonaiCashWait = (ctx) => {
         : `<b>${source(o)[0]} ${esc(ex.length ? t("В один-эс есть одинаковые ордера. Какой из них этот?") : t("Ждёт такой же ордер из один-эс"))}</b><p>${esc(ex.length ? t("Сайт сам не выбирает, чтобы не слить чужой ордер.") : t("Когда он придёт, строка станет одна. До этого деньги в остаток, долги и отчёты не входят."))}</p>
         ${o.lost && !C.length ? `<p>${esc(state({ ...o, ask: false })[1])}</p>` : ""}
         ${C.length ? `${ex.length ? "" : `<p><b>${esc(t("Похожие в один-эс"))}</b></p>`}<div class="cw-c">${C.map((x) => `<div><p><b>${esc(x.no || "")}</b> · ${esc(ctx.stamp(x.op_at))} · <b class="num">${money(x.amount)}</b><br><span>${esc([x.counterparty, x.purpose].filter(Boolean).join(" · "))}</span></p>${can && same(x) ? `<button type="button" class="btn btn-sm btn-primary" data-pick="${x.op}">${esc(t("Это он"))}</button>` : same(x) ? "" : `<span class="faint">${esc(t("другая сумма"))}</span>`}</div>`).join("")}</div>${can ? `<button type="button" class="btn btn-sm" id="cwNone">${esc(C.length > 1 ? t("Ни один из них") : t("Это другой ордер"))}</button>` : ""}` : ""}`}</div>
-      ${kv(t("Касса"), o.desk_name)}${kv(inc ? t("От кого") : t("Кому"), o.counterparty)}${kv(t("Организация"), o.company || t("МК"))}${kv(t("Статья"), o.item_name)}${kv(t("Подразделение"), o.onec_dept)}${kv(t("Комментарий"), o.comment)}
+      ${kv(t("Касса"), o.desk_name)}${kv(inc ? t("От кого") : t("Кому"), o.counterparty)}${kv(t("Организация"), o.company || t("МК"))}${kv(t("Статья"), o.item_name)}${kv(t("Подразделение"), o.onec_dept)}${kv(t("Договор"), o.contract ? [o.contract.code, o.contract.name].filter(Boolean).join(" · ") : "")}${kv(t("Через кого"), o.onec_who)}${kv(t("Комментарий"), o.comment)}
       ${kv(t("Внесено"), ctx.stamp(o.entered_at) + (o.entered_by_name ? ", " + o.entered_by_name : ""))}
+      ${o.cancelled_at || w.op ? "" : `<div class="sig-box" id="cwSigns">${signs(o, w.sign_images, can)}</div>`}
       ${ctx.can() ? `<div class="d-actions d-acts"><button type="button" class="btn" id="cwCopy">${esc(t("Копировать"))}</button>${can ? `<button type="button" class="btn btn-danger" id="cwDel">${esc(t("Удалить"))}</button>` : ""}</div>` : ""}`);
     const B = $("#drawerBody") || document;
     $$("[data-pick]", B).forEach((b) => { b.onclick = () => act({ action: "pick", id, op: Number(b.dataset.pick) }, b, t("Слито в одну строку")); });
+    const sb = $("#cwSigns", B); if (sb) sb.onclick = async (e) => {
+      const b = e.target.closest("[data-sign]"); if (!b) return; const role = b.dataset.sign, img = await ctx.signPad(ctx.SIGN_ROLE(o)[role] + " · " + ctx.noOf(o)); if (!img) return;
+      try { const r = await Api.rpc("cash_wait", { p: { action: "sign", id, role, image: img } }); o.signs = [...(o.signs || []).filter((x) => x.role !== role), { role, at: r.at, by: r.by }]; w.sign_images = [...(w.sign_images || []).filter((x) => x.role !== role), { role, image: img }]; sb.innerHTML = signs(o, w.sign_images, can); ctx.toast(t("Подпись сохранена")); ctx.refresh(); } catch (ex) { ctx.toast(ctx.errText(ex)); }
+    };
     const n = $("#cwNone", B), cp = $("#cwCopy", B), d = $("#cwDel", B);
     if (n) n.onclick = () => act({ action: "none", id }, n, t("Ордер ждёт дальше"));
     if (cp) cp.onclick = () => { ctx.closeDrawer(); ctx.copy(o); };
