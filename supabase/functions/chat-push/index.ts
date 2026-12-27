@@ -45,10 +45,10 @@ Deno.serve(async (req) => {
   const { data: t, error } = await db.rpc("chat_push_targets", { p_msg: msg, p_caller: uid });
   if (error || !t) return json({ sent: 0 });
   webpush.setVapidDetails("https://lyolyaola.github.io/adonai/", k.public, k.private);
-  const payload = JSON.stringify({ title: t.title || "Адонай", body: t.body || "", room: t.room, tag: "chat-" + t.room });
+  const basePayload = { title: t.title || "Адонай", body: t.body || "", room: t.room, tag: "chat-" + t.room };
   let sent = 0;
-  await Promise.all((t.subs || []).map(async (s: { endpoint: string; keys: { p256dh: string; auth: string } }) => {
-    try { await webpush.sendNotification(s, payload, { TTL: 86400, urgency: "high" }); sent++; }
+  await Promise.all((t.subs || []).map(async (s: { endpoint: string; keys: { p256dh: string; auth: string }; silent?: boolean }) => {
+    try { await webpush.sendNotification({ endpoint:s.endpoint, keys:s.keys }, JSON.stringify({...basePayload, silent:s.silent === true}), { TTL: 86400, urgency: "high" }); sent++; }
     catch (e) { const c = (e as { statusCode?: number }).statusCode; if (c === 404 || c === 410) await db.rpc("chat_push_gone", { p_endpoint: s.endpoint }); }
   }));
   return json({ sent });

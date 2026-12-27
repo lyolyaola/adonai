@@ -102,3 +102,7 @@
 .ch-dotlink { color:var(--accent-text,var(--accent)); font-size:12px; font-weight:600; text-decoration:none; white-space:nowrap; }
 .ch-dotlink:hover { text-decoration:underline; }
 .ch-head .ch-dotlink { margin-left:auto; flex:none; }
+
+.ch-sound{position:relative;flex:none;display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--line);border-radius:10px;background:var(--bg-elev);color:var(--text);cursor:pointer}
+.ch-sound:disabled{opacity:.45;cursor:default}.ch-sound svg{width:19px;height:19px}
+.ch-sound.muted{color:var(--text-3)}.ch-sound-slash{position:absolute;width:24px;height:2px;transform:rotate(-45deg);background:currentColor;border-radius:2px}
