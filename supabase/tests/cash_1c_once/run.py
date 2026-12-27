@@ -52,6 +52,16 @@ rpc('a3', 'cash_desk_ledger_set', {'desk_id': D[5], 'mode': 'adonai', 'from': on
 y = save(desk_id=D[5], amount=520); hand('h11', 520, kas='k5'); F(action='link', op=y, doc='h11'); rpc('a1', 'cash_desk_ledger_set', {'desk_id': D[5], 'mode': '1c'}); one(f"update public.cash_ops set amount = 521 where id = {y}")
 T('кассу вернули в один-эс, а связанный ордер правят на сайте: в один-эс не уходит, сказано почему', ([x for x in X.run() if x['uid'] == 'h11'], st(y), (mark(y) or {}).get('why'), z(y).get('err'), op(y)['amount']), ([], 'bad', 'paired', 'paired', 521)); one(f"update public.cash_ops set cancelled_at = now() where id = {y}"); T('и отмена на сайте документ один-эс не помечает', [x for x in X.run() if x['uid'] == 'h11'], [])
 
+# ---------- договор, по которому своего ордера ещё не было (Дот, CASH-ROWS-012) ----------
+one("insert into public.onec_contracts(code_1c, partner_1c, org_1c, code, name, kind, deleted) values ('c1n','p1','org-1','Д1н','Договір новий','С поставщиком',false)"); one("insert into public.onec_raw(meta, id, kind, data) values ('Справочник.ДоговорыКонтрагентов', 'c1n', 'ref', '{\"Наименование\":\"Договір новий\",\"ВестиПоДокументамРасчетовСКонтрагентом\":true}')")
+smp = lambda i: one(f"select app_private.cash_1c_doc({i})->'f'->>'sample'"); CT = 'Справочник.ДоговорыКонтрагентов:'; first = lambda i: one(f"select r.data->'ТЧ.РасшифровкаПлатежа'->0->>'ДоговорКонтрагента' from public.onec_raw r where r.meta || ':' || r.id = '{smp(i)}'")
+n = X.created; nw = save(amount=610, contract_1c='c1n'); X.run(); T('новый договор, у контрагента есть ордера только по другому: не уходит, счета другого договора не взяты', (st(nw), mark(nw)['why'], X.created - n), ('bad', 'sample', 0))
+od = save(amount=611); T('у прежнего договора образец его же', (st(od), first(od)), ('wait', CT + 'c1')); X.run()
+hand('n610', 610, ct='c1n'); F(action='link', op=nw, doc='n610'); X.run(); sync(); T('первый внесли в один-эс и нажали «Это он»: сошлось', st(nw), 'ok')
+n = X.created; n2 = save(amount=612, contract_1c='c1n'); T('следующий по новому договору: образец его же', first(n2), CT + 'c1n'); X.run(); T('и уходит сам', (st(n2), X.created - n), ('ok', 1)); sync()
+one("select public.t_cash(false, 'old' || g, now() - interval '1 day' - g * interval '1 minute', 'ОплатаПоставщику', 'k1', 'Справочник.Контрагенты:p1', 'c1', 1) from generate_series(1, 230) g"); one("select app_private.onec_cash_sync(3000)"); ol = save(amount=613, contract_1c='c1n'); T('после сотен ордеров по другому договору свой образец всё равно находится', first(ol), CT + 'c1n')
+ed = save(amount=614); X.run(); save(id=ed, desk_id=None, amount=614, contract_1c='c1n'); X.run(); T('у отправленного сменили договор на новый: образец этого договора', (st(ed), first(ed)), ('ok', CT + 'c1n')); settle()
+
 T('новые служебные функции снаружи закрыты', [sql(f'select app_private.{f}({a})', 'a1')[:21] for f in ('cash_1c_paired', 'cash_1c_sendable', 'cash_1c_twins', 'cash_1c_ready')], ['ERR permission denied'] * 4)
 settle(); T('в конце: у каждого ордера свой ключ', one('select count(*) = count(distinct uid) from app_private.cash_1c'), 't')
 print(f'Итог: {cnt - bad} из {cnt}'); sys.exit(1 if bad else 0)

@@ -32,7 +32,16 @@ $b$),
     ('app_private.cash_1c_recheck()', $a$app_private.cash_1c_ready(x.op_id)$a$, $b$app_private.cash_1c_doc(x.op_id)$b$),
     ('app_private.cash_1c_touch(bigint)', $a$pr.desk_id, date_trunc('minute', o.op_at), o.kind,$a$, $b$pr.desk_id, o.op_at, o.kind,$b$),
     ('app_private.cash_1c_touch(bigint)', $a$then app_private.cash_1c_ready(p_op) end;$a$, $b$then app_private.cash_1c_doc(p_op) end;$b$),
-    ('app_private.cash_1c_touch(bigint)', $a$o.kind <> 'salary' and app_private.cash_1c_paired(p_op) is null then$a$, $b$o.kind <> 'salary' then$b$)
+    ('app_private.cash_1c_touch(bigint)', $a$o.kind <> 'salary' and app_private.cash_1c_paired(p_op) is null then$a$, $b$o.kind <> 'salary' then$b$),
+    ('app_private.cash_1c_doc(bigint)', $a$  if smp.id is null then return jsonb_build_object('err', 'sample'); end if;
+  if k.who = 'contract' and smp.lv < 3 and not exists (select 1 from app_private.cash_split s where s.op_id = o.id and s.off_at is null) then return jsonb_build_object('err', 'sample'); end if;
+  if k.who = 'shop' and$a$, $b$  if smp.id is null then return jsonb_build_object('err', 'sample'); end if;
+  if k.who = 'shop' and$b$),
+    ('app_private.cash_1c_doc(bigint)', $a$order by lv desc, q.own, (k.who = '' and$a$, $b$order by lv desc, (k.who = '' and$b$),
+    ('app_private.cash_1c_doc(bigint)', $a$order by coalesce(k.who = 'contract' and coalesce(q0.contract_1c, q0.onec->'pays'->0->>'contract') = o.contract_1c, false) desc, q0.op_at desc limit case when k.who = 'contract' then 200$a$, $b$order by q0.op_at desc limit case when k.who = 'contract' then 200$b$),
+    ('app_private.cash_1c_doc(bigint)', $a$and q0.cancelled_at is null and (q0.id <> o.id or z.op_id is not null) and ($a$, $b$and q0.cancelled_at is null and q0.id <> o.id and ($b$),
+    ('app_private.cash_1c_doc(bigint)', $a$from (select q0.id = o.id own, coalesce(q0.onec_id, z.uid) rid,$a$, $b$from (select coalesce(q0.onec_id, z.uid) rid,$b$),
+    ('app_private.cash_1c_doc(bigint)', $a$select r.id, r.data, case when k.who = 'contract' and r.data->'ТЧ.РасшифровкаПлатежа'->0->>'ДоговорКонтрагента' = 'Справочник.ДоговорыКонтрагентов:' || o.contract_1c then 3 when$a$, $b$select r.id, r.data, case when k.who = 'contract' and q.contract_1c = o.contract_1c then 3 when$b$)
   ) v(fn, a, b) loop
     d := pg_get_functiondef(e.fn::regprocedure);
     n := (length(d) - length(replace(d, e.a, ''))) / length(e.a);

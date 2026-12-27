@@ -3,6 +3,7 @@
 -- 1) такой же ордер уже набрали в один-эс руками — сайт свой не отправляет, а спрашивает: «Это он» или «Это другой»;
 -- 2) ордер, слитый с документом один-эс, в очередь не попадает (cash_1c_paired — сюда же дописывается слияние двойников в журнале);
 -- 3) ответ потерялся, а человек документ уже провёл — ордер считается выгруженным, а не «не ушёл».
+-- 4) у договора ещё не было своего ордера — счета и НДС чужого договора не берём, ордер ждёт «Это он» (как у оплаты по нескольким договорам).
 -- Отправку не включает, строк в очереди не создаёт. Ставится после 20261228_cash_split_exact. Откат: supabase/ops/cash_1c_once/rollback.sql
 begin;
 do $$ begin if to_regprocedure('app_private.cash_1c_ct_diff(public.cash_ops, jsonb)') is null then raise exception 'сначала миграции кассы до 20261228_cash_split_exact'; end if; end $$;
@@ -53,6 +54,16 @@ do $do$
 declare e record; d text; n int;
 begin
   for e in select * from (values
+    -- образец — только ордер этого же договора (его первая строка — заготовка), сам отправленный ордер — последним
+    ('app_private.cash_1c_doc(bigint)', $a$select r.id, r.data, case when k.who = 'contract' and q.contract_1c = o.contract_1c then 3 when$a$, $b$select r.id, r.data, case when k.who = 'contract' and r.data->'ТЧ.РасшифровкаПлатежа'->0->>'ДоговорКонтрагента' = 'Справочник.ДоговорыКонтрагентов:' || o.contract_1c then 3 when$b$),
+    ('app_private.cash_1c_doc(bigint)', $a$from (select coalesce(q0.onec_id, z.uid) rid,$a$, $b$from (select q0.id = o.id own, coalesce(q0.onec_id, z.uid) rid,$b$),
+    ('app_private.cash_1c_doc(bigint)', $a$and q0.cancelled_at is null and q0.id <> o.id and ($a$, $b$and q0.cancelled_at is null and (q0.id <> o.id or z.op_id is not null) and ($b$),
+    ('app_private.cash_1c_doc(bigint)', $a$order by q0.op_at desc limit case when k.who = 'contract' then 200$a$, $b$order by coalesce(k.who = 'contract' and coalesce(q0.contract_1c, q0.onec->'pays'->0->>'contract') = o.contract_1c, false) desc, q0.op_at desc limit case when k.who = 'contract' then 200$b$),
+    ('app_private.cash_1c_doc(bigint)', $a$order by lv desc, (k.who = '' and$a$, $b$order by lv desc, q.own, (k.who = '' and$b$),
+    ('app_private.cash_1c_doc(bigint)', $a$  if smp.id is null then return jsonb_build_object('err', 'sample'); end if;
+  if k.who = 'shop' and$a$, $b$  if smp.id is null then return jsonb_build_object('err', 'sample'); end if;
+  if k.who = 'contract' and smp.lv < 3 and not exists (select 1 from app_private.cash_split s where s.op_id = o.id and s.off_at is null) then return jsonb_build_object('err', 'sample'); end if;
+  if k.who = 'shop' and$b$),
     ('app_private.cash_1c_touch(bigint)', $a$o.kind <> 'salary' then$a$, $b$o.kind <> 'salary' and app_private.cash_1c_paired(p_op) is null then$b$),
     ('app_private.cash_1c_touch(bigint)', $a$then app_private.cash_1c_doc(p_op) end;$a$, $b$then app_private.cash_1c_ready(p_op) end;$b$),
     -- форма знает время до минуты: открыли и записали без изменений — второй раз не уходит
