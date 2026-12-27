@@ -1,3 +1,4 @@
+cash_point_1c
 cash_1c_once
 cash_split_exact
 cash_split_contracts

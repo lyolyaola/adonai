@@ -94,9 +94,14 @@ cs = rpc('a3', 'cp_settle', {'cp': 9001}); T('карточка контраге�
 
 # ---------- 2. касса ещё в один-эс: ничего не меняется ----------
 T('в кассу, которая ведётся в один-эс, на сайте не внести', save(desk_id=D[2]), 'ERR desk_1c'); T('задним числом до перехода тоже', save(op_at=one("select (now() - interval '12 days')::text")), 'ERR desk_1c')
-T('зарплату на сайте не внести: она приходит ведомостью', save(kind='salary', counterparty_id=9004), 'ERR salary_1c')
+# с cash_z_point_1c зарплату продавцу вносят на сайте и отправляют; без неё она только приходит ведомостью
+PT = one("select to_regprocedure('app_private.cash_1c_point(bigint)') is not null") == 't'
+if PT: sl = save(kind='salary', counterparty_id=9004); T('касса ведётся на сайте: зарплату вносят на сайте, без точки в один-эс она не уходит', (st(sl), mark(sl)['why']), ('bad', 'dept')); cancel(sl)
+else: T('зарплату на сайте не внести: она приходит ведомостью', save(kind='salary', counterparty_id=9004), 'ERR salary_1c')
 one("select public.t_doc('ВыплатаЗарплатыВРознице', 'zp1', now() - interval '1 day', '{\"Номер\":\"З-1\",\"БанковскийСчетКасса\":\"Справочник.Кассы:k1\",\"Организация\":\"Справочник.Организации:org-1\",\"СуммаДокумента\":400}')")
-n = ALL(); sync(); T('ведомость на зарплату приходит и после перехода', (ALL() - n, one("select kind from public.cash_ops where onec_id='zp1'")), (1, 'salary'))
+n = ALL(); sync()
+if PT: T('выплату зарплаты набрали в один-эс после перехода: в кассу сама не входит, видна в «Лишнем»', (ALL() - n, [e['name'] for e in F(action='list')['extra'] if e['id'] == 'zp1']), (0, [None]))
+else: T('ведомость на зарплату приходит и после перехода', (ALL() - n, one("select kind from public.cash_ops where onec_id='zp1'")), (1, 'salary'))
 one("select public.t_cash(false, 's2', now() - interval '1 day', 'ОплатаПоставщику', 'k2', 'Справочник.Контрагенты:p1', 'c1', 25)"); n = ALL(); d = debt('c1'); sync(); settle()
 T('касса в один-эс: ордер приходит и меняет долг, как раньше', (ALL() - n, debt('c1') - d), (1, 25.0))
 
@@ -110,7 +115,7 @@ m2 = move(from_desk=D[2], to_desk=D[1], amount=77, force=True); T('если эт
 one("select public.t_move('hm2', now(), 'k2', 'k1', 80)"); sync(); T('правка перемещения в один-эс доходит до обеих касс', (bal(1) - b1_, bal(2) - b2), (80.0, -80.0))
 one("select public.t_move('hm2', now(), 'k2', 'k1', 80, true)"); sync(); T('удаление перемещения в один-эс тоже', (bal(1) - b1_, bal(2) - b2), (0.0, 0.0))
 T('обе кассы в один-эс: на сайте не внести', move(from_desk=D[2], to_desk=D[5]), 'ERR desk_1c')
-b1_, b3 = bal(1), bal(3); one("select public.t_move('hm3', now(), 'k1', 'k3', 500)"); sync(); T('обе кассы на сайте, а набрали в один-эс: в кассы не идёт, видно в «Лишнее»', (bal(1) - b1_, bal(3) - b3, [e['id'] for e in F(action='list')['extra']]), (0.0, 0.0, ['hm3']))
+b1_, b3 = bal(1), bal(3); one("select public.t_move('hm3', now(), 'k1', 'k3', 500)"); sync(); T('обе кассы на сайте, а набрали в один-эс: в кассы не идёт, видно в «Лишнее»', (bal(1) - b1_, bal(3) - b3, [e['id'] for e in F(action='list')['extra'] if e['id'] != 'zp1']), (0.0, 0.0, ['hm3']))
 
 # ---------- 4. отправка ----------
 T('отправка выключена: один-эс ничего не получает', one("select public.exchange_cash_queue('КОПИЯ')"), 'off=1')
