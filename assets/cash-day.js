@@ -216,7 +216,10 @@ window.adonaiCashDay = (ctx) => {
     const n = { id: uid(), v: "", x: [], cp: c.id, name: c.name, kind: "", known: 0 }; S[side === "in" ? "xin" : "xout"].push(n); draw(["x:" + n.id, "v"]);
     let h = null; try { h = ((await Api.rpc("cash_fast", { p: { action: "hint", cp: key } })) || {})[side] || {}; } catch (_) { h = {}; }
     const L = ctx.kinds(side).map((x) => x[0]), by = { in: { shop: "retail", buyer: "buyer" }, out: { supplier: "supplier", budget: "other_out" } }[side][c.kind] || "";
-    n.kind = L.includes(h.kind) ? h.kind : by; n.known = n.kind ? 1 : 0; n.item = h.item || ""; n.dept = h.dept || ""; const f = document.activeElement, was = f && f.dataset ? [f.dataset.at, f.dataset.k] : null; if ($("#cdMain")) draw(was);
+    n.kind = L.includes(h.kind) ? h.kind : by; n.known = n.kind ? 1 : 0; n.item = h.item || ""; n.dept = h.dept || ""; if (!$("#cdMain")) return;
+    // человек уже печатает дальше: возвращаем и набранное, и место курсора, иначе следующая цифра затрёт предыдущую
+    const f = document.activeElement, was = f && f.dataset && f.dataset.at ? [f.dataset.at, f.dataset.k, f.value, f.selectionStart, f.selectionEnd] : null; draw(was);
+    const g = was && field(was[0], was[1]); if (!g || g.tagName !== "INPUT") return; if (g.value !== was[2]) g.value = was[2]; try { g.setSelectionRange(was[3], was[4]); } catch (_) { /* поле без выделения */ } if (["n", "p"].includes(was[1]) && was[2]) onInput({ target: g });
   }
   const people = (q) => D.people.filter((p) => nm(p.counterparty).includes(nm(q))).sort((a, b) => (b.driver ? 1 : 0) - (a.driver ? 1 : 0)).slice(0, 30).map((p) => ({ name: p.counterparty, sub: (p.driver ? T("водитель", "водій", "driver") : T("подотчёт", "підзвіт", "advances")) + (Number(p.left) ? " · " + F(Number(p.left)) : ""), p }));
   const pickDrv = (o) => { hide(); const k = o.p ? o.p.pk : "n:" + nm(o.name), r = drvOf(k); r.name = o.name; delete st().hide["adv" + k]; draw(["d|" + k, "took"]); };
