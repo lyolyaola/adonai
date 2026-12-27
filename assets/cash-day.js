@@ -157,7 +157,7 @@ window.adonaiCashDay = (ctx) => {
     if (D.ledger !== "1c") { $$("#cdMain input, #cdMain button").forEach((e) => { e.disabled = true; }); say(T("Эту кассу уже ведёт Адонай: пока вносите её ордера в журнале.", "Цю касу вже веде Адонай: поки вносьте її ордери в журналі.", "This desk is kept in Adonai: use the journal for now."), "w"); }
   }
   async function render(main, inside) {
-    embed = !!inside; main.innerHTML = shell();
+    embed = !!inside; main.innerHTML = shell(); tabs(main);
     try { await ctx.loadDesks(); } catch (e) { toast(errT(e)); }
     const ds = ctx.desks().filter((d) => d.active); if (!$(".cd-tab", main)) return;
     if (!ds.some((d) => d.id === desk)) { let s = ""; try { s = localStorage.getItem("cd.desk") || ""; } catch (_) { s = ""; } const one = ctx.oneDesk(); desk = (ds.find((d) => d.id === (one || s)) || ds.find((d) => d.is_main) || ds[0] || {}).id || ""; }
@@ -273,10 +273,11 @@ window.adonaiCashDay = (ctx) => {
     try { if (o.op) await Api.rpc("cash_op_sign", { p: { op: o.op, role: "party", image: img } }); else await Api.rpc("cash_wait", { p: { action: "sign", id: o.wait, role: "party", image: img } }); toast(T("Подпись сохранена", "Підпис збережено", "Signature saved")); await load(); } catch (e) { toast(errT(e)); }
   }
   const newCost = (key) => { const r = drvOf(key), p = D.people.find((x) => x.pk === key) || {}, l = r.c[r.c.length - 1] || {}; r.name = r.name || p.counterparty || (build().drv.find((x) => x.key === key) || {}).name; r.c.push({ id: uid(), k: "fuel", v: "", l: "", veh: l.veh || p.vehicle || "", rt: l.rt || p.route || "", note: "" }); draw(["d|" + key + "|c" + (r.c.length - 1), "v"]); };
+  // вкладки работают сразу, не дожидаясь списка касс: иначе первое нажатие на медленной связи пропадает
+  const tabs = (main) => $$("[data-tab]", main).forEach((b) => { b.onclick = () => { if (b.dataset.tab === tab) return; tab = b.dataset.tab; render(main, embed); }; });
   function wire(main) {
     const box = $("#cdMain");
-    $$("[data-tab]", main).forEach((b) => { b.onclick = () => { if (b.dataset.tab === tab) return; tab = b.dataset.tab; render(main, embed); }; });
-    if (tab !== "day") return;
+    tabs(main); if (tab !== "day") return;
     $("#cdDesk").onchange = (e) => { desk = e.target.value; try { localStorage.setItem("cd.desk", desk); } catch (_) { /* забудет, не страшно */ } hide(); load(); };
     const go = (d) => { if (!/^\d{4}-\d\d-\d\d$/.test(d) || d > isoToday() || d === day) return; day = d; $("#cdDay").value = d; $$(".cd-days button").forEach((b) => b.classList.toggle("on", b.dataset.day === d)); hide(); load(); };
     $(".cd-days").onclick = (e) => { const b = e.target.closest("[data-day]"); if (b) go(b.dataset.day); }; $("#cdDay").onchange = (e) => go(e.target.value);
