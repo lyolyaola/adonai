@@ -3,7 +3,7 @@
 .sec-acts { display: flex; gap: 6px; flex-wrap: wrap; }
 .sec-acts .btn svg.i { width: 16px; height: 16px; }
 .sec-push { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 10px; border-radius: var(--radius-md); background: var(--warn-soft); color: var(--warn); font-size: 13px; font-weight: 600; }
-.sec-push span { flex: 1; }
+.sec-push span { flex: 1; } .sec-push .btn { width: auto; flex: none; }
 .sec-push svg.i { width: 18px; height: 18px; flex: none; }
 .sec-tabs { margin-bottom: 10px; max-width: 100%; overflow-x: auto; }
 .sec-tn { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--out); color: #fff; font-size: 11px; }
@@ -26,7 +26,7 @@
 .sec-tbl th { text-align: left; font-size: 11.5px; font-weight: 700; color: var(--text-3); padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line); }
 .sec-tbl td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 .sec-tbl tr:last-child td { border-bottom: 0; }
-.sec-tbl tr.flag td { color: var(--out); font-weight: 600; }
+.sec-tbl tr.flag { display: table-row; font-size: inherit; white-space: normal; } .sec-tbl tr.flag td { color: var(--out); font-weight: 600; }
 .sec-tbl .nw { white-space: nowrap; color: var(--text-2); }
 .sec-ip span { display: block; font-size: 11.5px; color: var(--text-3); }
 .sec-new { font-style: normal; font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); }
