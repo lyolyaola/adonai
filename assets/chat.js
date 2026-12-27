@@ -1,5 +1,5 @@
 /* Чат сотрудников (Оля, 20.12.2026): вместо Вайбера. Общий чат, группы и личные переписки; фото, файлы, голосовые;
-   уведомления на телефон. Все переписки, и личные тоже, видят руководитель и помощник Claude — это написано в чате.
+   уведомления на телефон. Переписку видят только участники; встроенный помощник не получает историю чата.
    Сообщения идут только через функции базы chat_*; файлы лежат в закрытом хранилище chat-files/<чат>/<автор>/. */
 (function () {
   const BUCKET = "chat-files", MAX_FILE = 10 * 1024 * 1024, MAX_VOICE = 120;
@@ -11,6 +11,7 @@
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
     "audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/aac": "aac", "audio/mpeg": "mp3" };
   const files = new Map(); // path -> object URL, kept while the page is open
+  let receiptGeneration = 0;
   let ctx = null, rooms = [], cur = null, thread = null, people = null, timer = null, listTimer = null, rec = null, busy = false, q = "", aiBusy = false;
   // «ИИ, …» or «помощник, …» at the start of a message asks the site's assistant (v109, 20.12.2026).
   const callsAi = (s) => ctx.ai && /^\s*@?(ии|ai|ші|помощник|помічник)[\s,:!.?]/i.test(String(s || "") + " ");
@@ -39,6 +40,77 @@
   const ini = (s) => (String(s || "?").trim()[0] || "?").toUpperCase();
   const COLORS = [0, 1, 2, 3, 4, 5, 6]; // classes ch-c0…ch-c6 in chat.css: the site allows no inline styles
   const color = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % COLORS.length; };
+  // Кружочек человека: его фото, а без фото — буква (Оля, 27.12.2026: «и в переписке, везде»).
+  const face = (uid, name, cls = "") => {
+    const c = `ch-av ch-c${color(name)}${cls ? " " + cls : ""}`;
+    return ctx.ava ? ctx.ava(uid, name, c, ini(name)) : `<span class="${c}">${ctx.esc(ini(name))}</span>`;
+  };
+  // База даёт имена без id: берём человека, только если имя совпало ровно с одним, иначе остаётся буква.
+  const idByName = (name) => {
+    const ids = (people || []).filter((p) => p.name === name).map((p) => p.id);
+    if (ctx.myName && ctx.myName() === name) ids.push(ctx.me());
+    return ids.length === 1 ? ids[0] : null;
+  };
+  const peerOf = (r) => {
+    if (!r || r.kind !== "direct") return null;
+    const f = faces.get(r.id); if (f && f.peer) return f.peer;
+    if (r.last && r.last.author_id && r.last.author_id !== ctx.me()) return r.last.author_id;
+    const m = (r.msgs || []).find((x) => !x.ai && x.author_id !== ctx.me());
+    return m ? m.author_id : idByName(r.title);
+  };
+  // Группы и общий чат: выбранное фото или значок, иначе простой значок (Оля, 27.12.2026).
+  const faces = new Map(); // чат -> { icon, img, v, edit, peer }
+  const FACES = [["people", "users"], ["cash", "wallet"], ["box", "box"], ["truck", "truck"], ["milk"], ["shop", "store"], ["factory", "factory"], ["doc", "clipboard"], ["phone"], ["star"], ["heart"], ["bell"]];
+  const OWN = {
+    milk: '<path d="M9 3h6M10 3v4l-2 3v10a1 1 0 001 1h6a1 1 0 001-1V10l-2-3V3M8 14h8"/>',
+    phone: '<path d="M6 3h3l2 5-2.5 1.5a11 11 0 006 6L16 13l5 2v3a3 3 0 01-3 3A15 15 0 013 6a3 3 0 013-3z"/>',
+    star: '<path d="M12 3l2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17.100l-5.600 3.100 1.200-6.300L3 9.600l6.300-.8z"/>',
+    heart: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0112 7a4.200 4.200 0 018 2.200C20 15 12 20 12 20z"/>'
+  };
+  const glyph = (k) => OWN[k] ? ic(OWN[k]) : k === "bell" ? IC.bell : (ctx.icons && ctx.icons[(FACES.find((x) => x[0] === k) || [])[1] || k]) || "";
+  const roomFace = (r, name) => {
+    if (r.kind === "direct") return face(peerOf(r), name);
+    const f = faces.get(r.id) || {}, g = glyph(f.icon || (r.kind === "all" ? "building" : "people"));
+    return f.img ? `<span class="ch-av has-img"><img src="${ctx.esc(f.img)}" alt=""></span>` : `<span class="ch-av ch-c${color(name)}">${g || ctx.esc(ini(name))}</span>`;
+  };
+  const drawHead = () => {
+    const h = $("#chHav"); if (!h || !thread) return;
+    const name = thread.kind === "all" ? tr("Общий чат", "Загальний чат", "Everyone") : thread.title || "—", f = faces.get(thread.id), pic = roomFace(thread, name);
+    h.innerHTML = f && f.edit ? `<button type="button" class="ch-fbtn" id="chFace" title="${tr("Значок или фото группы", "Значок або фото групи", "Group icon or photo")}">${pic}<i>${ctx.icons ? ctx.icons.pen : ""}</i></button>` : pic;
+    const b = $("#chFace"); if (b) b.onclick = editFace;
+  };
+  async function loadFaces() {
+    const have = {}; faces.forEach((f, id) => { if (f.img) have[id] = f.v; });
+    let d; try { d = await ctx.Api.rpc("chat_faces", { p: { have } }); } catch (_) { return; } // остаются простые значки
+    let changed = false;
+    for (const x of d || []) {
+      const o = faces.get(x.room) || {}, n = { icon: x.icon, v: x.v, edit: x.edit, peer: x.peer, img: x.img || (o.v === x.v ? o.img : null) };
+      if (o.v !== n.v || o.edit !== n.edit || o.peer !== n.peer) { faces.set(x.room, n); changed = true; }
+    }
+    if (changed) { drawList(); drawHead(); }
+  }
+  function editFace() {
+    const id = thread.id, f = faces.get(id) || {};
+    ctx.openDrawer(`<div class="ch-new"><h2>${tr("Значок группы", "Значок групи", "Group icon")}</h2>
+      <div class="ch-faces">${FACES.map(([k]) => `<button type="button" class="${f.icon === k ? "on" : ""}" data-f="${k}" aria-label="${k}">${glyph(k)}</button>`).join("")}</div>
+      <button type="button" class="btn btn-primary" data-fp>${tr("Поставить фото", "Поставити фото", "Use a photo")}</button>
+      ${f.icon || f.img ? `<button type="button" class="btn" data-fx>${tr("Убрать", "Прибрати", "Remove")}</button>` : ""}</div>`);
+    const box = document.querySelector(".ch-new");
+    const save = async (p) => {
+      try { await ctx.Api.rpc("chat_face_set", { p: { room: id, ...p } }); } catch (ex) { fail(ex); return; }
+      ctx.closeDrawer(); await loadFaces();
+    };
+    box.onclick = async (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.f) return save({ icon: b.dataset.f });
+      if ("fx" in b.dataset) return save({});
+      if ("fp" in b.dataset) {
+        const file = await ctx.attachPick(b, "image/*"); if (!file) return;
+        let img; try { img = await ctx.square(file); } catch (_) { ctx.toast(tr("Не получилось прочитать фото", "Не вдалося прочитати фото", "Couldn't read the photo")); return; }
+        save({ img });
+      }
+    };
+  }
   const rnd = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
   const fmt = (s) => ctx.esc(s).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>').replace(/\n/g, "<br>");
   const fail = (ex) => {
@@ -87,9 +159,9 @@
     box.innerHTML = list.length ? list.map((r) => {
       const t = r.last_at ? when(r.last_at) : null;
       const name = r.kind === "all" ? tr("Общий чат", "Загальний чат", "Everyone") : r.title || "—";
-      const sub = r.kind === "direct" && !r.mine ? tr("чужая личка", "чуже листування", "others' private chat") : "";
+      const sub = "";
       return `<button class="ch-row${cur === r.id ? " on" : ""}" data-room="${r.id}">
-        <span class="ch-av ch-c${color(name)}">${ctx.esc(ini(name))}</span>
+        ${roomFace(r, name)}
         <span class="ch-rt"><b>${ctx.esc(name)}${sub ? ` <i>${sub}</i>` : ""}</b><span>${ctx.esc(lastLine(r))}</span></span>
         <span class="ch-rm">${t ? (t.day === today() ? t.time : t.day) : ""}${r.unread && r.mine ? `<span class="badge-count">${r.unread}</span>` : ""}</span></button>`;
     }).join("") : `<div class="ch-none">${tr("Ничего не нашлось", "Нічого не знайшлося", "Nothing found")}</div>`;
@@ -101,6 +173,35 @@
   }
 
   /* ---------- a room ---------- */
+  // Status covers only authenticated group members; no toggle or attendance accounting.
+  let pingUser = null, pingAt = 0, presenceReadAt = 0;
+  function pingPresence(Api) {
+    if (document.visibilityState !== "visible" || !Api.signedIn || !Api.user?.id) return;
+    const now = Date.now(), user = Api.user.id;
+    if (pingUser === user && now - pingAt < 60000) return;
+    pingUser = user; pingAt = now;
+    Api.rpc("chat_presence_ping", {}).catch(() => {});
+  }
+  function presenceText(p) {
+    if (p.online === true) return tr("В сети", "У мережі", "Online");
+    if (!p.last_at || !Number.isFinite(Date.parse(p.last_at))) return tr("Нет данных", "Немає даних", "No data");
+    const d = when(p.last_at);
+    return tr("Был(а) ", "Був(ла) ", "Last seen ") + d.day + " " + d.time;
+  }
+  async function refreshPresence(force = false) {
+    if (!thread || thread.kind !== "group" || !thread.can_write || cur !== thread.id || document.visibilityState !== "visible") return;
+    const roomId = thread.id, now = Date.now(), box = $("#chPresence");
+    if (!box || (!force && now - presenceReadAt < 15000)) return;
+    presenceReadAt = now;
+    try {
+      const people = await ctx.Api.rpc("chat_presence", {p:{room:roomId}});
+      if (cur !== roomId || thread?.id !== roomId || $("#chPresence") !== box) return;
+      if (!Array.isArray(people)) throw new Error("bad_presence");
+      box.innerHTML = people.map(p => `<span class="ch-pr-person"><span class="ch-pr-av">${face(idByName(p.name), p.name || "—", "ch-av-xs")}<i class="ch-pr-dot${p.online === true ? ' online' : ''}" aria-hidden="true"></i></span><b>${ctx.esc(p.name || "—")}</b><span>${ctx.esc(presenceText(p))}</span></span>`).join("");
+    } catch (_) {
+      if (cur === roomId && $("#chPresence") === box) box.textContent = tr("Статус недоступен", "Статус недоступний", "Status unavailable");
+    }
+  }
   async function open(id) {
     cur = id; thread = null; stopRec(true); drawList();
     $("#ch").classList.add("open");
@@ -118,18 +219,20 @@
       : (thread.members || []).join(", ");
     room.innerHTML = `
       <div class="ch-head"><button class="ch-back" id="chBack" aria-label="${tr("Назад", "Назад", "Back")}">${IC.back}</button>
-        <span class="ch-av ch-c${color(name)}">${ctx.esc(ini(name))}</span>
-        <div class="ch-ht"><b>${ctx.esc(name)}</b><span>${ctx.esc(sub)}</span></div></div>
-      <div class="ch-note">${IC.eye}<span>${tr("Все переписки, и личные тоже, видят руководитель и помощник Claude", "Усі листування, і особисті теж, бачать керівник і помічник Claude", "All chats, private ones too, are seen by the manager and the Claude assistant")}</span></div>
+        <span class="ch-hav" id="chHav"></span>
+        <div class="ch-ht"><b>${ctx.esc(name)}</b><span>${ctx.esc(sub)}</span></div><button type="button" class="ch-sound" id="chSound" disabled aria-label="${tr("Настройка звука","Налаштування звуку","Sound setting")}">${IC.bell}</button></div>
+      ${thread.kind === "group" && thread.can_write ? `<div id="chPresence" class="ch-presence" title="${tr("Статус в Адонае. Обновляется автоматически, без отключения; не означает рабочее время.", "Статус в Адонаї. Оновлюється автоматично, без вимкнення; не означає робочий час.", "Adonai presence. Updates automatically; not working hours.")}">${tr("Уточняем статус…", "Уточнюємо статус…", "Checking presence…")}</div>` : ""}
       ${ctx.ai && thread.can_write ? `<div class="ch-note ch-ainote">${IC.spark}<span>${ctx.esc(tr("Чтобы спросить ИИ-помощника, начните сообщение с «ИИ,» или нажмите звёздочку. Его ответ видят все в этой переписке.", "Щоб запитати ШІ-помічника, почніть повідомлення з «ШІ,» або натисніть зірочку. Його відповідь бачать усі в цьому листуванні.", "To ask the AI assistant, start with «AI,» or tap the star. Everyone in this chat sees its answer.") + " " + ctx.aiExt())}</span></div>` : ""}
       <div class="ch-msgs" id="chMsgs"></div>
       ${thread.can_write ? `<div class="ch-bar" id="chBar">
+        ${thread.kind === "group" && (thread.members || []).length > 1 ? `<div class="ch-mention-hint" id="chMentionHint" role="status" hidden>${tr("Вызов Дота в группе пока не подключён. Личный чат работает.", "Виклик Дота в групі ще не підключено. Особистий чат працює.", "Group Dot is not connected yet. Personal chat works.")}</div>` : ""}
         <button class="ch-ic" data-a="att" title="${tr("Фото, файл или скриншот", "Фото, файл або скриншот", "Photo, file or screenshot")} (${ctx.pasteKeys()})">${IC.clip}</button>
         <textarea class="ch-in" id="chIn" rows="1" maxlength="4000" placeholder="${tr("Сообщение", "Повідомлення", "Message")}"></textarea>
         <button class="ch-ic" data-a="mic" id="chMic" title="${tr("Голосовое", "Голосове", "Voice")}">${IC.mic}</button>
         ${ctx.ai ? `<button class="ch-ic ch-aib" data-a="ai" title="${tr("Отправить и спросить ИИ", "Надіслати й запитати ШІ", "Send and ask the AI")}">${IC.spark}</button>` : ""}
         <button class="ch-ic ch-send" data-a="send" title="${tr("Отправить", "Надіслати", "Send")}">${IC.send}</button>
       </div>` : `<div class="ch-ro">${tr("Вы читаете эту переписку. Писать в неё могут только её участники.", "Ви читаєте це листування. Писати можуть лише його учасники.", "You can read this chat. Only its members can write.")}</div>`}`;
+    drawHead(); loadSound(id);
     $("#chBack").onclick = () => { cur = null; stopRec(true); $("#ch").classList.remove("open"); drawList(); };
     const bar = $("#chBar");
     if (bar) {
@@ -146,31 +249,59 @@
       const f = e.target.closest("[data-file]"); if (f) { e.preventDefault(); openFile(f.dataset.file, f.dataset.name); }
     };
     drawMsgs(true);
+    pingPresence(ctx.Api); refreshPresence(true);
   }
-  function grow() { const i = $("#chIn"); if (!i) return; i.style.height = "auto"; i.style.height = Math.min(i.scrollHeight, 140) + "px"; }
+  async function loadSound(roomId) {
+    const b=$("#chSound"); if(!b)return;
+    let silent;
+    const draw=()=>{
+      const label=silent?tr("Звук выключен","Звук вимкнено","Sound off"):tr("Звук включён","Звук увімкнено","Sound on");
+      b.setAttribute("aria-label",label);b.setAttribute("aria-pressed",String(silent));
+      b.title=label;b.classList.toggle("muted",silent);
+      b.innerHTML=IC.bell+(silent?'<span class="ch-sound-slash" aria-hidden="true"></span>':'');
+    };
+    try { const result=await ctx.Api.rpc("chat_sound_get",{p_room:roomId});
+      if(cur!==roomId||$("#chSound")!==b)return;
+      if(typeof result!=="boolean")throw Error("bad_sound");
+      silent=result;draw();b.disabled=false;
+    } catch(_) { if($("#chSound")===b)b.title=tr("Настройка звука недоступна","Налаштування звуку недоступне","Sound setting unavailable");return; }
+    b.onclick=async()=>{
+      if(b.disabled||cur!==roomId)return;b.disabled=true;
+      try {const result=await ctx.Api.rpc("chat_sound_set",{p_room:roomId,p_silent:!silent});
+        if(cur!==roomId||$("#chSound")!==b)return;
+        if(typeof result!=="boolean"||result===silent)throw Error("bad_sound");
+        silent=result;draw();ctx.toast(silent?tr("Уведомления без звука","Сповіщення без звуку","Silent notifications"):tr("Звук включён","Звук увімкнено","Sound on"));
+      }catch(_){if($("#chSound")===b)ctx.toast(tr("Не удалось изменить звук","Не вдалося змінити звук","Could not change sound"));}
+      finally{if($("#chSound")===b)b.disabled=false;}
+    };
+  }
+  function grow() { const i = $("#chIn"); if (!i) return; i.style.height = "auto"; i.style.height = Math.min(i.scrollHeight, 140) + "px"; const hint = $("#chMentionHint"); if (hint) hint.hidden = !/^\s*@(?:д(?:о(?:т)?)?|d(?:o(?:t)?)?)?(?:[\s,:!.?]|$)/i.test(i.value); }
 
-  function msgHtml(m, prevDay) {
+  function msgHtml(m, prev) { // prev — предыдущее сообщение: фото автора стоит у первого из идущих подряд
     const t = when(m.created_at), ai = !!m.ai, me = !ai && m.author_id === ctx.me();
-    const day = t.day !== prevDay ? `<div class="ch-day">${t.day === today() ? tr("Сегодня", "Сьогодні", "Today") : t.day}</div>` : "";
+    const newDay = !prev || when(prev.created_at).day !== t.day;
+    const ava = ai || (!newDay && !prev.ai && prev.author_id === m.author_id) ? "" : face(m.author_id, m.author_name, "ch-mav");
+    const day = newDay ? `<div class="ch-day">${t.day === today() ? tr("Сегодня", "Сьогодні", "Today") : t.day}</div>` : "";
     let body = "";
     if (m.kind === "photo") body = `<button class="ch-ph" data-img="${ctx.esc(m.file_path)}"><img alt="" data-src="${ctx.esc(m.file_path)}"></button>`;
     if (m.kind === "file") body = `<a class="ch-file" href="#" data-file="${ctx.esc(m.file_path)}" data-name="${ctx.esc(m.file_name)}">${IC.file}<span>${ctx.esc(m.file_name)}<i>${m.file_size ? size(m.file_size) : ""}</i></span></a>`;
-    if (m.kind === "voice") body = `<div class="ch-voice"><audio controls preload="none" data-src="${ctx.esc(m.file_path)}"></audio><i>${secs(m.duration || 0)}</i></div>`;
+    if (m.kind === "voice") body = `<div class="ch-voice" data-voice="${ctx.esc(m.file_path)}"><button type="button" class="ch-voice-play" aria-label="${tr("Прослушать голосовое","Прослухати голосове","Play voice message")}">▶</button><audio controls preload="metadata" hidden></audio><i>${secs(m.duration || 0)}</i><a class="ch-voice-save" href="#" data-file="${ctx.esc(m.file_path)}" data-name="${ctx.esc(m.file_name || "voice")}" title="${tr("Скачать запись","Завантажити запис","Download recording")}">↓</a><span class="ch-voice-error" role="status"></span></div>`;
     const text = m.text ? `<div class="ch-tx">${fmt(m.text)}</div>` : "";
-    const who = ai ? `<div class="ch-who ch-aiw">${IC.spark}${ctx.esc(tr("ИИ-помощник", "ШІ-помічник", "AI assistant"))}</div>`
+    const who = ai ? `<div class="ch-who ch-aiw">${IC.spark}${ctx.esc(m.author_name === "Дот Оли" ? tr("Дот Оли", "Дот Олі", "Olha’s Dot") : tr("ИИ-помощник", "ШІ-помічник", "AI assistant"))}</div>`
       : !me && thread.kind !== "direct" ? `<div class="ch-who ch-k${color(m.author_name)}">${ctx.esc(m.author_name || "")}</div>` : "";
     const fmtd = ai ? ctx.esc(m.text || "").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>") : null;
     const text2 = ai ? (m.text ? `<div class="ch-tx">${fmtd}</div>` : "") : text;
-    return `${day}<div class="ch-m${me ? " me" : ""}${ai ? " ai" : ""}" data-id="${m.id}">${who}${body}${text2}<div class="ch-t">${t.time}</div></div>`;
+    return `${day}<div class="ch-m${me ? " me" : ""}${ai ? " ch-ai-message" : ""}" data-id="${m.id}">${ava}${who}${body}${text2}<div class="ch-t">${t.time}${me ? ` <span class="ch-receipt" aria-label="${tr("Отправлено","Надіслано","Sent")}">✓</span>` : ""}</div></div>`;
   }
   function drawMsgs(toEnd) {
     const box = $("#chMsgs"); if (!box || !thread) return;
     const near = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
-    let prev = "";
-    box.innerHTML = (thread.msgs.length ? thread.msgs.map((m) => { const h = msgHtml(m, prev); prev = when(m.created_at).day; return h; }).join("")
+    let prev = null;
+    box.innerHTML = (thread.msgs.length ? thread.msgs.map((m) => { const h = msgHtml(m, prev); prev = m; return h; }).join("")
       : `<div class="ch-empty">${tr("Напишите первое сообщение", "Напишіть перше повідомлення", "Write the first message")}</div>`)
-      + (aiBusy ? `<div class="ch-m ai"><div class="ch-who ch-aiw">${IC.spark}${ctx.esc(tr("ИИ-помощник", "ШІ-помічник", "AI assistant"))}</div><div class="ch-tx"><i>${ctx.esc(tr("пишет…", "пише…", "typing…"))}</i></div></div>` : "");
+      + (aiBusy ? `<div class="ch-m ch-ai-message"><div class="ch-who ch-aiw">${IC.spark}${ctx.esc(tr("ИИ-помощник", "ШІ-помічник", "AI assistant"))}</div><div class="ch-tx"><i>${ctx.esc(tr("пишет…", "пише…", "typing…"))}</i></div></div>` : "");
     loadMedia(box);
+    refreshReceipts();
     if (toEnd || near) box.scrollTop = box.scrollHeight;
   }
   function loadMedia(box) {
@@ -178,14 +309,46 @@
       const p = img.dataset.src; img.removeAttribute("data-src");
       try { img.src = await fileUrl(p); img.onload = () => { const b = $("#chMsgs"); if (b && b.scrollHeight - b.scrollTop - b.clientHeight < 400) b.scrollTop = b.scrollHeight; }; } catch (_) { img.alt = "×"; }
     });
-    box.querySelectorAll("audio[data-src]").forEach((a) => {
-      const p = a.dataset.src; a.removeAttribute("data-src");
-      if (files.has(p)) { a.src = files.get(p); return; }
-      a.addEventListener("play", async function first() {
-        if (a.src) return; a.removeEventListener("play", first);
-        try { a.src = await fileUrl(p); a.play().catch(() => {}); } catch (_) { fail(); }
-      });
+    box.querySelectorAll(".ch-voice[data-voice]").forEach(v => {
+      const button=v.querySelector("button"),a=v.querySelector("audio"),err=v.querySelector(".ch-voice-error");
+      if(button.dataset.bound)return;button.dataset.bound="1";
+      const error=()=>{err.textContent=tr("Не удалось воспроизвести. Скачайте запись.","Не вдалося відтворити. Завантажте запис.","Cannot play. Download the recording.");button.hidden=false;button.disabled=false;};
+      a.addEventListener("error",error);
+      button.onclick=async()=>{
+        if(button.disabled)return;button.disabled=true;err.textContent="";
+        try{
+          // A native player with no source never fires play. Load via the user's authenticated storage session first.
+          const u=await fileUrl(v.dataset.voice);
+          if(!v.isConnected)return;
+          a.src=u;a.hidden=false;button.hidden=true;
+          try{await a.play();}catch(e){if(e.name!=="NotAllowedError")error();}
+        }catch(_){error();}
+        finally{button.disabled=false;}
+      };
     });
+  }
+  async function refreshReceipts() {
+    const t=thread, box=$("#chMsgs"), generation=++receiptGeneration;
+    if(!t||!box||cur!==t.id||document.visibilityState!=="visible")return;
+    const ids=t.msgs.filter(m=>!m.ai&&m.author_id===ctx.me()).slice(-200).map(m=>m.id);
+    if(!ids.length)return;
+    try{
+      const rows=await ctx.Api.rpc("chat_read_receipts",{p_room:t.id,p_ids:ids});
+      if(generation!==receiptGeneration||thread!==t||cur!==t.id||!Array.isArray(rows))return;
+      for(const row of rows){
+        if(!ids.includes(row.id)||!Number.isInteger(row.read_count)||!Number.isInteger(row.total)||row.read_count<0||row.total<row.read_count)continue;
+        const el=box.querySelector(`[data-id="${row.id}"] .ch-receipt`);if(!el)continue;
+        const label=row.total===0?tr("Отправлено","Надіслано","Sent"):row.read_count===0?tr("Не прочитано","Не прочитано","Unread"):row.read_count===row.total?tr("Прочитано","Прочитано","Read"):tr("Прочитано","Прочитано","Read")+" "+row.read_count+"/"+row.total;
+        el.textContent=(row.read_count>0?"✓✓ ":"✓ ")+label;el.title=label;el.setAttribute("aria-label",label);el.classList.toggle("read",row.read_count>0);
+      }
+    }catch(_){/* unavailable is not a read receipt */}
+  }
+  function appendMsgs(add,toEnd){
+    const box=$("#chMsgs");if(!box||!thread||!add.length)return;
+    if(!thread.msgs.length||aiBusy){thread.msgs.push(...add);drawMsgs(toEnd);return;}
+    const near=box.scrollHeight-box.scrollTop-box.clientHeight<120;let prev=thread.msgs[thread.msgs.length-1];
+    for(const m of add){box.insertAdjacentHTML("beforeend",msgHtml(m,prev));prev=m;}
+    thread.msgs.push(...add);loadMedia(box);refreshReceipts();if(toEnd||near)box.scrollTop=box.scrollHeight;
   }
   async function openFile(path, name) {
     try {
@@ -196,20 +359,22 @@
 
   async function poll() {
     if (document.visibilityState !== "visible" || ctx.route() !== "chat") return;
+    pingPresence(ctx.Api); refreshPresence();
     if (thread && cur === thread.id) {
-      const after = thread.msgs.length ? thread.msgs[thread.msgs.length - 1].id : 0;
+      const t = thread, after = t.msgs.length ? t.msgs[t.msgs.length - 1].id : 0;
       try {
-        const d = await ctx.Api.rpc("chat_thread", { p: { room: thread.id, after } });
-        const add = ((d && d.msgs) || []).filter((m) => !thread.msgs.some((x) => x.id === m.id));
-        if (add.length && cur === thread.id) { thread.msgs.push(...add); drawMsgs(false); }
+        const d = await ctx.Api.rpc("chat_thread", { p: { room: t.id, after } });
+        if(thread!==t||cur!==t.id)return;
+        const add = ((d && d.msgs) || []).filter((m) => !t.msgs.some((x) => x.id === m.id));
+        if(add.length)appendMsgs(add,false);else refreshReceipts();
       } catch (_) { /* next time */ }
     }
   }
 
   /* ---------- sending ---------- */
-  async function post(p) {
-    const m = await ctx.Api.rpc("chat_send", { p: { room: thread.id, ...p } });
-    if (m && thread && thread.id === m.room_id && !thread.msgs.some((x) => x.id === m.id)) { thread.msgs.push(m); drawMsgs(true); }
+  async function post(p,roomId=thread.id) {
+    const m = await ctx.Api.rpc("chat_send", { p: { room: roomId, ...p } });
+    if (m && thread && cur===roomId && thread.id === m.room_id && !thread.msgs.some((x) => x.id === m.id)) appendMsgs([m],true);
     ctx.Api.fn("chat-push", { msg: m.id }).catch(() => {});
     loadList().catch(() => {});
     return m;
@@ -233,8 +398,8 @@
     else ctx.toast(ctx.aiErr(d && d.error));
     if (thread && thread.id === id) drawMsgs(true);
   }
-  async function upload(blob, ext) {
-    const path = `${thread.id}/${ctx.me()}/${rnd()}.${ext}`;
+  async function upload(blob, ext, roomId=thread.id) {
+    const path = `${roomId}/${ctx.me()}/${rnd()}.${ext}`;
     await ctx.Api.upload(BUCKET, path, blob);
     files.set(path, URL.createObjectURL(blob));
     return path;
@@ -268,30 +433,32 @@
   /* ---------- voice: tap to start, tap to send, cross to cancel; up to 2 minutes ---------- */
   function pickMime() {
     if (!window.MediaRecorder) return null;
-    for (const m of ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4", "audio/webm"]) if (MediaRecorder.isTypeSupported(m)) return m;
+    for (const m of ["audio/mp4", "audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/webm"]) if (MediaRecorder.isTypeSupported(m)) return m;
     return "";
   }
   async function toggleRec() {
     if (rec) { stopRec(false); return; }
+    const roomId=thread?.id; if(!roomId)return;
     const mime = pickMime();
     if (mime === null || !navigator.mediaDevices) { ctx.toast(tr("Этот браузер не записывает голос", "Цей браузер не записує голос", "This browser can't record voice")); return; }
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
     catch (_) { ctx.toast(tr("Разрешите микрофон для сайта в настройках браузера", "Дозвольте мікрофон для сайту в налаштуваннях браузера", "Allow the microphone for this site")); return; }
+    if(cur!==roomId||thread?.id!==roomId){stream.getTracks().forEach(t=>t.stop());return;}
     const r = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 });
     const parts = [], start = Date.now();
-    rec = { r, stream, parts, start, cancel: false, tick: null };
+    const recording = { r, stream, parts, start, cancel: false, tick: null };rec=recording;
     r.ondataavailable = (e) => { if (e.data && e.data.size) parts.push(e.data); };
     r.onstop = async () => {
       stream.getTracks().forEach((t) => t.stop());
-      const me = rec; rec = null; clearInterval(me.tick); drawRec();
-      if (me.cancel || !thread) return;
+      const me=recording; if(rec===me){rec=null;drawRec();}clearInterval(me.tick);
+      if (me.cancel || cur!==roomId || thread?.id!==roomId) return;
       const dur = Math.round((Date.now() - me.start) / 1000);
       if (dur < 1) return;
       const type = (r.mimeType || mime || "audio/webm").split(";")[0];
       const blob = new Blob(parts, { type });
       wait(true);
-      try { const path = await upload(blob, EXT[type] || "webm"); await post({ kind: "voice", path, name: "voice." + (EXT[type] || "webm"), duration: dur }); }
+      try { const path = await upload(blob, EXT[type] || "webm",roomId); if(cur!==roomId||thread?.id!==roomId)throw Error("room_changed"); await post({ kind: "voice", path, name: "voice." + (EXT[type] || "webm"), duration: dur },roomId); }
       catch (ex) { fail(ex); }
       wait(false);
     };
@@ -327,8 +494,8 @@
         ${mode === "group" ? `<input class="input" id="chGName" maxlength="60" placeholder="${tr("Название группы", "Назва групи", "Group name")}">` : ""}
         <input class="input" id="chPFind" type="search" autocomplete="off" placeholder="${tr("Начните вводить имя", "Почніть вводити ім'я", "Start typing a name")}" value="${ctx.esc(qq)}">
         <div class="ch-people">${list.map((p) => mode === "direct"
-          ? `<button class="ch-row" data-p="${ctx.esc(p.id)}"><span class="ch-av ch-c${color(p.name)}">${ctx.esc(ini(p.name))}</span><span class="ch-rt"><b>${ctx.esc(p.name)}</b></span></button>`
-          : `<label class="ch-row"><input type="checkbox" data-g="${ctx.esc(p.id)}"${pick.has(p.id) ? " checked" : ""}><span class="ch-av ch-c${color(p.name)}">${ctx.esc(ini(p.name))}</span><span class="ch-rt"><b>${ctx.esc(p.name)}</b></span></label>`).join("") || `<div class="ch-none">${tr("Никого не нашлось", "Нікого не знайшлося", "No one found")}</div>`}</div>
+          ? `<button class="ch-row" data-p="${ctx.esc(p.id)}">${face(p.id, p.name)}<span class="ch-rt"><b>${ctx.esc(p.name)}</b></span></button>`
+          : `<label class="ch-row"><input type="checkbox" data-g="${ctx.esc(p.id)}"${pick.has(p.id) ? " checked" : ""}>${face(p.id, p.name)}<span class="ch-rt"><b>${ctx.esc(p.name)}</b></span></label>`).join("") || `<div class="ch-none">${tr("Никого не нашлось", "Нікого не знайшлося", "No one found")}</div>`}</div>
         ${mode === "group" ? `<button class="btn btn-primary" id="chGMake">${tr("Создать группу", "Створити групу", "Create group")}</button>` : ""}
       </div>`);
       const body = document.querySelector(".ch-new");
@@ -341,7 +508,7 @@
         if (e.target.id === "chGMake") {
           const title = (body.querySelector("#chGName").value || "").trim();
           if (!pick.size) { ctx.toast(tr("Отметьте, кто будет в группе", "Позначте, хто буде в групі", "Pick the members")); return; }
-          try { const id = await ctx.Api.rpc("chat_group", { p: { title, members: [...pick] } }); ctx.closeDrawer(); await loadList(); open(Number(id)); } catch (ex) { fail(ex); }
+          try { const id = await ctx.Api.rpc("chat_group", { p: { title, members: [...pick] } }); ctx.closeDrawer(); await loadList(); await loadFaces(); open(Number(id)); } catch (ex) { fail(ex); }
         }
       };
       body.onchange = (e) => { const g = e.target.closest("[data-g]"); if (g) { if (g.checked) pick.add(g.dataset.g); else pick.delete(g.dataset.g); } };
@@ -387,18 +554,105 @@
 
   /* ---------- entry ---------- */
   window.adonaiChat = async function (main, opts) {
-    ctx = { main, ...opts };
+    ctx = { main, ...opts, ai: null }; // No calls to Claude from a conversation; standalone assistant unaffected.
     clearInterval(timer); clearInterval(listTimer); stopRec(true);
     cur = null; thread = null; q = "";
     shell();
     try { await loadList(); } catch (_) { $("#chRows").innerHTML = `<div class="ch-none">${tr("Не получилось загрузить", "Не вдалося завантажити", "Couldn't load")}</div>`; return; }
+    ctx.Api.rpc("chat_people", { p: {} }).then((d) => { // чтобы узнать собеседника по имени
+      people = d || []; drawList();
+      drawHead();
+      refreshPresence(true);
+    }).catch(() => {});
+    loadFaces(); let tick = 0;
     const want = Number((location.hash.match(/^#\/chat\/(\d+)/) || [])[1]);
     const wide = matchMedia("(min-width: 721px)").matches;
     if (want && rooms.some((r) => r.id === want)) open(want);
     else if (wide && rooms.length) open(rooms[0].id);
     timer = setInterval(() => { if (ctx.route() !== "chat") { clearInterval(timer); clearInterval(listTimer); stopRec(true); return; } poll(); }, 4000);
-    listTimer = setInterval(() => { if (document.visibilityState === "visible" && ctx.route() === "chat") loadList().catch(() => {}); }, 15000);
+    listTimer = setInterval(() => { if (document.visibilityState === "visible" && ctx.route() === "chat") { loadList().catch(() => {}); if (++tick % 4 === 0) loadFaces(); } }, 15000);
   };
-  // Unread messages for the menu badge.
-  window.adonaiChatUnread = async function (Api) { try { return (await Api.rpc("chat_unread")) || 0; } catch (_) { return 0; } };
+  /* Global floating chat launcher. Use the existing unread request; no new data access. */
+  const FLOAT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H5l1.6-3.6A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8 11.5h.01m4.5 0h.01m4.5 0h.01" stroke-width="2.5"/></svg>';
+  const floatLang = (r,u,e) => document.documentElement.lang === "uk" ? u : document.documentElement.lang === "en" ? e : r;
+  const chatRoute = () => /^#\/chat(?:\/|$)/.test(location.hash);
+  function floatVisible() {
+    const btn = document.getElementById("chFloat");
+    if (btn) { btn.hidden = chatRoute(); if(!btn.hidden)btn._chatLayout?.(); }
+  }
+  window.addEventListener("hashchange", floatVisible);
+  function setupFloat(btn, user) {
+    const key = "adonai.chatFloat." + user;
+    let drag = null, suppress = false, saved = null;
+    const edge = 12;
+    const bounds = () => {
+      const v=window.visualViewport, w=v?.width || innerWidth, h=v?.height || innerHeight;
+      const ox=v?.offsetLeft || 0, oy=v?.offsetTop || 0;
+      return {l:ox+edge,t:oy+edge,r:Math.max(ox+edge,ox+w-btn.offsetWidth-edge),b:Math.max(oy+edge,oy+h-btn.offsetHeight-edge)};
+    };
+    const pos = (x,y,remember=false) => {
+      const b=bounds();x=Math.min(b.r,Math.max(b.l,x));y=Math.min(b.b,Math.max(b.t,y));
+      Object.assign(btn.style,{left:x+"px",top:y+"px",right:"auto",bottom:"auto"});
+      if (remember) {
+        saved={x:b.r>b.l?(x-b.l)/(b.r-b.l):0,y:b.b>b.t?(y-b.t)/(b.b-b.t):0};
+        try {localStorage.setItem(key,JSON.stringify(saved));} catch (_) {}
+      }
+    };
+    try {const v=JSON.parse(localStorage.getItem(key)||"null"); if(v&&Number.isFinite(v.x)&&Number.isFinite(v.y)) saved=v;}catch(_){}
+    const layout=()=>{
+      if(drag || !btn.isConnected || btn.hidden || !btn.offsetWidth) return;
+      const b=bounds();pos(saved?b.l+(b.r-b.l)*saved.x:b.r,saved?b.t+(b.b-b.t)*saved.y:b.t+(b.b-b.t)*.42);
+    };
+    btn._chatLayout=layout;
+    layout();
+    const resize=()=>{if(!btn.isConnected){window.removeEventListener("resize",resize);window.visualViewport?.removeEventListener("resize",resize);return;}layout();};
+    window.addEventListener("resize",resize);window.visualViewport?.addEventListener("resize",resize);
+    btn.addEventListener("pointerdown",e=>{
+      if(!e.isPrimary||e.button!==0)return;
+      const r=btn.getBoundingClientRect();drag={id:e.pointerId,dx:e.clientX-r.left,dy:e.clientY-r.top,x:e.clientX,y:e.clientY,moved:false};suppress=false;
+      try{btn.setPointerCapture(e.pointerId);}catch(_){}
+    });
+    btn.addEventListener("pointermove",e=>{
+      if(!drag||drag.id!==e.pointerId)return;
+      if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<7)return;
+      drag.moved=true;suppress=true;btn.classList.add("dragging");pos(e.clientX-drag.dx,e.clientY-drag.dy);
+    });
+    const end=e=>{if(!drag||drag.id!==e.pointerId)return;const r=btn.getBoundingClientRect();if(drag.moved)pos(r.left,r.top,true);suppress=drag.moved;drag=null;btn.classList.remove("dragging");};
+    btn.addEventListener("pointerup",end);btn.addEventListener("pointercancel",end);btn.addEventListener("lostpointercapture",end);
+    btn.addEventListener("click",e=>{
+      if(suppress&&e.detail!==0){suppress=false;e.preventDefault();return;}suppress=false;
+      if(!chatRoute()) location.hash="#/chat";
+    });
+    btn.addEventListener("keydown",e=>{
+      const dirs={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};const d=dirs[e.key];
+      if(!d)return;e.preventDefault();const r=btn.getBoundingClientRect(),n=e.shiftKey?48:16;pos(r.left+d[0]*n,r.top+d[1]*n,true);
+    });
+  }
+  let floatRequest=0;
+  function updateFloat(Api,n,user) {
+    const root=document.getElementById("root"),nav=root?.querySelector('a[data-nav="chat"]');
+    let btn=document.getElementById("chFloat");
+    if(!Api.signedIn||!user||Api.user?.id!==user||!nav) {if(btn)btn.remove();return;}
+    if(btn&&btn.dataset.user!==user){btn.remove();btn=null;}
+    if(!btn){
+      btn=document.createElement("button");btn.id="chFloat";btn.type="button";btn.className="ch-float";btn.dataset.user=user;
+      btn.innerHTML=FLOAT_ICON+'<span class="ch-float-badge" aria-hidden="true" hidden></span>';
+      root.append(btn);setupFloat(btn,user);
+    }
+    const count=Number.isSafeInteger(n)&&n>=0?n:null,badge=btn.querySelector(".ch-float-badge");
+    const label=floatLang("Открыть чат","Відкрити чат","Open chat");
+    const suffix=count===null?floatLang("счётчик недоступен","лічильник недоступний","unread count unavailable"):floatLang("непрочитанных","непрочитаних","unread")+": "+count;
+    btn.setAttribute("aria-label",label+". "+suffix);
+    btn.title=label+" · "+suffix+" · "+floatLang("Перетащите, чтобы переместить","Перетягніть, щоб перемістити","Drag to move");
+    badge.hidden=!count;badge.textContent=count>99?"99+":String(count||"");
+    floatVisible();btn._chatLayout?.();
+  }
+  // Unread messages for both the menu badge and the launcher; the server is the only source of the count.
+  window.adonaiChatUnread = async function (Api) {
+    const user=Api.user?.id, seq=++floatRequest;
+    pingPresence(Api);
+    let n=null;try{const value=await Api.rpc("chat_unread");if(value!==null&&value!==undefined&&Number.isSafeInteger(Number(value))&&Number(value)>=0)n=Number(value);}catch(_){}
+    if(seq===floatRequest&&Api.user?.id===user)updateFloat(Api,n,user);
+    return n||0;
+  };
 })();

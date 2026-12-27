@@ -1,4 +1,4 @@
--- DIGEST-001: персональная утренняя сводка на почту. Подготовлено на стенде, НЕ выпущено.
+-- DIGEST-001: персональная утренняя сводка на почту. Письма после применения выключены.
 -- После применения ничего не рассылается: digest_settings.enabled = false, расписания, ключа и адреса почты нет (их ставит ops/digest/connect.sql).
 -- Отправитель: supabase/functions/digest, почта фирмы (выбор владельца 24.12.2026); пароль только в секретах сервера.
 -- Права считаются на сервере по пользователю (у ночного задания нет сеанса) по тем же таблицам user_access / user_scope, что и на сайте;
@@ -221,11 +221,6 @@ begin
     select g.id into ag from public.sales_agents g where g.user_id = u and me.role <> 'owner' and not me.is_admin and not me.is_director;
     select count(*)::int into n from public.sales_orders o where o.order_date = p_day and (ag is null or o.agent_id = ag);
     y := y || jsonb_build_object('k', 'orders', 'n', n);
-  end if;
-  if app_private.dg_view(u, 'sales.crm') then
-    select count(*)::int into n from (select distinct on (e.cp) e.due from app_private.crm_events e join public.counterparties c on c.id = e.cp
-      where c.kind in ('buyer', 'external') order by e.cp, e.id desc) q where q.due <= v_today;
-    a := a || jsonb_build_object('k', 'crm', 'n', n);
   end if;
 
   -- Заявки

@@ -3,7 +3,7 @@
 import os, re; from qalib import *
 H = os.path.dirname(os.path.abspath(__file__)); R = H + '/../..'; D = 'digest'; NOW = '2026-12-24 08:05+02'; DAY = '2026-12-23'
 clone(D, 'cashtpl')
-if psql(D, "select to_regclass('app_private.digest_outbox') is null") == 't': load(D, R + '/migrations/20261224_morning_digest.sql')
+if psql(D, "select to_regclass('app_private.digest_outbox') is null") == 't': load(D, R + '/migrations/20261227060000_morning_digest.sql')
 T('после миграции рассылка выключена, пробный круг пуст', psql(D, "select enabled, only_users, mail_user, send_url, (select count(*) from cron.job where command ilike '%digest%'), (select count(*) from vault.secrets where name ilike '%digest%') from app_private.digest_settings"), 'f|{}|||0|0')
 load(D, '/qa/tests/seed_stand.sql'); load(D, H + '/seed.sql')
 q = lambda s: psql(D, s); J = lambda s: json.loads(q(s) or 'null'); uid = lambda u: f"'{U(u)}'"
@@ -139,5 +139,5 @@ T('выпуски: разделы и короткий текст перенос�
 # 8. Откат
 T('откат не идёт при включённой рассылке', 'выключить' in psql(D, '', '-f', R + '/ops/digest/rollback.sql'), True); q('update app_private.digest_settings set enabled = false'); load(D, R + '/ops/digest/rollback.sql')
 T('откат убирает всё своё', [q("select count(*) from pg_proc where proname like 'digest\\_%' or proname like 'dg\\_%'"), q("select count(*) from pg_class where relname like 'digest%'"), q("select pg_get_functiondef('app_private.site_releases_sync()'::regprocedure) ~ 'areas'"), q("select (select count(*) from cron.job where jobname like 'adonai-digest-%') + (select count(*) from vault.secrets where name = 'adonai_digest_key')")], ['0', '0', 'f', '0'])
-load(D, R + '/migrations/20261224_morning_digest.sql'); T('после отката миграция ставится снова', q('select enabled from app_private.digest_settings'), 'f')
+load(D, R + '/migrations/20261227060000_morning_digest.sql'); T('после отката миграция ставится снова', q('select enabled from app_private.digest_settings'), 'f')
 done()

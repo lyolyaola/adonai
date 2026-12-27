@@ -76,7 +76,64 @@
 [data-theme="dark"] .ch-k0 { color: #a99fff; } [data-theme="dark"] .ch-k2 { color: #ff8a8d; } [data-theme="dark"] .ch-k4 { color: #7fb4ff; }
 /* v109: ИИ-помощник в чате */
 .ch-ainote { color: var(--accent); background: var(--accent-soft); font-weight: 500; }
-.ch-m.ai { background: var(--bg-elev); border-color: var(--accent-soft); }
+.ch-m.ch-ai-message { background: var(--bg-elev); border-color: var(--accent-soft); }
 .ch-aiw { display: flex; align-items: center; gap: 4px; color: var(--accent); }
 .ch-aiw .i { width: 13px; height: 13px; }
 .ch-aib { color: var(--accent); }
+
+/* Group presence: compact, scrolls on small screens, text as well as color. */
+.ch-presence { display:flex; flex-wrap:wrap; gap:4px 12px; padding:5px 14px; font-size:12px; color:var(--text-3); border-bottom:1px solid var(--line); max-height:76px; overflow:auto; }
+.ch-pr-person { display:inline-flex; align-items:center; gap:5px; min-width:0; flex-wrap:wrap; }
+.ch-pr-person b { color:var(--text); font-weight:600; }
+.ch-pr-dot { flex:none; width:8px; height:8px; border-radius:50%; background:var(--text-3); }
+.ch-pr-dot.online { background:#16a34a; }
+
+/* Movable chat launcher: below drawers and overlays, above page content. */
+.ch-float { position:fixed; right:12px; top:42%; z-index:51; width:52px;height:52px;display:grid;place-items:center;border:0;border-radius:50%;background:var(--accent,#5b4cf0);color:#fff;box-shadow:0 6px 22px #0003;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;padding:0; }
+.ch-float[hidden], body:has(#scrim.show) .ch-float {display:none;}
+.ch-float:focus-visible {outline:3px solid var(--accent,#5b4cf0);outline-offset:3px;}
+.ch-float.dragging {cursor:grabbing;}
+.ch-float svg {width:26px;height:26px;}
+.ch-float-badge {position:absolute;right:-5px;top:-5px;display:grid;place-items:center;min-width:23px;height:23px;padding:0 4px;border-radius:999px;border:2px solid var(--bg-elev,#fff);background:#db3441;color:#fff;font-weight:800;font-size:11px;line-height:1;box-sizing:border-box;}
+.ch-float-badge[hidden]{display:none;}
+
+/* A short status only when typing a group agent mention. */
+.ch-mention-hint { position:absolute; bottom:100%; left:8px; right:8px; z-index:2; padding:8px 12px; border:1px solid var(--line); border-radius:10px; background:var(--bg-elev); color:var(--text-2); font-size:13px; box-shadow:var(--shadow-sm); }
+.ch-mention-hint[hidden], .ch-bar.recording .ch-mention-hint { display:none; }
+.ch-head .ch-sound { margin-left:auto; }
+
+.ch-sound{position:relative;flex:none;display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--line);border-radius:10px;background:var(--bg-elev);color:var(--text);cursor:pointer}
+.ch-sound:disabled{opacity:.45;cursor:default}.ch-sound svg{width:19px;height:19px}
+.ch-sound.muted{color:var(--text-3)}.ch-sound-slash{position:absolute;width:24px;height:2px;transform:rotate(-45deg);background:currentColor;border-radius:2px}
+
+/* Actual private audio load, readable status, and download fallback. */
+.ch-voice { flex-wrap:wrap; }
+.ch-voice audio[hidden], .ch-voice-play[hidden] { display:none; }
+.ch-voice-play { border:0; border-radius:50%; width:36px; height:36px; background:var(--accent); color:white; cursor:pointer; font-size:15px; }
+.ch-voice-play:disabled { opacity:.55; }
+.ch-voice-save { color:var(--accent-text); min-width:24px; text-align:center; font-size:18px; text-decoration:none; }
+.ch-voice-error { flex-basis:100%; font-size:12px; color:var(--text-2); }
+.ch-voice-error:empty { display:none; }
+.ch-receipt { margin-left:3px; }
+.ch-receipt.read { color:var(--accent-text); font-weight:700; }
+
+/* Фото людей в чате (Оля, 27.12.2026): в списке, шапке, у сообщений и в «В сети». */
+.ch-hav { display: contents; }
+.ch-m { position: relative; margin-left: 30px; }
+.ch-m.me { display: block; margin: 0 30px 0 0; } /* .me из app.css — строка меню, она ставила время столбиком */
+.ch-av.ch-mav { position: absolute; left: -31px; top: 0; width: 24px; height: 24px; font-size: 11px; }
+.ch-m.me .ch-av.ch-mav { left: auto; right: -31px; }
+.ch-av.ch-av-xs { width: 18px; height: 18px; font-size: 9px; }
+.ch-pr-av { position: relative; display: inline-flex; }
+.ch-pr-av .ch-pr-dot { position: absolute; right: -2px; bottom: -1px; border: 1.5px solid var(--bg-elev); width: 9px; height: 9px; box-sizing: border-box; }
+/* Значок или фото группы */
+.ch-av { overflow: hidden; }
+.ch-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ch-av > svg.i { width: 20px; height: 20px; }
+.ch-fbtn { position: relative; flex: none; padding: 0; border: 0; background: none; cursor: pointer; }
+.ch-fbtn > i { position: absolute; right: -4px; bottom: -3px; width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center; background: var(--bg-elev); border: 1px solid var(--line); color: var(--text-2); }
+.ch-fbtn > i svg { width: 10px; height: 10px; }
+.ch-faces { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.ch-faces button { aspect-ratio: 1; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg-soft); color: var(--text); cursor: pointer; }
+.ch-faces button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+.ch-faces svg { width: 22px; height: 22px; }

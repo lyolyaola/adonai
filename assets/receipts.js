@@ -126,6 +126,7 @@
       ${pairs([field("Комментарий", esc(d.comment || "")), field("Ответственный", esc(d.resp || ""))])}
       <p class="od-muted od-src">Документ из один-эс, здесь только просмотр. Изменения вносятся в один-эс.</p>
     </div>`;
+    if (ctx.askRec) ctx.askRec("doc", { kind: d.kind, no: d.no, at: d.at, cp: d.cp });
     const pane = document.querySelector("#rcPane");
     const table = (heads, rows) => rows.length ? `<div class="od-tw"><table class="od-t"><thead><tr>${heads.map((h) => `<th class="${h[2] || ""}">${esc(h[0])}</th>`).join("")}</tr></thead>
       <tbody>${rows.map((r) => `<tr>${heads.map((h) => `<td class="${h[2] || ""}">${h[1](r)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : `<p class="od-muted">Строк нет.</p>`;

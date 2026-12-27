@@ -27,7 +27,7 @@ const K = {
   ledger: ["ledger", 0, "Расхождения утренней сверки", "Розбіжності ранкової звірки", "Morning ledger discrepancies"], cash_auto: ["cash", 0, "Непроверенные автооперации кассы", "Неперевірені автооперації каси", "Unchecked automatic cash entries"],
   handover_wait: ["handover", 0, "Непринятые сдачи выручки", "Неприйняті здачі виручки", "Handovers not received yet"], milk_check: ["milk", 0, "Молоко: расхождения с один-эс", "Молоко: розбіжності з один-ес", "Milk: mismatches with 1C"],
   trips_open: ["trips", 0, "Незакрытые путевые листы", "Незакриті шляхові листи", "Trip sheets still open"], trips_wait: ["trips", 0, "Путевые листы ждут приёмки", "Шляхові листи чекають приймання", "Trip sheets to accept"],
-  advance_my: ["trips", 0, "Мой подотчёт: открытых выдач", "Мій підзвіт: відкритих видач", "My open cash advances"], crm: ["crm", 0, "Клиенты: пора связаться", "Клієнти: час зв'язатися", "Clients due for a call"],
+  advance_my: ["trips", 0, "Мой подотчёт: открытых выдач", "Мій підзвіт: відкритих видач", "My open cash advances"],
   spend_wait: ["spend", 0, "Заявки ждут решения", "Заявки чекають рішення", "Requests awaiting a decision"], spend_pay: ["spend", 0, "Одобренные заявки к оплате", "Схвалені заявки до оплати", "Approved requests to pay"],
   tasks: ["tasks", 0, "Мои открытые задания", "Мої відкриті завдання", "My open tasks"], feedback: ["feedback", 0, "Непрочитанные «Замечания»", "Непрочитані «Зауваження»", "Unread feedback"], users: ["users", 0, "Запросы доступа и паролей", "Запити доступу й паролів", "Access and password requests"]
 };

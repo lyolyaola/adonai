@@ -1,0 +1,315 @@
+/* Личный кабинет сотрудника — мобильный и десктопный интерфейс поверх токенов app.css */
+.cab-wrap { max-width: 960px; margin: 0 auto; display: grid; gap: 16px; padding-bottom: 32px; }
+
+/* Баннер предпросмотра (глазами сотрудника) */
+.cab-preview-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 12px 16px; border-radius: var(--radius-md);
+  background: var(--accent-soft); border: 1px solid var(--accent);
+  color: var(--accent-text); font-weight: 600; font-size: 14px;
+}
+
+/* Шапка профиля */
+.cab-hero {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  padding: 20px 22px; border-radius: var(--radius-lg); background: var(--bg-elev);
+  border: 1px solid var(--line); box-shadow: var(--shadow-sm);
+}
+.cab-hero-main { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.cab-ava {
+  width: 56px; height: 56px; border-radius: 50%; flex: none;
+  display: grid; place-items: center; font-weight: 700; font-size: 19px; color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  overflow: hidden;
+}
+.cab-ava img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cab-hero-info { min-width: 0; }
+.cab-hero-name { font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1.25; margin: 0; word-break: break-word; }
+.cab-hero-sub { color: var(--text-2); font-size: 13.5px; margin-top: 3px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.cab-hero-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cab-rate-pill {
+  padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 13.5px;
+  background: var(--accent-soft); color: var(--accent-text);
+}
+
+/* Вкладки кабинета */
+.cab-tabs {
+  display: flex; gap: 6px; overflow-x: auto; padding: 4px;
+  background: var(--bg-soft); border-radius: 14px; border: 1px solid var(--line);
+  scrollbar-width: none;
+}
+.cab-tabs::-webkit-scrollbar { display: none; }
+.cab-tab {
+  flex: 1 0 auto; height: 40px; padding: 0 14px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--text-2); font-weight: 600; font-size: 14px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  white-space: nowrap; transition: background .18s var(--ease), color .18s var(--ease), box-shadow .18s var(--ease);
+}
+.cab-tab:hover { color: var(--text); }
+.cab-tab.active {
+  background: var(--bg-elev); color: var(--text); box-shadow: var(--shadow-sm);
+}
+.cab-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 700; background: var(--accent-soft); color: var(--accent-text);
+}
+.cab-badge.warn { background: var(--warn-soft); color: var(--warn); }
+.cab-badge.bad { background: var(--out-soft); color: var(--out); }
+
+/* Панель выбора месяца */
+.cab-mon-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.cab-mon-nav {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--bg-elev); border: 1px solid var(--line); border-radius: 12px; padding: 4px;
+}
+.cab-mon-nav button {
+  width: 34px; height: 34px; border: 0; border-radius: 9px; background: transparent;
+  font-size: 18px; display: grid; place-items: center;
+}
+.cab-mon-nav button:hover { background: var(--bg-hover); }
+.cab-mon-title { min-width: 150px; text-align: center; font-weight: 700; font-size: 15px; }
+
+/* Предупреждение о черновике ведомости */
+.cab-draft-banner {
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 13px 16px; border-radius: var(--radius-md);
+  background: var(--warn-soft); border: 1px solid rgba(194, 124, 14, .25); color: var(--text);
+}
+.cab-draft-banner.ok { background: var(--in-soft); border-color: rgba(15, 159, 110, .25); }
+.cab-draft-banner.info { background: var(--accent-soft); border-color: rgba(91, 76, 240, .25); }
+.cab-draft-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; flex: none; background: var(--warn); }
+.cab-draft-banner.ok .cab-draft-dot { background: var(--in); }
+.cab-draft-banner.info .cab-draft-dot { background: var(--accent); }
+.cab-draft-banner b { display: block; font-size: 14px; }
+.cab-draft-banner span { display: block; font-size: 13px; color: var(--text-2); margin-top: 2px; }
+
+/* 3 главные цифры месяца */
+.cab-kpis {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+}
+.cab-kpi {
+  padding: 16px 18px; border-radius: var(--radius-md); background: var(--bg-elev);
+  border: 1px solid var(--line); box-shadow: var(--shadow-sm);
+}
+.cab-kpi.accent {
+  background: linear-gradient(135deg, var(--accent-soft), var(--bg-elev));
+  border-color: rgba(91, 76, 240, .28);
+}
+.cab-kpi-lbl { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.cab-kpi-val { font-family: var(--font-display); font-size: 22px; font-weight: 600; margin-top: 4px; line-height: 1.2; }
+.cab-kpi-val.in { color: var(--in); }
+.cab-kpi-val.out { color: var(--out); }
+.cab-kpi-note { font-size: 12px; color: var(--text-3); margin-top: 4px; }
+
+/* График 6 месяцев */
+.cab-chart-card {
+  padding: 16px 18px; border-radius: var(--radius-md); background: var(--bg-elev);
+  border: 1px solid var(--line); box-shadow: var(--shadow-sm);
+}
+.cab-chart-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; gap: 8px; }
+.cab-chart-head h3 { margin: 0; font-size: 14px; font-weight: 700; }
+.cab-bars {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; align-items: end;
+  height: 112px; padding-top: 20px;
+}
+.cab-bar-col {
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px;
+  height: 100%; border: 0; background: transparent; padding: 0; cursor: pointer;
+}
+.cab-bar-val { font-size: 11px; color: var(--text-2); font-weight: 600; }
+.cab-bar-track {
+  width: 100%; max-width: 44px; flex: 1; display: flex; align-items: flex-end; justify-content: center;
+}
+.cab-bar-fill {
+  width: 100%; min-height: 4px; border-radius: 7px 7px 3px 3px;
+  background: var(--bg-soft); border: 1px solid var(--line);
+  transition: height .25s var(--ease), background .2s;
+}
+.cab-bar-col:hover .cab-bar-fill { background: var(--accent-soft); border-color: var(--accent); }
+.cab-bar-col.active .cab-bar-fill {
+  background: linear-gradient(180deg, var(--accent), var(--accent-2)); border-color: transparent;
+}
+.cab-bar-col.active .cab-bar-lbl { color: var(--accent-text); font-weight: 700; }
+.cab-bar-lbl { font-size: 11.5px; color: var(--text-3); }
+
+/* Расшифровка «откуда взялась сумма» */
+.cab-card {
+  padding: 18px 20px; border-radius: var(--radius-md); background: var(--bg-elev);
+  border: 1px solid var(--line); box-shadow: var(--shadow-sm); display: grid; gap: 12px;
+}
+.cab-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.cab-card-head h3 { margin: 0; font-size: 15.5px; font-weight: 700; }
+
+.cab-lines { display: grid; gap: 2px; }
+.cab-line {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 10px 0; border-bottom: 1px solid var(--line);
+}
+.cab-line:last-child { border-bottom: 0; }
+.cab-line-main { min-width: 0; }
+.cab-line-title { font-weight: 600; font-size: 14.5px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cab-line-formula { font-size: 13px; color: var(--text-2); margin-top: 2px; line-height: 1.4; }
+.cab-line-sum { font-weight: 700; font-size: 15px; flex: none; text-align: right; }
+.cab-line-sum.in { color: var(--in); }
+.cab-line-sum.out { color: var(--out); }
+.cab-line.total {
+  margin-top: 4px; padding-top: 14px; border-top: 2px solid var(--line-strong); border-bottom: 0;
+}
+.cab-line.total .cab-line-title { font-size: 16px; font-weight: 700; }
+.cab-line.total .cab-line-sum { font-family: var(--font-display); font-size: 19px; color: var(--accent-text); }
+
+/* Разделение Официально + ФОП */
+.cab-split {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+  padding: 12px; border-radius: var(--radius-sm); background: var(--bg-soft);
+}
+.cab-split-box { padding: 10px 12px; border-radius: 9px; background: var(--bg-elev); border: 1px solid var(--line); }
+.cab-split-box small { display: block; font-size: 12px; color: var(--text-2); }
+.cab-split-box b { display: block; font-size: 16px; margin-top: 3px; }
+.cab-split-box span { display: block; font-size: 12px; color: var(--text-3); margin-top: 2px; }
+
+/* Раскрывающийся блок налогов и ЕСВ */
+.cab-tax-details {
+  border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  background: var(--bg-soft); overflow: hidden;
+}
+.cab-tax-details > summary {
+  list-style: none; cursor: pointer; padding: 12px 14px;
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px;
+  font-weight: 600; font-size: 14px; user-select: none;
+}
+.cab-tax-details > summary > span:nth-child(2) { font-size: 12.5px; white-space: normal; }
+.cab-tax-details > summary::-webkit-details-marker { display: none; }
+.cab-tax-details > summary::after {
+  content: "▾"; font-size: 14px; color: var(--text-2); transition: transform .2s var(--ease);
+}
+.cab-tax-details[open] > summary::after { transform: rotate(180deg); }
+.cab-tax-body {
+  padding: 4px 14px 14px; border-top: 1px solid var(--line); background: var(--bg-elev);
+  display: grid; gap: 8px;
+}
+.cab-tax-row {
+  display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px;
+  padding: 6px 0; border-bottom: 1px dashed var(--line);
+}
+.cab-tax-row:last-of-type { border-bottom: 0; }
+.cab-tax-row.esv {
+  background: var(--in-soft); border-radius: 8px; padding: 9px 10px; border-bottom: 0; margin-top: 4px;
+}
+.cab-tax-note { font-size: 12.5px; color: var(--text-2); line-height: 1.45; }
+
+/* Кнопки действий под листком */
+.cab-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.cab-acts .btn { height: 40px; padding: 0 14px; font-size: 13.5px; }
+
+/* Выплаты (Приват / Касса) */
+.cab-pay-list { display: grid; gap: 8px; }
+.cab-pay-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 11px 13px; border-radius: var(--radius-sm); background: var(--bg-soft);
+  border: 1px solid var(--line);
+}
+.cab-pay-left { min-width: 0; display: grid; gap: 2px; }
+.cab-pay-left b { font-size: 14px; }
+.cab-pay-left span { font-size: 12.5px; color: var(--text-2); }
+.cab-pay-right { display: flex; align-items: center; gap: 10px; }
+
+/* Календарь табеля */
+.cab-cal-head {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px;
+  text-align: center; font-size: 12px; font-weight: 700; color: var(--text-3);
+}
+.cab-cal-grid {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px;
+}
+.cab-day {
+  min-height: 62px; padding: 6px 5px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg-elev);
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px;
+  cursor: pointer; transition: border-color .15s, background .15s;
+}
+.cab-day.empty { background: transparent; border-color: transparent; cursor: default; pointer-events: none; }
+.cab-day.off { background: var(--bg-soft); }
+.cab-day.worked { border-color: rgba(15, 159, 110, .35); background: var(--in-soft); }
+.cab-day.today { box-shadow: inset 0 0 0 2px var(--accent); }
+.cab-day.sel { border-color: var(--accent); background: var(--accent-soft); }
+.cab-day-num { font-size: 12px; font-weight: 700; color: var(--text-2); align-self: flex-start; line-height: 1; }
+.cab-day-h { font-size: 14px; font-weight: 800; color: var(--text); line-height: 1.1; }
+.cab-day-n { font-size: 11px; font-weight: 700; color: var(--accent-text); line-height: 1; }
+.cab-day-trip { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-top: auto; }
+.cab-day-detail {
+  padding: 14px 16px; border-radius: var(--radius-sm); background: var(--bg-soft);
+  border: 1px solid var(--line-strong); display: grid; gap: 6px;
+}
+.cab-trip-row {
+  padding: 8px 10px; border-radius: 8px; background: var(--bg-elev);
+  border: 1px solid var(--line); font-size: 13px;
+}
+
+/* Документы */
+.cab-doc-list { display: grid; gap: 10px; }
+.cab-doc-item {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 13px 15px; border-radius: var(--radius-sm); background: var(--bg-soft);
+  border: 1px solid var(--line);
+}
+.cab-doc-left { min-width: 0; flex: 1 1 220px; display: grid; gap: 4px; }
+.cab-doc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.cab-doc-top b { font-size: 14.5px; }
+.cab-doc-meta { font-size: 12.5px; color: var(--text-2); display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.cab-doc-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cab-doc-acts .btn { height: 34px; padding: 0 11px; font-size: 12.5px; }
+
+/* Превью документа (лайтбокс внутри drawer) */
+.cab-img-wrap { display: grid; gap: 12px; }
+.cab-img-preview {
+  width: 100%; max-height: 70vh; object-fit: contain;
+  border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--bg-soft);
+}
+
+/* Реквизиты (grid) */
+.cab-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.cab-kv-item small { display: block; font-size: 12px; color: var(--text-3); }
+.cab-kv-item b { display: block; font-size: 14px; margin-top: 1px; word-break: break-word; }
+
+/* Вопросы */
+.cab-q-list { display: grid; gap: 10px; }
+.cab-q-item {
+  padding: 13px 15px; border-radius: var(--radius-sm); background: var(--bg-soft);
+  border: 1px solid var(--line); display: grid; gap: 6px;
+}
+.cab-q-reply {
+  padding: 10px 12px; border-radius: 8px; background: var(--bg-elev);
+  border-left: 3px solid var(--in); font-size: 13.5px;
+}
+
+/* Форма добавления документа / вопроса */
+.cab-form { display: grid; gap: 12px; }
+.cab-file-pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cab-file-name { font-size: 13px; color: var(--accent-text); font-weight: 600; word-break: break-all; }
+.cab-textarea {
+  width: 100%; min-height: 84px; padding: 10px 12px; border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong); background: var(--bg-elev); resize: vertical;
+  font: inherit; color: inherit;
+}
+.cab-textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+
+/* Секция документов в карточке сотрудника (app.js -> Pay.openCard) */
+.cab-staff-box { margin-top: 16px; display: grid; gap: 10px; }
+
+/* Адаптив под телефон */
+@media (max-width: 720px) {
+  .cab-hero { padding: 16px; }
+  .cab-hero-name { font-size: 18px; }
+  .cab-kpis { grid-template-columns: 1fr; }
+  .cab-kpi-val { font-size: 20px; }
+  .cab-split { grid-template-columns: 1fr; }
+  .cab-kv { grid-template-columns: 1fr; }
+  .cab-card { padding: 15px; }
+  .cab-day { min-height: 52px; padding: 4px 3px; }
+  .cab-day-h { font-size: 13px; }
+  .cab-bars { gap: 4px; }
+}

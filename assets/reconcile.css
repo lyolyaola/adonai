@@ -1,5 +1,5 @@
 /* Адонай — Журнал и документ «Акт сверки» в формате 1С + официальная печать */
-.rc { color: var(--text); overflow-wrap: anywhere; display: grid; gap: 14px; }
+.rc { color: var(--text); overflow-wrap: anywhere; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; } /* minmax(0…): широкая таблица прокручивается у себя, а не раздвигает страницу */
 .rc-head-bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; }
 .rc-card { background: var(--bg-elev); border: 1px solid var(--line); border-radius: var(--radius-lg, 20px); padding: 18px; box-shadow: var(--shadow-sm); }
 .rc-doc-topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -34,13 +34,14 @@
 .rc-err { padding: 10px 14px; border-radius: var(--radius-sm, 10px); background: var(--out-soft); color: var(--out); font-size: 13px; font-weight: 600; margin-top: 10px; }
 .rc-ok-note { padding: 10px 14px; border-radius: var(--radius-sm, 10px); background: var(--in-soft); color: var(--in); font-size: 13px; font-weight: 600; margin-top: 10px; }
 .rc-main-tabs { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-.rc-tab-pane { display: grid; gap: 10px; }
+.rc-tab-pane { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .rc-tabs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.rc-tab { border: 1px solid var(--line-strong); background: var(--bg-elev); color: var(--text-2); border-radius: 999px; padding: 7px 13px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-.rc-tab:hover { border-color: var(--accent); color: var(--text); }
-.rc-tab[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+/* имя .rc-tab есть и у таблиц в «Отчётах» (app.css), поэтому вид кнопок действует только внутри .rc-tabs */
+.rc-tabs .rc-tab { border: 1px solid var(--line-strong); background: var(--bg-elev); color: var(--text-2); border-radius: 999px; padding: 7px 13px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.rc-tabs .rc-tab:hover { border-color: var(--accent); color: var(--text); }
+.rc-tabs .rc-tab[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .rc-tab-cnt { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: rgba(128,128,160,.18); }
-.rc-tab[aria-pressed="true"] .rc-tab-cnt { background: rgba(255,255,255,.22); }
+.rc-tabs .rc-tab[aria-pressed="true"] .rc-tab-cnt { background: rgba(255,255,255,.22); }
 .rc-res-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .rc-res-tools .input { flex: 1 1 220px; max-width: 340px; font-size: 14px; }
 .rc-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 14px; background: linear-gradient(110deg, #171832, #353365); border-radius: var(--radius-lg, 20px); color: #fff; }
@@ -55,6 +56,8 @@
 .rc-table th { text-align: left; padding: 9px 11px; background: var(--bg-soft); color: var(--text-2); font-size: 12px; font-weight: 700; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .rc-table td { padding: 8px 11px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .rc-table tr:last-child td { border-bottom: 0; }
+.rc-journal-tbl { min-width: 820px; }
+.rc-journal-tbl td:first-child { white-space: nowrap; }
 .rc-table tr.st-matched td:first-child { border-left: 3px solid var(--in); }
 .rc-table tr.st-date_shift td:first-child { border-left: 3px solid var(--warn); }
 .rc-table tr.st-ext_only td:first-child, .rc-table tr.st-bank_only td:first-child { border-left: 3px solid var(--out); }
