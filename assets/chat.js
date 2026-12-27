@@ -11,6 +11,7 @@
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
     "audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/aac": "aac", "audio/mpeg": "mp3" };
   const files = new Map(); // path -> object URL, kept while the page is open
+  let receiptGeneration = 0;
   let ctx = null, rooms = [], cur = null, thread = null, people = null, timer = null, listTimer = null, rec = null, busy = false, q = "", aiBusy = false;
   // «ИИ, …» or «помощник, …» at the start of a message asks the site's assistant (v109, 20.12.2026).
   const callsAi = (s) => ctx.ai && /^\s*@?(ии|ai|ші|помощник|помічник)[\s,:!.?]/i.test(String(s || "") + " ");
@@ -213,13 +214,13 @@
     let body = "";
     if (m.kind === "photo") body = `<button class="ch-ph" data-img="${ctx.esc(m.file_path)}"><img alt="" data-src="${ctx.esc(m.file_path)}"></button>`;
     if (m.kind === "file") body = `<a class="ch-file" href="#" data-file="${ctx.esc(m.file_path)}" data-name="${ctx.esc(m.file_name)}">${IC.file}<span>${ctx.esc(m.file_name)}<i>${m.file_size ? size(m.file_size) : ""}</i></span></a>`;
-    if (m.kind === "voice") body = `<div class="ch-voice"><audio controls preload="none" data-src="${ctx.esc(m.file_path)}"></audio><i>${secs(m.duration || 0)}</i></div>`;
+    if (m.kind === "voice") body = `<div class="ch-voice" data-voice="${ctx.esc(m.file_path)}"><button type="button" class="ch-voice-play" aria-label="${tr("Прослушать голосовое","Прослухати голосове","Play voice message")}">▶</button><audio controls preload="metadata" hidden></audio><i>${secs(m.duration || 0)}</i><a class="ch-voice-save" href="#" data-file="${ctx.esc(m.file_path)}" data-name="${ctx.esc(m.file_name || "voice")}" title="${tr("Скачать запись","Завантажити запис","Download recording")}">↓</a><span class="ch-voice-error" role="status"></span></div>`;
     const text = m.text ? `<div class="ch-tx">${fmt(m.text)}</div>` : "";
     const who = ai ? `<div class="ch-who ch-aiw">${IC.spark}${ctx.esc(m.author_name === "Дот Оли" ? tr("Дот Оли", "Дот Олі", "Olha’s Dot") : tr("ИИ-помощник", "ШІ-помічник", "AI assistant"))}</div>`
       : !me && thread.kind !== "direct" ? `<div class="ch-who ch-k${color(m.author_name)}">${ctx.esc(m.author_name || "")}</div>` : "";
     const fmtd = ai ? ctx.esc(m.text || "").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>") : null;
     const text2 = ai ? (m.text ? `<div class="ch-tx">${fmtd}</div>` : "") : text;
-    return `${day}<div class="ch-m${me ? " me" : ""}${ai ? " ch-ai-message" : ""}" data-id="${m.id}">${who}${body}${text2}<div class="ch-t">${t.time}</div></div>`;
+    return `${day}<div class="ch-m${me ? " me" : ""}${ai ? " ch-ai-message" : ""}" data-id="${m.id}">${who}${body}${text2}<div class="ch-t">${t.time}${me ? ` <span class="ch-receipt" aria-label="${tr("Отправлено","Надіслано","Sent")}">✓</span>` : ""}</div></div>`;
   }
   function drawMsgs(toEnd) {
     const box = $("#chMsgs"); if (!box || !thread) return;
@@ -229,6 +230,7 @@
       : `<div class="ch-empty">${tr("Напишите первое сообщение", "Напишіть перше повідомлення", "Write the first message")}</div>`)
       + (aiBusy ? `<div class="ch-m ch-ai-message"><div class="ch-who ch-aiw">${IC.spark}${ctx.esc(tr("ИИ-помощник", "ШІ-помічник", "AI assistant"))}</div><div class="ch-tx"><i>${ctx.esc(tr("пишет…", "пише…", "typing…"))}</i></div></div>` : "");
     loadMedia(box);
+    refreshReceipts();
     if (toEnd || near) box.scrollTop = box.scrollHeight;
   }
   function loadMedia(box) {
@@ -236,14 +238,46 @@
       const p = img.dataset.src; img.removeAttribute("data-src");
       try { img.src = await fileUrl(p); img.onload = () => { const b = $("#chMsgs"); if (b && b.scrollHeight - b.scrollTop - b.clientHeight < 400) b.scrollTop = b.scrollHeight; }; } catch (_) { img.alt = "×"; }
     });
-    box.querySelectorAll("audio[data-src]").forEach((a) => {
-      const p = a.dataset.src; a.removeAttribute("data-src");
-      if (files.has(p)) { a.src = files.get(p); return; }
-      a.addEventListener("play", async function first() {
-        if (a.src) return; a.removeEventListener("play", first);
-        try { a.src = await fileUrl(p); a.play().catch(() => {}); } catch (_) { fail(); }
-      });
+    box.querySelectorAll(".ch-voice[data-voice]").forEach(v => {
+      const button=v.querySelector("button"),a=v.querySelector("audio"),err=v.querySelector(".ch-voice-error");
+      if(button.dataset.bound)return;button.dataset.bound="1";
+      const error=()=>{err.textContent=tr("Не удалось воспроизвести. Скачайте запись.","Не вдалося відтворити. Завантажте запис.","Cannot play. Download the recording.");button.hidden=false;button.disabled=false;};
+      a.addEventListener("error",error);
+      button.onclick=async()=>{
+        if(button.disabled)return;button.disabled=true;err.textContent="";
+        try{
+          // A native player with no source never fires play. Load via the user's authenticated storage session first.
+          const u=await fileUrl(v.dataset.voice);
+          if(!v.isConnected)return;
+          a.src=u;a.hidden=false;button.hidden=true;
+          try{await a.play();}catch(e){if(e.name!=="NotAllowedError")error();}
+        }catch(_){error();}
+        finally{button.disabled=false;}
+      };
     });
+  }
+  async function refreshReceipts() {
+    const t=thread, box=$("#chMsgs"), generation=++receiptGeneration;
+    if(!t||!box||cur!==t.id||document.visibilityState!=="visible")return;
+    const ids=t.msgs.filter(m=>!m.ai&&m.author_id===ctx.me()).slice(-200).map(m=>m.id);
+    if(!ids.length)return;
+    try{
+      const rows=await ctx.Api.rpc("chat_read_receipts",{p_room:t.id,p_ids:ids});
+      if(generation!==receiptGeneration||thread!==t||cur!==t.id||!Array.isArray(rows))return;
+      for(const row of rows){
+        if(!ids.includes(row.id)||!Number.isInteger(row.read_count)||!Number.isInteger(row.total)||row.read_count<0||row.total<row.read_count)continue;
+        const el=box.querySelector(`[data-id="${row.id}"] .ch-receipt`);if(!el)continue;
+        const label=row.total===0?tr("Отправлено","Надіслано","Sent"):row.read_count===0?tr("Не прочитано","Не прочитано","Unread"):row.read_count===row.total?tr("Прочитано","Прочитано","Read"):tr("Прочитано","Прочитано","Read")+" "+row.read_count+"/"+row.total;
+        el.textContent=(row.read_count>0?"✓✓ ":"✓ ")+label;el.title=label;el.setAttribute("aria-label",label);el.classList.toggle("read",row.read_count>0);
+      }
+    }catch(_){/* unavailable is not a read receipt */}
+  }
+  function appendMsgs(add,toEnd){
+    const box=$("#chMsgs");if(!box||!thread||!add.length)return;
+    if(!thread.msgs.length||aiBusy){thread.msgs.push(...add);drawMsgs(toEnd);return;}
+    const near=box.scrollHeight-box.scrollTop-box.clientHeight<120;let prev=when(thread.msgs[thread.msgs.length-1].created_at).day;
+    for(const m of add){box.insertAdjacentHTML("beforeend",msgHtml(m,prev));prev=when(m.created_at).day;}
+    thread.msgs.push(...add);loadMedia(box);refreshReceipts();if(toEnd||near)box.scrollTop=box.scrollHeight;
   }
   async function openFile(path, name) {
     try {
@@ -256,19 +290,20 @@
     if (document.visibilityState !== "visible" || ctx.route() !== "chat") return;
     pingPresence(ctx.Api); refreshPresence();
     if (thread && cur === thread.id) {
-      const after = thread.msgs.length ? thread.msgs[thread.msgs.length - 1].id : 0;
+      const t = thread, after = t.msgs.length ? t.msgs[t.msgs.length - 1].id : 0;
       try {
-        const d = await ctx.Api.rpc("chat_thread", { p: { room: thread.id, after } });
-        const add = ((d && d.msgs) || []).filter((m) => !thread.msgs.some((x) => x.id === m.id));
-        if (add.length && cur === thread.id) { thread.msgs.push(...add); drawMsgs(false); }
+        const d = await ctx.Api.rpc("chat_thread", { p: { room: t.id, after } });
+        if(thread!==t||cur!==t.id)return;
+        const add = ((d && d.msgs) || []).filter((m) => !t.msgs.some((x) => x.id === m.id));
+        if(add.length)appendMsgs(add,false);else refreshReceipts();
       } catch (_) { /* next time */ }
     }
   }
 
   /* ---------- sending ---------- */
-  async function post(p) {
-    const m = await ctx.Api.rpc("chat_send", { p: { room: thread.id, ...p } });
-    if (m && thread && thread.id === m.room_id && !thread.msgs.some((x) => x.id === m.id)) { thread.msgs.push(m); drawMsgs(true); }
+  async function post(p,roomId=thread.id) {
+    const m = await ctx.Api.rpc("chat_send", { p: { room: roomId, ...p } });
+    if (m && thread && cur===roomId && thread.id === m.room_id && !thread.msgs.some((x) => x.id === m.id)) appendMsgs([m],true);
     ctx.Api.fn("chat-push", { msg: m.id }).catch(() => {});
     loadList().catch(() => {});
     return m;
@@ -292,8 +327,8 @@
     else ctx.toast(ctx.aiErr(d && d.error));
     if (thread && thread.id === id) drawMsgs(true);
   }
-  async function upload(blob, ext) {
-    const path = `${thread.id}/${ctx.me()}/${rnd()}.${ext}`;
+  async function upload(blob, ext, roomId=thread.id) {
+    const path = `${roomId}/${ctx.me()}/${rnd()}.${ext}`;
     await ctx.Api.upload(BUCKET, path, blob);
     files.set(path, URL.createObjectURL(blob));
     return path;
@@ -327,30 +362,32 @@
   /* ---------- voice: tap to start, tap to send, cross to cancel; up to 2 minutes ---------- */
   function pickMime() {
     if (!window.MediaRecorder) return null;
-    for (const m of ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4", "audio/webm"]) if (MediaRecorder.isTypeSupported(m)) return m;
+    for (const m of ["audio/mp4", "audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/webm"]) if (MediaRecorder.isTypeSupported(m)) return m;
     return "";
   }
   async function toggleRec() {
     if (rec) { stopRec(false); return; }
+    const roomId=thread?.id; if(!roomId)return;
     const mime = pickMime();
     if (mime === null || !navigator.mediaDevices) { ctx.toast(tr("Этот браузер не записывает голос", "Цей браузер не записує голос", "This browser can't record voice")); return; }
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
     catch (_) { ctx.toast(tr("Разрешите микрофон для сайта в настройках браузера", "Дозвольте мікрофон для сайту в налаштуваннях браузера", "Allow the microphone for this site")); return; }
+    if(cur!==roomId||thread?.id!==roomId){stream.getTracks().forEach(t=>t.stop());return;}
     const r = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 });
     const parts = [], start = Date.now();
-    rec = { r, stream, parts, start, cancel: false, tick: null };
+    const recording = { r, stream, parts, start, cancel: false, tick: null };rec=recording;
     r.ondataavailable = (e) => { if (e.data && e.data.size) parts.push(e.data); };
     r.onstop = async () => {
       stream.getTracks().forEach((t) => t.stop());
-      const me = rec; rec = null; clearInterval(me.tick); drawRec();
-      if (me.cancel || !thread) return;
+      const me=recording; if(rec===me){rec=null;drawRec();}clearInterval(me.tick);
+      if (me.cancel || cur!==roomId || thread?.id!==roomId) return;
       const dur = Math.round((Date.now() - me.start) / 1000);
       if (dur < 1) return;
       const type = (r.mimeType || mime || "audio/webm").split(";")[0];
       const blob = new Blob(parts, { type });
       wait(true);
-      try { const path = await upload(blob, EXT[type] || "webm"); await post({ kind: "voice", path, name: "voice." + (EXT[type] || "webm"), duration: dur }); }
+      try { const path = await upload(blob, EXT[type] || "webm",roomId); if(cur!==roomId||thread?.id!==roomId)throw Error("room_changed"); await post({ kind: "voice", path, name: "voice." + (EXT[type] || "webm"), duration: dur },roomId); }
       catch (ex) { fail(ex); }
       wait(false);
     };

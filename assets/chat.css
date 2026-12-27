@@ -106,3 +106,14 @@
 .ch-sound{position:relative;flex:none;display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--line);border-radius:10px;background:var(--bg-elev);color:var(--text);cursor:pointer}
 .ch-sound:disabled{opacity:.45;cursor:default}.ch-sound svg{width:19px;height:19px}
 .ch-sound.muted{color:var(--text-3)}.ch-sound-slash{position:absolute;width:24px;height:2px;transform:rotate(-45deg);background:currentColor;border-radius:2px}
+
+/* Actual private audio load, readable status, and download fallback. */
+.ch-voice { flex-wrap:wrap; }
+.ch-voice audio[hidden], .ch-voice-play[hidden] { display:none; }
+.ch-voice-play { border:0; border-radius:50%; width:36px; height:36px; background:var(--accent); color:white; cursor:pointer; font-size:15px; }
+.ch-voice-play:disabled { opacity:.55; }
+.ch-voice-save { color:var(--accent-text); min-width:24px; text-align:center; font-size:18px; text-decoration:none; }
+.ch-voice-error { flex-basis:100%; font-size:12px; color:var(--text-2); }
+.ch-voice-error:empty { display:none; }
+.ch-receipt { margin-left:3px; }
+.ch-receipt.read { color:var(--accent-text); font-weight:700; }
