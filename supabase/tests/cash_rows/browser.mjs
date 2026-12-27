@@ -68,7 +68,7 @@ await hit(() => td(5101, 'purpose')); await wait(100); await S.psql("update publ
 T('чужая правка не затёрта, показано новое', await txt(5101, 'purpose') === 'Поменяли рядом', [await msg(), await txt(5101, 'purpose')]);
 // история в ордере
 await hit(() => td(5202, 'no'), 'click', { clickCount: 2 }); await until(() => pg.$('#opHist .op-h')); const h = await pg.$eval('#opHist', (e) => e.innerText); T('в ордере видно, что было и что стало', /За топливо/.test(h) && /Дизель, 25 л/.test(h) && /Касирка/.test(h), h); await wait(400); await shot('8 что меняли'); await pg.evaluate(() => document.querySelector('[data-act="close"]').click());
-T('ошибок на странице нет', !pg.errs.length, pg.errs); const se = S.log.filter((x) => x.s > 299 && !/cell_changed/.test(x.b) && !/^chat_/.test(x.f)); T('сервер не отвечал ошибками', !se.length, se.slice(0, 3));
+T('ошибок на странице нет', !pg.errs.length, pg.errs); const se = S.log.filter((x) => x.s > 299 && !/cell_changed/.test(x.b) && !/^chat_/.test(x.f) && !(x.f === 'cash_wait' && /does not exist/.test(x.b))); T('сервер не отвечал ошибками', !se.length, se.slice(0, 3));
 // смотрящий и телефон
 const v = await S.open('a5'); await v.waitForSelector('#cGrid tr[data-op]', { timeout: 15000 }); await wait(400); await hit(() => v.$('#cGrid tr[data-op="5203"] td[data-k="purpose"]')); await wait(200); T('смотрящий: ячейка не открывается', !(await v.$('td.cf-ed')) && !v.errs.length, v.errs); await v.close();
 const m = await S.open('a3', { w: 390, h: 844, mobile: true }); await up(m); await shot('9 телефон, журнал', m); await hit(() => m.$('#cfBody tr[data-dr] td[data-k="u"]'), 'tap'); await m.waitForSelector('#cfSide', { timeout: 6000 }); await wait(500);

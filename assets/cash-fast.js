@@ -33,12 +33,12 @@ window.adonaiCashFast = (ctx) => {
   const dir = (r) => r.in ? "in" : r.out ? "out" : "";
   const need = (r) => ["desk", "kind"].filter((k) => !r[k]).concat(!r.cp && r.kind !== "retail" ? ["who"] : [], r.in || r.out ? [] : ["sum"]);
   const conflict = (r) => { const d = deskOf(r.desk); return d && d.company_id && r.co && d.company_id !== r.co && coName(d.company_id) && !r.okorg ? d : null; };
-  const ready = (r) => used(r) && !need(r).length && !conflict(r) && !in1c(r);
+  const ready = (r) => used(r) && !need(r).length && !conflict(r);
   const row = (id) => rows.find((r) => r.id === id) || null;
   const op = (id) => ctx.ops().find((o) => "o" + o.id === id) || null;
 
   /* ---------- хранение ---------- */
-  const pack = (r) => { const d = {}; ["dt", "desk", "in", "out", "cp", "cpn", "kind", "co", "dept", "item", "purp", "cmt", "b", "okorg", "auto"].forEach((k) => { if (r[k] !== undefined && r[k] !== "" && r[k] !== null) d[k] = r[k]; }); return { id: r.id, data: d }; };
+  const pack = (r) => { const d = {}; ["dt", "desk", "in", "out", "cp", "cpn", "kind", "co", "dept", "item", "purp", "cmt", "b", "okorg", "src", "auto"].forEach((k) => { if (r[k] !== undefined && r[k] !== "" && r[k] !== null) d[k] = r[k]; }); return { id: r.id, data: d }; };
   const touch = (r) => { r.err = ""; if (used(r) || r.saved) { dirty.add(r.id); clearTimeout(saveT); saveT = setTimeout(flush, 500); } };
   async function flush() {
     clearTimeout(saveT); saveT = null; if (busy || !dirty.size) return;
@@ -82,7 +82,7 @@ window.adonaiCashFast = (ctx) => {
   }
   async function hint(r) {
     const id = String(r.cp || ""); if (!id) return;
-    if (!hints.has(id)) { try { hints.set(id, (await Api.rpc("cash_fast", { p: { action: "hint", cp: Number(id) } })) || {}); } catch (_) { return; } }
+    if (!hints.has(id)) { try { hints.set(id, (await Api.rpc("cash_fast", { p: { action: "hint", cp: id } })) || {}); } catch (_) { return; } }
     if (String(r.cp) !== id || !rows.includes(r)) return;
     fill(r); touch(r); paint(r); say();
   }
@@ -129,7 +129,7 @@ window.adonaiCashFast = (ctx) => {
     }
   }
   const tr = (r) => {
-    const nd = used(r) ? need(r) : [], cf = used(r) && (conflict(r) ? "co" : in1c(r) ? "desk" : "");
+    const nd = used(r) ? need(r) : [], cf = used(r) && conflict(r) ? "co" : "";
     return `<tr class="cf-r${r.bad ? " cf-bad" : ""}${act && act.id === r.id ? " jg-sel" : ""}" data-dr="${esc(r.id)}">${cols.map((c) => {
       const [h, txt] = cell(r, c.k);
       return `<td class="jg-${c.k}${c.al ? " jg-" + c.al : ""}${nd.includes(c.k) ? " cf-need" : ""}${cf === c.k ? " cf-conf" : ""}${(r.auto || {})[AUTO[c.k] || c.k] && txt ? " cf-auto" : ""}${act && act.id === r.id && act.k === c.k ? " cf-act" : ""}" data-k="${c.k}"${txt ? ` title="${esc(txt)}"` : ""}>${h}</td>`;
@@ -171,12 +171,12 @@ window.adonaiCashFast = (ctx) => {
     else if (r && used(r)) {
       const cf = conflict(r), nd = need(r), d = deskOf(r.desk);
       if (r.err) { c = "e"; h = esc(r.err); }
-      else if (in1c(r)) { c = "w"; h = esc(t("Касса «{d}» ведётся в один-эс, документ придёт оттуда сам. Чтобы вносить здесь, переключите кассу на Адонай в её карточке.", { d: d ? d.name : "" })); }
       else if (cf) { c = "w"; h = `<span>${esc(t("«{d}» ведётся для «{a}», а в строке «{b}».", { d: cf.name, a: coName(cf.company_id), b: coName(r.co) }))}</span>${B("org", t("Поставить «{a}»", { a: coName(cf.company_id) }))}${B("okorg", t("Оставить"))}`; }
       else if (nd.length) h = esc(t("Осталось заполнить: {x}.", { x: nd.map((k) => ({ desk: t("кассу"), kind: t("вид операции"), who: t("контрагента"), sum: t("сумму") })[k]).join(", ") }));
+      else if (in1c(r)) h = esc(t("Строка готова. Кассу «{d}» ведёт один-эс: ордер будет ждать такой же оттуда и сольётся с ним в одну строку.", { d: d ? d.name : "" }));
       else if (r.out && d && r.out > Number(d.balance || 0) + 0.004) { c = "w"; h = esc(t("В кассе «{d}» сейчас {h}. После этого расхода будет минус {m}.", { d: d.name, h: money(d.balance), m: money(r.out - Number(d.balance || 0)) })); }
       else h = esc(t("Строка готова. Enter начинает следующую, «Провести готовые» делает ордера."));
-      if (!r.err && dir(r) && !cf && !in1c(r)) h = `<span>${h}</span>${B("flip", r.in ? t("Сделать расходом") : t("Сделать приходом"))}`;
+      if (!r.err && dir(r) && !cf) h = `<span>${h}</span>${B("flip", r.in ? t("Сделать расходом") : t("Сделать приходом"))}`;
     } else h = esc(phone() ? t("Нажмите на ячейку, впишите сумму и выберите контрагента. Остальное подставится.") : t("Щёлкните по жёлтой ячейке и впишите своё. Щелчок по номеру открывает ордер. Новая строка: сумма (расход с минусом), Enter, первые буквы контрагента, Enter."));
     const mh = m.offsetHeight; m.className = "cf-msg" + (c ? " " + c : ""); m.innerHTML = h; if (m.offsetHeight !== mh) ctx.fit();
   }
@@ -208,7 +208,7 @@ window.adonaiCashFast = (ctx) => {
   async function enterNext() {
     const r = row(act.id); if (!r) { draw(); return focus(); }  // после правки ордера остаёмся на его ячейке
     if (r.cp && !r.kind && r.wait) { const w = r.wait; r.wait = null; draw(); focus(); await w; if (!act || act.id !== r.id || ed) return; }
-    if (conflict(r) || in1c(r)) return go(r.id, conflict(r) ? "co" : "desk");
+    if (conflict(r)) return go(r.id, "co");
     const nd = need(r), k = ["sum", "who", "kind", "desk"].find((x) => nd.includes(x));
     if (k) { if (cols.some((c) => c.k === k)) go(r.id, k, 1); else side(r); } else nextRow(r);
   }
@@ -314,7 +314,7 @@ window.adonaiCashFast = (ctx) => {
     if (ed.e === "list") { const n = q.toLowerCase(); if (ed.far && !ed.list) return show(); ed.opts = (ed.list || listOf(ed.r, ed.k)).filter((o) => !(ed.r.op && ed.k === "kind") || kindsOf(ed.r.op.direction).some((x) => x[0] === o[0])).filter((o) => !n || o[1].toLowerCase().includes(n)).slice(0, 60); if (!ed.typed) ed.at = Math.max(0, ed.opts.findIndex((o) => String(o[0]) === String(ed.r[ed.k] || ""))); show(); return; }
     const my = ++ed.req; clearTimeout(ed.tm);
     ed.wait = new Promise((done) => { me.tm = setTimeout(async () => {
-      let L = null; try { L = await ctx.findCp(q); } catch (_) { L = null; }
+      let L = null; try { L = await ctx.findCp(q, !me.r.op && in1c(me.r)); } catch (_) { L = null; }
       if (my !== me.req) return done(); me.wait = null;
       me.opts = (L || []).slice(0, 30).map((c) => [c.id, c.name, c.sub, c]); if (ed === me) show(); done();
       if (ed === me && me.enter) { me.enter = false; me.pick = true; if (commit()) enterNext(); }
@@ -344,8 +344,9 @@ window.adonaiCashFast = (ctx) => {
   }
   function copyOp(o) {
     const d = o.direction, desk = ctx.desks().some((x) => x.id === o.desk_id && x.active) ? o.desk_id : "", co = o.company_id ? (coName(o.company_id) ? o.company_id : "none") : "none";
+    const nm = !o.counterparty_id && desk && in1c({ desk, dt: isoToday() }) ? o.counterparty || "" : "";  // магазин или человек из один-эс без карточки
     const dept = ((refs && refs.depts) || []).find((x) => x.name === o.onec_dept), it = o.item_id || (ctx.items().find((i) => i.name_ru === o.item_name) || {}).id || "";
-    copyInto({ desk, co, [d]: Number(o.amount), [d === "in" ? "out" : "in"]: undefined, cp: o.counterparty_id || "", cpn: o.counterparty_id ? o.counterparty || "" : "", kind: fits(o.kind, d) ? o.kind : "", dept: dept ? dept.id : "", item: ITEM_KINDS.includes(o.kind) ? String(it) : "", purp: o.purpose || "", cmt: o.comment || "", b: o.acc === "both" ? 1 : 0 }, ctx.noOf(o));
+    copyInto({ desk, co, [d]: Number(o.amount), [d === "in" ? "out" : "in"]: undefined, cp: o.counterparty_id || (nm ? "n:" + nm : ""), cpn: o.counterparty_id ? o.counterparty || "" : nm, kind: fits(o.kind, d) ? o.kind : "", dept: dept ? dept.id : "", item: ITEM_KINDS.includes(o.kind) ? String(it) : "", purp: o.purpose || "", cmt: o.comment || "", b: o.acc === "both" ? 1 : 0, src: o.onec_no ? o.id : undefined }, ctx.noOf(o));
     const n = act && row(act.id); if (n && n.b && noBux(n)) n.b = 0;
   }
   const canCopy = (o) => !NOT_HERE.includes(o.kind);
@@ -360,17 +361,17 @@ window.adonaiCashFast = (ctx) => {
   async function post(force) {
     if (busy || !done()) return; quiet(); clearTimeout(saveT);
     const U = rows.filter(used), L = U.filter(ready); U.forEach((r) => { r.bad = !ready(r); });
-    if (!L.length) { draw(); const f = U[0]; if (f && !act) act = { id: f.id, k: "sum" }; draw(); if (f && in1c(f)) { act = { id: f.id, k: "desk" }; draw(); } else tell(t("Нет готовых строк: розовые ячейки надо заполнить."), "e"); return; }
+    if (!L.length) { draw(); const f = U[0]; if (f && !act) act = { id: f.id, k: "sum" }; draw(); tell(t("Нет готовых строк: розовые ячейки надо заполнить."), "e"); return; }
     busy = true; tools(); tell(t("Провожу…"), "");
     let res = null; try { res = await Api.rpc("cash_fast", { p: { action: "post", force: !!force, rows: L.map(pack) } }); } catch (e) { busy = false; L.forEach((r) => dirty.add(r.id)); tell(/fetch|network|timeout/i.test(String(e && e.message)) ? t("Сервер не ответил. Нажмите «Провести» ещё раз: второго ордера не будет.") : ctx.errText(e), "e"); tools(); return; }
     busy = false; L.forEach((r) => { r.saved = 1; dirty.delete(r.id); });
     if (res && res.low) { const l = res.low[0]; ask = { q: t("В кассе «{d}» не хватит {s} на расход {a}. Всё равно провести?", { d: l.desk, s: money(l.short), a: money(l.sum) }), y: t("Провести"), f: () => post(true) }; note = null; act = { id: l.id, k: "sum" }; draw(); return; }
-    const ok = ((res && res.rows) || []).filter((x) => x.op), er = ((res && res.rows) || []).filter((x) => x.err);
+    const ok = ((res && res.rows) || []).filter((x) => x.op || x.wait), er = ((res && res.rows) || []).filter((x) => x.err);
     er.forEach((x) => { const r = row(x.id); if (r) { r.bad = true; r.err = x.err === "draft_gone" ? t("Эту строку уже удалили в другой вкладке.") : ctx.errText({ message: x.err, details: x.detail }); } });
     const gone = new Set(ok.map((x) => x.id)), last = L.filter((r) => gone.has(r.id)).pop(); rows = rows.filter((r) => !gone.has(r.id)); if (!rows.length || used(rows[rows.length - 1])) rows.push(blank(last));
     const left = U.length - ok.length; act = er.length ? { id: er[0].id, k: "note" } : null; draw();
     if (ok.length) await ctx.refresh();
-    if (!er.length || ok.length) tell(ok.length ? t("Проведено документов: {n}.", { n: ok.length }) + (left ? " " + t("Осталось строк: {n}, они ждут вверху.", { n: left }) : "") : "", left ? "w" : "ok");
+    if (!er.length || ok.length) tell(ok.length ? (res.wait ? t("Записано: {n}. Ждут один-эс: {w}, уже слились с такими же: {p}.", { n: ok.length, w: res.wait - res.paired, p: res.paired }) : t("Проведено документов: {n}.", { n: ok.length })) + (left ? " " + t("Осталось строк: {n}, они ждут вверху.", { n: left }) : "") : "", left ? "w" : "ok");
     if (er.length && !ok.length) say(); draw();
   }
 
@@ -385,7 +386,7 @@ window.adonaiCashFast = (ctx) => {
       : `<div class="${k === "sum" ? "cf-sum" : "cp-pick"}"><input class="input${EDIT[k] === "num" ? " num" : ""}" id="cfs-${k}" data-s="${k}" ${k === "tm" ? `type="date" max="${isoToday()}"` : EDIT[k] === "num" ? `inputmode="decimal"` : `maxlength="500"`} value="${esc(val(k))}">${k === "sum" ? `<div class="seg seg-sm" id="cfsDir">${seg()}</div>` : ""}</div>`}</div>`).join("")}<p class="cf-msg" id="cfSideMsg"></p><div class="d-actions"><button class="btn btn-primary" type="submit">${esc(t("Готово"))}</button><button class="btn" type="button" data-x>${esc(t("Удалить"))}</button></div></form>`;
     const paintSide = () => {
       const f = $("#cfSide"); if (!f) return;
-      ctx.miniSug($("#cfs-who"), async (q) => ctx.findCp(q), (c) => { setVal(r, "who", c.id, c); $("#cfs-who").value = c.name; Promise.resolve(r.wait).then(again); again(); }, (c) => ({ name: c.name, sub: c.sub }));
+      ctx.miniSug($("#cfs-who"), async (q) => ctx.findCp(q, in1c(r)), (c) => { setVal(r, "who", c.id, c); $("#cfs-who").value = c.name; Promise.resolve(r.wait).then(again); again(); }, (c) => ({ name: c.name, sub: c.sub }));
       f.onchange = (e) => {
         const k = e.target.dataset.s; if (!k) return; let v = e.target.value.trim();
         if (k === "who") { if (v !== (r.cpn || "")) { if (!v) setVal(r, "who", ""); else { e.target.value = r.cpn || ""; msg(t("Выберите контрагента из списка.")); } } return; }
@@ -426,7 +427,7 @@ window.adonaiCashFast = (ctx) => {
   function wire() {
     const g = wrap(); if (!g) return; g.tabIndex = 0;
     g.addEventListener("mousedown", (e) => {
-      if (e.target.closest("th, [data-chk]") || e.target.tagName === "INPUT" || e.button) return; const td = e.target.closest("td[data-k]"); if (!td) return; e.preventDefault();
+      if (e.target.closest("th, [data-chk]") || e.target.tagName === "INPUT" || e.button) return; const td = e.target.closest("td[data-k]"); if (!td || td.closest("#cwBody")) return; e.preventDefault();
       const x = td.closest("tr"), id = x.dataset.dr || "o" + x.dataset.op, k = td.dataset.k; if (!done()) return; quiet();
       if (x.dataset.dr && EDIT[k] && (k !== "b" || !phone())) return go(id, k, 1);
       if (x.dataset.dr) { go(id, k); if (phone()) side(row(id)); return; }
