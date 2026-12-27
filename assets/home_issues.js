@@ -1,4 +1,4 @@
-// Главная Адоная — Центр нерешённых вопросов с назначением ответственных
+// Главная Адоная — Компактный центр нерешённых вопросов с 1-клик назначением ответственных
 // + вызываемая по кнопке панель «Живые показатели и графики» (Оля, 27.12.2026).
 // Строгий CSP: без inline style="" и onclick="".
 (function () {
@@ -40,7 +40,8 @@
 
     let data = { day: new Date().toISOString().slice(0, 10), can_assign: false, people: [], issues: [] };
     let filter = "all"; // all | unassigned | assigned | urgent
-    let editingKeys = new Set();
+    let openAssignKey = null;
+    const pickedPerson = new Map();
     let metricsOpen = false;
     let metricsTab = "money";
     const mountedTabs = new Set();
@@ -66,8 +67,8 @@
             <div class="hi-sub" id="hiSub">${esc(greeting(tr))}</div>
           </div>
           <div class="hi-head-acts">
-            ${mTabs.length ? `<button type="button" class="btn hi-metrics-btn" id="hiMetricsToggle">${I.chart}<span>${esc(tr("Живые показатели и графики", "Живі показники й графіки", "Live metrics & charts"))}</span></button>` : ""}
-            <button type="button" class="btn btn-primary hidden" id="hiNewBtn">${I.plus}<span>${esc(tr("Новый вопрос", "Нове питання", "New issue"))}</span></button>
+            ${mTabs.length ? `<button type="button" class="btn hi-metrics-btn" id="hiMetricsToggle">${I.chart}<span>${esc(tr("Показатели и графики", "Показники й графіки", "Metrics & charts"))}</span></button>` : ""}
+            <button type="button" class="btn btn-primary hidden" id="hiNewBtn">${I.plus}<span>${esc(tr("Вопрос", "Питання", "Issue"))}</span></button>
             <button type="button" class="icon-btn" id="hiRefresh" title="${esc(tr("Обновить", "Оновити", "Refresh"))}" aria-label="${esc(tr("Обновить", "Оновити", "Refresh"))}">${I.sync}</button>
           </div>
         </div>
@@ -77,14 +78,14 @@
             <div class="hi-mp-tabs" id="hiMpTabs">
               ${mTabs.map(([id, label]) => `<button type="button" class="hi-mp-tab${id === metricsTab ? " active" : ""}" data-mtab="${id}">${esc(label)}</button>`).join("")}
             </div>
-            <button type="button" class="btn btn-sm" id="hiMetricsClose">${esc(tr("Скрыть показатели", "Сховати показники", "Hide metrics"))}</button>
+            <button type="button" class="btn btn-sm" id="hiMetricsClose">${esc(tr("Скрыть", "Сховати", "Hide"))}</button>
           </div>
           ${mTabs.map(([id]) => `<div class="hi-mp-pane" id="hiPane-${id}"${id === metricsTab ? "" : " hidden"}></div>`).join("")}
         </section>` : ""}
 
         <div class="hi-bar" id="hiBar"></div>
         <div class="hi-list" id="hiList">
-          <div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div>
+          <div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>
         </div>
       </div>`;
 
@@ -142,13 +143,42 @@
         if (!main.isConnected || tick !== seq) return;
         data = r || data;
         draw();
-      } catch (ex) {
+      } catch (_) {
         if (!main.isConnected || tick !== seq) return;
         const box = document.getElementById("hiList");
         if (box) box.innerHTML = `<div class="card empty"><p>${esc(tr("Не удалось загрузить список вопросов. Обновите страницу.", "Не вдалося завантажити список питань. Оновіть сторінку.", "Could not load issues. Please refresh."))}</p></div>`;
       } finally {
         if (refBtn) refBtn.classList.remove("spin");
       }
+    }
+
+    function renderAssignPanel(it, people) {
+      const tk = it.task || null;
+      const selId = pickedPerson.has(it.key) ? pickedPerson.get(it.key) : (tk ? tk.assignee : "");
+      const useChips = people.length > 0 && people.length <= 12;
+      const whoPicker = useChips
+        ? `<div class="hi-people">
+            <span class="hi-people-lbl">${esc(tr("Кому:", "Кому:", "Assign to:"))}</span>
+            ${people.map((p) => `<button type="button" class="hi-pchip${selId === p.id ? " on" : ""}" data-pick-person="${esc(p.id)}" data-pick-key="${esc(it.key)}">${esc(p.name)}</button>`).join("")}
+          </div>`
+        : "";
+      const selectFallback = !useChips
+        ? `<select class="hi-sel" name="assignee" data-native="1" aria-label="${esc(tr("Ответственный", "Відповідальний", "Assignee"))}">
+            <option value="">${esc(tr("Выбрать ответственного…", "Обрати відповідального…", "Choose responsible…"))}</option>
+            ${people.map((p) => `<option value="${esc(p.id)}"${selId === p.id ? " selected" : ""}>${esc(p.name)}</option>`).join("")}
+          </select>`
+        : `<input type="hidden" name="assignee" value="${esc(selId)}">`;
+
+      return `<div class="hi-assign"><form data-assign-form="${esc(it.key)}">
+        ${whoPicker}
+        <div class="hi-assign-controls">
+          ${selectFallback}
+          <input class="hi-due" type="date" name="due" value="${esc((tk && tk.due) || "")}" title="${esc(tr("Срок (необязательно)", "Термін (необов'язково)", "Due date (optional)"))}" aria-label="${esc(tr("Срок", "Термін", "Due"))}">
+          <input class="hi-note" type="text" name="note" maxlength="300" value="${esc((tk && tk.note) || "")}" placeholder="${esc(tr("Комментарий (необязательно)…", "Коментар (необов'язково)…", "Optional note…"))}">
+          <button type="submit" class="btn btn-primary hi-go-btn">${esc(tk ? tr("Сохранить", "Зберегти", "Save") : tr("Дать задание", "Дати завдання", "Assign"))}</button>
+          <button type="button" class="hi-btn" data-close-assign="${esc(it.key)}">${esc(tr("Отмена", "Скасувати", "Cancel"))}</button>
+        </div>
+      </form></div>`;
     }
 
     function draw() {
@@ -175,7 +205,7 @@
       const bar = document.getElementById("hiBar");
       if (bar) {
         const flts = [
-          ["all", tr("Все вопросы", "Усі питання", "All issues"), issues.length, ""],
+          ["all", tr("Все", "Усі", "All"), issues.length, ""],
           ["unassigned", tr("Без ответственного", "Без відповідального", "Unassigned"), unassigned.length, "warn-pill"],
           ["assigned", tr("В работе", "У роботі", "Assigned"), assigned.length, ""],
           ["urgent", tr("Срочные", "Термінові", "Urgent"), urgent.length, "bad-pill"]
@@ -200,7 +230,7 @@
         box.innerHTML = `<div class="hi-clear">
           <span class="hi-clear-ico">${I.check}</span>
           <b>${esc(issues.length ? tr("В этом фильтре пусто", "У цьому фільтрі порожньо", "Nothing in this filter") : tr("Незаконченных вопросов нет!", "Незакінчених питань немає!", "All clear!"))}</b>
-          <p>${esc(issues.length ? tr("Переключите фильтр выше, чтобы увидеть остальные вопросы.", "Перемкніть фільтр вище, щоб побачити інші питання.", "Switch filter above to view other issues.") : tr("Банк, кассы, сверки, зарплата и документы в порядке. Нажмите «Живые показатели и графики» сверху, если хотите посмотреть цифры.", "Банк, каси, звірки, зарплата та документи в порядку. Натисніть «Живі показники й графіки» зверху, якщо хочете переглянути цифри.", "Everything is resolved. Click «Live metrics & charts» above whenever you want to inspect numbers."))}</p>
+          <p>${esc(issues.length ? tr("Переключите фильтр выше, чтобы увидеть остальные вопросы.", "Перемкніть фільтр вище, щоб побачити інші питання.", "Switch filter above to see other issues.") : tr("Банк, кассы, сверки, зарплата и документы в порядке.", "Банк, каси, звірки, зарплата та документи в порядку.", "Everything is clear."))}</p>
         </div>`;
         return;
       }
@@ -209,50 +239,34 @@
       const people = data.people || [];
       box.innerHTML = shown.map((it) => {
         const tk = it.task || null;
-        const isEditing = !tk || editingKeys.has(it.key);
-        const sevLbl = it.sev === "bad" ? `<span class="hi-sev bad">${esc(tr("Срочно", "Терміново", "Urgent"))}</span>`
-          : it.sev === "warn" ? `<span class="hi-sev warn">${esc(tr("Требует решения", "Потребує рішення", "Needs action"))}</span>` : "";
+        const isOpen = openAssignKey === it.key;
+        const sevTag = it.sev === "bad" ? `<span class="hi-sev bad">${esc(tr("Срочно", "Терміново", "Urgent"))}</span>` : "";
 
-        let bottom = "";
-        if (tk && !isEditing) {
+        const rightBtns = [];
+        if (tk) {
           const canDone = tk.assignee === myUid || tk.created_by === myUid || data.can_assign;
-          bottom = `<div class="hi-assign"><div class="hi-assigned-row">
-            <div class="hi-who-info">
-              <span class="hi-who-pill${tk.overdue ? " late" : ""}">👤 ${esc(tr("Ответственный:", "Відповідальний:", "Owner:"))} ${esc(tk.assignee_name || "")}</span>
-              ${tk.due ? `<span class="${tk.overdue ? "out-text" : "muted"} num">${tk.overdue ? esc(tr("Просрочено · до", "Прострочено · до", "Overdue · due")) : esc(tr("до", "до", "due"))} ${esc(fmtShortDue(tk.due))}</span>` : ""}
-              ${tk.note ? `<span class="muted">· ${esc(tk.note)}</span>` : ""}
-            </div>
-            <div class="hi-who-acts">
-              ${canDone ? `<button type="button" class="btn btn-sm" data-done-task="${tk.id}">${I.check}${esc(tr("Решено", "Вирішено", "Done"))}</button>` : ""}
-              ${data.can_assign ? `<button type="button" class="btn btn-sm" data-edit-key="${esc(it.key)}">${esc(tr("Сменить", "Змінити", "Reassign"))}</button>` : ""}
-            </div>
-          </div></div>`;
+          rightBtns.push(`<span class="hi-who-pill${tk.overdue ? " late" : ""}" title="${esc(tk.note || "")}">👤 ${esc(tk.assignee_name || "")}${tk.due ? ` · ${esc(fmtShortDue(tk.due))}` : ""}</span>`);
+          if (canDone) rightBtns.push(`<button type="button" class="hi-btn ok" data-done-task="${tk.id}" title="${esc(tr("Отметить решённым", "Позначити вирішеним", "Mark done"))}">✓ ${esc(tr("Решено", "Вирішено", "Done"))}</button>`);
+          if (data.can_assign) rightBtns.push(`<button type="button" class="hi-btn" data-open-assign="${esc(it.key)}" title="${esc(tr("Сменить ответственного", "Змінити відповідального", "Reassign"))}">${esc(tr("Сменить", "Змінити", "Change"))}</button>`);
         } else if (data.can_assign) {
-          const opts = `<option value="">${esc(tr("Выбрать ответственного…", "Обрати відповідального…", "Choose responsible person…"))}</option>`
-            + people.map((p) => `<option value="${esc(p.id)}"${tk && tk.assignee === p.id ? " selected" : ""}>${esc(p.name)}</option>`).join("");
-          bottom = `<div class="hi-assign"><form class="hi-assign-form" data-assign-form="${esc(it.key)}">
-            <select class="hi-sel" name="assignee" aria-label="${esc(tr("Ответственный", "Відповідальний", "Assignee"))}">${opts}</select>
-            <input class="hi-due" type="date" name="due" value="${esc((tk && tk.due) || "")}" aria-label="${esc(tr("Срок", "Термін", "Due date"))}">
-            <input class="hi-note" type="text" name="note" maxlength="300" value="${esc((tk && tk.note) || "")}" placeholder="${esc(tr("Что сделать (необязательно)…", "Що зробити (необов'язково)…", "Optional note…"))}">
-            <button type="submit" class="btn btn-primary hi-go-btn">${esc(tk ? tr("Сохранить", "Зберегти", "Save") : tr("Дать задание", "Дати завдання", "Assign task"))}</button>
-            ${tk ? `<button type="button" class="btn btn-sm" data-cancel-edit="${esc(it.key)}">${esc(tr("Отмена", "Скасувати", "Cancel"))}</button>` : ""}
-          </form></div>`;
+          rightBtns.push(`<button type="button" class="hi-btn primary" data-open-assign="${esc(it.key)}">+ ${esc(tr("Назначить", "Призначити", "Assign"))}</button>`);
         }
+        if (it.href) rightBtns.push(`<a class="hi-btn" href="${esc(it.href)}">${esc(tr("Открыть", "Відкрити", "Open"))} →</a>`);
 
         return `<article class="hi-card sev-${esc(it.sev || "info")}${tk ? " assigned" : ""}">
-          <div class="hi-card-top">
-            <div class="hi-card-main">
-              <div class="hi-card-tags">
+          <div class="hi-row">
+            <div class="hi-row-main">
+              <div class="hi-row-line">
                 <span class="hi-area">${esc(it.area || "")}</span>
-                ${sevLbl}
+                ${sevTag}
+                <span class="hi-title">${esc(it.title || "")}</span>
                 ${it.meta ? `<span class="hi-meta num">${esc(it.meta)}</span>` : ""}
               </div>
-              <div class="hi-title">${esc(it.title || "")}</div>
-              ${it.sub ? `<div class="hi-desc">${esc(it.sub)}</div>` : ""}
+              ${it.sub || (tk && tk.note) ? `<div class="hi-desc">${esc(it.sub || "")}${tk && tk.note ? (it.sub ? " · " : "") + esc(tr("Задание: ", "Завдання: ", "Note: ")) + esc(tk.note) : ""}</div>` : ""}
             </div>
-            ${it.href ? `<a class="hi-open" href="${esc(it.href)}">${esc(tr("Открыть", "Відкрити", "Open"))} →</a>` : ""}
+            <div class="hi-row-right">${rightBtns.join("")}</div>
           </div>
-          ${bottom}
+          ${isOpen && data.can_assign ? renderAssignPanel(it, people) : ""}
         </article>`;
       }).join("");
 
@@ -261,10 +275,29 @@
 
     function bindListEvents(box, issues) {
       box.onclick = async (e) => {
-        const ed = e.target.closest("[data-edit-key]");
-        if (ed) { editingKeys.add(ed.dataset.editKey); draw(); return; }
-        const cx = e.target.closest("[data-cancel-edit]");
-        if (cx) { editingKeys.delete(cx.dataset.cancelEdit); draw(); return; }
+        const op = e.target.closest("[data-open-assign]");
+        if (op) {
+          const k = op.dataset.openAssign;
+          openAssignKey = openAssignKey === k ? null : k;
+          draw();
+          return;
+        }
+        const cl = e.target.closest("[data-close-assign]");
+        if (cl) { openAssignKey = null; draw(); return; }
+
+        const pk = e.target.closest("[data-pick-person]");
+        if (pk) {
+          const k = pk.dataset.pickKey, pid = pk.dataset.pickPerson;
+          pickedPerson.set(k, pid);
+          const form = box.querySelector(`[data-assign-form="${CSS.escape(k)}"]`);
+          if (form) {
+            const h = form.elements.assignee;
+            if (h) h.value = pid;
+            form.querySelectorAll("[data-pick-person]").forEach((b) => b.classList.toggle("on", b.dataset.pickPerson === pid));
+          }
+          return;
+        }
+
         const dn = e.target.closest("[data-done-task]");
         if (dn) {
           dn.disabled = true;
@@ -286,8 +319,8 @@
           const key = form.dataset.assignForm;
           const it = issues.find((x) => x.key === key);
           if (!it) return;
-          const assignee = form.elements.assignee.value;
-          if (!assignee) { toast(tr("Выберите ответственного", "Оберіть відповідального", "Choose a responsible person")); form.elements.assignee.focus(); return; }
+          const assignee = (form.elements.assignee && form.elements.assignee.value) || pickedPerson.get(key) || "";
+          if (!assignee) { toast(tr("Нажмите на имя ответственного", "Натисніть на ім'я відповідального", "Tap a responsible person")); return; }
           const btn = form.querySelector("button[type=submit]");
           if (btn) btn.disabled = true;
           try {
@@ -301,7 +334,8 @@
                 note: form.elements.note.value.trim() || null
               }
             });
-            editingKeys.delete(key);
+            openAssignKey = null;
+            pickedPerson.delete(key);
             toast(tr("Назначен ответственный: {n}", "Призначено відповідального: {n}", "Assigned to: {n}", { n: (res && res.assignee_name) || "" }));
             if (onTaskChanged) onTaskChanged();
             await load();
@@ -315,24 +349,35 @@
 
     function openCustomIssueDrawer() {
       const people = data.people || [];
+      let chosen = "";
       openDrawer(`<form class="tk-form" id="hiNewForm" novalidate>
         <h2>${esc(tr("Новый вопрос / задание", "Нове питання / завдання", "New issue / task"))}</h2>
         <div class="field"><label for="hiNT">${esc(tr("Что нужно решить", "Що потрібно вирішити", "What needs to be resolved"))}</label>
           <input class="input" id="hiNT" maxlength="200" required placeholder="${esc(tr("Например: сверить остаток по контрагенту…", "Наприклад: звірити залишок по контрагенту…", "Describe the issue…"))}"></div>
-        <div class="tk-row">
-          <div class="field"><label for="hiNW">${esc(tr("Ответственный", "Відповідальний", "Responsible"))}</label>
-            <select class="select" id="hiNW"><option value="">${esc(tr("Выберите", "Оберіть", "Choose"))}</option>${people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></div>
-          <div class="field"><label for="hiND">${esc(tr("Срок", "Термін", "Due"))}</label><input class="input" id="hiND" type="date"></div>
+        <div class="field"><label>${esc(tr("Ответственный", "Відповідальний", "Responsible"))}</label>
+          ${people.length <= 12
+            ? `<div class="hi-people" id="hiNewPpl">${people.map((p) => `<button type="button" class="hi-pchip" data-np="${esc(p.id)}">${esc(p.name)}</button>`).join("")}</div>`
+            : `<select class="select" id="hiNW" data-native="1"><option value="">${esc(tr("Выберите", "Оберіть", "Choose"))}</option>${people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select>`}
         </div>
+        <div class="field"><label for="hiND">${esc(tr("Срок (необязательно)", "Термін (необов'язково)", "Due date (optional)"))}</label><input class="input" id="hiND" type="date"></div>
         <div class="field"><label for="hiNN">${esc(tr("Подробности", "Подробиці", "Details"))}</label>
           <textarea class="input" id="hiNN" rows="3" maxlength="2000"></textarea></div>
         <div class="d-actions"><button type="submit" class="btn btn-primary" id="hiNSave">${I.send}${esc(tr("Дать задание", "Дати завдання", "Assign task"))}</button></div>
       </form>`);
+      const pplBox = document.getElementById("hiNewPpl");
+      if (pplBox) {
+        pplBox.onclick = (e) => {
+          const b = e.target.closest("[data-np]"); if (!b) return;
+          chosen = b.dataset.np;
+          pplBox.querySelectorAll("[data-np]").forEach((x) => x.classList.toggle("on", x.dataset.np === chosen));
+        };
+      }
       const f = document.getElementById("hiNewForm");
       f.onsubmit = async (e) => {
         e.preventDefault();
         const title = document.getElementById("hiNT").value.trim();
-        const who = document.getElementById("hiNW").value;
+        const sel = document.getElementById("hiNW");
+        const who = sel ? sel.value : chosen;
         if (!title) { toast(tr("Напишите, что нужно решить", "Напишіть, що потрібно вирішити", "Enter issue description")); return; }
         if (!who) { toast(tr("Выберите ответственного", "Оберіть відповідального", "Choose responsible person")); return; }
         const btn = document.getElementById("hiNSave"); btn.disabled = true;
