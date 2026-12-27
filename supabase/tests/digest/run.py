@@ -3,7 +3,7 @@
 import os, re; from qalib import *
 H = os.path.dirname(os.path.abspath(__file__)); R = H + '/../..'; D = 'digest'; NOW = '2026-12-24 08:05+02'; DAY = '2026-12-23'
 clone(D, 'tpl')
-if psql(D, "select to_regclass('app_private.digest_outbox') is null") == 't': [load(D, R + '/migrations/' + m) for m in ('20261227060000_morning_digest.sql', '20261227061000_digest_ledger.sql')]
+if psql(D, "select to_regclass('app_private.digest_outbox') is null") == 't': [load(D, R + '/migrations/' + m) for m in ('20261227060000_morning_digest.sql', '20261227061000_digest_ledger.sql', '20261227062000_digest_fleet.sql')]
 T('после миграции рассылка выключена, пробный круг пуст', psql(D, "select enabled, only_users, mail_user, send_url, (select count(*) from cron.job where command ilike '%digest%'), (select count(*) from vault.secrets where name ilike '%digest%') from app_private.digest_settings"), 'f|{}|||0|0')
 load(D, '/qa/tests/seed_stand.sql'); load(D, H + '/seed.sql')
 q = lambda s: psql(D, s); J = lambda s: json.loads(q(s) or 'null'); uid = lambda u: f"'{U(u)}'"
@@ -42,6 +42,8 @@ T('порядок проводок в норме: строки нет', 'seq' in
 for u, kinds in (('a1', ('main', 'ntt', 'proc')), ('e2', ('main', 'ntt')), ('e3', ('main',))):
     r = rows(u); T(f'{u}: документы склада = журнал поступлений', [r.get(k, {}).get('n', 0) for k in ('doc.receipt', 'doc.receipt_ntt', 'doc.receipt_proc')][:len(kinds)], [jr(u, 'receipt_journal', {'kind': k, 'from': DAY, 'to': DAY})['total']['n'] for k in kinds])
 T('автопарк: водитель видит 1 свой рейс, директор 2, как в журнале', [rows('e4')['trips_my']['n'], rows('e3')['trips']['n'], len(jr('e4', 'fleet_shifts_list', {'from': DAY, 'to': DAY})), len(jr('e3', 'fleet_shifts_list', {'from': DAY, 'to': DAY}))], [1, 2, 1, 2])
+q(f"insert into public.fleet_drivers(id, name, user_id, active) overriding system value values (19, 'Власник за кермом', {uid('a1')}, true)")
+T('владелец заведён водителем: видит все рейсы, как в журнале', [rows('a1').get('trips', {}).get('n'), 'trips_wait' in rows('a1'), len(jr('a1', 'fleet_shifts_list', {'from': DAY, 'to': DAY}))], [2, True, 2]); q("delete from public.fleet_drivers where id = 19")
 T('заказы: торговый видит свой, директор все, как в журнале', [rows('eb')['orders']['n'], rows('e3')['orders']['n'], len(jr('eb', 'sales_orders_list', {'from': DAY, 'to': DAY})['rows']), len(jr('e3', 'sales_orders_list', {'from': DAY, 'to': DAY})['rows'])], [1, 3, 1, 3])
 T('сдачи: продавец только своя точка, кассир своя касса, директор все', [rows(u)['handover']['n'] for u in ('e5', 'e1', 'e3')] , [1, 1, 2])
 T('банк: свои переводы не считаются, юрлицо отдельно, ФОП одной строкой без фамилий, источник неполный', rows('e3')['bank'], {'k': 'bank', 'n': 12, 'by': [{'name': 'ТОВ Приклад', 'n': 4}, {'fop': 2, 'n': 8}], 'stale': True})
@@ -145,5 +147,5 @@ T('выпуски: разделы и короткий текст перенос�
 # 8. Откат
 T('откат не идёт при включённой рассылке', 'выключить' in psql(D, '', '-f', R + '/ops/digest/rollback.sql'), True); q('update app_private.digest_settings set enabled = false'); load(D, R + '/ops/digest/rollback.sql')
 T('откат убирает всё своё', [q("select count(*) from pg_proc where proname like 'digest\\_%' or proname like 'dg\\_%'"), q("select count(*) from pg_class where relname like 'digest%'"), q("select pg_get_functiondef('app_private.site_releases_sync()'::regprocedure) ~ 'areas'"), q("select (select count(*) from cron.job where jobname like 'adonai-digest-%') + (select count(*) from vault.secrets where name = 'adonai_digest_key')")], ['0', '0', 'f', '0'])
-[load(D, R + '/migrations/' + m) for m in ('20261227060000_morning_digest.sql', '20261227061000_digest_ledger.sql')]; T('после отката миграция ставится снова', q('select enabled from app_private.digest_settings'), 'f')
+[load(D, R + '/migrations/' + m) for m in ('20261227060000_morning_digest.sql', '20261227061000_digest_ledger.sql', '20261227062000_digest_fleet.sql')]; T('после отката миграция ставится снова', q('select enabled from app_private.digest_settings'), 'f')
 done()
