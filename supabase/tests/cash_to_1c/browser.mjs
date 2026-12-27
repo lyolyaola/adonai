@@ -22,7 +22,7 @@ T('в базе договор и долг', await one("select o.contract_1c || '
 T('отметка в журнале', /Ждёт отправки в один-эс/.test(await tx('#cList')), await tx('#cList'));
 
 // касса в один-эс
-await form('#cAddOut'); await setSel('#cfDesk', D(2)); T('касса в один-эс: форма предупреждает', await until(async () => /пока ведётся в один-эс/.test(await tx('#cf1c'))), await tx('#cf1c'));
+await form('#cAddOut'); await setSel('#cfDesk', D(2)); T('касса в один-эс: форма предупреждает', await until(async () => /Кассу ведёт один-эс/.test(await tx('#cf1c'))), await tx('#cf1c'));
 await sum('5'); await pick('Постачальник Синій'); const k0 = await one('select count(*) from public.cash_ops'); await submit(); await until(async () => /пока ведётся в один-эс/.test(await tx('body'))); T('и не записывает', await one('select count(*) from public.cash_ops') === k0, 0); await shut();
 
 // без договора
