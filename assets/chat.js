@@ -135,15 +135,12 @@
     files.set(path, u); return u;
   }
 
-  // Personal Dot opens the official ChatGPT channel. No chat contents or credentials are forwarded.
-  const dotLink = () => `<a class="ch-dotlink" href="https://chatgpt.com/dots" target="_blank" rel="noopener noreferrer" title="${tr("Личный Дот в ChatGPT — отдельная переписка", "Особистий Дот у ChatGPT — окреме листування", "Personal Dot in ChatGPT — separate conversation")}">${tr("Дот в ChatGPT ↗", "Дот у ChatGPT ↗", "Dot in ChatGPT ↗")}</a>`;
   /* ---------- layout ---------- */
   function shell() {
     ctx.main.innerHTML = `<div class="ch fade-in" id="ch">
       <aside class="ch-list">
         <div class="ch-lhead"><h1 class="page-title">${tr("Чат", "Чат", "Chat")}</h1>
           <button class="btn btn-sm" id="chNew">+ ${tr("Новая", "Нова", "New")}</button></div>
-        <div class="ch-dotrow">${dotLink()}</div>
         <input class="input ch-find" id="chFind" type="search" placeholder="${tr("Поиск по названию или имени", "Пошук за назвою чи ім'ям", "Search by name")}" autocomplete="off">
         <div class="ch-rows" id="chRows"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>
         <div class="ch-push hidden" id="chPush"></div>
@@ -223,11 +220,12 @@
     room.innerHTML = `
       <div class="ch-head"><button class="ch-back" id="chBack" aria-label="${tr("Назад", "Назад", "Back")}">${IC.back}</button>
         <span class="ch-hav" id="chHav"></span>
-        <div class="ch-ht"><b>${ctx.esc(name)}</b><span>${ctx.esc(sub)}</span></div>${dotLink()}<button type="button" class="ch-sound" id="chSound" disabled aria-label="${tr("Настройка звука","Налаштування звуку","Sound setting")}">${IC.bell}</button></div>
+        <div class="ch-ht"><b>${ctx.esc(name)}</b><span>${ctx.esc(sub)}</span></div><button type="button" class="ch-sound" id="chSound" disabled aria-label="${tr("Настройка звука","Налаштування звуку","Sound setting")}">${IC.bell}</button></div>
       ${thread.kind === "group" && thread.can_write ? `<div id="chPresence" class="ch-presence" title="${tr("Статус в Адонае. Обновляется автоматически, без отключения; не означает рабочее время.", "Статус в Адонаї. Оновлюється автоматично, без вимкнення; не означає робочий час.", "Adonai presence. Updates automatically; not working hours.")}">${tr("Уточняем статус…", "Уточнюємо статус…", "Checking presence…")}</div>` : ""}
       ${ctx.ai && thread.can_write ? `<div class="ch-note ch-ainote">${IC.spark}<span>${ctx.esc(tr("Чтобы спросить ИИ-помощника, начните сообщение с «ИИ,» или нажмите звёздочку. Его ответ видят все в этой переписке.", "Щоб запитати ШІ-помічника, почніть повідомлення з «ШІ,» або натисніть зірочку. Його відповідь бачать усі в цьому листуванні.", "To ask the AI assistant, start with «AI,» or tap the star. Everyone in this chat sees its answer.") + " " + ctx.aiExt())}</span></div>` : ""}
       <div class="ch-msgs" id="chMsgs"></div>
       ${thread.can_write ? `<div class="ch-bar" id="chBar">
+        ${thread.kind === "group" && (thread.members || []).length > 1 ? `<div class="ch-mention-hint" id="chMentionHint" role="status" hidden>${tr("Вызов Дота в группе пока не подключён. Личный чат работает.", "Виклик Дота в групі ще не підключено. Особистий чат працює.", "Group Dot is not connected yet. Personal chat works.")}</div>` : ""}
         <button class="ch-ic" data-a="att" title="${tr("Фото, файл или скриншот", "Фото, файл або скриншот", "Photo, file or screenshot")} (${ctx.pasteKeys()})">${IC.clip}</button>
         <textarea class="ch-in" id="chIn" rows="1" maxlength="4000" placeholder="${tr("Сообщение", "Повідомлення", "Message")}"></textarea>
         <button class="ch-ic" data-a="mic" id="chMic" title="${tr("Голосовое", "Голосове", "Voice")}">${IC.mic}</button>
@@ -277,7 +275,7 @@
       finally{if($("#chSound")===b)b.disabled=false;}
     };
   }
-  function grow() { const i = $("#chIn"); if (!i) return; i.style.height = "auto"; i.style.height = Math.min(i.scrollHeight, 140) + "px"; }
+  function grow() { const i = $("#chIn"); if (!i) return; i.style.height = "auto"; i.style.height = Math.min(i.scrollHeight, 140) + "px"; const hint = $("#chMentionHint"); if (hint) hint.hidden = !/^\s*@(?:д(?:о(?:т)?)?|d(?:o(?:t)?)?)?(?:[\s,:!.?]|$)/i.test(i.value); }
 
   function msgHtml(m, prev) { // prev — предыдущее сообщение: фото автора стоит у первого из идущих подряд
     const t = when(m.created_at), ai = !!m.ai, me = !ai && m.author_id === ctx.me();
