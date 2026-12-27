@@ -1331,11 +1331,12 @@
           </header>
           <main class="main" id="main"></main>
         </div>
-        <button type="button" class="ai-float" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")}">${I.sparkle}</button>
+        <button type="button" class="ai-float" id="aiFloat" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")} · ${t("Кнопку можно перетащить")}">${I.sparkle}<b>${t("ИИ")}</b></button>
       </div>
       <div class="scrim" id="scrim"></div>
       <aside class="drawer" id="drawer" aria-hidden="true"><div class="drawer-head"><div></div><button class="icon-btn" data-act="close" title="${t("Закрыть")}" aria-label="${t("Закрыть")}">${I.x}</button></div><div class="drawer-body" id="drawerBody"></div></aside>`;
     setTabTitle();
+    if (window.adonaiAiFloat) window.adonaiAiFloat($("#aiFloat"), Api.user && Api.user.id, () => { closeMenu(); Ai.open(); });
     Photos.load();
     root.addEventListener("click", onShellClick);
     const markDirty = (e) => { if (e.isTrusted && e.target.closest && e.target.closest("#drawerBody") && !e.target.closest("#jfWin") && e.target.matches("input, textarea, select")) drawerDirty = true; };
@@ -1850,16 +1851,76 @@
       main.innerHTML = `
         <div class="page-head fade-in">
           <div>${listCo ? `<a class="back-link" href="#/bank">${I.back}${t("Банк")}</a>` : ""}<h1 class="page-title" id="listTitle">${listCo ? esc(companyOf(listCo).name || t("Организация")) : t("Банк")}</h1><div class="page-sub"><span class="live"></span><span id="updated">${t("Загружаем…")}</span><button type="button" class="sync-btn" data-sync title="${t("Загрузить выписки из банка прямо сейчас")}">${I.sync}<span>${t("Обновить")}</span></button></div></div>
-          <a class="btn" href="#/bank/all" id="bAllOps" aria-pressed="false" title="${esc(t("Все платёжки всех счетов по времени"))}">${I.layers}${t("Журнал банковских документов")}</a>
+          <a class="btn" href="#/bank/all" id="bAllOps" aria-pressed="false" title="${esc(t("Все платёжки всех счетов по времени"))}">${I.layers}${listCo ? t("Выписка по организации") : t("Журнал банковских документов")}</a>
         </div>
+        ${listCo ? `<div id="coReport"></div>` : ""}
         <div class="card totals-bar fade-in" id="curTotals"><div class="sk sk-line"></div></div>
         <div class="card al-period fade-in" id="alPeriod"></div>
         <div id="accGroups" class="stagger">${[1, 2, 3].map(() => '<div class="card al-sk"><div class="sk sk-line"></div></div>').join("")}</div>`;
       drawPeriod();
       wireSync();
       $("#bAllOps").onclick = () => { if (jAcc) { jAcc = ""; jClear(); } if (listCo) { jf.cos = [listCo]; jf.accs = []; } };
+      if (listCo) loadCoReport(listCo);
       loadTop();
       pageTimer = setInterval(() => { if (document.visibilityState === "visible") loadTop(true); }, 5 * 60 * 1000);
+    }
+
+    async function loadCoReport(code) {
+      const box = $("#coReport");
+      if (!box) return;
+      try {
+        await state.companiesReady;
+        const co = companyOf(code);
+        const limRes = await Api.rpc("app_tax_limits").catch(() => null);
+        if (!box.isConnected || listCo !== code) return;
+        const rows = (limRes && Array.isArray(limRes.rows)) ? limRes.rows : [];
+        const row = rows.find((r) => String(r.code) === String(code)) || null;
+        const yr = (limRes && limRes.year) || new Date().getFullYear();
+        const grpTxt = co.tax_group ? `${co.tax_group} ${t("группа")}` : t("общая система");
+        const vatTxt = co.vat_payer === true ? t("плательщик НДС") : co.vat_payer === false ? t("без НДС") : "";
+        const stBad = co.token_status && co.token_status !== "работает" && co.token_status !== "не проверен";
+        let limHtml = "";
+        if (row && Number(row.lim) > 0) {
+          const pct = Number(row.pct || 0);
+          const left = Number(row.lim) - Number(row.v || 0);
+          const cls = pct >= 95 ? "bad" : pct >= 85 ? "warn" : "";
+          const leftTxt = left < 0
+            ? t("Превышен на {s} ₴ — срочно переведите новые поступления на другой ФОП", { s: money(Math.abs(left)) })
+            : t("Осталось {s} ₴ до годового лимита {lim} ₴", { s: money(left), lim: money(row.lim) });
+          limHtml = `<div class="co-lim-box ${cls}">
+            <div class="co-lim-row">
+              <b>${t("Годовой лимит ФОП ({y})", { y: yr })}</b>
+              <span class="co-lim-pct num">${pct.toFixed(1)}%</span>
+            </div>
+            <progress class="co-lim-bar" max="100" value="${Math.min(100, Math.max(0, pct))}"></progress>
+            <div class="co-lim-sub num">${t("Поступления с начала года:")} <b>${money(row.v || 0)} ₴</b> · ${esc(leftTxt)}</div>
+          </div>`;
+        } else if (row) {
+          limHtml = `<div class="co-lim-box">
+            <div class="co-lim-row"><b>${t("Поступления за {y} год", { y: yr })}</b><b class="num">${money(row.v || 0)} ₴</b></div>
+          </div>`;
+        }
+        box.innerHTML = `<div class="card co-rep fade-in">
+          <div class="co-rep-top">
+            <div class="co-rep-meta">
+              <span class="num">${t("Код")}: <b>${esc(code)}</b></span>
+              <span class="dot-sep"></span>
+              <span>${esc(grpTxt)}${vatTxt ? " · " + esc(vatTxt) : ""}</span>
+              ${stBad ? `<span class="flag bad">${esc(co.token_status)}</span>` : ""}
+            </div>
+            <div class="co-rep-acts">
+              <a class="btn btn-sm" href="#/bank/all" id="coRepOps">${I.layers}${t("Выписка (все операции)")}</a>
+              ${co.id ? `<button type="button" class="btn btn-sm" id="coRepCard">${I.building}${t("Карточка и реквизиты")}</button>` : ""}
+              ${canSee(state.role, "reports") ? `<a class="btn btn-sm" href="#/reports">${I.chart}${t("Отчёты и ОСВ")}</a>` : ""}
+            </div>
+          </div>
+          ${limHtml}
+        </div>`;
+        const opsBtn = $("#coRepOps", box);
+        if (opsBtn) opsBtn.onclick = () => { if (jAcc) { jAcc = ""; jClear(); } jf.cos = [code]; jf.accs = []; };
+        const cardBtn = $("#coRepCard", box);
+        if (cardBtn && co.id) cardBtn.onclick = () => Cps.peekCompany(co.id);
+      } catch (_) { /* optional summary */ }
     }
 
     let periodRows = {}, periodKey = "";
@@ -2615,16 +2676,23 @@
       const go = (e) => { const el = e.target.closest("[data-co]"); if (el) open(el.dataset.co); };
       $("#cos").addEventListener("click", go);
       $("#cos").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(e); } });
+      const cm = location.hash.match(/^#\/companies\/([^?#]+)/);
+      if (cm) {
+        const key = decodeURIComponent(cm[1]);
+        const target = state.companies.find((x) => String(x.id) === key || String(x.code) === key);
+        if (target) open(target.id);
+      }
     }
     return { render };
   })();
 
   /* ================= USERS (owner only) ================= */
   const Users = (() => {
-    let list = [], resets = [], tab = "pending", touched = 0, points = [], uDesks = [], pmap = {}, psug = {};
+    let list = [], resets = [], tab = "", touched = 0, points = [], uDesks = [], pmap = {}, psug = {};
+    const openedAcc = new Set();
     const meOwner = () => state.role === "owner";
     const TABS = [["pending", t("Заявки")], ["active", t("Активные")], ["off", t("Отключённые")]];
-    const inTab = (u, t) => t === "off" ? (u.status === "rejected" || u.status === "disabled") : u.status === t;
+    const inTab = (u, tb) => tb === "off" ? (u.status === "rejected" || u.status === "disabled") : u.status === tb;
     const signupLink = () => location.origin + location.pathname + "#/register";
     const myId = () => Api.user && Api.user.id;
     const badge = (n) => $$("[data-users-badge]").forEach((b) => { b.textContent = n; b.classList.toggle("hidden", !n); });
@@ -2640,17 +2708,39 @@
       if (isBoss()) { try { const pr = await Api.rpc("cash_points_list"); points = (pr && pr.points) || []; uDesks = (pr && pr.desks) || []; } catch (_) { points = []; uDesks = []; } }
       if (isBoss()) { try { pmap = (await Api.rpc("person_users")) || {}; } catch (_) { pmap = {}; } }
       if (isBoss()) { try { psug = (await Api.rpc("person_suggest_users")) || {}; } catch (_) { psug = {}; } }
-      badge(list.filter((x) => x.status === "pending").length + resets.filter((x) => x.user_id !== myId()).length);
+      const pend = list.filter((x) => x.status === "pending").length;
+      badge(pend + resets.filter((x) => x.user_id !== myId()).length);
+      if (!tab) tab = pend > 0 ? "pending" : "active";
     }
     async function count() { try { await load(); } catch (_) { /* badge stays hidden */ } }
 
     const when = (ts) => ts ? new Date(ts).toLocaleString(L.locale, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: KYIV }) : "";
     const tags = (arr) => permList(arr).map((n) => `<span class="ptag">${esc(n)}</span>`).join("") || `<span class="muted">${t("ничего")}</span>`;
-    const same = (a, b) => (a || []).slice().sort().join(",") === (b || []).slice().sort().join(",");
 
-    const grp = (title, html) => html ? `<div class="u-grp-h">${esc(title)}</div>${html}` : "";
-    // Карточка прав (Оля, 22.12.2026: «журнал … и может человек просто смотреть или менять»; без ролей).
-    // Строки журналов с «смотрит / меняет», организации, кассы, склады. Права проверяет сервер (access_set).
+    // Прозрачные шаблоны: просто расставляют галочки на экране — владелец сразу видит каждую галочку и правит вручную.
+    const ACC_PRESETS = [
+      { id: "clear", name: t("Снять все"), v: [], e: [] },
+      { id: "acct", name: t("Бухгалтерия"),
+        v: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "salary.bank", "doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.companies", "ref.cps", "ref.persons", "ref.desks", "ref.staff", "acc.ledger", "acc.reports"],
+        e: ["bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "ref.cps", "ref.persons", "ref.desks", "ref.staff"] },
+      { id: "sales", name: t("Продажи"),
+        v: ["sales.handover", "sales.orders", "sales.crm", "doc.sale", "doc.ret", "ref.cps", "ref.goods", "spend.own"],
+        e: ["sales.handover", "sales.orders", "spend.own"] },
+      { id: "shop", name: t("Точка / кассир"),
+        v: ["sales.handover", "cash.journal", "cash.book", "spend.own"],
+        e: ["sales.handover", "cash.journal", "cash.book", "spend.own"] },
+      { id: "stock", name: t("Склад"),
+        v: ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.goods", "spend.own"],
+        e: ["spend.own"] },
+      { id: "prod", name: t("Производство"),
+        v: ["milk.docs", "milk.check", "milk.report", "milk.lab", "doc.receipt", "doc.receipt_proc", "ref.goods", "spend.own"],
+        e: ["milk.docs", "milk.check", "milk.lab", "spend.own"] },
+      { id: "fleet", name: t("Водитель / автопарк"),
+        v: ["fleet", "spend.own"],
+        e: ["fleet", "spend.own"] },
+      { id: "viewonly", name: t("Только просмотр (убрать «меняет»)"), viewOnly: true }
+    ];
+
     const ACC_ERR = { owner_only_area: t("Эту строку отмечает только владелец"), more_than_mine: t("Нельзя дать больше, чем есть у вас"),
       owner_only_all: t("«Все» отмечает только владелец"), not_allowed: t("Права этого человека меняет только владелец"),
       bad_company: t("Выберите организацию из списка"), bad_desk: t("Выберите кассу из списка"), bad_warehouse: t("Выберите склад из списка") };
@@ -2658,33 +2748,47 @@
     const SCOPES = [["company", t("Организации"), "companies"], ["desk", t("Кассы"), "desks"], ["warehouse", t("Склады"), "warehouses"]];
     const Access = (() => {
       let cat = null;
-      const summary = (cur) => {
-        const a = Object.values(cur.areas || {}), v = a.length, e = a.filter((x) => x.edit).length;
-        return v ? t("{v} смотрит, из них {e} меняет", { v, e }) : t("прав нет");
+      const summary = (areasObj) => {
+        const a = Object.values(areasObj || {}), v = a.length, e = a.filter((x) => x.edit).length;
+        return v ? t("Отмечено: {v} смотрит · {e} меняет", { v, e }) : t("Прав нет (ни одна галочка не отмечена)");
       };
       function html(cur) {
         const can = !!cur.can_change, own = !!cat.owner, groups = [];
         (cat.areas || []).forEach((a) => { let g = groups.find((x) => x.name === a.grp); if (!g) groups.push(g = { name: a.grp, rows: [] }); g.rows.push(a); });
         const row = (a) => {
           const c = (cur.areas || {})[a.code] || {}, lock = !can || (a.critical && !own);
-          return `<div class="acc-r${a.critical ? " crit" : ""}"><span class="acc-n">${esc(a.name)}${a.critical ? `<i>${t("только владелец")}</i>` : ""}</span>
+          return `<div class="acc-r${a.critical ? " crit" : ""}"><span class="acc-n">${esc(a.name)}${a.critical ? `<i>${t("владелец")}</i>` : ""}</span>
             <label><input type="checkbox" data-av="${esc(a.code)}"${c.view ? " checked" : ""}${lock ? " disabled" : ""}>${t("смотрит")}</label>
             ${a.editable ? `<label><input type="checkbox" data-ae="${esc(a.code)}"${c.edit ? " checked" : ""}${lock || cur.director ? " disabled" : ""}>${t("меняет")}</label>` : `<span></span>`}</div>`;
         };
         const scope = ([k, name, ck]) => {
-          const have = ((cur.scopes || {})[k] || []).map(String), list = cat[ck] || [], all = have.includes("*");
-          const known = new Set(list.map((x) => String(x.id)));
+          const have = ((cur.scopes || {})[k] || []).map(String), listS = cat[ck] || [], all = have.includes("*");
+          const known = new Set(listS.map((x) => String(x.id)));
           const other = have.filter((x) => x !== "*" && !known.has(x));
           return `<div class="acc-s"><b>${esc(name)}</b><span class="acc-sl">
             <label class="acc-all"><input type="checkbox" data-sk="${k}" value="*"${all ? " checked" : ""}${!can || !own ? " disabled" : ""}>${t("все, и новые")}</label>
-            ${list.map((x) => `<label><input type="checkbox" data-sk="${k}" value="${esc(String(x.id))}"${have.includes(String(x.id)) ? " checked" : ""}${!can || all ? " disabled" : ""}>${esc(x.name)}</label>`).join("")}
+            ${listS.map((x) => `<label><input type="checkbox" data-sk="${k}" value="${esc(String(x.id))}"${have.includes(String(x.id)) ? " checked" : ""}${!can || all ? " disabled" : ""}>${esc(x.name)}</label>`).join("")}
             ${other.map((x) => `<label class="muted"><input type="checkbox" data-sk="${k}" value="${esc(x)}" checked disabled>${t("другая, выдал владелец")}</label>`).join("")}</span></div>`;
         };
+        const presetsBar = can ? `<div class="acc-presets">
+          <span class="acc-presets-lbl">${t("Быстрый набор (просто расставит галочки ниже):")}</span>
+          ${ACC_PRESETS.map((pr) => `<button type="button" class="acc-pbtn" data-preset="${pr.id}">${esc(pr.name)}</button>`).join("")}
+        </div>` : "";
         return `${cur.director ? `<div class="u-self">${t("Директор: только «смотрит», «меняет» не действует.")}</div>` : ""}
-          ${groups.map((g) => `<div class="acc-g"><div class="acc-gh">${esc(g.name)}</div>${g.rows.map(row).join("")}</div>`).join("")}
-          <div class="acc-g"><div class="acc-gh">${t("Где именно")}</div>${SCOPES.map(scope).join("")}</div>
-          ${can ? `<div class="u-actions"><button type="button" class="btn btn-primary" data-acc-save disabled>${t("Сохранить права")}</button></div>`
-                : `<div class="u-self">${t("Изменить может только владелец.")}</div>`}`;
+          ${presetsBar}
+          <div class="acc-grid">${groups.map((g, gi) => `<div class="acc-g" data-acc-g="${gi}">
+            <div class="acc-gh-row"><div class="acc-gh">${esc(g.name)}</div>${can ? `<button type="button" class="acc-g-all" data-gall="${gi}">${t("Отметить все")}</button>` : ""}</div>
+            ${g.rows.map(row).join("")}
+          </div>`).join("")}</div>
+          <div class="acc-scopes">
+            <div class="acc-gh">${t("Где именно (организации, кассы, склады)")}</div>
+            ${SCOPES.map(scope).join("")}
+          </div>
+          <div class="acc-foot">
+            <span class="acc-foot-cnt" data-acc-cnt>${esc(summary(cur.areas))}</span>
+            ${can ? `<button type="button" class="btn btn-primary" data-acc-save disabled>${t("Сохранить права")}</button>`
+                  : `<span class="muted">${t("Изменить может только владелец.")}</span>`}
+          </div>`;
       }
       function collect(box) {
         const areas = {}, scopes = {};
@@ -2692,41 +2796,76 @@
         SCOPES.forEach(([k]) => { const v = $$(`[data-sk="${k}"]`, box).filter((c) => c.checked).map((c) => c.value); scopes[k] = v.includes("*") ? ["*"] : v; });
         return { areas, scopes };
       }
-      function wire(d, cur) {
-        const box = $(".u-acc-b", d), save = $("[data-acc-save]", box), was = JSON.stringify(collect(box));
-        box.onchange = (e) => {
+      function wire(panel, cur) {
+        const save = $("[data-acc-save]", panel), cntEl = $("[data-acc-cnt]", panel);
+        const was = JSON.stringify(collect(panel));
+        const syncDirty = () => {
+          const curObj = collect(panel);
+          if (cntEl) cntEl.textContent = summary(curObj.areas);
+          if (save) save.disabled = JSON.stringify(curObj) === was;
+        };
+        panel.onchange = (e) => {
           touched = Date.now();
           const v = e.target.closest("[data-av]"), ed = e.target.closest("[data-ae]"), sk = e.target.closest("[data-sk]");
-          if (v && !v.checked) { const x = $(`[data-ae="${CSS.escape(v.dataset.av)}"]`, box); if (x) x.checked = false; }
-          if (ed && ed.checked) { const x = $(`[data-av="${CSS.escape(ed.dataset.ae)}"]`, box); if (x) x.checked = true; }
-          if (sk && sk.value === "*") $$(`[data-sk="${sk.dataset.sk}"]`, box).forEach((c) => { if (c.value !== "*" && !c.closest(".muted")) c.disabled = sk.checked; });
-          if (save) save.disabled = JSON.stringify(collect(box)) === was;
+          if (v && !v.checked) { const x = $(`[data-ae="${CSS.escape(v.dataset.av)}"]`, panel); if (x) x.checked = false; }
+          if (ed && ed.checked) { const x = $(`[data-av="${CSS.escape(ed.dataset.ae)}"]`, panel); if (x) x.checked = true; }
+          if (sk && sk.value === "*") $$(`[data-sk="${sk.dataset.sk}"]`, panel).forEach((c) => { if (c.value !== "*" && !c.closest(".muted")) c.disabled = sk.checked; });
+          syncDirty();
+        };
+        panel.onclick = (e) => {
+          const pb = e.target.closest("[data-preset]");
+          if (pb) {
+            touched = Date.now();
+            const pr = ACC_PRESETS.find((x) => x.id === pb.dataset.preset);
+            if (!pr) return;
+            if (pr.viewOnly) {
+              $$("[data-ae]", panel).forEach((c) => { if (!c.disabled) c.checked = false; });
+            } else {
+              const vs = new Set(pr.v || []), es = new Set(pr.e || []);
+              $$("[data-av]", panel).forEach((c) => { if (!c.disabled) c.checked = vs.has(c.dataset.av); });
+              $$("[data-ae]", panel).forEach((c) => { if (!c.disabled) c.checked = es.has(c.dataset.ae); });
+            }
+            syncDirty();
+            return;
+          }
+          const ga = e.target.closest("[data-gall]");
+          if (ga) {
+            touched = Date.now();
+            const grpEl = $(`[data-acc-g="${ga.dataset.gall}"]`, panel);
+            if (!grpEl) return;
+            const boxes = $$("[data-av]", grpEl).filter((c) => !c.disabled);
+            const turnOn = boxes.some((c) => !c.checked);
+            boxes.forEach((c) => {
+              c.checked = turnOn;
+              if (!turnOn) { const ed = $(`[data-ae="${CSS.escape(c.dataset.av)}"]`, grpEl); if (ed && !ed.disabled) ed.checked = false; }
+            });
+            syncDirty();
+          }
         };
         if (save) save.onclick = async () => {
           save.disabled = true;
           try {
-            const res = await Api.rpc("access_set", { p: Object.assign({ user: cur.user }, collect(box)) });
+            const res = await Api.rpc("access_set", { p: Object.assign({ user: cur.user }, collect(panel)) });
             toast(t("Права сохранены: {who}", { who: cur.name || "" }));
-            show(d, res);
+            show(panel, res);
           } catch (e) { toast(accErr(e)); save.disabled = false; }
         };
       }
-      function show(d, cur) {
-        $(".u-acc-b", d).innerHTML = html(cur);
-        const s = $("[data-acc-sum]", d); if (s) s.textContent = summary(cur);
-        wire(d, cur);
+      function show(panel, cur) {
+        panel.innerHTML = html(cur);
+        wire(panel, cur);
       }
-      async function open(d) {
+      async function open(panel, uid) {
+        panel.innerHTML = `<div class="card sk sk-line"></div>`;
         try {
           if (!cat) cat = await Api.rpc("access_catalog");
-          show(d, await Api.rpc("access_get", { p: { user: d.dataset.acc } }));
-        } catch (e) { $(".u-acc-b", d).innerHTML = `<div class="muted">${esc(accErr(e))}</div>`; }
+          show(panel, await Api.rpc("access_get", { p: { user: uid } }));
+        } catch (e) { panel.innerHTML = `<div class="muted">${esc(accErr(e))}</div>`; }
       }
       return { open };
     })();
 
     // Физлицо пользователя одной строкой: ФИО, ІПН, его ФОП, контрагенты, сотрудник; из каждого — в карточку
-    // «Похоже»: сайт нашёл карточку с той же фамилией и именем и спрашивает, связать ли
     function sugRow(u, p) {
       const l = psug[u.user_id] || [];
       if (!l.length) return "";
@@ -2811,38 +2950,53 @@
       const owner = u.role === "owner";
       const st = { pending: ["wait", t("Ждёт решения")], active: ["ok", t("Доступ открыт")], rejected: ["bad", t("Отклонена")], disabled: ["bad", t("Отключён")] }[u.status] || ["wait", u.status];
       const uid = esc(u.user_id);
-      let body = "";
+      const isOpen = openedAcc.has(u.user_id);
+      const p = pmap[u.user_id];
+
+      const accBtn = u.status === "active" && !owner
+        ? `<button type="button" class="btn btn-sm u-acc-btn${isOpen ? " on" : ""}" data-toggle-acc="${uid}">${I.sliders}${isOpen ? t("Свернуть права") : t("Настроить права")}</button>` : "";
+      const cabBtn = meOwner() && p && p.id && u.status === "active"
+        ? `<a class="btn btn-sm" href="#/cabinet/${esc(String(p.id))}">${I.user}${t("Кабинет")}</a>` : "";
+
       const dirBox = meOwner() && u.status === "active" && !self && !owner
-        ? `<label class="u-admin"><input type="checkbox" data-director="${uid}"${u.is_director ? " checked" : ""}><span><b>${t("Директор")}</b><small>${t("только смотрит то, что отмечено в его правах, даёт задания, видит, кто как работает; ничего не меняет")}</small></span></label>` : "";
-      // «Администратор», «Весь журнал», «Бухгалтер», «Кассы кассира» и галочки разделов теперь строки карточки прав (accBox)
-      // the shop a seller works at: they enter only its handovers
+        ? `<label class="u-admin"><input type="checkbox" data-director="${uid}"${u.is_director ? " checked" : ""}><span><b>${t("Режим «Директор» (только просмотр)")}</b><small>${t("отключает все галочки «меняет»: человек только смотрит отмеченные разделы и даёт задания")}</small></span></label>` : "";
       const pBox = meOwner() && u.status === "active" && !self && !owner && (points.length || u.point_id)
-        ? `<label class="u-admin u-point"><span><b>${t("Точка продавца")}</b><small>${t("магазин, где работает продавец: «Сдачу выручки» он вносит только по нему")}</small></span><select class="sel-sm" data-point="${uid}"><option value="">${t("Не выбрана")}</option>${ptOpts(points, u.point_id)}</select></label>` : "";
-      const accBox = u.status === "active" && !owner ? `<details class="u-acc" data-acc="${uid}"><summary>${t("Права доступа")}<span class="u-acc-sum" data-acc-sum="${uid}"></span></summary><div class="u-acc-b"><div class="card sk sk-line"></div></div></details>` : "";
-      if (owner) body = `<div class="u-self">${I.sparkle} ${self ? t("Это вы. ") : ""}${t("Владелец, полный доступ ко всему")}</div>`;
-      else if (self) body = `<div class="u-self">${I.sparkle} ${t("Это вы. Свои права меняет владелец.")}</div>${accBox}`;
-      else {
+        ? `<label class="u-admin u-point"><span><b>${t("Точка продавца")}</b><small>${t("магазин для «Сдачи выручки»")}</small></span><select class="sel-sm" data-native="1" data-point="${uid}"><option value="">${t("Не выбрана")}</option>${ptOpts(points, u.point_id)}</select></label>` : "";
+
+      let body = "";
+      if (owner) {
+        body = `<div class="u-self">${I.sparkle} ${self ? t("Это вы. ") : ""}${t("Владелец — полный доступ ко всему")}</div>`;
+      } else if (self) {
+        body = `<div class="u-self">${I.sparkle} ${t("Это вы. Свои права меняет владелец.")}</div>
+          <div class="u-acc-panel" data-acc-panel="${uid}"${isOpen ? "" : " hidden"}></div>`;
+      } else {
         const btns = u.status === "pending"
           ? `<button class="btn btn-primary" data-do="approve" data-id="${uid}">${I.check}${t("Одобрить")}</button><button class="btn" data-do="reject" data-id="${uid}">${t("Отклонить")}</button>`
           : u.status === "active"
-            ? `<button class="btn btn-danger" data-do="disable" data-id="${uid}">${t("Отключить")}</button>`
+            ? `<button class="btn btn-danger" data-do="disable" data-id="${uid}">${t("Отключить доступ")}</button>`
             : `<button class="btn btn-primary" data-do="enable" data-id="${uid}">${I.check}${t("Открыть доступ")}</button>`;
+        const extras = (dirBox || pBox) ? `<div class="u-extras">${dirBox}${pBox}</div>` : "";
         body = `${u.status === "pending" && (u.requested_sections || []).length ? `<div class="u-asked"><span>${t("Просит")}</span><div class="ptags">${tags(u.requested_sections)}</div></div>` : ""}
-          ${u.status === "pending" ? `<div class="u-self">${t("После одобрения у человека нет ни одного права. Отметьте их в «Права доступа».")}</div>` : ""}
-          ${accBox}${grp(t("Роль"), dirBox)}${grp(t("Точка продавца"), pBox)}<div class="u-actions">${btns}</div>`;
+          ${u.status === "pending" ? `<div class="u-self">${t("После одобрения у человека нет ни одного права — откройте «Настроить права» и отметьте галочки.")}</div>` : ""}
+          ${u.status === "active" ? `<div class="u-acc-panel" data-acc-panel="${uid}"${isOpen ? "" : " hidden"}></div>` : ""}
+          ${extras}
+          <div class="u-actions">${btns}</div>`;
       }
+
       return `<div class="card u-card" data-card="${uid}">
         <div class="u-top">
           ${Photos.ava(u.user_id, u.full_name || u.email, "u-ava")}
-          <div class="u-id"><div class="u-name">${esc(u.full_name || t("Без имени"))}${u.is_director ? ` <span class="ptag adm">${t("Директор")}</span>` : ""}</div><div class="u-mail">${plainEmail(u.email)}</div></div>
-          <span class="status ${st[0]}">${esc(st[1])}</span>
-        </div>
-        <div class="u-facts">
-          ${u.phone ? `<div><span>${t("Телефон")}</span><b class="num">${esc(u.phone)}</b></div>` : ""}
-          <div><span>${t("Заявка")}</span><b>${esc(when(u.created_at))}</b></div>
+          <div class="u-id">
+            <div class="u-name">${esc(u.full_name || t("Без имени"))}${owner ? ` <span class="ptag adm">${t("Владелец")}</span>` : u.is_director ? ` <span class="ptag adm">${t("Директор")}</span>` : ""}</div>
+            <div class="u-mail"><span>${plainEmail(u.email)}</span>${u.phone ? `<span class="num">· ${esc(u.phone)}</span>` : ""}<span>· ${esc(when(u.created_at))}</span></div>
+          </div>
+          <div class="u-top-right">
+            <span class="status ${st[0]}">${esc(st[1])}</span>
+            ${accBtn}${cabBtn}
+          </div>
         </div>
         ${personRow(u)}
-        ${u.comment ? `<div class="u-comment">${esc(u.comment)}</div>` : ""}
+        ${u.comment ? `<div class="u-comment"><b>${t("Комментарий из заявки:")}</b>${esc(u.comment)}</div>` : ""}
         ${body}
       </div>`;
     }
@@ -2895,12 +3049,15 @@
     function draw() {
       drawResets();
       const shown = list.filter((u) => inTab(u, tab));
-      const counts = Object.fromEntries(TABS.map(([t]) => [t, list.filter((u) => inTab(u, t)).length]));
-      $("#uTabs").innerHTML = TABS.map(([t, n]) => `<button type="button" data-tab="${t}" class="${t === tab ? "on" : ""}">${n}${counts[t] ? ` <span class="u-cnt">${counts[t]}</span>` : ""}</button>`).join("");
-      const empty = { pending: [t("Новых заявок нет"), t("Отправьте человеку ссылку выше. Его заявка появится здесь.")], active: [t("Пока никого"), t("Одобренные пользователи появятся здесь.")], off: [t("Пусто"), t("Здесь будут отклонённые заявки и отключённые пользователи.")] }[tab];
+      const counts = Object.fromEntries(TABS.map(([tb]) => [tb, list.filter((u) => inTab(u, tb)).length]));
+      $("#uTabs").innerHTML = TABS.map(([tb, n]) => `<button type="button" data-tab="${tb}" class="${tb === tab ? "on" : ""}">${n}${counts[tb] ? ` <span class="u-cnt">${counts[tb]}</span>` : ""}</button>`).join("");
+      const empty = { pending: [t("Новых заявок нет"), t("Когда новый сотрудник зарегистрируется, его заявка появится здесь.")], active: [t("Пока никого"), t("Одобренные пользователи появятся здесь.")], off: [t("Пусто"), t("Здесь будут отклонённые заявки и отключённые пользователи.")] }[tab];
       $("#uList").innerHTML = shown.map(card).join("") || `<div class="card empty"><div class="big">${I.users}</div><h3>${esc(empty[0])}</h3><p>${esc(empty[1])}</p></div>`;
       if (isBoss()) wirePersons($("#uList"));
-      $$("[data-acc]", $("#uList")).forEach((d) => d.addEventListener("toggle", () => { if (d.open) Access.open(d); }));
+      openedAcc.forEach((uid) => {
+        const p = $(`[data-acc-panel="${CSS.escape(uid)}"]`, $("#uList"));
+        if (p) Access.open(p, uid);
+      });
     }
     async function act(btn) {
       const id = btn.dataset.id, what = btn.dataset.do;
@@ -2910,7 +3067,7 @@
       let body = null, done = "";
       if (what === "approve" || what === "enable") {
         body = { status: "active" };
-        done = t("Вход открыт: {who}. Прав пока нет, отметьте их в «Права доступа».", { who });
+        done = t("Вход открыт: {who}. Нажмите «Настроить права» и отметьте галочки.", { who });
       }
       if (what === "reject") { if (!confirm(t("Отклонить заявку: {who}?", { who }))) return; body = { status: "rejected" }; done = t("Заявка отклонена"); }
       if (what === "disable") { if (!confirm(t("Отключить доступ: {who}? Человек сразу перестанет видеть данные.", { who }))) return; body = { status: "disabled" }; done = t("Доступ отключён"); }
@@ -2919,6 +3076,7 @@
       try {
         const saved = await Api.patch("app_users", [["user_id", "eq." + id]], body);
         if (!saved || !saved.length) throw new Error("not_allowed");
+        if (what === "approve" || what === "enable") { tab = "active"; openedAcc.add(id); }
         await load(); draw(); toast(done);
       } catch (_) {
         toast(t("Не получилось сохранить. Обновите страницу."));
@@ -2927,26 +3085,43 @@
     }
     async function render(main) {
       main.innerHTML = `
-        <div class="page-head fade-in"><div><h1 class="page-title">${t("Пользователи")}</h1><div class="page-sub">${t("Заявки на доступ и разделы сотрудников")}</div></div></div>
-        <div class="card invite fade-in">
-          <div class="acc-ico">${I.handshake}</div>
-          <div class="invite-txt"><b>${t("Ссылка для новых сотрудников")}</b><span>${t("Человек открывает её, пишет имя, почту и пароль и ждёт, пока вы откроете доступ и отметите разделы. До этого он не видит никаких данных.")}</span>
-          <code class="invite-link">${esc(signupLink())}</code></div>
-          <button class="btn btn-primary" id="copyLink">${I.copy}${t("Копировать")}</button>
+        <div class="page-head fade-in">
+          <div><h1 class="page-title">${t("Пользователи")}</h1><div class="page-sub">${t("Доступ к каждому журналу, документу, организации и кассе")}</div></div>
+          <div class="u-head-acts"><button type="button" class="btn btn-sm" id="copyLink" title="${esc(t("Скопировать ссылку для регистрации нового сотрудника"))}">${I.copy}${t("Ссылка приглашения")}</button></div>
         </div>
         <div id="uResets"></div>
         <div class="seg u-tabs fade-in" id="uTabs" role="tablist"></div>
         <div class="u-list stagger" id="uList"><div class="card sk sk-line"></div><div class="card sk sk-line"></div></div>`;
       $("#copyLink").onclick = () => copyText(signupLink());
       $("#uTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; draw(); } };
-      $("#uList").onclick = (e) => { touched = Date.now(); const b = e.target.closest("[data-do]"); if (b) act(b); };
+      $("#uList").onclick = (e) => {
+        touched = Date.now();
+        const tg = e.target.closest("[data-toggle-acc]");
+        if (tg) {
+          const uid = tg.dataset.toggleAcc;
+          const panel = $(`[data-acc-panel="${CSS.escape(uid)}"]`, $("#uList"));
+          if (openedAcc.has(uid)) {
+            openedAcc.delete(uid);
+            tg.classList.remove("on");
+            tg.innerHTML = I.sliders + t("Настроить права");
+            if (panel) panel.hidden = true;
+          } else {
+            openedAcc.add(uid);
+            tg.classList.add("on");
+            tg.innerHTML = I.sliders + t("Свернуть права");
+            if (panel) { panel.hidden = false; Access.open(panel, uid); }
+          }
+          return;
+        }
+        const b = e.target.closest("[data-do]"); if (b) act(b);
+      };
       $("#uList").onchange = (e) => { touched = Date.now(); const dr = e.target.closest("[data-director]"); if (dr) setDirector(dr); const pt = e.target.closest("[data-point]"); if (pt) setPoint(pt); };
       $("#uResets").onclick = (e) => { const b = e.target.closest("[data-rs]"); if (b) decideReset(b); };
       try { await load(); draw(); }
       catch (_) { $("#uList").innerHTML = `<div class="card empty"><div class="big">${I.users}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; }
       // Refresh the list every minute, but never while the owner is ticking boxes.
       pageTimer = setInterval(async () => {
-        if (state.route !== "users" || Date.now() - touched < 120000) return;
+        if (state.route !== "users" || Date.now() - touched < 120000 || openedAcc.size) return;
         try { await load(); draw(); } catch (_) { /* next tick */ }
       }, 60000);
     }
@@ -6429,13 +6604,13 @@
     function msg(m) {
       if (m.kind === "status") return `<div class="fbc-st">${esc(m.author_name)} · ${esc(when(m.created_at))} · ${t("статус")}: <b>${esc(stName(m.text))}</b></div>`;
       const ai = m.kind === "ai", me = !ai && m.author_id === myId();
-      return `<div class="fbc-m${ai ? " ai" : ""}${me ? " me" : ""}">
+      return `<div class="fbc-m${ai ? " is-ai" : ""}${me ? " me" : ""}">
         ${me ? "" : ai ? `<span class="fbc-ava">${I.sparkle}</span>` : Photos.ava(m.author_id, m.author_name, "ava-xs")}
         <div class="fbc-b"><div class="fbc-h"><b>${esc(ai ? t("ИИ-помощник") : me ? t("Я") : m.author_name)}</b><span class="num">${esc(when(m.created_at))}</span></div>
           ${m.text ? `<div class="fbc-t">${fmt(m.text)}</div>` : ""}${ph(m.photos)}</div></div>`;
-    }
+    };
     const msgsHtml = () => !thread ? `<div class="sk sk-line"></div>` : (thread.msgs.length ? thread.msgs.map(msg).join("") : `<div class="fbc-empty">${(Ai.on ? t("Сообщений пока нет. Напишите первым или спросите ИИ.") : t("Сообщений пока нет. Напишите первым."))}</div>`)
-      + (aiBusy ? `<div class="fbc-m ai"><span class="fbc-ava">${I.sparkle}</span><div class="fbc-b"><span class="ai-think"><i></i><i></i><i></i><em>${t("ИИ-помощник пишет…")}</em></span></div></div>` : "");
+      + (aiBusy ? `<div class="fbc-m is-ai"><span class="fbc-ava">${I.sparkle}</span><div class="fbc-b"><span class="ai-think"><i></i><i></i><i></i><em>${t("ИИ-помощник пишет…")}</em></span></div></div>` : "");
     function detail(r) {
       return `<div class="fbr-det">
         <p class="fbr-full">${esc(r.text).replace(/\n/g, "<br>")}</p>
@@ -6630,7 +6805,16 @@
       try { await loadList(); }
       catch (_) { $("#fbList").innerHTML = `<div class="card empty"><p>${t("Не получилось загрузить")}</p></div>`; return; }
       if (state.route !== "feedback") return;
-      draw(); count();
+      const fm = location.hash.match(/^#\/feedback\/(\d+)/);
+      if (fm) {
+        const fid = Number(fm[1]);
+        const found = list.find((x) => Number(x.id) === fid);
+        if (found && flt.status === "open" && found.status !== "new" && found.status !== "discuss") flt.status = "all";
+        draw(); count();
+        if (found) openThread(fid);
+      } else {
+        draw(); count();
+      }
       clearInterval(pageTimer); pageTimer = setInterval(tick, 10000);
     }
     return { render, count };
