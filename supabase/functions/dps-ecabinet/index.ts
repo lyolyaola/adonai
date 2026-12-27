@@ -29,6 +29,7 @@ interface AuthResult {
   userId?: string;
   userName?: string;
   canManage?: boolean;
+  companies?: string[];
 }
 
 async function verifyAccess(req: Request): Promise<AuthResult> {
@@ -59,11 +60,24 @@ async function verifyAccess(req: Request): Promise<AuthResult> {
   const canManage = Boolean(!isDir && (isOwner || areas["acc.rules"] === "e" || areas["bank.journal"] === "e"));
   if (!canView) return { ok: false, status: 403, error: "not_allowed" };
 
+  // BUH-AUDIT-001: право «меняет» действует только на организации этого человека. Нет ответа базы — нет доступа.
+  let companies: string[] = [];
+  if (canManage) {
+    const canRes = await fetch(`${supabaseUrl}/rest/v1/rpc/dps_ecabinet_can`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: "{}"
+    });
+    const list = canRes.ok ? await canRes.json().catch(() => null) : null;
+    companies = Array.isArray(list) ? list.map(String) : [];
+  }
+
   return {
     ok: true,
     userId: String(user.id),
     userName: String(acc?.full_name || user.email || "Владелец"),
-    canManage
+    canManage: canManage && companies.length > 0,
+    companies
   };
 }
 
@@ -312,6 +326,12 @@ Deno.serve(async (req: Request) => {
     return reply(req, { error: "Подключать и обновлять ЕК ДПС может только владелец или главный бухгалтер." }, 403);
   }
 
+  const mine = new Set(auth.companies || []);
+  const askedCompany = String(body.company_id || "").trim();
+  if (askedCompany && !mine.has(askedCompany)) {
+    return reply(req, { error: "Нет доступа к этой организации." }, 403);
+  }
+
   // --- CONNECT: validate .p7s read-only signature live against DPS, save if accepted, and pull data ---
   if (mode === "connect") {
     const companyId = String(body.company_id || "").trim();
@@ -342,10 +362,11 @@ Deno.serve(async (req: Request) => {
   // --- SYNC: pull fresh read-only data for one company or all connected companies ---
   if (mode === "sync") {
     const companyId = String(body.company_id || "").trim() || null;
-    const list = (await srvRpc("dps_srv_token_list", { p_company_id: companyId })) as Array<{
+    const all = (await srvRpc("dps_srv_token_list", { p_company_id: companyId })) as Array<{
       company_id: string; tax_id: string; company_name: string; auth_sig_b64: string;
     }>;
-    if (!Array.isArray(list) || !list.length) {
+    const list = Array.isArray(all) ? all.filter((x) => mine.has(String(x.company_id))) : [];
+    if (!list.length) {
       return reply(req, { ok: false, error: "Нет подключённых кабинетов ДПС. Сначала подключите организацию файлом .p7s." }, 200);
     }
     const results = [];
