@@ -146,7 +146,7 @@
       const people = await ctx.Api.rpc("chat_presence", {p:{room:roomId}});
       if (cur !== roomId || thread?.id !== roomId || $("#chPresence") !== box) return;
       if (!Array.isArray(people)) throw new Error("bad_presence");
-      box.innerHTML = people.map(p => `<span class="ch-pr-person"><i class="ch-pr-dot${p.online === true ? ' online' : ''}" aria-hidden="true"></i>${face(idByName(p.name), p.name || "—", "ch-av-xs")}<b>${ctx.esc(p.name || "—")}</b><span>${ctx.esc(presenceText(p))}</span></span>`).join("");
+      box.innerHTML = people.map(p => `<span class="ch-pr-person"><span class="ch-pr-av">${face(idByName(p.name), p.name || "—", "ch-av-xs")}<i class="ch-pr-dot${p.online === true ? ' online' : ''}" aria-hidden="true"></i></span><b>${ctx.esc(p.name || "—")}</b><span>${ctx.esc(presenceText(p))}</span></span>`).join("");
     } catch (_) {
       if (cur === roomId && $("#chPresence") === box) box.textContent = tr("Статус недоступен", "Статус недоступний", "Status unavailable");
     }

@@ -64,6 +64,7 @@ check('страница: ошибок нет', a.errs, []);
 const m = await login('c1', '#/chat/901', { viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }); await m.waitForSelector('[data-id="9004"]', { timeout: 20000 }); await m.waitForTimeout(1500);
 check('кассир видит фото владельца в группе', await who(m.locator('[data-id="9004"] .ch-av')), ['фото власника']);
 check('телефон: вбок не ездит', await m.evaluate(() => { const b = document.querySelector('#chMsgs'); return [document.documentElement.scrollWidth <= innerWidth, b.scrollWidth <= b.clientWidth]; }), [true, true]);
+check('телефон: время под своим сообщением в одну строку', await m.locator('[data-id="9001"] .ch-t').evaluate((e) => e.getBoundingClientRect().height < 24), true);
 await m.screenshot({ path: `${OUT}/${tag}-chat-phone.png` });
 check('телефон: ошибок нет', m.errs, []);
 if (before) T('снимки старой версии сделаны', true, true);
