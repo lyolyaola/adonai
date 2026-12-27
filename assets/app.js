@@ -2729,10 +2729,10 @@
     // каждая должность прозрачно расставляет галочки; ниже — границы «только своё», особые замки и тонкая настройка.
     const ROLE_BLOCKS = [
       { grp: t("Оптовая торговля"), roles: [
-        { id: "sales_mgr", name: t("Менеджер по продажам"), sub: t("Заказы, покупатели, отгрузки, сверки, номенклатура"),
-          closed: t("розница, банк, зарплаты, автопарк, себестоимость"),
-          v: ["sales.orders", "doc.sale", "doc.ret", "ref.cps", "ref.goods", "bank.recon", "spend.own"],
-          e: ["sales.orders", "spend.own"] },
+        { id: "sales_mgr", name: t("Менеджер по продажам"), sub: t("Все оптовые клиенты и заказы агентов, договоры, акты сверок, долги, остатки и продажные цены"),
+          closed: t("себестоимость, розница, банк, касса, чужие зарплаты, автопарк"),
+          v: ["sales.orders", "doc.sale", "doc.ret", "doc.receipt", "ref.cps", "ref.goods", "bank.recon", "spend.own"],
+          e: ["sales.orders", "ref.cps", "bank.recon", "spend.own"] },
         { id: "agent", name: t("Торговый агент"), sub: t("Только свои заказы, номенклатура, свои заявки"),
           closed: t("чужие клиенты, розница, финансы, зарплаты, склад"),
           v: ["sales.orders", "ref.goods", "spend.own"],
