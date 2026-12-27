@@ -10,8 +10,8 @@ pg -d postgres -c "create database ${db}_full template $tpl"
 pg -d "${db}_full" -c "do \$\$ begin if to_regprocedure('app_private.kyiv_day(timestamptz)') is not null then revoke all on function app_private.kyiv_day(timestamptz) from public, anon, authenticated; end if; end \$\$"
 before=$(pg -At -d "${db}_full" -c "$sig")
 while read -r m; do pg -d "${db}_full" -f "$root/migrations/$m.sql" >/dev/null; done < "$here/order.txt"
-one=$(pg -At -d "${db}_full" -c "$sig"); pg -d "${db}_full" -f "$root/migrations/20261226_cash_split_contracts.sql" -f "$root/migrations/20261228_cash_split_exact.sql" >/dev/null
-[ "$one" = "$(pg -At -d "${db}_full" -c "$sig")" ] && echo 'PASS | сборка: все миграции ставятся подряд, две последние повторяются без изменений' || { echo 'FAIL | сборка: повтор последних миграций'; rc=1; }
+one=$(pg -At -d "${db}_full" -c "$sig"); pg -d "${db}_full" -f "$root/migrations/20261226_cash_split_contracts.sql" -f "$root/migrations/20261228_cash_split_exact.sql" -f "$root/migrations/20261229_cash_1c_once.sql" >/dev/null
+[ "$one" = "$(pg -At -d "${db}_full" -c "$sig")" ] && echo 'PASS | сборка: все миграции ставятся подряд, три последние повторяются без изменений' || { echo 'FAIL | сборка: повтор последних миграций'; rc=1; }
 rc=${rc:-0}
 S() { # S <название> <скрипт> <сиды...>
   local n=$1 p=$2 b="${db}_$1" s; shift 2; pg -d postgres -c "create database $b template ${db}_full"
@@ -25,11 +25,15 @@ S split cash_split/run.py cash_to_1c/seed.sql cash_split/seed.sql
 S contract cash_contract_fields/run.py cash_to_1c/seed.sql
 S join cash_all/run.py cash_to_1c/seed.sql cash_split/seed.sql
 S accept cash_all/accept.py cash_to_1c/seed.sql cash_split/seed.sql
+S once cash_1c_once/run.py cash_to_1c/seed.sql cash_split/seed.sql
 S volume cash_all/volume.py cash_to_1c/seed.sql cash_split/seed.sql
 back() { while read -r m; do pg -d "$1" -f "$root/ops/$m/rollback.sql" >/dev/null; done < "$here/back.txt"; }
-pg -d postgres -c "create database ${db}_ex template $tpl"; while read -r m; do [ "$m" = 20261228_cash_split_exact ] || pg -d "${db}_ex" -f "$root/migrations/$m.sql" >/dev/null; done < "$here/order.txt"
+pg -d postgres -c "create database ${db}_ex template $tpl"; while read -r m; do [[ "$m" = 20261228_cash_split_exact || "$m" = 20261229_cash_1c_once ]] || pg -d "${db}_ex" -f "$root/migrations/$m.sql" >/dev/null; done < "$here/order.txt"
 o=$(pg -At -d "${db}_ex" -c "$sig"); for k in 1 2; do pg -d "${db}_ex" -f "$root/migrations/20261228_cash_split_exact.sql" -f "$root/ops/cash_split_exact/rollback.sql" -f "$root/ops/cash_split_exact/rollback.sql" >/dev/null; done
 [ "$o" = "$(pg -At -d "${db}_ex" -c "$sig")" ] && echo 'PASS | точная сверка: откат возвращает ровно прежние функции, повторять можно' || { echo 'FAIL | откат точной сверки'; rc=1; }
+pg -d postgres -c "create database ${db}_on template ${db}_ex"; pg -d "${db}_on" -f "$root/migrations/20261228_cash_split_exact.sql" >/dev/null; o=$(pg -At -d "${db}_on" -c "$sig")
+for k in 1 2; do pg -d "${db}_on" -f "$root/migrations/20261229_cash_1c_once.sql" -f "$root/ops/cash_1c_once/rollback.sql" -f "$root/ops/cash_1c_once/rollback.sql" >/dev/null; done
+[ "$o" = "$(pg -At -d "${db}_on" -c "$sig")" ] && echo 'PASS | защита от второй отправки: откат возвращает ровно прежние функции, повторять можно' || { echo 'FAIL | откат защиты от второй отправки'; rc=1; }
 pg -d postgres -c "create database ${db}_rb template ${db}_full"; back "${db}_rb"
 [ "$(pg -At -d "${db}_rb" -c "$sig")" = "$before" ] && echo 'PASS | откат всей сборки: функции, таблицы, триггеры и права ровно как до неё' || { echo 'FAIL | откат всей сборки'; rc=1; }
 cash="select count(*) || '/' || sum(case when direction = 'in' then amount else -amount end) from public.cash_ops where cancelled_at is null"
