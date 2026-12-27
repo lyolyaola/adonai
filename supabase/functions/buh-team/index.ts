@@ -203,7 +203,15 @@ Deno.serve(async (req: Request) => {
       }, 200);
     }
 
-    const targets = email ? [email] : ["zdrastia@gmail.com", "elizabetbliskun@gmail.com"];
+    let targets: string[] = [];
+    if (email) {
+      targets = [email];
+    } else {
+      const dbTargets = await srvRpc("buh_srv_digest_targets", {});
+      if (Array.isArray(dbTargets)) {
+        targets = dbTargets.map((x) => String(x || "").trim().toLowerCase()).filter(Boolean);
+      }
+    }
     const sent: string[] = [];
     for (const to of targets) {
       const m = (await srvRpc("buh_srv_mail_build", { p_email: to })) as Record<string, unknown> | null;

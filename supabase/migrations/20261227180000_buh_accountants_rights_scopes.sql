@@ -1,4 +1,6 @@
--- Configure accountant scopes (all organizations) and full-site view for Nastya (zdrastia@gmail.com)
+-- Configure accountant scopes (all organizations) and full-site view for бухгалтер по ФОП
+-- Note: Personal emails are stored only in public.buh_accountants in the database
+-- (superseded by 20261227182000_buh_remove_hardcoded_emails.sql).
 
 alter table public.buh_accountants
   add column if not exists access_preset text not null default 'accountant';
@@ -17,11 +19,11 @@ end $$;
 
 update public.buh_accountants
    set access_preset = 'full_view'
- where lower(email) = 'zdrastia@gmail.com';
+ where scope_label ilike '%фоп%';
 
 update public.buh_accountants
    set access_preset = 'accountant'
- where lower(email) = 'elizabetbliskun@gmail.com';
+ where scope_label ilike '%тов%';
 
 -- Return access_preset in buh_audit_team_get so the UI clearly shows configured permissions
 create or replace function public.buh_audit_team_get(p jsonb default '{}'::jsonb)
@@ -145,9 +147,9 @@ begin
 end $$;
 
 -- Update activation helper:
--- 1) Both Nastya & Liza see ALL organizations, cash desks, and warehouses (user_scope = '*')
--- 2) Nastya ('full_view') gets full read access across the ENTIRE site + accountant edit permissions
--- 3) Liza ('accountant') gets complete accountant access across all organizations
+-- 1) Both бухгалтер по ФОП & бухгалтер по ТОВ see ALL organizations, cash desks, and warehouses (user_scope = '*')
+-- 2) бухгалтер по ФОП ('full_view') gets full read access across the ENTIRE site + accountant edit permissions
+-- 3) бухгалтер по ТОВ ('accountant') gets complete accountant access across all organizations
 create or replace function public.buh_srv_accountant_activate(p jsonb)
 returns jsonb
 language plpgsql
@@ -186,7 +188,7 @@ begin
    where lower(a.email) = v_email;
 
   if v_preset is null then
-    v_preset := case when v_email = 'zdrastia@gmail.com' then 'full_view' else 'accountant' end;
+    v_preset := 'accountant';
   end if;
 
   if v_preset = 'full_view' then

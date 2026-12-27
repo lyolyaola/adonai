@@ -1,5 +1,7 @@
--- 20261227161000: Responsible Accountants per Organization (Настя = ФОПы, Лиза = ТОВ),
+-- 20261227161000: Responsible Accountants per Organization (бухгалтер по ФОП, бухгалтер по ТОВ),
 -- Audit Issue Tracking (Solution & Due Date), and Daily Morning Email Digest for Accountants
+-- Note: Personal emails, names, and person_id are stored strictly in public.buh_accountants in the database
+-- (removed from repository SQL; functions superseded by 20261227182000_buh_remove_hardcoded_emails.sql).
 
 -- 1. Responsible accountant columns on bank_companies
 alter table public.bank_companies
@@ -7,35 +9,10 @@ alter table public.bank_companies
   add column if not exists accountant_name text not null default '',
   add column if not exists accountant_user_id uuid;
 
--- Pre-assign as requested by Owner:
--- ФОПы (tax_group is not null) -> Настя (zdrastia@gmail.com)
--- ТОВ (tax_group is null) -> Лиза Блискун (elizabetbliskun@gmail.com)
-update public.bank_companies
-   set accountant_email = 'zdrastia@gmail.com',
-       accountant_name = 'Настя'
- where tax_id <> '00000000'
-   and tax_group is not null
-   and coalesce(btrim(accountant_email), '') = '';
-
-update public.bank_companies
-   set accountant_email = 'elizabetbliskun@gmail.com',
-       accountant_name = 'Лиза Блискун'
- where tax_id <> '00000000'
-   and tax_group is null
-   and coalesce(btrim(accountant_email), '') = '';
-
--- Also add Настя & Лиза to app_private.work_contacts if missing (so they appear in «Рабочие контакты»)
-insert into app_private.work_contacts (display_name, department, responsibility, work_email, personal_email, person_id, active, directory_kind)
-select 'Настя', 'Бухгалтерия', 'Ответственный бухгалтер по ФОП', 'zdrastia@gmail.com', 'zdrastia@gmail.com', null, true, 'person'
-where not exists (
-  select 1 from app_private.work_contacts where lower(coalesce(work_email, '')) = 'zdrastia@gmail.com' or lower(coalesce(personal_email, '')) = 'zdrastia@gmail.com'
-);
-
-insert into app_private.work_contacts (display_name, department, responsibility, work_email, personal_email, person_id, active, directory_kind)
-select 'Лиза Блискун', 'Бухгалтерия', 'Ответственный бухгалтер по ТОВ', 'elizabetbliskun@gmail.com', 'elizabetbliskun@gmail.com', 471, true, 'person'
-where not exists (
-  select 1 from app_private.work_contacts where lower(coalesce(work_email, '')) = 'elizabetbliskun@gmail.com' or lower(coalesce(personal_email, '')) = 'elizabetbliskun@gmail.com'
-);
+-- Historical initial assignment was applied directly in DB for:
+-- ФОПы (tax_group is not null) -> бухгалтер по ФОП
+-- ТОВ (tax_group is null) -> бухгалтер по ТОВ
+-- (Personal addresses, names, and person_id are maintained only in DB tables.)
 
 -- 2. Responsible accountants directory & morning email preferences
 create table if not exists public.buh_accountants (
@@ -54,14 +31,7 @@ create table if not exists public.buh_accountants (
 alter table public.buh_accountants enable row level security;
 revoke all on public.buh_accountants from anon, authenticated, public;
 
-insert into public.buh_accountants (email, full_name, scope_label, person_id, digest_enabled)
-values
-  ('zdrastia@gmail.com', 'Настя', 'ФОПы', null, true),
-  ('elizabetbliskun@gmail.com', 'Лиза Блискун', 'ТОВ и общий учёт', 471, true)
-on conflict (email) do update set
-  full_name = excluded.full_name,
-  scope_label = excluded.scope_label,
-  person_id = coalesce(public.buh_accountants.person_id, excluded.person_id);
+-- Seed rows for бухгалтер по ФОП and бухгалтер по ТОВ live only in public.buh_accountants in the database.
 
 -- 3. Audit issues with accountant solutions & due dates
 create table if not exists public.buh_audit_issues (
@@ -132,17 +102,17 @@ begin
   v_year := extract(year from v_mstart)::int;
   v_is_past_20 := (v_mend < v_today) or (to_char(v_today, 'YYYY-MM') = v_month and extract(day from v_today)::int >= 20);
 
-  -- Default ТОВ accountant (Лиза) for company-wide general accounting issues
-  select coalesce(nullif(c.accountant_email, ''), 'elizabetbliskun@gmail.com'),
-         coalesce(nullif(c.accountant_name, ''), 'Лиза Блискун'),
+  -- Default ТОВ accountant (бухгалтер по ТОВ) for company-wide general accounting issues
+  select coalesce(nullif(c.accountant_email, ''), ''),
+         coalesce(nullif(c.accountant_name, ''), ''),
          c.accountant_user_id
     into v_tov_email, v_tov_name, v_tov_uid
     from public.bank_companies c
    where c.active and c.tax_group is null and c.tax_id <> '00000000'
    order by c.name limit 1;
   if v_tov_email is null then
-    v_tov_email := 'elizabetbliskun@gmail.com';
-    v_tov_name := 'Лиза Блискун';
+    v_tov_email := '';
+    v_tov_name := '';
   end if;
 
   v_limits := app_private.app_tax_limits__raw(v_year)::jsonb;
@@ -152,8 +122,8 @@ begin
   for r in
     select
       c.id, c.name, c.tax_id,
-      coalesce(nullif(c.accountant_email, ''), 'zdrastia@gmail.com') as acc_email,
-      coalesce(nullif(c.accountant_name, ''), 'Настя') as acc_name,
+      coalesce(nullif(c.accountant_email, ''), '') as acc_email,
+      coalesce(nullif(c.accountant_name, ''), '') as acc_name,
       c.accountant_user_id as acc_uid,
       round(coalesce((x->>'v')::numeric, 0), 2) as year_inc,
       round(coalesce((x->>'lim')::numeric, 0), 2) as lim_uah,
@@ -208,8 +178,8 @@ begin
       )
       select
         c.id, c.name, c.tax_id,
-        coalesce(nullif(c.accountant_email, ''), 'zdrastia@gmail.com') as acc_email,
-        coalesce(nullif(c.accountant_name, ''), 'Настя') as acc_name,
+        coalesce(nullif(c.accountant_email, ''), '') as acc_email,
+        coalesce(nullif(c.accountant_name, ''), '') as acc_name,
         c.accountant_user_id as acc_uid,
         coalesce(mt.ep_sum, 0) as ep_sum,
         coalesce(mt.vz_sum, 0) as vz_sum
@@ -241,8 +211,8 @@ begin
   -- C) Per-company broken bank token
   for r in
     select id, name, tax_id, token_status,
-           coalesce(nullif(accountant_email, ''), case when tax_group is null then v_tov_email else 'zdrastia@gmail.com' end) as acc_email,
-           coalesce(nullif(accountant_name, ''), case when tax_group is null then v_tov_name else 'Настя' end) as acc_name,
+           coalesce(nullif(accountant_email, ''), case when tax_group is null then v_tov_email else '' end) as acc_email,
+           coalesce(nullif(accountant_name, ''), case when tax_group is null then v_tov_name else '' end) as acc_name,
            accountant_user_id as acc_uid
     from public.bank_companies
     where active and tax_id <> '00000000' and coalesce(token_status, '') <> 'работает'
@@ -267,8 +237,8 @@ begin
   -- D) Per-company DPS tax debt > 0
   for r in
     select c.id, c.name, d.tax_debt_uah,
-           coalesce(nullif(c.accountant_email, ''), case when c.tax_group is null then v_tov_email else 'zdrastia@gmail.com' end) as acc_email,
-           coalesce(nullif(c.accountant_name, ''), case when c.tax_group is null then v_tov_name else 'Настя' end) as acc_name,
+           coalesce(nullif(c.accountant_email, ''), case when c.tax_group is null then v_tov_email else '' end) as acc_email,
+           coalesce(nullif(c.accountant_name, ''), case when c.tax_group is null then v_tov_name else '' end) as acc_name,
            c.accountant_user_id as acc_uid
     from public.tax_dps_checks d
     join public.bank_companies c on c.id = d.company_id
@@ -291,7 +261,7 @@ begin
     v_cnt := v_cnt + 1;
   end loop;
 
-  -- E) General / ТОВ accounting contours -> Лиза (ТОВ accountant)
+  -- E) General / ТОВ accounting contours -> бухгалтер по ТОВ
   if coalesce(v_gl->>'broken_from', '') <> '' then
     v_keys := array_append(v_keys, 'gl_seq');
     insert into public.buh_audit_issues (
