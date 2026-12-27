@@ -11,7 +11,7 @@ const ed = () => pg.$('#cGrid td.cf-ed input'), pop = (n) => until(async () => (
 const shot = (n, p = pg) => p.screenshot({ path: `${out}/строки — ${n}.png` });
 // новый ордер строкой, без окна
 await shot('1 журнал и пустая строка');
-await K.press('Insert'); await K.type('650'); await K.press('Enter'); await K.type('мят'); await pop(1); await shot('2 ввод, подбор контрагента'); await K.press('Enter');
+await K.press('Insert'); await K.type('мят'); await pop(1); await shot('2 ввод, подбор контрагента'); await K.press('Enter'); await until(() => pg.evaluate(() => { const e = document.activeElement.closest('td'); return !!e && e.dataset.k === 'sum'; })); await K.type('650'); await K.press('Enter');
 await until(() => pg.$eval('#cfBody tr td[data-k="kind"]', (e) => e.innerText.trim())); await K.press('Escape'); await wait(150);
 await hit(() => pg.$('#cfBody tr[data-dr] td[data-k="comment"]')); await K.type('аванс за январь'); await K.press('Enter'); await K.press('Escape'); await wait(700); await shot('3 строка заполнена');
 T('большое окно не открывалось', !(await pg.$('#drawer.show')), 0);
