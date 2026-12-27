@@ -1,4 +1,4 @@
-/* «Касса на день» (assets/cash-day.js): таблицы, как в Excel; всё в строках, без окон */
+/* Водители: чеки и отчёт (assets/cash-day.js): таблицы, как в Excel; всё в строках, без окон */
 .cd-seg { display: inline-flex; flex: none; } .cd-seg button { height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); background: var(--bg-elev); color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; }
 .cd-seg button + button { margin-left: -1px; } .cd-seg button:first-child { border-radius: 8px 0 0 8px; } .cd-seg button:last-child { border-radius: 0 8px 8px 0; } .cd-seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .cd-tab button { height: 32px; font-weight: 600; }
@@ -7,7 +7,7 @@
 .cd-bar #cdTpl { height: 32px; min-height: 0; padding: 0 12px; font-size: 13px; } .cd-bar #cdPost { margin-left: auto; width: auto; height: 32px; min-height: 0; min-width: 120px; padding: 0 16px; font-size: 13.5px; } .cd-chk { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
 .cd-tot { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; gap: 2px 26px; align-items: baseline; padding: 8px 14px; border-radius: 12px; font-size: 13.5px; } .cd-tot b { font-size: 17px; margin-left: 3px; } .cd-w { color: var(--accent-text); }
 .cd-say { margin: 6px 2px; min-height: 20px; font-size: 13px; color: var(--text-2); } .cd-say.w { color: var(--warn); font-weight: 600; } .cd-say.e { color: var(--out); font-weight: 600; } .cd-say.ok { color: var(--in); font-weight: 600; }
-.cd-main { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 10px; align-items: start; } .cd-right { display: grid; gap: 10px; min-width: 0; }
+.cd-main { max-width: 980px; }
 .cd-c { padding: 0; border-radius: 12px; overflow: hidden; min-width: 0; } .cd-note { padding: 6px 10px; font-size: 12.5px; color: var(--text-3); border-top: 1px solid var(--line); }
 .cd-t { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13.5px; }
 .cd-t th, .cd-t td { height: 28px; padding: 0 7px; border: 0 solid var(--line); border-width: 0 1px 1px 0; text-align: left; overflow: hidden; } .cd-t th:last-child, .cd-t td:last-child { border-right: 0; }
@@ -27,7 +27,6 @@
 .cd-scr { overflow-x: auto; } .cd-rep { min-width: 860px; } .cd-rep .cd-p { cursor: pointer; } .cd-rep .cd-p:hover td, .cd-rep .cd-p.on td { background: var(--accent-soft); } .cd-all td { font-weight: 700; background: var(--bg-soft); } #crD { margin-top: 10px; }
 .cd-h { margin: 0; padding: 12px 12px 4px; font-size: 17px; } .cd-chips { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 4px 12px; font-size: 13.5px; } .cd-chips > b { color: var(--text-2); }
 .cd-rep2 { min-width: 640px; margin-top: 8px; } .cd-rep2 .d { width: 110px; white-space: nowrap; } .cd-rep2 td.n { text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 1100px) { .cd-main { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) {
   .cd-days { width: 100%; overflow-x: auto; } .cd-days button, .cd-bar .input, .cd-bar #cdPost, .cd-bar #cdTpl, .cd-seg button { height: 40px; } .cd-bar #cdPost { flex: 1; margin: 0; position: sticky; bottom: 0; }
   .cd-tot { gap: 2px 14px; padding: 6px 10px; font-size: 12.5px; } .cd-tot b { font-size: 15px; }

@@ -1,5 +1,5 @@
-// «Касса на день» (Оля, 27.12.2026): постоянные приходы и расходы этого дня недели уже стоят строками, остаётся вписать суммы.
-// Слева приход и расход, который продавец выдал из выручки точки. Справа водители (взял, отчитался по чекам, вернул) и остальные расходы.
+// Водители: чеки и отчёт (Оля, 27.12.2026): взял, отчитался по чекам, вернул, должен. Вход из «Отчётов» и из кассовой книги.
+// Отдельную «Кассу на день» Оля попросила убрать 27.12.2026 («тут ничего не понятно»): приход и расход точек вносят в журнале кассы.
 // Ордера записывает прежний cash_fast: у каждой ячейки свой постоянный ключ, повтор второй ордер не создаёт. Сервер: supabase/migrations/20261229_cash_day.sql
 window.adonaiCashDay = (ctx) => {
   "use strict";
@@ -19,7 +19,7 @@ window.adonaiCashDay = (ctx) => {
   const num = (x) => { x = String(x == null ? "" : x).replace(/[\s\u00a0=]/g, "").replace(/,/g, "."); if (!x) return 0; if (!/^\d+(\.\d+)?([+\-]\d+(\.\d+)?)*$/.test(x)) return NaN; const v = (x.match(/[+\-]?[\d.]+/g) || []).reduce((a, b) => a + Number(b), 0); return v > 0 && v < 1e12 ? Math.round(v * 100) / 100 : NaN; };
   const val = (x) => { const v = num(x); return v > 0 ? v : 0; };
   const nm = (s) => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
-  let desk = "", day = isoToday(), D = null, tab = "day", busy = false, seq = 0, pop = null, sug = null;
+  let desk = "", day = isoToday(), D = null, tab = "rep", embed = false, busy = false, seq = 0, pop = null, sug = null;
   const memo = new Map();  // недописанное: своё у каждой кассы и дня, живёт, пока открыт сайт
   const st = () => { const k = desk + "|" + day; if (!memo.has(k)) memo.set(k, { r: {}, d: {}, xin: [], xout: [], hide: {} }); return memo.get(k); };
   const can = () => ctx.can();
@@ -128,31 +128,25 @@ window.adonaiCashDay = (ctx) => {
     return h;
   }
   const add1 = (at, ph, n = 5) => `<tr class="cd-r cd-add"><td class="n" colspan="${n}">${inp(at, "n", "", { txt: 1, l: ph, ph })}</td></tr>`;
-  const shell = () => { const ds = ctx.desks().filter((d) => d.active); return `<div class="page-head fade-in cash-head"><div><h1 class="page-title">${esc(T("Касса на день", "Каса на день", "Cash day"))}</h1></div>
-      <div class="cash-acts"><div class="cd-seg cd-tab" role="group"><button type="button" data-tab="day" class="${tab === "day" ? "on" : ""}">${esc(T("День", "День", "Day"))}</button><button type="button" data-tab="rep" class="${tab === "rep" ? "on" : ""}">${esc(T("Отчёт по водителям", "Звіт за водіями", "Drivers report"))}</button></div><a class="btn jb jb-wide" href="#/cash">${esc(T("Журнал", "Журнал", "Journal"))}</a>${ctx.maxBtn()}</div></div>
+  const shell = () => { const ds = ctx.desks().filter((d) => d.active); const seg2 = `<div class="cd-seg cd-tab" role="group"><button type="button" data-tab="rep" class="${tab === "rep" ? "on" : ""}">${esc(T("Отчёт", "Звіт", "Report"))}</button><button type="button" data-tab="day" class="${tab === "day" ? "on" : ""}">${esc(T("Чеки за день", "Чеки за день", "Receipts of the day"))}</button></div>`;
+    return `${embed ? `<div class="cd-bar cd-top">${seg2}</div>` : `<div class="page-head fade-in cash-head"><div><h1 class="page-title">${esc(T("Водители: чеки и отчёт", "Водії: чеки та звіт", "Drivers: receipts and report"))}</h1></div>
+      <div class="cash-acts">${seg2}<a class="btn jb jb-wide" href="#/cash">${esc(T("Журнал", "Журнал", "Journal"))}</a></div></div>`}
       ${tab === "day" ? `<div class="cd-bar"><select id="cdDesk" class="sel-sm" data-native aria-label="${esc(T("Касса", "Каса", "Desk"))}">${ds.map((d) => `<option value="${esc(d.id)}"${d.id === desk ? " selected" : ""}>${esc(d.name)}</option>`).join("")}</select>
         <span class="cd-days">${[6, 5, 4, 3, 2, 1, 0].map((n) => shift(isoToday(), -n)).map((d) => `<button type="button" data-day="${d}" class="${d === day ? "on" : ""}">${WD[dowOf(d)]} ${dm(d)}</button>`).join("")}</span><input type="date" id="cdDay" class="input" value="${day}" max="${isoToday()}" aria-label="${esc(T("Дата", "Дата", "Date"))}">
-        ${can() ? `<button type="button" class="btn btn-sm" id="cdTpl">${esc(T("Постоянные строки", "Постійні рядки", "Regular lines"))}</button>` : ""}<button type="button" class="btn btn-sm btn-primary" id="cdPost" disabled>${esc(T("Записать", "Записати", "Save"))}</button></div>
-      <div class="cd-tot card" id="cdTot" aria-live="polite"></div><div class="cd-say" id="cdSay" role="status" aria-live="polite"></div><div class="cd-main" id="cdMain"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>` : `<div id="cdRep"></div>`}`; };
-  const HELP = () => can() ? T("Впишите сумму и нажмите Enter: курсор пойдёт к следующей строке. Расход, который продавец выдал из выручки, вписывайте рядом. Можно считать прямо в ячейке: 6200+150.", "Впишіть суму й натисніть Enter: курсор піде до наступного рядка. Видаток, який продавець видав з виручки, вписуйте поруч. Можна рахувати просто в клітинці: 6200+150.", "Type a sum and press Enter to go to the next line. 6200+150 works too.") : T("Только просмотр.", "Лише перегляд.", "View only.");
+        ${can() ? `<button type="button" class="btn btn-sm" id="cdTpl">${esc(T("Кто по каким дням", "Хто за якими днями", "Who on which days"))}</button>` : ""}<button type="button" class="btn btn-sm btn-primary" id="cdPost" disabled>${esc(T("Записать", "Записати", "Save"))}</button></div>
+      <div class="cd-say" id="cdSay" role="status" aria-live="polite"></div><div class="cd-main" id="cdMain"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>` : `<div id="cdRep"></div>`}`; };
+  const HELP = () => can() ? T("Впишите, сколько водитель взял и вернул. Чек добавляет кнопка «+ чек».", "Впишіть, скільки водій узяв і повернув. Чек додає кнопка «+ чек».", "Enter how much the driver took and returned. «+ receipt» adds a receipt.") : T("Только просмотр.", "Лише перегляд.", "View only.");
   let sayT = null;
   const say = (x, c) => { const e = $("#cdSay"); if (!e) return; clearTimeout(sayT); e.className = "cd-say" + (c ? " " + c : ""); e.textContent = x || HELP(); if (x && c !== "e") sayT = setTimeout(() => say(), 12000); };
   function draw(focus) {
     const m = $("#cdMain"); if (!m || !D) return; const S = st(), V = build(), edit = can(); hide();
     const th = (L) => `<thead><tr>${L.map(([n, c]) => `<th class="${c}">${esc(n)}</th>`).join("")}</tr></thead>`;
-    const move = V.move.length ? `<div class="cd-note">${esc(T("Перемещения и банк за день", "Переміщення та банк за день", "Transfers and bank"))}: ${V.move.map((o) => `${o.direction === "in" ? "+" : "−"}${F(Number(o.amount))} ${esc(o.counterparty || ctx.KIND_NAME[o.kind] || "")}`).join("; ")}</div>` : "";
-    m.innerHTML = `<section class="card cd-c"><table class="cd-t cd-in">${th([[T("Приход: от кого", "Надходження: від кого", "In: from"), "n"], [T("Приход", "Надходження", "In"), "s"], [T("Расход", "Видаток", "Out"), "s"], [T("Сдаёт", "Здає", "Hands in"), "s"], ["", "c"]])}<tbody>${V.inn.map((r) => row(r, "in", "in|" + r.key, peek("in|" + r.key))).join("")}${S.xin.map((c) => oneX(c, "in")).join("")}${edit ? add1("+in", T("Кто ещё: первые буквы", "Хто ще: перші літери", "Who else")) : ""}</tbody></table>${move}</section>
-      <div class="cd-right"><section class="card cd-c"><table class="cd-t cd-dr">${th([[T("Водители и подотчёт", "Водії та підзвіт", "Drivers"), "n"], [T("Взял", "Взяв", "Took"), "s"], [T("Отчитался", "Відзвітував", "Reported"), "s"], [T("Вернул", "Повернув", "Returned"), "s"], [T("Должен", "Винен", "Owes"), "s"]])}<tbody>${V.drv.map(drvRow).join("")}${edit ? add1("+drv", T("Ещё водитель: первые буквы", "Ще водій: перші літери", "Another driver")) : ""}</tbody></table></section>
-      <section class="card cd-c"><table class="cd-t cd-out">${th([[T("Остальные расходы: кому", "Інші видатки: кому", "Other costs: to"), "n"], [T("Расход", "Видаток", "Out"), "s"], ["", "c"]])}<tbody>${V.out.map((r) => row(r, "out", "out|" + r.key, peek("out|" + r.key))).join("")}${S.xout.map((c) => oneX(c, "out")).join("")}${edit ? add1("+out", T("Кому ещё: первые буквы", "Кому ще: перші літери", "Whom else"), 3) : ""}</tbody></table></section></div>`;
+    m.innerHTML = `<section class="card cd-c"><table class="cd-t cd-dr">${th([[T("Водители и подотчёт", "Водії та підзвіт", "Drivers"), "n"], [T("Взял", "Взяв", "Took"), "s"], [T("Отчитался", "Відзвітував", "Reported"), "s"], [T("Вернул", "Повернув", "Returned"), "s"], [T("Должен", "Винен", "Owes"), "s"]])}<tbody>${V.drv.map(drvRow).join("")}${edit ? add1("+drv", T("Ещё водитель: первые буквы", "Ще водій: перші літери", "Another driver")) : ""}</tbody></table></section>`;
     tot(); if (focus) { const e = field(focus[0], focus[1]); if (e) { e.focus(); if (e.select) e.select(); e.scrollIntoView({ block: "nearest" }); } }
   }
   const field = (at, k) => $$("#cdMain [data-k]").find((e) => e.dataset.at === at && e.dataset.k === k);
   function tot() {
-    const box = $("#cdTot"); if (!box) return; const L = D.ops.filter(live), s = (f) => L.filter(f).reduce((a, o) => a + Number(o.amount), 0), C = collect();
-    const i0 = s((o) => o.direction === "in"), o0 = s((o) => o.direction === "out"), wi = s((o) => o.src === "wait" && o.direction === "in"), wo = s((o) => o.src === "wait" && o.direction === "out");
-    const ni = C.ops.reduce((a, x) => a + (x.data.in || 0), 0), no = C.ops.reduce((a, x) => a + (x.data.out || 0), 0), op = Number(D.opening), bf = Number(D.before || 0);
-    const w = wi || wo || bf ? `<span class="cd-w">${esc(T("Из них ждут 1С", "З них чекають 1С", "Waiting for 1C"))}: ${wi ? "+" + F(wi) : ""} ${wo ? "−" + F(wo) : ""}${bf ? " · " + esc(T("раньше", "раніше", "earlier")) + ": " + (bf < 0 ? "−" : "+") + F(Math.abs(bf)) : ""}</span>` : "";
-    box.innerHTML = `<span>${esc(T("Начало", "Початок", "Opening"))} <b class="num">${F(op)}</b></span><span>${esc(T("Приход", "Надходження", "In"))} <b class="num in-text">${F(i0 + ni)}</b></span><span>${esc(T("Расход", "Видаток", "Out"))} <b class="num out-text">${F(o0 + no)}</b></span><span>${esc(T("Остаток", "Залишок", "Balance"))} <b class="num">${F(op + bf + i0 + ni - o0 - no)}</b></span>${w}`;
+    const C = collect();
     const n = C.ops.length + C.costs.length, b = $("#cdPost"); if (b) { b.disabled = busy || !(n || C.bad.length); b.textContent = n ? T("Записать", "Записати", "Save") + ": " + n : T("Записать", "Записати", "Save"); }
   }
 
@@ -162,12 +156,12 @@ window.adonaiCashDay = (ctx) => {
     if (my !== seq || !$("#cdMain")) return; D = r; draw(focus); say();
     if (D.ledger !== "1c") { $$("#cdMain input, #cdMain button").forEach((e) => { e.disabled = true; }); say(T("Эту кассу уже ведёт Адонай: пока вносите её ордера в журнале.", "Цю касу вже веде Адонай: поки вносьте її ордери в журналі.", "This desk is kept in Adonai: use the journal for now."), "w"); }
   }
-  async function render(main) {
-    main.innerHTML = shell();
+  async function render(main, inside) {
+    embed = !!inside; main.innerHTML = shell();
     try { await ctx.loadDesks(); } catch (e) { toast(errT(e)); }
-    const ds = ctx.desks().filter((d) => d.active); if (!$(".cash-head")) return;
+    const ds = ctx.desks().filter((d) => d.active); if (!$(".cd-tab", main)) return;
     if (!ds.some((d) => d.id === desk)) { let s = ""; try { s = localStorage.getItem("cd.desk") || ""; } catch (_) { s = ""; } const one = ctx.oneDesk(); desk = (ds.find((d) => d.id === (one || s)) || ds.find((d) => d.is_main) || ds[0] || {}).id || ""; }
-    main.innerHTML = shell(); wire(main); ctx.maxWire();
+    main.innerHTML = shell(); wire(main);
     if (!desk) { main.insertAdjacentHTML("beforeend", `<div class="card empty">${esc(T("Нет касс, к которым у вас есть доступ.", "Немає кас, до яких у вас є доступ.", "No desks available."))}</div>`); return; }
     if (tab === "rep") return report(); say(); await load();
   }
@@ -281,7 +275,7 @@ window.adonaiCashDay = (ctx) => {
   const newCost = (key) => { const r = drvOf(key), p = D.people.find((x) => x.pk === key) || {}, l = r.c[r.c.length - 1] || {}; r.name = r.name || p.counterparty || (build().drv.find((x) => x.key === key) || {}).name; r.c.push({ id: uid(), k: "fuel", v: "", l: "", veh: l.veh || p.vehicle || "", rt: l.rt || p.route || "", note: "" }); draw(["d|" + key + "|c" + (r.c.length - 1), "v"]); };
   function wire(main) {
     const box = $("#cdMain");
-    $$("[data-tab]", main).forEach((b) => { b.onclick = () => { if (b.dataset.tab === tab) return; tab = b.dataset.tab; render(main); }; });
+    $$("[data-tab]", main).forEach((b) => { b.onclick = () => { if (b.dataset.tab === tab) return; tab = b.dataset.tab; render(main, embed); }; });
     if (tab !== "day") return;
     $("#cdDesk").onchange = (e) => { desk = e.target.value; try { localStorage.setItem("cd.desk", desk); } catch (_) { /* забудет, не страшно */ } hide(); load(); };
     const go = (d) => { if (!/^\d{4}-\d\d-\d\d$/.test(d) || d > isoToday() || d === day) return; day = d; $("#cdDay").value = d; $$(".cd-days button").forEach((b) => b.classList.toggle("on", b.dataset.day === d)); hide(); load(); };
@@ -294,7 +288,7 @@ window.adonaiCashDay = (ctx) => {
       if (d.seg) { const x = X(d.seg); if (x.p.k !== d.v) { x.p.k = d.v; x.p.p = ""; x.p.cp = ""; } const L = D.sellers.filter((s) => nm(s.dept) === nm(rowT(x.at).dept_name)); draw([d.seg, d.v === "point" ? "c" : "p"]); if (d.v === "salary" && L.length) { const f = field(d.seg, "p"); if (f) onInput({ target: f }); } return; }
       if (d.more) { const c = cellOf(d.more); c.x.push({ id: uid(), v: "" }); return draw([d.more + "|x" + (c.x.length - 1), "v"]); }
       if (d.xoff) { const x = X(d.xoff); x.c.x.splice(x.j, 1); return draw(); }
-      if (d.hide) { S.hide[d.hide] = 1; const side = d.hide.startsWith("in") ? "in" : "out"; delete S.r[side + "|" + d.hide.slice(side.length)]; draw(); return say(T("Строка убрана на сегодня. Насовсем её убирают в «Постоянные строки».", "Рядок прибрано на сьогодні. Назовсім його прибирають у «Постійні рядки».", "Hidden for today.")); }
+      if (d.hide) { S.hide[d.hide] = 1; const side = d.hide.startsWith("in") ? "in" : "out"; delete S.r[side + "|" + d.hide.slice(side.length)]; draw(); return say(T("Строка убрана на сегодня.", "Рядок прибрано на сьогодні.", "Hidden for today.")); }
       if (d.plus) { cellOf(d.plus).more = 1; return draw([d.plus, "v"]); } if (d.plusd) { drvOf(d.plusd).more = 1; return draw(["d|" + d.plusd, "took"]); }
       if (d.cost) return newCost(d.cost); if (d.coff) { const y = Y(d.coff); y.r.c.splice(y.j, 1); return draw(); } if (d.shot) return shot(d.shot); if (d.sg) return sign(d.sg);
       if (d.ph) { try { const r = await Api.rpc("cash_day", { p: { action: "photo", id: Number(d.ph) } }); if (r && r.image) ctx.showPhoto(r.image); } catch (x) { toast(errT(x)); } return; }
@@ -307,8 +301,8 @@ window.adonaiCashDay = (ctx) => {
   /* ---------- постоянные строки ---------- */
   function rows() {
     const S = { in: T("Приход", "Надходження", "In"), out: T("Расход", "Видаток", "Out"), adv: T("Водители и подотчёт", "Водії та підзвіт", "Drivers") };
-    const body = () => ["in", "adv", "out"].map((s) => { const L = D.tpl.filter((x) => x.side === s); return L.length ? `<div class="d-section">${esc(S[s])}</div><table class="cd-t cd-tp"><thead><tr><th class="n"></th>${WEEK.map((w) => `<th class="q">${WD[w]}</th>`).join("")}<th class="q"></th></tr></thead><tbody>${L.map((x) => `<tr data-s="${s}" data-key="${esc(x.key)}"><td class="n" title="${esc(x.counterparty)}">${esc(x.counterparty)}</td>${WEEK.map((w) => `<td class="q"><input type="checkbox" data-w="${w}"${(x.days || []).includes(w) ? " checked" : ""} aria-label="${esc(x.counterparty)}, ${WD[w]}"></td>`).join("")}<td class="q">${x.own ? `<button type="button" class="cd-b" data-auto title="${esc(T("Снова как в журнале", "Знову як у журналі", "Back to automatic"))}">↺</button>` : ""}</td></tr>`).join("")}</tbody></table>` : ""; }).join("");
-    ctx.openDrawer(`<h2 class="d-title">${esc(T("Постоянные строки", "Постійні рядки", "Regular lines"))}</h2><p class="muted">${esc(T("В какие дни строка встаёт сама. Сайт посчитал это по последним шести неделям; поправьте галочки, если нужно иначе.", "У які дні рядок стає сам. Сайт порахував це за останні шість тижнів; виправте позначки, якщо треба інакше.", "Which weekdays each line appears on."))}</p><div id="cdTplB">${body()}</div>`);
+    const body = () => ["adv"].map((s) => { const L = D.tpl.filter((x) => x.side === s); return L.length ? `<div class="d-section">${esc(S[s])}</div><table class="cd-t cd-tp"><thead><tr><th class="n"></th>${WEEK.map((w) => `<th class="q">${WD[w]}</th>`).join("")}<th class="q"></th></tr></thead><tbody>${L.map((x) => `<tr data-s="${s}" data-key="${esc(x.key)}"><td class="n" title="${esc(x.counterparty)}">${esc(x.counterparty)}</td>${WEEK.map((w) => `<td class="q"><input type="checkbox" data-w="${w}"${(x.days || []).includes(w) ? " checked" : ""} aria-label="${esc(x.counterparty)}, ${WD[w]}"></td>`).join("")}<td class="q">${x.own ? `<button type="button" class="cd-b" data-auto title="${esc(T("Снова как в журнале", "Знову як у журналі", "Back to automatic"))}">↺</button>` : ""}</td></tr>`).join("")}</tbody></table>` : ""; }).join("");
+    ctx.openDrawer(`<h2 class="d-title">${esc(T("Кто по каким дням", "Хто за якими днями", "Who on which days"))}</h2><p class="muted">${esc(T("В какие дни строка встаёт сама. Сайт посчитал это по последним шести неделям; поправьте галочки, если нужно иначе.", "У які дні рядок стає сам. Сайт порахував це за останні шість тижнів; виправте позначки, якщо треба інакше.", "Which weekdays each line appears on."))}</p><div id="cdTplB">${body()}</div>`);
     const b = $("#cdTplB"); if (!b) return;
     const save = async (tr, days) => { const x = D.tpl.find((z) => z.side === tr.dataset.s && z.key === tr.dataset.key); try { await Api.rpc("cash_day", { p: { action: "row", desk, side: x.side, key: x.key, name: x.counterparty, days } }); const keep = $("#drawerBody"), top = keep ? keep.scrollTop : 0; await load(); if (b.isConnected) { b.innerHTML = body(); if (keep) keep.scrollTop = top; } } catch (e) { toast(errT(e)); } };
     b.onchange = (e) => { const tr = e.target.closest("tr[data-key]"); if (tr) save(tr, $$("input:checked", tr).map((i) => Number(i.dataset.w))); };

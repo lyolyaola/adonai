@@ -5177,14 +5177,14 @@
     // ордера сайта, которые ждут такие же из один-эс (assets/cash-wait.js)
     function wx() { return waitX || !window.adonaiCashWait ? waitX : (waitX = window.adonaiCashWait({ t, esc, money, Api, KIND_NAME: CASH_KIND, toast, errText, can, noOf, stamp, refresh, openDrawer, closeDrawer, cell: jgCell, signPad, SIGN_ROLE,
       curOf: (id) => cur((deskOf(id) || {}).currency || "UAH"), copy: (o) => { const F = fast(); if (F) F.copyOp(o); } })); }
-    // «Касса на день» (assets/cash-day.js): постоянные строки, расход точки, водители и отчёт по ним
+    // водители: чеки и отчёт (assets/cash-day.js)
     let dayX = null, dayW = null, dayRe = null;
     const dayWait = () => dayW || (dayW = window.adonaiCashWait({ t, esc, money, Api, KIND_NAME: CASH_KIND, toast, errText, can, noOf, stamp, refresh: () => (dayRe ? dayRe() : null), openDrawer, closeDrawer, cell: jgCell, signPad, SIGN_ROLE,
       curOf: (id) => cur((deskOf(id) || {}).currency || "UAH"), copy: (o) => { location.hash = "#/cash"; setTimeout(() => { const F = fast(); if (F) F.copyOp(o); }, 900); } }));
-    const renderDay = (main) => (dayX || (dayX = window.adonaiCashDay({ esc, money, Api, toast, errText, can, isoToday, stamp, lang: L.lang, decimal: L.decimal, KIND_NAME: CASH_KIND, desks: () => desks, loadDesks, oneDesk: () => desk, goDoc, openDrawer, closeDrawer, signPad, showPhoto,
-      kinds: (d) => CASH_KINDS[d].filter(([k]) => !["from_bank", "to_bank", "from_desk", "to_desk", "accountable", "accountable_return"].includes(k)), maxBtn: jgMaxBtn, maxWire: jgMaxWire,
+    const renderDay = (main, inside) => (dayX || (dayX = window.adonaiCashDay({ esc, money, Api, toast, errText, can, isoToday, stamp, lang: L.lang, decimal: L.decimal, KIND_NAME: CASH_KIND, desks: () => desks, loadDesks, oneDesk: () => desk, goDoc, openDrawer, closeDrawer, signPad, showPhoto,
+      kinds: (d) => CASH_KINDS[d].filter(([k]) => !["from_bank", "to_bank", "from_desk", "to_desk", "accountable", "accountable_return"].includes(k)), 
       photo: async () => { const f = await pickFile("image/*"); return f ? smallPhoto(f) : null; }, openWait: (id, re) => { dayRe = re; dayWait().open(id); },
-      findCp: async (q) => { const [N, C] = await Promise.all([dayWait().who(q), Api.rpc("spend_recipients", { q })]); return [...N, ...(C || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; } }))).render(main);
+      findCp: async (q) => { const [N, C] = await Promise.all([dayWait().who(q), Api.rpc("spend_recipients", { q })]); return [...N, ...(C || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; } }))).render(main, inside);
     const fast = () => isBook() || !window.adonaiCashFast ? null : fastX || (fastX = window.adonaiCashFast({
       t, esc, money, Api, KINDS: CASH_KINDS, KIND_NAME: CASH_KIND, isoToday, fmtD, decimal: L.decimal, errText, can, noOf, refresh, miniSug, openForm, openOp, copyOp, cancelOp, anyFlt, valFilter, linkFilter,
       day: (x) => kyiv(x).d, ctName, desks: () => desks, companies: () => companies, items: () => items || [], itemName, oneDesk: () => desk, ops: () => (data && data.rows) || [], copyable,
@@ -5516,7 +5516,7 @@
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
           <div><h1 class="page-title" id="cTitle">${t("Касса")}</h1><div class="page-sub" id="cSub"></div></div>
-          <div class="cash-acts">${c ? `<button class="btn jb jb-in" id="cAddIn"><b>+</b>${t("Приход")}</button><button class="btn jb jb-out" id="cAddOut"><b>−</b>${t("Расход")}</button><button class="btn jb" id="cCount" title="${esc(t("Пересчитать деньги в кассе"))}">${I.cash}${t("Внести факт")}</button>` : ""}<a class="btn jb jb-wide" href="#/cashday" title="${esc(t("Постоянные приходы и расходы этого дня: остаётся вписать суммы"))}">${I.cash}${t("Касса на день")}</a><a class="btn jb jb-wide" href="#/cashbook" aria-pressed="false" title="${esc(t("Собрать эти документы в кассовую книгу"))}">${I.clipboard}${t("Кассовая книга")}</a>${jgMaxBtn()}</div>
+          <div class="cash-acts">${c ? `<button class="btn jb jb-in" id="cAddIn"><b>+</b>${t("Приход")}</button><button class="btn jb jb-out" id="cAddOut"><b>−</b>${t("Расход")}</button><button class="btn jb" id="cCount" title="${esc(t("Пересчитать деньги в кассе"))}">${I.cash}${t("Внести факт")}</button>` : ""}<a class="btn jb jb-wide" href="#/cashbook" aria-pressed="false" title="${esc(t("Собрать эти документы в кассовую книгу"))}">${I.clipboard}${t("Кассовая книга")}</a>${jgMaxBtn()}</div>
         </div>
         <div id="cPend"></div>
         <div id="cBank"></div>
@@ -6358,7 +6358,7 @@
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
           <div><h1 class="page-title">${t("Кассовая книга")}</h1><div class="page-sub" id="bSub"></div></div>
-          <div class="cash-acts">${can() ? `<button class="btn jb" id="bDesks">${I.cash}${t("Кассы")}</button>` : ""}<button class="btn jb" id="bPrint">${t("Печать")}</button><a class="btn jb jb-wide btn-lit" href="#/cash" aria-pressed="true" title="${esc(t("Вернуться к журналу кассовых документов"))}">${I.clipboard}${t("Кассовая книга")}</a></div>
+          <div class="cash-acts">${can() ? `<button class="btn jb" id="bDesks">${I.cash}${t("Кассы")}</button>` : ""}<a class="btn jb" href="#/cashday">${I.truck || ""}${t("Водители")}</a><button class="btn jb" id="bPrint">${t("Печать")}</button><a class="btn jb jb-wide btn-lit" href="#/cash" aria-pressed="true" title="${esc(t("Вернуться к журналу кассовых документов"))}">${I.clipboard}${t("Кассовая книга")}</a></div>
         </div>
         <div class="r-flt fade-in" id="cFlt"></div>
         <div id="bList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
@@ -6536,7 +6536,12 @@
     function drawFlt() {
       const opt = (v, l, c) => `<option value="${esc(v)}"${String(c) === String(v) ? " selected" : ""}>${esc(l)}</option>`;
       const comps = (cost && cost.companies) || [], dks = (cost && cost.desks) || [], gcomps = (gl && gl.companies) || comps;
-      const tabs = `<div class="seg seg-sm" id="rTab">${[["acc", t("Подотчётные лица")], ["cost", t("Затраты")], ["gl", t("Оборотно-сальдовая ведомость")], ["debts", t("Задолженность контрагентов")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${st.tab === k ? "on" : ""}">${esc(n)}</button>`).join("")}</div>`;
+      const tabs = `<div class="seg seg-sm" id="rTab">${[["acc", t("Подотчётные лица")], ["cost", t("Затраты")], ["gl", t("Оборотно-сальдовая ведомость")], ["debts", t("Задолженность контрагентов")], ...(accView("cash.journal") ? [["drivers", t("Водители")]] : [])].map(([k, n]) => `<button type="button" data-k="${k}" class="${st.tab === k ? "on" : ""}">${esc(n)}</button>`).join("")}</div>`;
+      if (st.tab === "drivers") {  // чеки водителей и отчёт по ним (assets/cash-day.js): свои даты и касса
+        $("#rFlt").innerHTML = tabs;
+        $("#rTab").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b || b.dataset.k === st.tab) return; st.tab = b.dataset.k; drawFlt(); reload(); };
+        return;
+      }
       // «Задолженность контрагентов» (assets/debts.js, Оля 22.12.2026): на дату, свои отборы
       if (st.tab === "debts") {
         $("#rFlt").innerHTML = tabs + `<span class="r-flt rd-flt" id="rdFlt"></span>`;
@@ -6559,7 +6564,8 @@
     }
     const args = () => { const p = { from: st.from, to: st.to }; if (st.tab === "cost") { if (st.company) p.company = st.company; if (st.desk) p.desk = st.desk; if (st.acc) p.acc = st.acc; } if (st.tab === "gl" && st.gco) p.company = st.gco; return p; };
     async function reload() {
-      const my = ++rid, box = $("#rBody");
+      const my = ++rid, box = $("#rBody"); box.onclick = null;
+      if (st.tab === "drivers") return Cash.renderDay(box, true);
       if (st.tab === "debts") {
         if (window.adonaiDebts) window.adonaiDebts($("#rdFlt"), box, { Api, esc, isoToday, cpPeek: (id) => Cps.peek(id) });
         else box.innerHTML = `<div class="card empty"><p>${esc(t("Обновите страницу."))}</p></div>`;
