@@ -501,6 +501,36 @@ function validateReadOnlySig(rawInput: string): { ok: true; b64: string } | { ok
   return { ok: true, b64: cleaned };
 }
 
+// Какой текст подписан внутри .p7s (CMS: ContentInfo → SignedData → encapContentInfo → eContent). null — прочитать не удалось.
+function signedText(b64: string): string | null {
+  try {
+    const bin = atob(b64), u = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    type Node = { tag: number; from: number; to: number; next: number };
+    const at = (i: number, end: number, depth = 0): Node => {
+      if (depth > 40 || i + 2 > end) throw new Error("der");
+      const tag = u[i];
+      let len = u[i + 1], from = i + 2;
+      if (len === 0x80) {                       // длина не указана: до пары нулей
+        let j = from;
+        while (!(u[j] === 0 && u[j + 1] === 0)) { if (j >= end) throw new Error("der"); j = at(j, end, depth + 1).next; }
+        return { tag, from, to: j, next: j + 2 };
+      }
+      if (len & 0x80) { const k = len & 0x7f; if (k > 4) throw new Error("der"); len = 0; for (let j = 0; j < k; j++) len = len * 256 + u[from++]; }
+      if (from + len > end) throw new Error("der");
+      return { tag, from, to: from + len, next: from + len };
+    };
+    const kids = (n: Node) => { const out: Node[] = []; for (let i = n.from; i < n.to;) { const k = at(i, n.to); out.push(k); i = k.next; } return out; };
+    const text = (n: Node): string => n.tag & 0x20 ? kids(n).map(text).join("") : String.fromCharCode(...u.slice(n.from, n.to));
+    const root = kids(at(0, u.length));         // [OID signedData, [0]]
+    if (root[0].tag !== 0x06 || root[1].tag !== 0xa0) return null;
+    const signed = kids(kids(root[1])[0]);      // [version, digestAlgorithms, encapContentInfo, …]
+    const encap = kids(signed[2]);              // [OID data, [0] eContent]
+    if (signed[2].tag !== 0x30 || !encap[1] || encap[1].tag !== 0xa0) return null;
+    const content = kids(encap[1])[0];
+    return (content.tag & 0x1f) === 0x04 && content.to - content.from < 4096 ? text(content) : null;
+  } catch { return null; }
+}
+
 function diagnoseDpsError(status: number, rawText: string): string {
   const low = rawText.toLowerCase();
   if (low.includes("хибний підписант") || low.includes("не має права підпису")) {
@@ -746,6 +776,17 @@ Deno.serve(async (req: Request) => {
 
     const check = validateReadOnlySig(sigInput);
     if (!check.ok) return reply(req, { ok: false, code: check.code, error: check.error }, 400);
+
+    // Подписан должен быть код именно этой организации: иначе под ней сохранились бы данные другой. Чья сама подпись, проверяет ДПС.
+    const co = ((await srvRpc("dps_srv_companies_list")) as CompanyRow[]).find((x) => String(x.id) === companyId);
+    if (!co) return reply(req, { error: "Организация не активна." }, 400);
+    const signed = signedText(check.b64);
+    if (signed === null) {
+      return reply(req, { ok: false, code: "no_signed_code", error: "В файле не видно, какой код подписан. На czo.gov.ua/sign выберите «Дані та підпис в одному файлі»." }, 400);
+    }
+    if (signed.replace(/[\u0000\s]|^\u00ff\u00fe|^\u00ef\u00bb\u00bf/g, "") !== String(co.tax_id).trim()) {
+      return reply(req, { ok: false, code: "other_company", error: "В файле подписан код другой организации. Скачайте файл с кодом этой организации и подпишите его." }, 400);
+    }
 
     const syncRes = await runReadOnlySync(companyId, check.b64, auth.userId || "", auth.userName || "");
     if (!syncRes.ok) {

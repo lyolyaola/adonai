@@ -129,14 +129,14 @@ begin
   v_can_edit := (app_private.is_owner() or app_private.acc_edit('acc.rules') or app_private.acc_edit('bank.journal')) and not app_private.is_director();
 
   if v_bank then v_limits := app_private.app_tax_limits__raw(v_year)::jsonb; end if;
-  if v_acc then v_gl := app_private.gl_seq_status(); end if;
+  if v_acc and v_co_all then v_gl := app_private.gl_seq_status(); end if;   -- последовательность одна на всю фирму
 
   -- общий ключ ДПС проверяет сразу все организации: его состояние видит тот, кому открыты все
   if v_dps and v_co_all then
     select coalesce(jsonb_agg(jsonb_build_object(
       'provider', g.provider,
       'status', g.status,
-      'last_error', g.last_error,
+      'last_error', case when app_private.acc_view('data.free_text') then g.last_error end,
       'synced_count', g.synced_count,
       'connected_at', g.connected_at,
       'connected_by', g.connected_by_name,
@@ -169,7 +169,7 @@ begin
 
   select count(*)::int into v_payroll_draft
     from public.payroll_sheets
-    where v_sal and status <> 'approved'
+    where v_sal and v_co_all and status <> 'approved'   -- ведомость одна на всю фирму
       and month in (v_mstart, (v_mstart - interval '1 month')::date);
 
   select count(*)::int into v_emp_no_inn
@@ -252,7 +252,7 @@ begin
       d.checked_by_name as dps_checked_by,
       (dt.company_id is not null) as dps_connected,
       dt.status as dps_conn_status,
-      dt.last_error as dps_conn_error,
+      case when app_private.acc_view('data.free_text') then dt.last_error end as dps_conn_error,
       dt.last_sync_at as dps_sync_at,
       coalesce(iu.unread_cnt, 0) as dps_unread
     from public.bank_companies c
@@ -407,11 +407,11 @@ begin
     v_ok := v_ok + 1;
   end if;
 
-  if not v_acc then
+  if not (v_acc and v_co_all) then
     v_checks := v_checks || jsonb_build_object(
       'id', 'gl_seq_na', 'sev', 'na', 'cat', 'Проводки и 1С',
       'title', 'Последовательность проводок: не проверено',
-      'detail', 'У вас нет прав на бухгалтерию, поэтому эта часть не проверялась.',
+      'detail', case when v_acc then 'Последовательность одна на все организации, а вам открыты не все.' else 'У вас нет прав на бухгалтерию, поэтому эта часть не проверялась.' end,
       'hint', '', 'href', '', 'count', 0
     );
   elsif coalesce(v_gl->>'broken_from', '') <> '' then
@@ -515,16 +515,16 @@ begin
     v_checks := v_checks || jsonb_build_object(
       'id', 'payroll_4df', 'sev', 'warn', 'cat', 'Кадры и 4ДФ',
       'title', 'Кадры и отчётность 4ДФ требуют проверки',
-      'detail', 'Активных сотрудников без ІПН (РНОКПП): ' || case when v_staff then v_emp_no_inn::text else 'нет доступа' end || ' · Неутверждённых ведомостей: ' || case when v_sal then v_payroll_draft::text else 'нет доступа' end || '.' || v_own,
+      'detail', 'Активных сотрудников без ІПН (РНОКПП): ' || case when v_staff then v_emp_no_inn::text else 'нет доступа' end || ' · Неутверждённых ведомостей: ' || case when not v_sal then 'нет доступа' when not v_co_all then 'не проверено, ведомость общая' else v_payroll_draft::text end || '.' || v_own,
       'hint', 'Заполните ІПН в «Сотрудниках» (сотрудники также могут загрузить фото ІПН через «Мой кабинет») и утвердите ведомость.',
       'href', '#/staff', 'count', v_emp_no_inn + v_payroll_draft
     );
     v_warn := v_warn + 1;
-  elsif not v_sal then
+  elsif not (v_sal and v_co_all) then
     v_checks := v_checks || jsonb_build_object(
       'id', 'payroll_4df_na', 'sev', 'na', 'cat', 'Кадры и 4ДФ',
       'title', 'Кадры и ведомости: проверено не всё',
-      'detail', case when v_staff then 'ІПН заполнен у всех, кого вы видите. ' else '' end || 'У вас нет права «Зарплата: табель и ведомость», ведомости не проверялись.' || v_own,
+      'detail', case when v_staff then 'ІПН заполнен у всех, кого вы видите. ' else '' end || case when v_sal then 'Ведомость одна на все организации, а вам открыты не все: она не проверялась.' else 'У вас нет права «Зарплата: табель и ведомость», ведомости не проверялись.' end || v_own,
       'hint', '', 'href', '', 'count', 0
     );
   else
@@ -709,7 +709,7 @@ begin
     'company_id', t.company_id,
     'tax_id', t.tax_id,
     'status', t.status,
-    'last_error', t.last_error,
+    'last_error', case when app_private.acc_view('data.free_text') then t.last_error end,
     'connected_at', t.connected_at,
     'connected_by', t.connected_by_name,
     'last_sync_at', t.last_sync_at
@@ -725,7 +725,7 @@ begin
   select jsonb_build_object(
     'connected', true,
     'status', t.status,
-    'last_error', t.last_error,
+    'last_error', case when app_private.acc_view('data.free_text') then t.last_error end,
     'connected_at', t.connected_at,
     'connected_by', t.connected_by_name,
     'last_sync_at', t.last_sync_at
@@ -757,7 +757,7 @@ begin
   from (select * from public.dps_reports where company_id = v_cid order by dget desc, cod_regdoc desc limit 30) r;
 
   select coalesce(jsonb_agg(jsonb_build_object(
-    'doc_id', i.doc_id, 'cdoc', i.cdoc, 'name', i.name, 'date_in', i.date_in,
+    'doc_id', i.doc_id, 'cdoc', i.cdoc, 'name', case when app_private.acc_view('data.free_text') then i.name end, 'date_in', i.date_in,
     'is_read', i.is_read, 'status', i.status
   ) order by i.date_in desc, i.doc_id desc), '[]'::jsonb)
   into v_incoming

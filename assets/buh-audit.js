@@ -40,6 +40,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
         <input type="month" class="input" data-ba-month value="${month}">
         <button type="button" class="btn" data-ba-next aria-label="${t("Следующий месяц", "Наступний місяць", "Next month")}">›</button>
         <button type="button" class="btn btn-primary" data-ba-run hidden>↻ ${t("Проверить всё сейчас", "Перевірити все зараз", "Run full audit")}</button>
+        <button type="button" class="btn" data-ba-guide>📖 ${t("Справка и риски", "Довідка і ризики", "Safety guide")}</button>
         ${askAi ? `<button type="button" class="btn" data-ba-ai>✨ ${t("Разбор с Donai", "Розбір із Donai", "Ask Donai")}</button>` : ""}
       </div>
     </div>
@@ -73,6 +74,9 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
       btn.disabled = false;
     }
   };
+
+  const guideHeadBtn = main.querySelector("[data-ba-guide]");
+  if (guideHeadBtn) guideHeadBtn.onclick = () => openDpsSafetyGuide();
 
   const aiBtn = main.querySelector("[data-ba-ai]");
   if (aiBtn && askAi) {
@@ -516,7 +520,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
         ${incoming.length ? `<table class="ba-mini-tbl">
           <thead><tr><th>${t("Документ", "Документ", "Document")}</th><th>${t("Дата", "Дата", "Date")}</th></tr></thead>
           <tbody>${incoming.slice(0, 10).map((m) => `<tr>
-            <td>${Number(m.is_read) === 0 ? `<span class="ba-tx-miss">${t("Новое", "Нове", "Unread")}</span> ` : ""}<b>${esc(m.name || m.cdoc)}</b></td>
+            <td>${Number(m.is_read) === 0 ? `<span class="ba-tx-miss">${t("Новое", "Нове", "Unread")}</span> ` : ""}<b>${esc(m.name || m.cdoc || t("Название скрыто: нет права на комментарии", "Назву приховано: немає права на коментарі", "Title hidden"))}</b></td>
             <td class="ba-num">${esc(m.date_in || "—")}</td>
           </tr>`).join("")}</tbody>
         </table>` : `<p class="muted">${t("Входящих писем от ДПС нет.", "Вхідних листів від ДПС немає.", "No incoming letters.")}</p>`}
@@ -541,6 +545,141 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
     };
   }
 
+  function openDpsSafetyGuide() {
+    const plainMemo = [
+      "ПАМЯТКА ДЛЯ РУКОВОДИТЕЛЯ: КАК В АДОНАЕ РАБОТАЕТ ПРОВЕРКА НАЛОГОВОЙ И КАКИЕ ЕСТЬ РИСКИ",
+      "",
+      "ГЛАВНОЕ ПРАВИЛО:",
+      "• Ни одна цифра из Адоная (выручка, касса, остатки, зарплаты, клиенты, наценки) в налоговую НЕ отправляется.",
+      "• Приватные ключи КЭП (Key-6.dat / .jks) и пароли от них в Адонай НЕ загружаются никогда.",
+      "• Программа работает строго на чтение: сдать отчёт, подписать документ или отправить платёж она физически не может.",
+      "",
+      "4 СПОСОБА КОНТРОЛЯ (ОТ САМОГО СПОКОЙНОГО К ГЛУБОКОМУ):",
+      "",
+      "1) Внутренний аудит Адоная — УЖЕ РАБОТАЕТ БЕЗ КЛЮЧЕЙ (0 рисков)",
+      "   Проверяет оплаты налогов по выпискам банков (Казначейство МФО 899998), годовые лимиты ФОП, проводки, кассу, акты сверок и ІПН сотрудников. Наружу вообще ничего не отправляется.",
+      "",
+      "2) 1 ключ OpenDataBot на все компании — ЛУЧШИЙ ВЫБОР ДЛЯ ГРУППЫ ИЗ 20+ ФОП И ТОВ",
+      "   Как работает: Адонай по коду ЄДРПОУ/ІПН спрашивает независимый сервис OpenDataBot (им пользуются банки и 1С). Прямых запросов в налоговую от вашего имени НЕТ.",
+      "   Что показывает: налоговый долг, группу ЕН, статус ПДВ, ЕГР, суды, исполнительные производства.",
+      "   Риски: в логах ДПС связи между вашими ФОПами не видно вообще. Единственный минус — платная подписка OpenDataBot и задержка обновления открытого реестра на несколько дней.",
+      "",
+      "3) Бесплатный 1 токен открытых реестров ДПС (cabinet.tax.gov.ua → Токени відкритої частини)",
+      "   Как работает: пропуск на чтение публичных справочников ДПС (ПДВ, постановка на учёт, РРО/ПРРО, остановленные ПН/РК). Уходят только коды ЄДРПОУ/ІПН.",
+      "   Честный риск: токен выпускается в кабинете одного конкретного ФОПа/ТОВ. Технически в журнале ДПС видно, что владелец этого токена запрашивал список 26 кодов. Проверять контрагентов через ДПС законно и стандартно (так делают 1С и банки), но если не хотите, чтобы с одного ФОПа в ДПС уходили запросы по всем остальным ФОПам — выберите OpenDataBot.",
+      "   Отключение: токен можно удалить в кабинете ДПС за 1 секунду.",
+      "",
+      "4) Личный кабинет ДПС по отдельной компании (файл подписи .p7s)",
+      "   Как работает: вы сами на официальном сайте Минцифры (czo.gov.ua/sign) подписываете файл с одним числом (кодом ЄДРПОУ/ІПН) и загружаете в Адонай только подпись .p7s. Сам ключ КЭП остаётся у вас.",
+      "   Что показывает: точный «Стан розрахунків з бюджетом» до копейки, бюджетные IBAN, квитанции №2 и входящие письма от ДПС.",
+      "   Честный риск: сдать отчёт этой подписью невозможно, но она даёт право читать кабинет именно этой компании, пока действует сертификат КЭП. Хранится на защищённом сервере (сотрудникам не видна), отключается в 1 клик. Рекомендуется только для 1–2 главных ТОВ."
+    ].join("\n");
+
+    openDrawer(`
+      <h2>📖 ${t("Как работает проверка ДПС и чем мы рискуем", "Як працює перевірка ДПС і чим ми ризикуємо", "How DPS checks work & real risks")}</h2>
+      <p class="muted">${t("Честная памятка простыми словами — для владельца, директоров и главного бухгалтера.", "Чесна пам’ятка простими словами — для власника, директорів і головного бухгалтера.", "Plain-language guide for owners, directors, and chief accountants.")}</p>
+
+      <div class="ba-safe">
+        🛡 <b>${t("Главное, что нужно знать сразу:", "Головне, що потрібно знати одразу:", "Core safety guarantee:")}</b><br>
+        • ${t("Из Адоная в налоговую <b>никогда не уходит ни одна ваша цифра</b> (выручка, касса, остатки, зарплаты, клиенты, наценки).", "З Адонаю до податкової <b>ніколи не йде жодна ваша цифра</b> (виторг, каса, залишки, зарплати, клієнти).", "Zero internal business figures ever leave Adonai.")}<br>
+        • ${t("Приватные ключи КЭП (<code>Key-6.dat</code>, <code>.jks</code>) и пароли от них сюда <b>не загружаются никогда</b>.", "Приватні ключі КЕП (<code>Key-6.dat</code>, <code>.jks</code>) і паролі від них сюди <b>не завантажуються ніколи</b>.", "Private KEP keys and passwords are never uploaded.")}<br>
+        • ${t("Подключить проверку и удалить ключ в 1 клик может только <b>владелец или главный бухгалтер</b>.", "Підключити перевірку й видалити ключ в 1 клік може лише <b>власник або головний бухгалтер</b>.", "Only the owner or chief accountant can connect or disconnect keys.")}
+      </div>
+
+      <div class="ba-guide-sec">
+        <h3>${t("Сравнение всех 4 способов контроля", "Порівняння всіх 4 способів контролю", "Comparison of all 4 options")}</h3>
+
+        <div class="ba-g-card">
+          <div class="ba-g-card-h">
+            <b>0. ${t("Без подключений (уже работает сейчас)", "Без підключень (уже працює зараз)", "No external keys (already active)")}</b>
+            <span class="ba-st on">0 ${t("рисков", "ризиків", "risks")}</span>
+          </div>
+          <div class="ba-g-row"><b>${t("Что делает:", "Що робить:", "What it checks:")}</b> ${t("Контролирует оплаты налогов по выпискам банков (МФО 899998), годовые лимиты ФОП, проводки, кассу, акты сверок и ІПН сотрудников.", "Контролює сплати податків за виписками банків (МФО 899998), ліміти ФОП, проводки, касу, акти звірок та ІПН.", "Bank tax payments, FOP limits, ledger sequences, cash, reconciliations, payroll TINs.")}</div>
+          <div class="ba-g-row"><b>${t("Что уходит наружу:", "Що йде назовні:", "External requests:")}</b> ${t("Ничего — всё считается внутри Адоная.", "Нічого — усе рахується всередині Адонаю.", "Nothing — 100% internal.")}</div>
+        </div>
+
+        <div class="ba-g-card best">
+          <div class="ba-g-card-h">
+            <b>1. ${t("Ключ OpenDataBot (1 ключ на все компании)", "Ключ OpenDataBot (1 ключ на всі компанії)", "OpenDataBot (1 key for all)")}</b>
+            <span class="ba-st on">⭐ ${t("Лучший для группы ФОП", "Найкращий для групи ФОП", "Best for FOP groups")}</span>
+          </div>
+          <div class="ba-g-row"><b>${t("Как работает:", "Як працює:", "How it works:")}</b> ${t("Адонай отправляет только код ЄДРПОУ/ІПН в независимый украинский сервис OpenDataBot (им пользуются банки и 1С). <b>Прямых обращений в налоговую от вашего имени нет вообще.</b>", "Адонай надсилає лише код ЄДРПОУ/ІПН до незалежного сервісу OpenDataBot. <b>Прямих запитів до податкової від вашого імені немає взагалі.</b>", "Queries independent OpenDataBot registry — zero direct requests to DPS.")}</div>
+          <div class="ba-g-row"><b>${t("Что проверяет:", "Що перевіряє:", "Checks:")}</b> ${t("Налоговый долг, группу единого налога, статус ПДВ, ЕГР, суды и исполнительные производства сразу по всем компаниям.", "Податковий борг, групу ЄП, ПДВ, ЄДР, суди та виконавчі провадження по всіх компаніях.", "Tax debt, EP group, VAT, EDR status, courts & enforcement.")}</div>
+          <div class="ba-g-row"><b>${t("Честные риски и минусы:", "Чесні ризики й мінуси:", "Honest trade-offs:")}</b> ${t("В логах ДПС связи между вашими ФОПами не видно. Минусы: платная подписка OpenDataBot и задержка обновления открытого реестра долгов (обычно несколько дней). Подписать или испортить что-то этим ключом невозможно.", "У логах ДПС зв’язку між вашими ФОПами не видно. Мінуси: платна підписка та затримка оновлення відкритого реєстру на кілька днів.", "Zero DPS cross-linking logs. Paid subscription; open registry updates every few days.")}</div>
+        </div>
+
+        <div class="ba-g-card">
+          <div class="ba-g-card-h">
+            <b>2. ${t("Бесплатный 1 токен ДПС (открытые реестры)", "Безкоштовний 1 токен ДПС (відкриті реєстри)", "Free 1 DPS Open Token")}</b>
+            <span class="ba-st ready">${t("Бесплатно · есть нюанс", "Безкоштовно · є нюанс", "Free · note below")}</span>
+          </div>
+          <div class="ba-g-row"><b>${t("Как работает:", "Як працює:", "How it works:")}</b> ${t("Вы создаёте в настройках одного кабинета ДПС бесплатный «Токен відкритої частини». Адонай отправляет в публичные справочники ДПС только коды ЄДРПОУ/ІПН и читает статус ПДВ, постановку на учёт, РРО/ПРРО и остановленные ПН/РК.", "Ви створюєте в налаштуваннях одного кабінету ДПС безкоштовний «Токен відкритої частини». Адонай читає публічні реєстри ДПС за ЄДРПОУ/ІПН.", "Uses 1 free token from DPS settings to read public VAT/registration/RRO registries.")}</div>
+          <div class="ba-g-row"><b>${t("Честный риск (о чём спросят директора):", "Чесний ризик (про що спитають директори):", "Honest nuance for directors:")}</b> ${t("Токен привязан к одному конкретному ФОПу/ТОВ. Технически в журнале сервера ДПС видно, что владелец этого токена запрашивал данные по 26 кодам. Само по себе проверять контрагентов через ДПС законно и обычно (так каждый день делают 1С, Medoc и банки). <b>Но если вы не хотите, чтобы с одного вашего ФОПа в ДПС уходили запросы по остальным 25 ФОПам — лучше используйте OpenDataBot.</b>", "Токен прив’язаний до одного конкретного ФОП/ТОВ. Технічно у логах ДПС видно, що цей токен перевіряв 26 кодів. Перевіряти контрагентів законно, але <b>якщо не хочете запитів по всіх ФОПах із одного токена ДПС — оберіть OpenDataBot.</b>", "The token belongs to 1 entity, so DPS logs see that entity querying 26 TINs (like checking counterparties). For full isolation of a FOP group, prefer OpenDataBot.")}</div>
+          <div class="ba-g-row"><b>${t("Безопасность:", "Безпека:", "Safety:")}</b> ${t("Сдать отчёт или увидеть закрытые данные этим токеном невозможно. Удаляется в кабинете ДПС за 1 секунду.", "Подати звіт чи побачити закриті дані неможливо. Видаляється в кабінеті ДПС за 1 секунду.", "Read-only public registries only; revocable in 1 second.")}</div>
+        </div>
+
+        <div class="ba-g-card">
+          <div class="ba-g-card-h">
+            <b>3. ${t("Личный кабинет ДПС по отдельной компании (файл .p7s)", "Особистий кабінет ДПС по окремій компанії (файл .p7s)", "Private DPS E-Cabinet (.p7s)")}</b>
+            <span class="ba-st ready">${t("Для 1–2 главных ТОВ", "Для 1–2 головних ТОВ", "For 1–2 main LLCs")}</span>
+          </div>
+          <div class="ba-g-row"><b>${t("Как работает:", "Як працює:", "How it works:")}</b> ${t("Вы сами на сайте Минцифры (<code>czo.gov.ua/sign</code>) подписываете файл с одним числом — ЄДРПОУ компании, и загружаете только подпись <code>.p7s</code>. Сам ключ КЭП и пароль остаются у вас. Другие компании этот файл не запрашивает.", "Ви самі на <code>czo.gov.ua/sign</code> підписуєте файл із кодом компанії та завантажуєте лише підпис <code>.p7s</code>. Сам КЕП і пароль залишаються у вас.", "Signed TIN .p7s created on czo.gov.ua/sign — read-only for that single entity.")}</div>
+          <div class="ba-g-row"><b>${t("Что даёт:", "Що дає:", "What it shows:")}</b> ${t("«Стан розрахунків з бюджетом» до копейки, точные бюджетные IBAN, сданные отчёты с квитанциями №2 и входящие письма от ДПС.", "«Стан розрахунків з бюджетом» до копійки, бюджетні IBAN, квитанції №2 та вхідні листи від ДПС.", "Exact budget balances, IBANs, filing receipts #2, incoming DPS letters.")}</div>
+          <div class="ba-g-row"><b>${t("Честный риск:", "Чесний ризик:", "Honest risk:")}</b> ${t("Отправить отчёт или платёж файлом <code>.p7s</code> невозможно. Но он даёт право <b>читать</b> налоговый кабинет именно этой компании, пока действует сертификат КЭП. Хранится строго на закрытом сервере (сотрудникам и браузеру недоступен), удаляется кнопкой «Отключить».", "Подати звіт файлом <code>.p7s</code> неможливо, але він дає право <b>читати</b> кабінет цієї компанії, поки діє сертифікат КЕП. Видаляється в 1 клік.", "Cannot file or pay, but grants read access to that company's E-Cabinet until cert expiry. Stored server-side only; removable in 1 click.")}</div>
+        </div>
+      </div>
+
+      <div class="ba-guide-sec">
+        <h3>${t("Частые вопросы директоров (готовые ответы)", "Часті питання директорів (готові відповіді)", "Director FAQ")}</h3>
+
+        <details class="ba-faq" open>
+          <summary>${t("1. Утечёт ли наша внутренняя база, чёрная касса или обороты в налоговую?", "1. Чи можуть наші внутрішні дані, каса або обороти потрапити до податкової?", "1. Can any internal Adonai data leak to the tax office?")}</summary>
+          <p>${t("Нет, это технически исключено. При проверке наружу уходит только 8- или 10-значный код ЄДРПОУ/ІПН. Никаких выписок, продаж, остатков, зарплат или списков клиентов в запросе нет.", "Ні, це технічно неможливо. Назовні йде лише код ЄДРПОУ/ІПН. Жодних виписок, продажів, залишків чи зарплат у запиті немає.", "No. Only the public 8/10-digit tax ID is sent in registry queries.")}</p>
+        </details>
+
+        <details class="ba-faq">
+          <summary>${t("2. Не свяжет ли налоговая все наши 26 ФОПов и ТОВ между собой?", "2. Чи не пов’яже податкова всі наші 26 ФОПів і ТОВ між собою?", "2. Could DPS link all 26 FOPs/LLCs together?")}</summary>
+          <p>${t("Если подключить <b>OpenDataBot</b> — прямых обращений в налоговую нет вообще, поэтому связать компании через ДПС невозможно. Если использовать бесплатный <b>1 токен ДПС</b>, то в логах ДПС будет видно, что один токен проверял 26 кодов (как проверку контрагентов). Поэтому для максимального спокойствия по группе ФОП мы рекомендуем OpenDataBot.", "Якщо підключити <b>OpenDataBot</b> — прямих запитів до ДПС немає взагалі. З безкоштовним <b>1 токеном ДПС</b> у логах ДПС видно перевірку 26 кодів з одного токена. Для максимального спокою по групі ФОП краще OpenDataBot.", "With OpenDataBot, zero requests go to DPS. With 1 DPS token, DPS logs see 1 token querying 26 TINs. For group isolation, choose OpenDataBot.")}</p>
+        </details>
+
+        <details class="ba-faq">
+          <summary>${t("3. Может ли Адонай случайно сдать отчёт, подписать накладную или списать деньги?", "3. Чи може Адонай випадково подати звіт або списати гроші?", "3. Can Adonai accidentally file a return or move money?")}</summary>
+          <p>${t("Нет. Ни один из этих способов не имеет права подписи и не хранит ваш КЭП. Для сдачи отчёта или платежа всегда нужен ваш живой ключ КЭП и пароль.", "Ні. Жоден із цих способів не має права підпису і не зберігає ваш КЕП.", "No. None of these methods can sign, submit filings, or initiate payments.")}</p>
+        </details>
+
+        <details class="ba-faq">
+          <summary>${t("4. Кто из сотрудников видит эти ключи и как всё отключить?", "4. Хто зі співробітників бачить ці ключі та як усе відключити?", "4. Who can see the keys and how do we revoke access?")}</summary>
+          <p>${t("Ни один сотрудник (и даже владелец в браузере) не видит сохранённый ключ — он лежит в закрытом серверном хранилище. Управлять подключением может только владелец и главный бухгалтер. Отключить любой ключ можно одной кнопкой за 2 секунды, а токен ДПС дополнительно удаляется в самом кабинете ДПС.", "Жоден співробітник не бачить збережений ключ — він зберігається у закритому серверному сховищі. Відключити можна в 1 клік за 2 секунди.", "Keys are stored strictly server-side and never sent back to browsers. Owner/chief accountant can revoke in 1 click.")}</p>
+        </details>
+
+        <details class="ba-faq">
+          <summary>${t("5. А можно вообще ничего не подключать?", "5. А можна взагалі нічого не підключати?", "5. Can we skip external connections entirely?")}</summary>
+          <p>${t("Да! Внутренний аудит Адоная (оплаты налогов по выпискам МФО 899998, годовые лимиты ФОП, проводки, касса, акты сверок, ІПН сотрудников) уже работает сам по себе без единого внешнего ключа. А статус сверки с налоговой бухгалтер при желании может отмечать кнопкой «Вручную».", "Так! Внутрішній аудит Адонаю вже працює без жодного зовнішнього ключа. А звірку з податковою бухгалтер може відмічати кнопкою «Вручну».", "Yes! Internal audit works completely offline from DPS, and manual check notes are always available.")}</p>
+        </details>
+      </div>
+
+      <div class="ba-acts">
+        <button type="button" class="btn btn-primary" data-guide-copy>📋 ${t("Скопировать памятку для директора", "Скопіювати пам’ятку для директора", "Copy memo for directors")}</button>
+        <button type="button" class="btn" data-guide-close>${t("Понятно, закрыть", "Зрозуміло, закрити", "Got it, close")}</button>
+      </div>
+    `);
+
+    const dBody = document.querySelector("#drawerBody");
+    const cpBtn = dBody.querySelector("[data-guide-copy]");
+    if (cpBtn) {
+      cpBtn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(plainMemo);
+          toast(t("Памятка скопирована — можно вставить в чат директору", "Пам’ятку скопійовано — можна надіслати директору", "Memo copied to clipboard"));
+        } catch (_) {
+          toast(t("Не удалось скопировать автоматически", "Не вдалося скопіювати автоматично", "Copy failed"), true);
+        }
+      };
+    }
+    const clBtn = dBody.querySelector("[data-guide-close]");
+    if (clBtn) clBtn.onclick = () => closeDrawer();
+  }
+
   function openGlobalKeyDrawer(provider) {
     const isDps = provider === "dps_open";
     const gKeys = (data && data.dps_global_keys) || [];
@@ -556,6 +695,15 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
       <div class="ba-safe">
         🔒 <b>${t("100% безопасно (строго на чтение):", "100% безпечно (тільки читання):", "100% safe (read-only):")}</b>
         ${t("Ни одна цифра из Адоная в налоговую НЕ отправляется и ключи КЭП сюда загружать НЕ нужно. Мы только читаем официальные реестры по кодам ЄДРПОУ/ІПН.", "Жодна цифра з Адонаю до податкової НЕ надсилається і ключі КЕП сюди завантажувати НЕ потрібно. Ми лише читаємо офіційні реєстри за ЄДРПОУ/ІПН.", "Zero internal data leaves Adonai and no KEP private keys are uploaded. Strictly read-only registry lookups.")}
+      </div>
+
+      ${isDps ? `<div class="ba-warn-box">
+        ⚠ <b>${t("Честный нюанс для группы ФОП:", "Чесний нюанс для групи ФОП:", "Honest note for FOP groups:")}</b>
+        ${t("Этот токен привязан к одному вашему ФОПу/ТОВ, поэтому в журнале ДПС видно, что он запрашивает 26 кодов (как проверку контрагентов). Если вы хотите, чтобы прямых запросов в ДПС вообще не было — выберите <b>OpenDataBot</b>.", "Цей токен прив’язаний до одного вашого ФОП/ТОВ, тому в логах ДПС видно перевірку 26 кодів. Якщо хочете перевіряти компанії взагалі без звернень до ДПС — оберіть <b>OpenDataBot</b>.", "This token belongs to 1 entity, so DPS logs see it querying 26 TINs. For zero direct DPS calls, use OpenDataBot.")}
+      </div>` : ""}
+
+      <div class="ba-acts">
+        <button type="button" class="btn btn-sm" data-gk-guide>📖 ${t("Подробнее: как это работает и какие риски", "Детальніше: як це працює і які ризики", "Read full safety & risk guide")}</button>
       </div>
 
       ${isDps ? `
@@ -599,6 +747,8 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
     const errBox = dBody.querySelector("[data-gk-err]");
     const btn = dBody.querySelector("[data-gk-submit]");
     const delBtn = dBody.querySelector("[data-gk-del]");
+    const gBtn = dBody.querySelector("[data-gk-guide]");
+    if (gBtn) gBtn.onclick = () => openDpsSafetyGuide();
 
     btn.onclick = async () => {
       errBox.innerHTML = "";
@@ -706,28 +856,10 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
         <div class="ba-ok-card">
           <div>
             <div class="ba-ok-top">
-              <div class="ba-ok-title">🏛 ${t("Бесплатный токен ДПС (открытые реестры)", "Безкоштовний токен ДПС (відкриті реєстри)", "Free DPS Open Registry Token")}</div>
-              <span class="ba-st ${dpsOpenKey ? "on" : "ready"}">${dpsOpenKey ? "✓ " + t("Подключён", "Підключено", "Connected") : t("Бесплатно", "Безкоштовно", "Free")}</span>
+              <div class="ba-ok-title">📊 ${t("Ключ OpenDataBot (рекомендуем для группы ФОП)", "Ключ OpenDataBot (рекомендуємо для групи ФОП)", "OpenDataBot Key (recommended for FOP groups)")}</div>
+              <span class="ba-st ${odbKey ? "on" : "on"}">${odbKey ? "✓ " + t("Подключён", "Підключено", "Connected") : "⭐ " + t("Без запросов в ДПС", "Без запитів у ДПС", "Zero DPS calls")}</span>
             </div>
-            <div class="ba-ok-desc">${t("1 бесплатный токен из любого вашего кабинета ДПС (cabinet.tax.gov.ua → Налаштування → «Токени відкритої частини»). Проверяет сразу все компании: ПДВ, учёт в ДПС, РРО/ПРРО и остановленные ПН/РК.", "1 безкоштовний токен із будь-якого вашого кабінету ДПС. Перевіряє одразу всі компанії: ПДВ, облік у ДПС, РРО/ПРРО та зупинені ПН/РК.", "1 free token from any DPS E-Cabinet. Checks VAT, tax registration, RRO/PRRO & stopped tax invoices across all companies.")}</div>
-            ${dpsOpenKey && dpsOpenKey.last_sync_at ? `<div class="ba-co-sub">${t("Последняя проверка:", "Остання перевірка:", "Last scan:")} ${esc(fmtDT(dpsOpenKey.last_sync_at))} · ${t("компаний:", "компаній:", "entities:")} ${dpsOpenKey.synced_count}</div>` : ""}
-            ${dpsOpenKey && dpsOpenKey.last_error ? `<div class="ba-err">${esc(dpsOpenKey.last_error)}</div>` : ""}
-          </div>
-          ${data.can_dps_all ? `<div class="ba-acts">
-            ${dpsOpenKey
-              ? `<button type="button" class="btn btn-sm btn-primary" data-gkey-sync="dps_open">↻ ${t("Проверить все компании", "Перевірити всі компанії", "Check all companies")}</button>
-                 <button type="button" class="btn btn-sm" data-gkey-open="dps_open">${t("Настроить / Отключить", "Налаштувати / Відключити", "Manage")}</button>`
-              : `<button type="button" class="btn btn-sm btn-primary" data-gkey-open="dps_open">🔑 ${t("Подключить 1 токен ДПС", "Підключити 1 токен ДПС", "Connect 1 DPS token")}</button>`}
-          </div>` : ""}
-        </div>
-
-        <div class="ba-ok-card">
-          <div>
-            <div class="ba-ok-top">
-              <div class="ba-ok-title">📊 ${t("Ключ OpenDataBot (включая налоговый долг)", "Ключ OpenDataBot (включно з податковим боргом)", "OpenDataBot Key (with tax debt)")}</div>
-              <span class="ba-st ${odbKey ? "on" : "ready"}">${odbKey ? "✓ " + t("Подключён", "Підключено", "Connected") : t("1 ключ на всех", "1 ключ на всіх", "1 key for all")}</span>
-            </div>
-            <div class="ba-ok-desc">${t("1 API-ключ от OpenDataBot на все 26 компаний. Проверяет налоговый долг, группу ЕН, статус ПДВ, ЕГР, суды и исполнительные производства по всем ФОП и ТОВ сразу.", "1 API-ключ OpenDataBot на всі компанії. Перевіряє податковий борг, групу ЄП, статус ПДВ, ЄДР, суди та виконавчі провадження.", "1 OpenDataBot API key checks tax debt, single tax group, VAT, EDR status, courts & enforcement across all entities.")}</div>
+            <div class="ba-ok-desc">${t("1 ключ на все компании через независимый сервис — прямых обращений в ДПС от вашего имени нет. Проверяет налоговый долг, группу ЕН, ПДВ, ЕГР, суды и исполнительные производства.", "1 ключ на всі компанії через незалежний сервіс — прямих звернень до ДПС немає. Перевіряє податковий борг, групу ЄП, ПДВ, ЄДР і суди.", "1 key via independent registry — zero direct calls to DPS. Checks tax debt, EP group, VAT, EDR & courts.")}</div>
             ${odbKey && odbKey.last_sync_at ? `<div class="ba-co-sub">${t("Последняя проверка:", "Остання перевірка:", "Last scan:")} ${esc(fmtDT(odbKey.last_sync_at))} · ${t("компаний:", "компаній:", "entities:")} ${odbKey.synced_count}</div>` : ""}
             ${odbKey && odbKey.last_error ? `<div class="ba-err">${esc(odbKey.last_error)}</div>` : ""}
           </div>
@@ -735,9 +867,32 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
             ${odbKey
               ? `<button type="button" class="btn btn-sm btn-primary" data-gkey-sync="opendatabot">↻ ${t("Проверить все компании", "Перевірити всі компанії", "Check all companies")}</button>
                  <button type="button" class="btn btn-sm" data-gkey-open="opendatabot">${t("Настроить / Отключить", "Налаштувати / Відключити", "Manage")}</button>`
-              : `<button type="button" class="btn btn-sm" data-gkey-open="opendatabot">🔑 ${t("Подключить OpenDataBot", "Підключити OpenDataBot", "Connect OpenDataBot")}</button>`}
+              : `<button type="button" class="btn btn-sm btn-primary" data-gkey-open="opendatabot">🔑 ${t("Подключить OpenDataBot", "Підключити OpenDataBot", "Connect OpenDataBot")}</button>`}
           </div>` : ""}
         </div>
+
+        <div class="ba-ok-card">
+          <div>
+            <div class="ba-ok-top">
+              <div class="ba-ok-title">🏛 ${t("Бесплатный токен ДПС (открытые реестры)", "Безкоштовний токен ДПС (відкриті реєстри)", "Free DPS Open Registry Token")}</div>
+              <span class="ba-st ${dpsOpenKey ? "on" : "ready"}">${dpsOpenKey ? "✓ " + t("Подключён", "Підключено", "Connected") : t("Бесплатно", "Безкоштовно", "Free")}</span>
+            </div>
+            <div class="ba-ok-desc">${t("1 бесплатный токен из любого кабинета ДПС (Токени відкритої частини). Проверяет ПДВ, учёт в ДПС, РРО/ПРРО и остановленные ПН/РК. Запросы идут в ДПС от выбранного кабинета (как проверка контрагентов).", "1 безкоштовний токен із будь-якого кабінету ДПС. Перевіряє ПДВ, облік у ДПС, РРО/ПРРО та зупинені ПН/РК.", "1 free token from any DPS E-Cabinet. Checks VAT, tax registration, RRO/PRRO & stopped tax invoices.")}</div>
+            ${dpsOpenKey && dpsOpenKey.last_sync_at ? `<div class="ba-co-sub">${t("Последняя проверка:", "Остання перевірка:", "Last scan:")} ${esc(fmtDT(dpsOpenKey.last_sync_at))} · ${t("компаний:", "компаній:", "entities:")} ${dpsOpenKey.synced_count}</div>` : ""}
+            ${dpsOpenKey && dpsOpenKey.last_error ? `<div class="ba-err">${esc(dpsOpenKey.last_error)}</div>` : ""}
+          </div>
+          ${data.can_dps_all ? `<div class="ba-acts">
+            ${dpsOpenKey
+              ? `<button type="button" class="btn btn-sm btn-primary" data-gkey-sync="dps_open">↻ ${t("Проверить все компании", "Перевірити всі компанії", "Check all companies")}</button>
+                 <button type="button" class="btn btn-sm" data-gkey-open="dps_open">${t("Настроить / Отключить", "Налаштувати / Відключити", "Manage")}</button>`
+              : `<button type="button" class="btn btn-sm" data-gkey-open="dps_open">🔑 ${t("Подключить 1 токен ДПС", "Підключити 1 токен ДПС", "Connect 1 DPS token")}</button>`}
+          </div>` : ""}
+        </div>
+      </div>
+
+      <div class="ba-guide-bar">
+        <p>❓ <b>${t("Боитесь подключать или директора задают вопросы?", "Боїтесь підключати або директори ставлять питання?", "Questions from directors about safety & risks?")}</b> ${t("Откройте честную памятку: что именно уходит наружу, видит ли ДПС связь между ФОПами и чем мы рискуем.", "Відкрийте чесну пам’ятку: що саме йде назовні, чи бачить ДПС зв’язок між ФОПами та чим ми ризикуємо.", "Open the plain-language guide covering data privacy, FOP isolation, and all risks.")}</p>
+        <button type="button" class="btn btn-sm" data-ba-guide>📖 ${t("Справка для владельца и директоров", "Довідка для власника і директорів", "Guide for owners & directors")}</button>
       </div>
     </div>` : ""}
 
@@ -856,6 +1011,11 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
     if (flt) {
       coFilter = flt.dataset.coFlt;
       draw();
+      return;
+    }
+    const guideBtn = e.target.closest("[data-ba-guide]");
+    if (guideBtn) {
+      openDpsSafetyGuide();
       return;
     }
     const gkOpen = e.target.closest("[data-gkey-open]");

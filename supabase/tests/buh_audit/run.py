@@ -51,7 +51,7 @@ for c, tax, name, v, inc, tx, iban in ((A, '9900000011', 'ФОП Своя', 'nul
     s += f"insert into public.bank_daily(day,owner_tax_id,connection_id,account,currency,direction,counterparty,counterparty_code,income,expense,amount,max_amount,n) values (to_date('{D}','DD.MM.YYYY'),'{tax}','30000000-0000-0000-0000-0000000000c{i}','{iban}','UAH','C','Покупець','44444444',{inc},0,{inc},{inc},1);\n"
     s += f"insert into public.bank_transactions(id,connection_id,owner_tax_id,account,currency,direction,amount,amount_uah,source_dat_od,source_aut_cntr_nam,source_aut_cntr_mfo,source_osnd,doc_no,bank_ref,bank_ref_line) values ('40000000-0000-0000-0000-0000000000d{i}','30000000-0000-0000-0000-0000000000c{i}','{tax}','{iban}','UAH','D',{tx},{tx},'{D}','Казначейство','899998','Єдиний податок',{i},'BA{i}','1');\n"
     s += f"insert into public.tax_dps_checks(company_id,tax_id,tax_debt_uah,ep_status,note,checked_by_name) values ('{c}','{tax}',{'0' if c == A else '5555.55'},'2 група','Примітка {name}','Людина') on conflict (company_id) do update set tax_debt_uah=excluded.tax_debt_uah, note=excluded.note, vat_status='', source='manual';\n"
-    s += f"insert into app_private.dps_ecabinet_tokens(company_id,tax_id,auth_sig_b64,connected_by_name) values ('{c}','{tax}','ПІДПИС-{i}','Людина') on conflict do nothing;\n"
+    s += f"insert into app_private.dps_ecabinet_tokens(company_id,tax_id,auth_sig_b64,connected_by_name) values ('{c}','{tax}','ПІДПИС-{i}','Людина') on conflict do nothing; update app_private.dps_ecabinet_tokens set last_error='Збій ТЕКСТ-{i}' where company_id='{c}';\n"
     s += f"insert into public.dps_budget_accounts(company_id,year,idpmnt,name_plt,budget_iban,nedoim) values ('{c}',{Y},'p{i}','Єдиний податок','UA{i*2}899998000000000000000000{i}',{'0' if c == A else '5555.55'}) on conflict do nothing; insert into public.dps_incoming(company_id,doc_id,name) select '{c}', {i}00 + g, 'Лист {name}' from generate_series(1,{'1' if c == A else '3'}) g on conflict do nothing; insert into public.dps_reports(company_id,cod_regdoc,doc_name) values ('{c}',{i},'Звіт {name}') on conflict do nothing; insert into public.dps_payer_cards(company_id,ep_text) values ('{c}','Картка {name}') on conflict do nothing;\n"
     s += f"insert into public.reconciliation_acts(company_code,company_name,agreed,diff_kop,period_from,period_to,created_by) values ('{tax}','{name}',false,{'50000' if c == A else '123456'},'{M}-01','{M}-02','{U('a1')}');\n"
     s += f"insert into public.employees(full_name,company_id) select 'Працівник '||g||'{name}', '{c}' from generate_series(1,{'1' if c == A else '4'}) g;\n"
@@ -63,7 +63,7 @@ s += f"insert into public.buh_audit_runs(month,score,crit_cnt,run_by_name) value
 s += "insert into app_private.gl_state(one) values (true) on conflict do nothing; update app_private.gl_state set seq_from='2026-11-05' where one;\n"
 s = 'delete from public.reconciliation_acts; delete from public.employees; delete from public.cash_ops; delete from public.payroll_sheets; delete from public.bank_daily; delete from public.bank_transactions; delete from public.buh_audit_runs;\n'.join([s[:s.index('\n') + 1], s[s.index('\n') + 1:]])
 q(s)
-q(f"insert into app_private.dps_global_keys(provider,api_key,synced_count,connected_by_name) values ('dps_open','ТАЄМНИЙ-КЛЮЧ',2,'Людина') on conflict do nothing")
+q(f"insert into app_private.dps_global_keys(provider,api_key,synced_count,connected_by_name) values ('dps_open','ТАЄМНИЙ-КЛЮЧ',2,'Людина') on conflict do nothing; update app_private.dps_global_keys set last_error='Збій ТЕКСТ-КЛЮЧ'")
 if os.environ.get('SEED_ONLY'): print('данные готовы'); sys.exit(0)
 def O(u):   # до исправления этих полей не было: проверки должны показать провал, а не упасть
     r = rpc(u, 'buh_audit_overview')
@@ -100,13 +100,18 @@ T('только банк: по кассе «нет доступа»', 'Касс�
 T('только банк: примечание сверки закрыто без права на комментарии', [c['dps_note'] for c in r['companies']], [None])
 
 r = R['b2']; T('только зарплата: организаций и налогов нет', ids(r), []); clean('только зарплата: ни одной суммы и кода', r, *FOREIGN, '9900000011', '11.11', 'ФОП Своя')
-T('только зарплата: свои люди и ведомости', 'РНОКПП): 1 · Неутверждённых ведомостей: 1.' in det(r, 'payroll_4df'))
+T('только зарплата: свои люди и ведомости', 'РНОКПП): 1 · Неутверждённых ведомостей: не проверено, ведомость общая.' in det(r, 'payroll_4df'))
 T('только зарплата: всё остальное не проверено', (sorted(c['id'] for c in r['checks'] if c['sev'] == 'na'), r['score'], r['counts']['na']), (sorted(['fop_limit_na', 'fop_tax_na', 'dps_na', 'gl_seq_na', 'recon_na', 'bank_tokens_na', 'bank_cash_na']), None, 7))
 
 r = R['b3']; T('все права, одна организация: видна одна', ids(r), ['ФОП Своя']); clean('все права, одна организация: чужого нет', r, *FOREIGN)
 T('все права, одна организация: сверка, касса и люди только свои', ('1 на общую сумму 500.00' in det(r, 'recon_diff'), 'Касса без проверки: 1.' in det(r, 'bank_cash_unclassified'), 'РНОКПП): 1 ' in det(r, 'payroll_4df')), (True, True, True))
 T('все права, одна организация: оценки и запуска нет', (r['score'], r['can_run'], r['missing']), (None, False, ['companies', 'recon', 'desks'] if 'recon' in r['missing'] else ['companies', 'desks']))
 T('одна организация: письма ДПС только её', r['dps_unread_cnt'], 1)
+T('одна организация: общая последовательность и общая ведомость «не проверены»', ('gl_seq_na' in ck(r), 'gl_seq' in ck(r), 'ведомостей: не проверено, ведомость общая' in det(r, 'payroll_4df')), (True, False, True))
+q("update app_private.gl_state set seq_from='2026-02-02' where one; insert into public.payroll_sheets(month,status) values (date '%s-01' - interval '1 month','draft') on conflict do nothing" % M)
+T('одна организация: чужая последовательность и чужая ведомость ответ не меняют', [O(u) == R[u] for u in ('b1', 'b2', 'b3')], [True] * 3); T('полный обзор: те же изменения видит', ('2026-02-02' in ck(O('b4'))['gl_seq']['title'], 'ведомостей: 2.' in det(O('b4'), 'payroll_4df')), (True, True))
+q("update app_private.gl_state set seq_from='2026-11-05' where one; delete from public.payroll_sheets where month < date '%s-01'" % M)
+T('тексты сбоев ДПС: видит тот, у кого есть право на комментарии', [('Збій ТЕКСТ-1' in json.dumps(R[u], ensure_ascii=False), 'Збій ТЕКСТ-КЛЮЧ' in json.dumps(R[u], ensure_ascii=False)) for u in ('b3', 'b4', 'b1', 'b9', 'c3')], [(True, False), (True, True), (False, False), (False, False), (False, False)])
 
 r = R['b4']; T('полный обзор у сотрудника: оценка как у владельца', (r['full'], r['score'] == R['a1']['score'], r['can_run'], len(r['runs'])), (True, True, True, 1))
 r = R['b5']; T('директор: всё видит, запускать и менять не может', (r['full'], ids(r), r['can_run'], r['can_edit']), (True, ['ФОП Своя', 'ФОП Чужа'], False, False))
@@ -141,6 +146,7 @@ for want, L in ((False, ['Не платник', 'не платник ПДВ', '�
 
 dd = lambda u, **p: rpc(u, 'dps_ecabinet_data', **p); T('кабинет ДПС чужой организации закрыт', [dd(u, company_id=B) for u in ('b1', 'b3', 'c2')], ['not_allowed'] * 3)
 r = dd('b3', company_id=A); T('своя: счета, отчёты, письма, карта на месте', (len(r['budget']), len(r['reports']), len(r['incoming']), r['card']['ep_text']), (1, 1, 1, 'Картка ФОП Своя')); clean('своя: в списке подключений чужих нет', r, *FOREIGN); T('список подключений без организации — только свои', [len(dd(u)['connections']) for u in ('b1', 'b3', 'a1')], [1, 1, 2])
+T('кабинет: без права на комментарии нет ни названий писем, ни текста сбоя', ([m['name'] for m in dd('b1', company_id=A)['incoming']], [m['name'] for m in dd('b3', company_id=A)['incoming']], 'ТЕКСТ' in json.dumps([dd('b1', company_id=A), dd('b1')], ensure_ascii=False), 'ТЕКСТ-1' in json.dumps(dd('b3', company_id=A), ensure_ascii=False)), ([None], ['Лист ФОП Своя'], False, True))
 T('бюджетный счёт: целиком только с правом на номера', ('899998' in dd('b3', company_id=A)['budget'][0]['budget_iban'], '899998' in dd('b1', company_id=A)['budget'][0]['budget_iban']), (True, False))
 T('кабинет закрыт: зарплата, администратор, закрытый, без прав', [dd(u, company_id=A) for u in ('b2', 'b6', 'b7', 'c1')], ['not_allowed'] * 4); T('чужой код организации текстом не роняет базу', dd('b3', company_id='x').startswith('invalid input'))
 T('подключать ДПС: только своя организация, общий ключ закрыт', jacc('b3'), {'companies': [A], 'all': False}); T('подключать ДПС: все организации — и общий ключ', [(sorted(jacc(u)['companies']) == sorted([A, B]), jacc(u)['all']) for u in ('a1', 'b4')], [(True, True)] * 2)
