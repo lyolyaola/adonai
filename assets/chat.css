@@ -127,3 +127,14 @@
 .ch-av.ch-av-xs { width: 18px; height: 18px; font-size: 9px; }
 .ch-pr-av { position: relative; display: inline-flex; }
 .ch-pr-av .ch-pr-dot { position: absolute; right: -2px; bottom: -1px; border: 1.5px solid var(--bg-elev); width: 9px; height: 9px; box-sizing: border-box; }
+/* Значок или фото группы */
+.ch-av { overflow: hidden; }
+.ch-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ch-av > svg.i { width: 20px; height: 20px; }
+.ch-fbtn { position: relative; flex: none; padding: 0; border: 0; background: none; cursor: pointer; }
+.ch-fbtn > i { position: absolute; right: -4px; bottom: -3px; width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center; background: var(--bg-elev); border: 1px solid var(--line); color: var(--text-2); }
+.ch-fbtn > i svg { width: 10px; height: 10px; }
+.ch-faces { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.ch-faces button { aspect-ratio: 1; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg-soft); color: var(--text); cursor: pointer; }
+.ch-faces button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+.ch-faces svg { width: 22px; height: 22px; }
