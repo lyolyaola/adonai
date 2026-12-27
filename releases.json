@@ -2082,7 +2082,7 @@
    "Затраты точки без человека находят свою пару из один-эс по точке, дню и сумме."
   ],
   "removed": [],
-  "db": "миграция cash_day: таблицы app_private.cash_day_rows, cash_person_costs, cash_wait_signs; функция cash_day; дополнены cash_wait_add, cash_wait_fn, cash_wait_who, cash_wait_row, cash_fast_fn, cash_draft_clean, audit_row_ok",
+  "db": "миграция cash_day: индекс cash_ops_advances, таблицы app_private.cash_day_rows, cash_person_costs, cash_wait_signs; функция cash_day; дополнены cash_wait_add, cash_wait_fn, cash_wait_who, cash_wait_row, cash_fast_fn, cash_draft_clean, audit_row_ok",
   "author": "Claude"
  }
 ]

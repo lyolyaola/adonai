@@ -10,7 +10,9 @@ for m in $(cat "$here/../cash_all/order.txt") 20261227_cash_rows 20261227_cash_r
 pg "-d ${db}_rb -f $base -f $mig -f $back"; before=$(echo "$sig" | pg "-At -d ${db}_rb")   # на стенде миграция уже в шаблоне: сверяем откат с откатом
 pg "-d postgres -c 'create database $db template ${db}_rb'"
 pg "-d $db -f $mig -f $mig -f $here/../cash_to_1c/seed.sql" >/dev/null
+pg "-d postgres -c 'create database ${db}_vol template $db'"
 rc=0; python3 "$here/run.py" "$db" || rc=1
+python3 "$here/volume.py" "${db}_vol" || rc=1
 pg "-d ${db}_rb -f $mig -f $mig -f $back"
 [ "$(echo "$sig" | pg "-At -d ${db}_rb")" = "$before" ] && echo 'PASS | откат: функции и права как до миграции' || { echo 'FAIL | откат'; rc=1; }
 pg "-d $db -f $back"

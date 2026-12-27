@@ -48,6 +48,9 @@ drop function if exists app_private.cash_day_fn(jsonb);
 drop function if exists app_private.cash_person_report(date, date, text);
 drop function if exists app_private.cash_person_ops();
 drop function if exists app_private.cash_person_key(text);
+drop function if exists app_private.cash_person_map();
+drop function if exists app_private.cash_ok_set();
+drop index if exists public.cash_ops_advances;
 drop function if exists app_private.cash_wait_sign_move();
 create or replace function app_private.cash_wait_who(w app_private.cash_wait, o public.cash_ops) returns boolean language sql stable set search_path to '' as $$
   select coalesce(case when w.counterparty_id is not null and (o.counterparty_id is not null or nullif(o.own_1c->'who'->>'id', '') is not null)
