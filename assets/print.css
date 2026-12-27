@@ -1,0 +1,9 @@
+/* Печатные листы кассы. Отдельный файл: стили внутри страницы запрещены защитой сайта, лист печатался бы голым. */
+body { font: 12px/1.35 Arial, sans-serif; color: #000; background: #fff; margin: 16px; }
+h1 { font-size: 15px; margin: 0 0 6px; } h2 { font-size: 13px; margin: 14px 0 4px; }
+table { border-collapse: collapse; width: 100%; margin: 4px 0; }
+td, th { border: 1px solid #000; padding: 3px 5px; vertical-align: top; text-align: left; } th { background: #eee; font-weight: 700; }
+.r { text-align: right; white-space: nowrap; } .b { font-weight: 700; } .sg { height: 34px; max-width: 120px; }
+.sgl { display: inline-block; margin-right: 28px; vertical-align: bottom; } .sgl img { height: 44px; display: block; } .sgl i { font-size: 10px; color: #444; font-style: normal; }
+.line { display: inline-block; min-width: 150px; border-bottom: 1px solid #000; }
+.page { page-break-after: always; } .page:last-child { page-break-after: auto; } .muted { color: #555; } .red { color: #c00; }
