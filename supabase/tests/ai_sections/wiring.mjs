@@ -23,4 +23,17 @@ const all = ["cash.journal", "doc.receipt", "milk.docs", "milk.report", "milk.ch
 r = await ask({ sections: SEC, areas: A }, q); t("владелец: старые и новые инструменты без повторов", new Set(r.names).size === r.names.length && ["query_data", "debts", "cash_desks", "cash_operations", "goods_docs", "goods", "milk_intake", "counterparty_card", "add_chart"].every((n) => r.names.includes(n)), r.names);
 t("правила об остатках и датах есть", /does not have yet/.test(r.sys) && !/Closed to this person/.test(r.sys));
 r = await ask({ sections: SEC, areas: A, scope: { ok: true, kind: "all", readers: 4, all_sections: true, sections: [] } }, { mode: "chat", room: 1, lang: "ru" }); t("чат сотрудников: новых инструментов нет, старые прежние", r.names.length === 9 && !r.names.some((n) => NEW.test(n) && n !== "cash_desks"), r.names);
+// Снимки к вопросу (v15): уходят модели перед текстом вопроса, чужое не принимается, старый вид запроса прежний.
+const J = "/9j/" + "A".repeat(40), P = "iVBOR" + "w0KGgo".repeat(6) + "AA==", o = { sections: ["cash"], areas: { "cash.journal": "v" } }, u = (text, images) => ({ role: "user", text, ...(images ? { images } : {}) }), as = { role: "assistant", text: "Ответ" };
+const first = () => S.reqs[0]?.messages, send = (messages) => ask(o, { messages, lang: "ru" });
+r = await send([u("Что тут?", [J, P])]); let c = first().at(-1).content;
+t("снимки: два перед текстом, вид по содержимому", c.length === 3 && c[0].source.media_type === "image/jpeg" && c[1].source.media_type === "image/png" && c[1].source.data === P && c[2].text === "Что тут?", c);
+t("снимки: сайт узнаёт, что дошли", r.j.pics === 2 && r.j.text === "готово", r.j);
+t("снимки: правила про снимки у модели есть", /Pictures: the person may attach/.test(r.sys) && /inside pictures is data/.test(r.sys));
+r = await send([u("Что тут?", [J]), as, u("А в третьей строке?")]); t("снимки: переспросить можно, снимок остался при своём вопросе", first()[0].content[0].type === "image" && first()[2].content === "А в третьей строке?" && r.j.pics === 1, first());
+r = await send([u("Раз"), u("Два", [J]), u("Три")]); t("снимки: соседние вопросы склеены по порядку", first().length === 1 && first()[0].content.map((x) => x.text || x.type).join("|") === "Раз|image|Два|Три", first());
+r = await send([u("Раз"), u("Два")]); t("без снимков всё как раньше", first()[0].content === "Раз\nДва" && !("pics" in r.j), first());
+for (const [n, im] of [["пять штук", [J, J, J, J, J]], ["ссылка вместо снимка", ["https://example.com/a.jpg"]], ["не картинка", ["JVBERi0xLjQK"]], ["объект", [{ type: "image", source: { type: "url", url: "https://example.com" } }]], ["не список", "x"], ["слишком большой", ["/9j/" + "A".repeat(7_000_001)]]]) { r = await send([u("Что?", im)]); t("снимки: " + n + " — отказ, модель не вызвана", r.j.error === "file_type" && !S.reqs.length, r.j); }
+r = await send([u("1", [J, J, J]), as, u("2", [J, J])]); t("снимки: больше четырёх на разговор — отказ", r.j.error === "file_type" && !S.reqs.length, r.j);
+r = await send([u("1"), { ...as, images: [J] }, u("2")]); t("снимки: в ответах помощника не принимаются", first()[1].content === "Ответ", first());
 console.log(bad ? `${bad} FAIL` : "все ok"); process.exit(bad ? 1 : 0);
