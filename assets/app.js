@@ -1202,9 +1202,10 @@
   /* ---------------- profile photos: a small round picture per person ---------------- */
   const Photos = (() => {
     let map = {}, loaded = null;
-    const inner = (uid, name) => uid && map[uid] ? `<img src="${esc(map[uid])}" alt="">` : esc(initials(name));
-    const ava = (uid, name, cls) => `<span class="avatar ava ${cls || ""}${uid && map[uid] ? " has-img" : ""}" data-ava="${esc(uid || "")}" data-ava-name="${esc(name || "")}">${inner(uid, name)}</span>`;
-    function paint() { $$("[data-ava]").forEach((el) => { const uid = el.dataset.ava; if (!uid) return; el.innerHTML = inner(uid, el.dataset.avaName); el.classList.toggle("has-img", !!map[uid]); }); }
+    const inner = (uid, name, txt) => uid && map[uid] ? `<img src="${esc(map[uid])}" alt="">` : esc(txt || initials(name));
+    // txt — буквы вместо обычных двух, если фото нет (в чате одна буква).
+    const ava = (uid, name, cls, txt) => `<span class="avatar ava ${cls || ""}${uid && map[uid] ? " has-img" : ""}" data-ava="${esc(uid || "")}" data-ava-name="${esc(name || "")}"${txt ? ` data-ava-txt="${esc(txt)}"` : ""}>${inner(uid, name, txt)}</span>`;
+    function paint() { $$("[data-ava]").forEach((el) => { const uid = el.dataset.ava; if (!uid) return; el.innerHTML = inner(uid, el.dataset.avaName, el.dataset.avaTxt); el.classList.toggle("has-img", !!map[uid]); }); }
     const load = () => loaded || (loaded = Api.select("user_photos", [["select", "user_id,img"]])
       .then(({ data }) => { map = {}; (data || []).forEach((r) => { if (r.img) map[r.user_id] = r.img; }); paint(); })
       .catch(() => { loaded = null; }));
@@ -1751,7 +1752,7 @@
     if (id === "fleet") return window.adonaiFleet(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast, card: (cid) => Cps.peek(cid), cps: () => Cps.list(), shrink: Ai.shrink });
     if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, askRec, view: id === "items" ? "items" : "orders" });
     if (id === "home") return Home.render(main);
-    if (id === "cabinet") return window.adonaiCabinet(main, { Api, esc, money, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, openDrawer, closeDrawer, toast, openProfile });
+    if (id === "cabinet") return window.adonaiCabinet(main, { Api, esc, money, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, openDrawer, closeDrawer, toast, openProfile, ava: Photos.ava });
     if (id === "audit") return Audit.render(main);
     if (id === "cash") return Cash.render(main);
     if (id === "desks") return Cash.renderDesks(main);
@@ -1761,7 +1762,7 @@
     if (id === "reports") return Reports.render(main);
     if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
-    if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, attachPick, pastedImage, pasteKeys, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, route: () => state.route, count: chatCount });
+    if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, attachPick, pastedImage, pasteKeys, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, myName: () => myFullName, ava: Photos.ava, route: () => state.route, count: chatCount });
     if (id === "contacts") return window.adonaiWorkContacts(main, { Api, lang:L.lang, route:()=>state.route });
     if (id === "tasks") return Tasks.render(main);
     if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, route: () => state.route });
@@ -3436,45 +3437,33 @@
         const r = await Api.rpc("app_home_charts_save", { p: { charts: list } });
         state.charts = Array.isArray(r) ? r : []; state.chartsDefault = list === null;
         if (note) toast(note);
-        if (state.route === "home") render($("#main"));
+        if (state.route === "home") {
+          const pane = $("#hiPane-charts");
+          if (pane) renderChartsInto(pane); else render($("#main"));
+        }
       } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
     }
 
     const wideOf = (c) => c.q ? ["kpi", "forecast", "bar", "line", "stack", "limit"].includes(c.type) : !(c.type === "hbar" || c.type === "pie");
-    function render(main) {
+    function renderChartsInto(pane) {
       const list = state.charts || [];
       const hints = HINTS();
-      main.innerHTML = `<div id="hmWrap">
-        <div class="page-head fade-in"><div><h1 class="page-title">${t("Главная")}</h1></div></div>
-        <div id="amHost"></div>
-        ${list.length ? `<div class="hm-sec-label fade-in">${L.lang === "uk" ? "Показники й графіки" : L.lang === "en" ? "Metrics & charts" : "Показатели и графики"}</div><div class="ch-grid fade-in">${list.map((c) => `<div class="card ch ${wideOf(c) ? "ch-wide" : ""} cht-${esc(c.type || "bar")}" data-ch="${esc(c.id)}">
+      pane.innerHTML = `<div id="hmChartsHost">
+        ${list.length ? `<div class="ch-grid fade-in">${list.map((c) => `<div class="card ch ${wideOf(c) ? "ch-wide" : ""} cht-${esc(c.type || "bar")}" data-ch="${esc(c.id)}">
             <div class="ch-head"><div class="ch-t"><b>${esc(name(c))}</b><span class="ch-sub"></span></div>
               <button type="button" class="icon-btn ch-x-btn" data-rm="${esc(c.id)}" title="${t("Убрать с главной")}" aria-label="${t("Убрать с главной")}">${I.x}</button></div>
             <div class="ch-body"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`).join("")}</div>`
           : `<div class="card ch-none fade-in">${t("Графиков нет. Попросите помощника построить нужный.")}</div>`}
         <details class="ch-hints-fold fade-in"><summary>${I.sparkle}<span>${L.lang === "uk" ? "Додати або налаштувати графіки" : L.lang === "en" ? "Add or customize charts" : "Добавить или настроить графики"}</span>${state.chartsDefault ? "" : `<button type="button" class="link-btn ch-reset-inline" id="chReset">${t("Вернуть стандартные")}</button>`}</summary>
           <div class="ch-chips">${hints.map((h) => `<button type="button" class="chip" data-hint>${esc(h)}</button>`).join("")}</div></details></div>`;
-      if (window.AdonaiMorning) {
-        window.AdonaiMorning.render($("#amHost"), { Api, esc, money, ago, lang: L.lang, I });
-      }
-      if ((state.role === "owner" || state.director) && canSee(state.role,"bank") && window.adonaiReview) {
-        const panel = document.createElement("div");
-        $("#amHost").after(panel);
-        window.adonaiReview(panel,{Api,esc,money,isoToday,addDays,docNo,lang:L.lang,detail:Bank.detail});
-      }
-      // Оля 21.12.2026: анализ молока по годам на «Главной», «чтобы директора видели».
-      if (canSee(state.role, "milk") && window.milkHome) {
-        const mp = document.createElement("div");
-        $("#hmWrap .page-head").after(mp);
-        window.milkHome(mp, { Api, esc });
-      }
-      $("#hmWrap").onclick = (e) => {
+      const host = $("#hmChartsHost");
+      host.onclick = (e) => {
         const rm = e.target.closest("[data-rm]");
         if (rm) { const id = rm.dataset.rm, c = list.find((x) => x.id === id); save(list.filter((x) => x.id !== id), t("Убрано: {n}", { n: c ? name(c) : "" })); return; }
         const h = e.target.closest("[data-hint]"); if (h) { Ai.ask(t("Построй на главной график: ") + h.textContent); return; }
         if (e.target.closest("#chReset")) save(null, t("Стандартные графики вернулись"));
       };
-      $("#hmWrap").addEventListener("click", async (e) => {
+      host.addEventListener("click", async (e) => {
         const g = e.target.closest("[data-tg]");
         if (g) {
           const c = list.find((x) => x.id === (g.closest("[data-ch]") || {}).dataset?.ch);
@@ -3487,6 +3476,28 @@
         if (r) { const box = r.parentNode.querySelector(`[data-lme="${r.dataset.lm}"]`); if (box) box.hidden = !box.hidden; }
       });
       list.forEach(load);
+    }
+
+    function render(main) {
+      if (window.adonaiHomeCockpit) {
+        window.adonaiHomeCockpit(main, {
+          Api, esc, toast, openDrawer, closeDrawer, I, lang: L.lang,
+          me: () => Api.user && Api.user.id,
+          onTaskChanged: () => Tasks.count(),
+          metrics: {
+            hasMoney: !!window.AdonaiMorning,
+            hasCharts: true,
+            hasMilk: canSee(state.role, "milk") && !!window.milkHome,
+            hasReview: (state.role === "owner" || state.director) && canSee(state.role, "bank") && !!window.adonaiReview,
+            renderMoney: (pane) => window.AdonaiMorning.render(pane, { Api, esc, money, ago, lang: L.lang, I, metricsOnly: true }),
+            renderCharts: (pane) => renderChartsInto(pane),
+            renderMilk: (pane) => window.milkHome(pane, { Api, esc }),
+            renderReview: (pane) => window.adonaiReview(pane, { Api, esc, money, isoToday, addDays, docNo, lang: L.lang, detail: Bank.detail })
+          }
+        });
+        return;
+      }
+      renderChartsInto(main);
     }
     return { render };
   })();
