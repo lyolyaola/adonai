@@ -1869,16 +1869,76 @@
       main.innerHTML = `
         <div class="page-head fade-in">
           <div>${listCo ? `<a class="back-link" href="#/bank">${I.back}${t("Банк")}</a>` : ""}<h1 class="page-title" id="listTitle">${listCo ? esc(companyOf(listCo).name || t("Организация")) : t("Банк")}</h1><div class="page-sub"><span class="live"></span><span id="updated">${t("Загружаем…")}</span><button type="button" class="sync-btn" data-sync title="${t("Загрузить выписки из банка прямо сейчас")}">${I.sync}<span>${t("Обновить")}</span></button></div></div>
-          <a class="btn" href="#/bank/all" id="bAllOps" aria-pressed="false" title="${esc(t("Все платёжки всех счетов по времени"))}">${I.layers}${t("Журнал банковских документов")}</a>
+          <a class="btn" href="#/bank/all" id="bAllOps" aria-pressed="false" title="${esc(t("Все платёжки всех счетов по времени"))}">${I.layers}${listCo ? t("Выписка по организации") : t("Журнал банковских документов")}</a>
         </div>
+        ${listCo ? `<div id="coReport"></div>` : ""}
         <div class="card totals-bar fade-in" id="curTotals"><div class="sk sk-line"></div></div>
         <div class="card al-period fade-in" id="alPeriod"></div>
         <div id="accGroups" class="stagger">${[1, 2, 3].map(() => '<div class="card al-sk"><div class="sk sk-line"></div></div>').join("")}</div>`;
       drawPeriod();
       wireSync();
       $("#bAllOps").onclick = () => { if (jAcc) { jAcc = ""; jClear(); } if (listCo) { jf.cos = [listCo]; jf.accs = []; } };
+      if (listCo) loadCoReport(listCo);
       loadTop();
       pageTimer = setInterval(() => { if (document.visibilityState === "visible") loadTop(true); }, 5 * 60 * 1000);
+    }
+
+    async function loadCoReport(code) {
+      const box = $("#coReport");
+      if (!box) return;
+      try {
+        await state.companiesReady;
+        const co = companyOf(code);
+        const limRes = await Api.rpc("app_tax_limits").catch(() => null);
+        if (!box.isConnected || listCo !== code) return;
+        const rows = (limRes && Array.isArray(limRes.rows)) ? limRes.rows : [];
+        const row = rows.find((r) => String(r.code) === String(code)) || null;
+        const yr = (limRes && limRes.year) || new Date().getFullYear();
+        const grpTxt = co.tax_group ? `${co.tax_group} ${t("группа")}` : t("общая система");
+        const vatTxt = co.vat_payer === true ? t("плательщик НДС") : co.vat_payer === false ? t("без НДС") : "";
+        const stBad = co.token_status && co.token_status !== "работает" && co.token_status !== "не проверен";
+        let limHtml = "";
+        if (row && Number(row.lim) > 0) {
+          const pct = Number(row.pct || 0);
+          const left = Number(row.lim) - Number(row.v || 0);
+          const cls = pct >= 95 ? "bad" : pct >= 85 ? "warn" : "";
+          const leftTxt = left < 0
+            ? t("Превышен на {s} ₴ — срочно переведите новые поступления на другой ФОП", { s: money(Math.abs(left)) })
+            : t("Осталось {s} ₴ до годового лимита {lim} ₴", { s: money(left), lim: money(row.lim) });
+          limHtml = `<div class="co-lim-box ${cls}">
+            <div class="co-lim-row">
+              <b>${t("Годовой лимит ФОП ({y})", { y: yr })}</b>
+              <span class="co-lim-pct num">${pct.toFixed(1)}%</span>
+            </div>
+            <progress class="co-lim-bar" max="100" value="${Math.min(100, Math.max(0, pct))}"></progress>
+            <div class="co-lim-sub num">${t("Поступления с начала года:")} <b>${money(row.v || 0)} ₴</b> · ${esc(leftTxt)}</div>
+          </div>`;
+        } else if (row) {
+          limHtml = `<div class="co-lim-box">
+            <div class="co-lim-row"><b>${t("Поступления за {y} год", { y: yr })}</b><b class="num">${money(row.v || 0)} ₴</b></div>
+          </div>`;
+        }
+        box.innerHTML = `<div class="card co-rep fade-in">
+          <div class="co-rep-top">
+            <div class="co-rep-meta">
+              <span class="num">${t("Код")}: <b>${esc(code)}</b></span>
+              <span class="dot-sep"></span>
+              <span>${esc(grpTxt)}${vatTxt ? " · " + esc(vatTxt) : ""}</span>
+              ${stBad ? `<span class="flag bad">${esc(co.token_status)}</span>` : ""}
+            </div>
+            <div class="co-rep-acts">
+              <a class="btn btn-sm" href="#/bank/all" id="coRepOps">${I.layers}${t("Выписка (все операции)")}</a>
+              ${co.id ? `<button type="button" class="btn btn-sm" id="coRepCard">${I.building}${t("Карточка и реквизиты")}</button>` : ""}
+              ${canSee(state.role, "reports") ? `<a class="btn btn-sm" href="#/reports">${I.chart}${t("Отчёты и ОСВ")}</a>` : ""}
+            </div>
+          </div>
+          ${limHtml}
+        </div>`;
+        const opsBtn = $("#coRepOps", box);
+        if (opsBtn) opsBtn.onclick = () => { if (jAcc) { jAcc = ""; jClear(); } jf.cos = [code]; jf.accs = []; };
+        const cardBtn = $("#coRepCard", box);
+        if (cardBtn && co.id) cardBtn.onclick = () => Cps.peekCompany(co.id);
+      } catch (_) { /* optional summary */ }
     }
 
     let periodRows = {}, periodKey = "";
@@ -2637,6 +2697,12 @@
       const go = (e) => { const el = e.target.closest("[data-co]"); if (el) open(el.dataset.co); };
       $("#cos").addEventListener("click", go);
       $("#cos").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(e); } });
+      const cm = location.hash.match(/^#\/companies\/([^?#]+)/);
+      if (cm) {
+        const key = decodeURIComponent(cm[1]);
+        const target = state.companies.find((x) => String(x.id) === key || String(x.code) === key);
+        if (target) open(target.id);
+      }
     }
     return { render };
   })();
@@ -6566,13 +6632,13 @@
     function msg(m) {
       if (m.kind === "status") return `<div class="fbc-st">${esc(m.author_name)} · ${esc(when(m.created_at))} · ${t("статус")}: <b>${esc(stName(m.text))}</b></div>`;
       const ai = m.kind === "ai", me = !ai && m.author_id === myId();
-      return `<div class="fbc-m${ai ? " ai" : ""}${me ? " me" : ""}">
+      return `<div class="fbc-m${ai ? " is-ai" : ""}${me ? " me" : ""}">
         ${me ? "" : ai ? `<span class="fbc-ava">${I.sparkle}</span>` : Photos.ava(m.author_id, m.author_name, "ava-xs")}
         <div class="fbc-b"><div class="fbc-h"><b>${esc(ai ? t("ИИ-помощник") : me ? t("Я") : m.author_name)}</b><span class="num">${esc(when(m.created_at))}</span></div>
           ${m.text ? `<div class="fbc-t">${fmt(m.text)}</div>` : ""}${ph(m.photos)}</div></div>`;
-    }
+    };
     const msgsHtml = () => !thread ? `<div class="sk sk-line"></div>` : (thread.msgs.length ? thread.msgs.map(msg).join("") : `<div class="fbc-empty">${(Ai.on ? t("Сообщений пока нет. Напишите первым или спросите ИИ.") : t("Сообщений пока нет. Напишите первым."))}</div>`)
-      + (aiBusy ? `<div class="fbc-m ai"><span class="fbc-ava">${I.sparkle}</span><div class="fbc-b"><span class="ai-think"><i></i><i></i><i></i><em>${t("ИИ-помощник пишет…")}</em></span></div></div>` : "");
+      + (aiBusy ? `<div class="fbc-m is-ai"><span class="fbc-ava">${I.sparkle}</span><div class="fbc-b"><span class="ai-think"><i></i><i></i><i></i><em>${t("ИИ-помощник пишет…")}</em></span></div></div>` : "");
     function detail(r) {
       return `<div class="fbr-det">
         <p class="fbr-full">${esc(r.text).replace(/\n/g, "<br>")}</p>
@@ -6767,7 +6833,16 @@
       try { await loadList(); }
       catch (_) { $("#fbList").innerHTML = `<div class="card empty"><p>${t("Не получилось загрузить")}</p></div>`; return; }
       if (state.route !== "feedback") return;
-      draw(); count();
+      const fm = location.hash.match(/^#\/feedback\/(\d+)/);
+      if (fm) {
+        const fid = Number(fm[1]);
+        const found = list.find((x) => Number(x.id) === fid);
+        if (found && flt.status === "open" && found.status !== "new" && found.status !== "discuss") flt.status = "all";
+        draw(); count();
+        if (found) openThread(fid);
+      } else {
+        draw(); count();
+      }
       clearInterval(pageTimer); pageTimer = setInterval(tick, 10000);
     }
     return { render, count };

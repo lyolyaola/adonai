@@ -2280,5 +2280,9 @@
       }));
     } catch (_) {}
     await loadJournal();
+    const rcMatch = location.hash.match(/^#\/reconcile\/([^?#]+)/);
+    if (rcMatch && main.isConnected) {
+      await openActById(decodeURIComponent(rcMatch[1]));
+    }
   };
 })(typeof window !== "undefined" ? window : globalThis);
