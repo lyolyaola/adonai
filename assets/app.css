@@ -81,6 +81,7 @@ svg.i { width: 20px; height: 20px; flex: none; stroke: currentColor; fill: none;
 
 /* ---------- Login ---------- */
 .login { min-height: 100%; display: grid; grid-template-columns: 1.1fr 1fr; }
+@media (min-width: 901px) { .login { min-height: 100vh; min-height: 100dvh; } }
 .login-art { position: relative; overflow: hidden; color: #fff; padding: 48px; display: flex; flex-direction: column; justify-content: space-between;
   background: radial-gradient(900px 500px at 10% 10%, rgba(139,92,246,.55), transparent 60%),
               radial-gradient(700px 600px at 90% 80%, rgba(34,193,164,.35), transparent 60%),

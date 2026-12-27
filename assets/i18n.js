@@ -1231,6 +1231,10 @@
 
     // waiting and status screens
     "Проверить ещё раз": ["Перевірити ще раз", "Check again"],
+    "Нет связи с сервером": ["Немає зв’язку із сервером", "No connection to the server"],
+    "Вход сохранён, пароль вводить не нужно. Когда связь появится, сайт откроется сам.": ["Вхід збережено, пароль вводити не потрібно. Коли зв’язок з’явиться, сайт відкриється сам.", "You are still signed in, no password needed. The site will open by itself when the connection is back."],
+    "Ждём связь": ["Чекаємо на зв’язок", "Waiting for the connection"],
+    "Проверьте интернет.": ["Перевірте інтернет.", "Check your internet connection."],
     "Заявка создана": ["Заявку створено", "Request created"],
     "Осталось подтвердить почту.": ["Залишилося підтвердити пошту.", "Just confirm your email."],
     "Проверьте почту": ["Перевірте пошту", "Check your email"],
