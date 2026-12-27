@@ -1,5 +1,6 @@
 // Черновики дня прямо в журнале кассы (Оля, 27.12.2026): «чтобы это была таблица. И набраны уже черновики. Кто максимально просто».
-// Кто, приход, расход. Строки постоянных точек, покупателей, поставщиков и водителей этого дня недели стоят сами; пустая строка — не ордер.
+// Кто, получили, расход, приход (считается сам). У точки приход = получили + её расходы: «я ввела 1000 получили денег, и рядом в расход… пересчитывается приход в 1200» (Оля, 27.12.2026).
+// Поставщик, водитель, покупатель: расход идёт из кассы, приход не растёт. Строки постоянных точек, покупателей, поставщиков и водителей этого дня недели стоят сами; пустая строка — не ордер.
 // «Провести» отправляет всё одним нажатием через прежний cash_fast: у каждой суммы свой ключ, повтор второй ордер не создаёт.
 // Проведённая строка уходит отсюда в журнал. Кто бывает по каким дням, считает сервер (cash_day «load»).
 window.adonaiCashGrid = (ctx) => {
@@ -20,7 +21,13 @@ window.adonaiCashGrid = (ctx) => {
   const memo = new Map(), cts = new Map();  // недописанное: своё у каждой кассы и дня; договоры контрагентов
   const st = () => { const k = desk + "|" + day; if (!memo.has(k)) memo.set(k, { c: {}, x: [] }); return memo.get(k); };
   const cell = (key) => { const S = st(); return S.c[key] || (S.c[key] = { i: "", o: "", ii: uid(), oi: uid() }); };
-  const used = (c) => !!(c && (String(c.i || "").trim() || String(c.o || "").trim()));
+  // расходы строки: первый в самой строке, следующие — по кнопке «+ ещё расход» (только у точки)
+  const outs = (c) => (c ? [c, ...(c.e || [])] : []), sumO = (c) => outs(c).reduce((a, z) => a + val(z.o), 0), r2 = (n) => Math.round(n * 100) / 100;
+  const used = (c) => !!(c && (String(c.i || "").trim() || outs(c).some((z) => String(z.o || "").trim()) || c.cov < 0));
+  // приходы этой точки, которые в этот день уже есть; из один-эс — там приход один, сразу на всю сумму
+  const had = (r) => (r.point && D ? D.ops.filter((o) => live(o) && o.direction === "in" && !adv(o) && (o.key || "") === r.key) : []), from1c = (o) => o.src === "1c" || o.src === "both";
+  // приход строки. c.cov — сколько расходов уже вошло в проведённый приход, если сам расход не прошёл (и наоборот, с минусом)
+  const gross = (r, c) => (!c ? 0 : !r.point ? val(c.i) : !val(c.i) && !c.cov && had(r).some(from1c) ? 0 : Math.max(0, r2(val(c.i) + sumO(c) - (c.cov || 0))));
   const dirty = () => [...memo.values()].some((s) => Object.values(s.c).some(used));
   window.addEventListener("beforeunload", (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ""; } });
   const deskOf = () => ctx.desks().find((d) => d.id === desk) || {};
@@ -58,7 +65,7 @@ window.adonaiCashGrid = (ctx) => {
   const dept0 = (r, c) => { if (r.point) return { id: r.dept, name: r.dn }; const i = r.i || {}, o = r.o || {}, w = val((c || {}).o) && !val((c || {}).i) ? (o.dept ? o : i) : i.dept ? i : o; return w.dept ? { id: w.dept, name: w.dn || (depts().find((d) => d.id === w.dept) || {}).name || "" } : { id: "", name: "" }; };
   // выбранное человеком главнее; набранное, но не выбранное из списка — ошибка
   const deptOf = (r, c) => { if (!c || c.d === undefined) return dept0(r, c); const t = c.d.trim(); if (!t) return { id: "", name: "" }; if (c.di) return { id: c.di, name: c.d }; const z = depts().filter((d) => nm(d.name) === nm(t)); return z.length === 1 ? { id: z[0].id, name: z[0].name } : { bad: 1, name: c.d }; };
-  const keep = (c) => used(c) || !!(c && (c.m || c.j || c.d !== undefined));
+  const keep = (c) => used(c) || !!(c && (c.cov || c.m || c.j || c.d !== undefined));
   const rowOf = (key) => R.find((r) => r.key === key);
   const kindIn = (r, c) => c.ik || (r.i || {}).kind || "", kindOut = (r, c) => (r.point ? { salary: "salary", point: "other_out", supplier: "supplier" }[c.k] || "" : c.ok || (r.o || {}).kind || "");
   // на что точка тратила в прошлый раз
@@ -75,53 +82,67 @@ window.adonaiCashGrid = (ctx) => {
   }
 
   /* ---------- вид ---------- */
-  const inp = (key, k, v, l, o) => `<input data-r="${esc(key)}" data-k="${k}" value="${esc(v || "")}"${(o || {}).txt ? "" : ' inputmode="decimal"'} autocomplete="off" aria-label="${esc(l)}"${(o || {}).ph ? ` placeholder="${esc(o.ph)}"` : ""} maxlength="${(o || {}).max || 200}">`;
-  const pick = (key, k, v, L, ph) => `<select data-r="${esc(key)}" data-k="${k}" data-native aria-label="${esc(ph)}">${v ? "" : `<option value="">${esc(ph)}</option>`}${L.map((x) => `<option value="${esc(x[0])}"${String(x[0]) === String(v || "") ? " selected" : ""}>${esc(x[1])}</option>`).join("")}</select>`;
-  function ctHtml(r, c, side) {
+  const nAt = (n) => (n ? ` data-n="${n}"` : ""), inp = (key, k, v, l, o) => `<input data-r="${esc(key)}" data-k="${k}"${nAt((o || {}).n)} value="${esc(v || "")}"${(o || {}).txt ? "" : ' inputmode="decimal"'} autocomplete="off" aria-label="${esc(l)}"${(o || {}).ph ? ` placeholder="${esc(o.ph)}"` : ""} maxlength="${(o || {}).max || 200}">`;
+  const pick = (key, k, v, L, ph, n) => `<select data-r="${esc(key)}" data-k="${k}"${nAt(n)} data-native aria-label="${esc(ph)}">${v ? "" : `<option value="">${esc(ph)}</option>`}${L.map((x) => `<option value="${esc(x[0])}"${String(x[0]) === String(v || "") ? " selected" : ""}>${esc(x[1])}</option>`).join("")}</select>`;
+  function ctHtml(r, c, side, n) {
     const q = ctOf(r, c, side), h = contracts(q); if (!q) return ""; if (!h) return `<span class="cg-m">${esc(T("договор…", "договір…", "contract…"))}</span>`; if (!h.on || !h.contracts.length) return "";
     const k = side + "ct", v = c[k] && h.contracts.some((x) => x.id === c[k]) ? c[k] : h.def || "", z = h.contracts.find((x) => x.id === v), it = z && (z.info || {}).item || (v === h.def && h.item) || "", itn = it && (h.items.find((x) => x.id === it) || {}).name;
-    return (h.contracts.length > 1 || !v ? pick(r.key, k, v, h.contracts.map((x) => [x.id, x.name || x.code]), T("Договор", "Договір", "Contract")) : `<span class="cg-m">${esc(z.name || z.code)}</span>`) + (itn ? `<span class="cg-m">${esc(itn)}</span>` : "");
+    return (h.contracts.length > 1 || !v ? pick(r.key, k, v, h.contracts.map((x) => [x.id, x.name || x.code]), T("Договор", "Договір", "Contract"), n) : `<span class="cg-m">${esc(z.name || z.code)}</span>`) + (itn ? `<span class="cg-m">${esc(itn)}</span>` : "");
+  }
+  const FOR = T("За что", "За що", "What for"), TO = T("Кому", "Кому", "To whom");
+  // на что расход точки, кому, договор; z — первый расход (сама строка) или один из следующих
+  function what(r, z, n) {
+    let h = `<span class="cd-seg" role="group">${PK.map(([k, t]) => `<button type="button" data-seg="${esc(r.key)}"${nAt(n)} data-v="${k}" class="${k === z.k ? "on" : ""}" aria-pressed="${k === z.k}">${esc(t)}</button>`).join("")}</span>`;
+    if (z.k === "point") { if (!ctx.free()) h += inp(r.key, "c", z.c, FOR, { txt: 1, ph: FOR, max: 300, n }); }
+    else if (z.k) h += inp(r.key, "p", z.p, z.k === "salary" ? TO : PK[2][1], { txt: 1, n, ph: z.k === "salary" ? TO : T("Поставщик: название", "Постачальник: назва", "Supplier") });
+    return h + (z.k === "supplier" && z.cp ? ctHtml(r, z, "o", n) : "");
+  }
+  const lines = (r) => { const c = st().c[r.key]; return ((r.point && c && c.e) || []).map((z, i) => `<div class="cg-x cg-e">${inp(r.key, "o", z.o, T("Ещё расход", "Ще видаток", "One more out"), { n: i + 1, ph: T("Сумма", "Сума", "Sum") })}${what(r, z, i + 1)}${ctx.free() ? inp(r.key, "m", z.m, H.m, { txt: 1, max: 500, n: i + 1, ph: z.k === "point" ? FOR : H.m }) : ""}<button type="button" class="cg-del" data-less="${i + 1}" data-row="${esc(r.key)}" aria-label="${esc(T("Убрать расход", "Прибрати видаток", "Remove"))}">×</button></div>`).join(""); };
+  // приход этой точки уже есть, а расход дописывают: сказать до «Провести»
+  function late(r) {
+    const c = st().c[r.key], L = c && !c.cov && sumO(c) > 0 ? had(r) : []; if (!L.length) return ""; const all = F(L.reduce((a, o) => a + Number(o.amount), 0)), w = L.filter((o) => o.src === "wait").map((o) => o.no).join(", ");
+    if (L.some(from1c)) return val(c.i) ? "" : T("Приход этой точки уже есть в один-эс: {s}. Проведём только расход.", "Надходження цієї точки вже є в один-ес: {s}. Проведемо лише видаток.", "This shop's receipt is already in 1C: {s}. Only the expense will be posted.").replace("{s}", all);
+    if (!w) return T("Приход этой точки уже проведён: {s}. На сумму расхода добавится ещё один приход.", "Надходження цієї точки вже проведене: {s}. На суму видатку додасться ще одне надходження.", "Already posted: {s}. One more receipt will be added.").replace("{s}", all);
+    return T("Приход {n} на {s} уже внесён, а в один-эс приход будет один, на всю сумму. Лучше удалите {n} в журнале ниже и впишите строку целиком: получили и расход. Если провести так, будет второй приход на сумму расхода.", "Надходження {n} на {s} вже внесене, а в один-ес надходження буде одне, на всю суму. Краще видаліть {n} у журналі нижче і впишіть рядок цілком: отримали і видаток. Якщо провести так, буде друге надходження на суму видатку.", "Receipt {n} for {s} is already entered, while 1C will have one receipt for the full sum. Better delete {n} below and enter the whole row.").split("{n}").join(w).replace("{s}", all);
   }
   function extra(r) {
     const c = st().c[r.key]; if (!c) return ""; let h = ""; const I = String(c.i).trim(), O = String(c.o).trim(), man = r.g === 3;
     if (I && !man) { if (!(r.i || {}).kind || c.ask_i) h += pick(r.key, "ik", kindIn(r, c), ctx.kinds("in"), T("Вид прихода", "Вид надходження", "Kind")); h += ctHtml(r, c, "i"); }
-    if (O && r.point) {
-      h += `<span class="cd-seg" role="group">${PK.map(([k, n]) => `<button type="button" data-seg="${esc(r.key)}" data-v="${k}" class="${k === c.k ? "on" : ""}" aria-pressed="${k === c.k}">${esc(n)}</button>`).join("")}</span>`;
-      if (c.k === "point") { if (!ctx.free()) h += inp(r.key, "c", c.c, T("За что", "За що", "What for"), { txt: 1, ph: T("За что", "За що", "What for"), max: 300 }); }
-      else if (c.k) h += inp(r.key, "p", c.p, c.k === "salary" ? T("Кому", "Кому", "To whom") : PK[2][1], { txt: 1, ph: c.k === "salary" ? T("Кому", "Кому", "To whom") : T("Поставщик: название", "Постачальник: назва", "Supplier") });
-      if (c.k === "supplier" && c.cp) h += ctHtml(r, c, "o");
-    } else if (O && !man) { if (!(r.o || {}).kind || c.ask_o) h += pick(r.key, "ok", kindOut(r, c), ctx.kinds("out"), T("Вид расхода", "Вид видатку", "Kind")); h += ctHtml(r, c, "o"); }
+    if (r.point) { if (O) h += what(r, c); if (O || (c.e || []).length) h += `<button type="button" class="cg-add" data-more="${esc(r.key)}">${esc(T("+ ещё расход", "+ ще видаток", "+ one more"))}</button>`; }
+    else if (O && !man) { if (!(r.o || {}).kind || c.ask_o) h += pick(r.key, "ok", kindOut(r, c), ctx.kinds("out"), T("Вид расхода", "Вид видатку", "Kind")); h += ctHtml(r, c, "o"); }
     return h;
   }
   const bad = (r) => { const c = st().c[r.key]; if (!c) return ""; if (c.err) return c.err;
-    if (!c.chk) return ""; if (Number.isNaN(num(c.i)) || Number.isNaN(num(c.o))) return T("Здесь не сумма. Пишите цифрами, например 1250,50.", "Тут не сума. Пишіть цифрами, наприклад 1250,50.", "Not a sum.");
+    if (!c.chk) return ""; if (Number.isNaN(num(c.i)) || outs(c).some((z) => Number.isNaN(num(z.o)))) return T("Здесь не сумма. Пишите цифрами, например 1250,50.", "Тут не сума. Пишіть цифрами, наприклад 1250,50.", "Not a sum.");
     if (used(c) && deptOf(r, c).bad) return ERR.bad_dept;
-    if (val(c.i) && !kindIn(r, c)) return T("Выберите вид прихода.", "Виберіть вид надходження.", "Choose the kind."); if (!val(c.o)) return "";
-    if (r.point) return !c.k ? T("Выберите, на что расход.", "Виберіть, на що видаток.", "What was it for?") : c.k !== "point" && !c.cp ? (c.k === "salary" ? T("Выберите, кому зарплата.", "Виберіть, кому зарплата.", "Choose who.") : T("Выберите поставщика из списка.", "Виберіть постачальника зі списку.", "Choose the supplier.")) : c.k === "point" && !deptOf(r, c).id ? ERR.bad_point : "";
+    if (val(c.i) && !kindIn(r, c)) return T("Выберите вид прихода.", "Виберіть вид надходження.", "Choose the kind.");
+    if (r.point) return outs(c).filter((z) => val(z.o)).map((z) => badOut(r, c, z)).find(Boolean) || ""; if (!val(c.o)) return "";
     return kindOut(r, c) ? "" : T("Выберите вид расхода.", "Виберіть вид видатку.", "Choose the kind."); };
-  const rowHtml = (r) => { const c = st().c[r.key] || {}, e = bad(r); return `<tr class="cg-r${e ? " cg-bad" : used(c) ? " cg-on" : ""}" data-row="${esc(r.key)}"><td class="n" title="${esc(r.name)}">${esc(r.name)}</td><td class="s">${inp(r.key, "i", c.i, r.name + ", " + T("приход", "надходження", "in"))}</td><td class="s">${inp(r.key, "o", c.o, r.name + ", " + T("расход", "видаток", "out"))}</td>${more(r, c)}<td class="x">${xHtml(r, e)}</td></tr>`; };
+  const badOut = (r, row, c) => { return !c.k ? T("Выберите, на что расход.", "Виберіть, на що видаток.", "What was it for?") : c.k !== "point" && !c.cp ? (c.k === "salary" ? T("Выберите, кому зарплата.", "Виберіть, кому зарплата.", "Choose who.") : T("Выберите поставщика из списка.", "Виберіть постачальника зі списку.", "Choose the supplier.")) : c.k === "point" && !deptOf(r, row).id ? ERR.bad_point : ""; };
+  const IN = T("Приход", "Надходження", "In"), gTxt = (r, c) => { const g = gross(r, c); return g ? F(g) : ""; };
+  const rowHtml = (r) => { const c = st().c[r.key] || {}, e = bad(r); return `<tr class="cg-r${e ? " cg-bad" : used(c) ? " cg-on" : ""}" data-row="${esc(r.key)}"><td class="n" title="${esc(r.name)}">${esc(r.name)}</td><td class="s">${inp(r.key, "i", c.i, r.name + ", " + T("получили", "отримали", "received"))}</td><td class="s">${inp(r.key, "o", c.o, r.name + ", " + T("расход", "видаток", "out"))}</td><td class="s g" data-l="${esc(IN)}">${gTxt(r, c)}</td>${more(r, c)}<td class="x">${xHtml(r, e)}</td></tr>`; };
   const small = () => innerWidth <= 640, H = { d: T("Подразделение", "Підрозділ", "Department"), j: T("Проект", "Проєкт", "Project"), m: T("Комментарий", "Коментар", "Comment") };
   const more = (r, c) => `<td class="d">${inp(r.key, "d", deptOf(r, c).name, r.name + ", " + H.d, { txt: 1, ph: small() ? H.d : "" })}</td><td class="j"><select data-r="${esc(r.key)}" data-k="j" data-native aria-label="${esc(r.name + ", " + H.j)}"><option value="">${small() ? esc(H.j) : ""}</option>${(D.projects || []).map((x) => `<option value="${esc(x.id)}"${x.id === c.j ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></td>${ctx.free() ? `<td class="m">${inp(r.key, "m", c.m, r.name + ", " + H.m, { txt: 1, max: 500, ph: small() ? H.m : r.point && c.k === "point" ? T("За что", "За що", "What for") : "" })}</td>` : ""}`;
-  const xHtml = (r, e) => { const h = extra(r); return h || e ? `<div class="cg-x">${h}${e ? `<b class="cg-err">${esc(e)}</b>` : ""}</div>` : ""; };
-  const newRow = (n) => `<tr class="cg-r cg-new"><td class="n">${inp("+" + n, "n", "", T("Ещё кто", "Ще хто", "Who else"), { txt: 1, ph: T("Ещё кто", "Ще хто", "Who else") })}</td><td class="s"></td><td class="s"></td><td class="d"></td><td class="j"></td>${ctx.free() ? `<td class="m"></td>` : ""}<td class="x"></td></tr>`;
+  const xHtml = (r, e) => { const h = extra(r), w = late(r); return (h ? `<div class="cg-x">${h}</div>` : "") + lines(r) + (w ? `<div class="cg-x cg-late">${esc(w)}</div>` : "") + (e ? `<div class="cg-x"><b class="cg-err">${esc(e)}</b></div>` : ""); };
+  const newRow = (n) => `<tr class="cg-r cg-new"><td class="n">${inp("+" + n, "n", "", T("Ещё кто", "Ще хто", "Who else"), { txt: 1, ph: T("Ещё кто", "Ще хто", "Who else") })}</td><td class="s"></td><td class="s"></td><td class="s g"></td><td class="d"></td><td class="j"></td>${ctx.free() ? `<td class="m"></td>` : ""}<td class="x"></td></tr>`;
   const html = () => ctx.can() ? `<section class="card cg fade-in" id="cgBox"><div class="cg-top"><h2 class="cg-h">${esc(T("Черновики дня: приход и расход", "Чернетки дня: надходження і видаток", "Drafts of the day: in and out"))}</h2><select id="cgDesk" data-native aria-label="${esc(T("Касса", "Каса", "Desk"))}"></select><input type="date" id="cgDay" value="${day}" max="${isoToday()}" aria-label="${esc(T("Дата", "Дата", "Date"))}"></div>
-      <div class="cg-scr"><table class="cg-t${ctx.free() ? "" : " cg-nom"}"><thead><tr><th class="n">${esc(T("Кто", "Хто", "Who"))}</th><th class="s">${esc(T("Приход", "Надходження", "In"))}</th><th class="s">${esc(T("Расход", "Видаток", "Out"))}</th><th class="d">${esc(H.d)}</th><th class="j">${esc(H.j)}</th>${ctx.free() ? `<th class="m">${esc(H.m)}</th>` : ""}</tr></thead><tbody id="cgBody"><tr><td class="all"><div class="sk sk-line"></div></td></tr></tbody></table></div>
+      <div class="cg-scr"><table class="cg-t${ctx.free() ? "" : " cg-nom"}"><thead><tr><th class="n">${esc(T("Кто", "Хто", "Who"))}</th><th class="s">${esc(T("Получили", "Отримали", "Received"))}</th><th class="s">${esc(T("Расход", "Видаток", "Out"))}</th><th class="s g">${esc(IN)}</th><th class="d">${esc(H.d)}</th><th class="j">${esc(H.j)}</th>${ctx.free() ? `<th class="m">${esc(H.m)}</th>` : ""}</tr></thead><tbody id="cgBody"><tr><td class="all"><div class="sk sk-line"></div></td></tr></tbody></table></div>
       <div class="cg-bot"><span id="cgSum" role="status" aria-live="polite"></span><button type="button" class="btn btn-primary" id="cgPost" disabled>${esc(T("Провести", "Провести", "Post"))}</button></div></section>` : "";
-  const field = (key, k) => $$("#cgBody [data-k]").find((e) => e.dataset.r === key && e.dataset.k === k);
+  const field = (key, k, n) => $$("#cgBody [data-k]").find((e) => e.dataset.r === key && e.dataset.k === k && (e.dataset.n || "") === String(n || ""));
   const trOf = (key) => $$("#cgBody tr[data-row]").find((e) => e.dataset.row === key);
-  function draw(focus) { const b = $("#cgBody"); if (!b || !D) return; hide(); build(); b.innerHTML = (empty && !R.length ? `<tr><td class="all cg-none">${esc(empty)}</td></tr>` : "") + R.map(rowHtml).join("") + newRow(1) + newRow(2); sum(); if (focus) to(field(focus[0], focus[1])); ctx.fit(); }
+  function draw(focus) { const b = $("#cgBody"); if (!b || !D) return; hide(); build(); b.innerHTML = (empty && !R.length ? `<tr><td class="all cg-none">${esc(empty)}</td></tr>` : "") + R.map(rowHtml).join("") + newRow(1) + newRow(2); sum(); if (focus) to(field(focus[0], focus[1], focus[2])); ctx.fit(); }
   // перерисовать строки, не выбивая человека из ячейки
-  function redraw() { const f = document.activeElement, w = f && f.dataset && f.closest("#cgBody") ? [f.dataset.r, f.dataset.k, f.value, f.selectionStart, f.selectionEnd] : null; if (sug) return; $$("#cgBody tr[data-row]").forEach((tr) => { const r = rowOf(tr.dataset.row); if (r && used(st().c[r.key])) side(r, w && w[0] === r.key && !["i", "o"].includes(w[1]) ? w : null); }); }
+  function redraw() { const f = document.activeElement, w = f && f.dataset && f.closest("#cgBody") ? [f.dataset.r, f.dataset.k, f.value, f.selectionStart, f.selectionEnd, f.dataset.n] : null; if (sug) return; $$("#cgBody tr[data-row]").forEach((tr) => { const r = rowOf(tr.dataset.row); if (r && used(st().c[r.key])) side(r, w && w[0] === r.key && (w[5] || !["i", "o"].includes(w[1])) ? w : null); }); }
   // поле под рукой не трогаем: меняется только правая часть строки
   function side(r, w) {
-    const tr = trOf(r.key); if (!tr) return; const c = st().c[r.key], e = bad(r); tr.className = "cg-r" + (e ? " cg-bad" : used(c) ? " cg-on" : ""); $("td.x", tr).innerHTML = xHtml(r, e); const df = field(r.key, "d"); if (df && c.d === undefined && document.activeElement !== df) df.value = dept0(r, c).name;
-    if (w) { const g = field(w[0], w[1]); if (g) { g.focus(); if (g.tagName === "INPUT") { g.value = w[2]; try { g.setSelectionRange(w[3], w[4]); } catch (_) { /* поле без выделения */ } } } }
+    const tr = trOf(r.key); if (!tr) return; const c = st().c[r.key], e = bad(r); tr.className = "cg-r" + (e ? " cg-bad" : used(c) ? " cg-on" : ""); $("td.x", tr).innerHTML = xHtml(r, e); $("td.g", tr).textContent = gTxt(r, c); const df = field(r.key, "d"); if (df && c.d === undefined && document.activeElement !== df) df.value = dept0(r, c).name;
+    if (w) { const g = field(w[0], w[1], w[5]); if (g) { g.focus(); if (g.tagName === "INPUT") { g.value = w[2]; try { g.setSelectionRange(w[3], w[4]); } catch (_) { /* поле без выделения */ } } } }
   }
   const to = (e) => { if (!e) return; e.focus(); if (e.select) e.select(); e.scrollIntoView({ block: "nearest" }); };
   function sum() {
-    const b = $("#cgPost"), m = $("#cgSum"); if (!b) return; let i = 0, o = 0, any = false; R.forEach((r) => { const c = st().c[r.key]; if (!used(c)) return; any = true; i += val(c.i); o += val(c.o); });
+    const b = $("#cgPost"), m = $("#cgSum"); if (!b) return; let i = 0, o = 0, g = 0, any = false; R.forEach((r) => { const c = st().c[r.key]; if (!used(c)) return; any = true; i += val(c.i); o += sumO(c); g += gross(r, c); });
     b.disabled = busy || !any; m.className = ask ? "w" : note ? note.c : "";
-    m.innerHTML = ask ? `${esc(ask.q)} <button type="button" class="btn btn-sm" data-ask="y">${esc(T("Да", "Так", "Yes"))}</button> <button type="button" class="btn btn-sm" data-ask="n">${esc(T("Нет", "Ні", "No"))}</button>` : note ? esc(note.x) : `${esc(T("Приход", "Надходження", "In"))} <b class="num">${F(i)}</b>, ${esc(T("расход", "видаток", "out"))} <b class="num">${F(o)}</b>`;
+    m.innerHTML = ask ? `${esc(ask.q)} <button type="button" class="btn btn-sm" data-ask="y">${esc(T("Да", "Так", "Yes"))}</button> <button type="button" class="btn btn-sm" data-ask="n">${esc(T("Нет", "Ні", "No"))}</button>` : note ? esc(note.x) : `${esc(T("Получили", "Отримали", "Received"))} <b class="num">${F(i)}</b>, ${esc(T("расход", "видаток", "out"))} <b class="num">${F(o)}</b>, ${esc(T("приход", "надходження", "in"))} <b class="num">${F(g)}</b>. ${esc(T("В кассу", "У касу", "To the desk"))} <b class="num">${(r2(g - o) > 0 ? "+" : "") + F(r2(g - o))}</b>`;
   }
   const tell = (x, c) => { note = x ? { x, c: c || "ok" } : null; sum(); };
 
@@ -142,17 +163,16 @@ window.adonaiCashGrid = (ctx) => {
   /* ---------- проведение ---------- */
   function collect() {
     const ops = [], base = { dt: day, desk, co: deskOf().company_id || "none" }; let wrong = 0;
-    const add2 = (r, c) => ({ dept: deptOf(r, c).id, pj: c.j, cmt: ctx.free() ? String(c.m || "").trim() : "" });
-    const push = (id, d, key, k) => ops.push({ id, key, k, data: { ...base, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v !== "" && v !== null && v !== undefined)) } });
+    const add2 = (r, c, z) => ({ dept: deptOf(r, c).id, pj: c.j, cmt: ctx.free() ? String((z || c).m || "").trim() : "" });
+    const push = (id, d, key, k, z) => ops.push({ id, key, k, z, data: { ...base, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v !== "" && v !== null && v !== undefined)) } });
     const itemOk = (k) => ["supplier", "other_out", "salary"].includes(k), ct = (r, c, s) => { const q = ctOf(r, c, s), h = q && cts.get(q.id); return h && h.on && c[s + "ct"] && c[s + "ct"] !== h.def && h.contracts.some((x) => x.id === c[s + "ct"]) ? c[s + "ct"] : ""; };
     R.forEach((r) => {
       const c = st().c[r.key]; if (!used(c)) return; c.err = ""; c.chk = 1; if (bad(r)) { wrong++; return; }
       const w = r.i || r.o || {}, z = r.o || r.i || {};
-      if (val(c.i)) { const k = kindIn(r, c); push(c.ii, { in: val(c.i), cp: w.cp, cpn: r.name, kind: k, ct: ct(r, c, "i"), ...add2(r, c) }, r.key, "i"); }
-      if (val(c.o)) {
-        const k = kindOut(r, c);
-        if (r.point) push(c.oi, c.k === "point" ? { out: val(c.o), kind: k, pt: 1, ...add2(r, c), purp: String((ctx.free() ? c.m : c.c) || "").trim() } : { out: val(c.o), kind: k, cp: c.cp, cpn: c.p, ct: ct(r, c, "o"), ...add2(r, c) }, r.key, "o");
-        else push(c.oi, { out: val(c.o), cp: z.cp, cpn: r.name, kind: k, item: itemOk(k) && !CT_KINDS.includes(k) ? (r.o || {}).item : "", ct: ct(r, c, "o"), ...add2(r, c) }, r.key, "o");
+      if (gross(r, c)) { const k = kindIn(r, c); push(c.ii, { in: gross(r, c), cp: w.cp, cpn: r.name, kind: k, ct: ct(r, c, "i"), ...add2(r, c) }, r.key, "i"); }
+      if (r.point) outs(c).filter((z) => val(z.o)).forEach((z) => { const k = kindOut(r, z); push(z.oi, z.k === "point" ? { out: val(z.o), kind: k, pt: 1, ...add2(r, c, z), purp: String((ctx.free() ? z.m : z.c) || "").trim() } : { out: val(z.o), kind: k, cp: z.cp, cpn: z.p, ct: ct(r, z, "o"), ...add2(r, c, z) }, r.key, "o", z); });
+      else if (val(c.o)) {
+        const k = kindOut(r, c); push(c.oi, { out: val(c.o), cp: z.cp, cpn: r.name, kind: k, item: itemOk(k) && !CT_KINDS.includes(k) ? (r.o || {}).item : "", ct: ct(r, c, "o"), ...add2(r, c) }, r.key, "o");
       }
     });
     return { ops, wrong };
@@ -165,9 +185,11 @@ window.adonaiCashGrid = (ctx) => {
       const part = C.ops.slice(i, i + 50); let res = null;
       try { res = await Api.rpc("cash_fast", { p: { action: "post", force: !!force, rows: part.map((x) => ({ id: x.id, data: x.data })) } }); } catch (e) { stop = /fetch|network|timeout/i.test(String(e && e.message)) ? T("Сервер не ответил. Нажмите «Провести» ещё раз: второго ордера не будет.", "Сервер не відповів. Натисніть «Провести» ще раз: другого ордера не буде.", "No answer. Press «Post» again: no duplicates will be made.") : errT(e); break; }
       if (res.low) { const l = res.low[0]; note = null; ask = { q: T("В кассе «{d}» не хватит {s}. Всё равно провести?", "У касі «{d}» не вистачить {s}. Усе одно провести?", "«{d}» is short of {s}. Post anyway?").replace("{d}", l.desk).replace("{s}", F(Number(l.short))), f: () => post(true) }; break; }
-      (res.rows || []).forEach((x) => { const o = part.find((z) => z.id === x.id), c = o && S.c[o.key]; if (!c) return; if (x.err) { fail++; c.err = errT({ message: x.err }); } else { n++; c.sent = 1; if (o.k === "i") { c.i = ""; c.ii = uid(); c.ict = ""; } else { c.o = ""; c.oi = uid(); c.c = ""; c.oct = ""; } } }); wait += res.wait || 0; pair += res.paired || 0;
+      (res.rows || []).forEach((x) => { const o = part.find((z) => z.id === x.id), c = o && S.c[o.key]; if (!c) return; if (x.err) { fail++; c.err = errT({ message: x.err }); } else { n++; c.sent = 1; const pt = (rowOf(o.key) || {}).point;
+        if (o.k === "i") { if (pt) c.cov = r2((c.cov || 0) + o.data.in - val(c.i)); c.i = ""; c.ii = uid(); c.ict = ""; }
+        else { const z = o.z || c; if (pt) c.cov = r2((c.cov || 0) - o.data.out); if (z === c) { c.o = ""; c.oi = uid(); c.c = ""; c.oct = ""; } else c.e = (c.e || []).filter((q) => q !== z); } } }); wait += res.wait || 0; pair += res.paired || 0;
     }
-    Object.keys(S.c).forEach((k) => { const c = S.c[k]; if (!used(c) && (c.sent || !keep(c))) delete S.c[k]; }); S.x = S.x.filter((r) => keep(S.c[r.key]));
+    Object.keys(S.c).forEach((k) => { const c = S.c[k]; if (!used(c) && !c.cov && (c.sent || !keep(c))) delete S.c[k]; }); S.x = S.x.filter((r) => keep(S.c[r.key]));
     busy = false; if (ask) return sum(); if (desk + "|" + day !== my || !$("#cgBody")) return;
     if (n) { await load(); ctx.refresh(); } else draw();
     tell((n ? T("Проведено ордеров", "Проведено ордерів", "Orders posted") + ": " + n + ". " : "") + (wait - pair > 0 ? T("Ждут такие же из один-эс", "Чекають на такі самі з один-ес", "Waiting for 1C") + ": " + (wait - pair) + ". " : "") + (fail ? T("Не прошло: {n}, причина в строке.", "Не пройшло: {n}, причина в рядку.", "Failed: {n}.").replace("{n}", fail) : "") + stop, fail || stop ? "e" : "ok");
@@ -199,24 +221,29 @@ window.adonaiCashGrid = (ctx) => {
 
   /* ---------- ввод ---------- */
   function onInput(e) {
-    const { r: key, k } = e.target.dataset, v = e.target.value; if (!key) return; if (note) { note = null; }
+    const { r: key, k, n } = e.target.dataset, v = e.target.value; if (!key) return; if (note) { note = null; }
     if (key[0] === "+") { sum(); return find(e.target, v.trim() ? near(v) : [], add); }
-    const r = rowOf(key), c = cell(key); if (!r) return; c[k] = v; c.err = ""; c.chk = 0;
-    if (k === "i" || k === "o") { if (k === "o") { if (!v.trim()) { c.k = ""; c.p = ""; c.cp = ""; } else guess(r, c); } const x = $("td.x", trOf(key)), on = !!x.firstChild; if (on !== !!extra(r) || k === "o") side(r); else trOf(key).className = "cg-r" + (used(c) ? " cg-on" : ""); return sum(); }
+    const r = rowOf(key), row = cell(key), c = n ? (row.e || [])[n - 1] : row; if (!r || !c) return; c[k] = v; row.err = ""; row.chk = 0;
+    if (n && k === "o") { const g = $("td.g", trOf(key)); g.textContent = gTxt(r, row); trOf(key).className = "cg-r" + (used(row) ? " cg-on" : ""); return sum(); } if (n && k !== "p") return;
+    if (k === "i" || k === "o") { if (k === "o") { if (!v.trim()) { c.k = ""; c.p = ""; c.cp = ""; } else guess(r, c); } const x = $("td.x", trOf(key)), on = !!x.firstChild; if (on !== !!extra(r) || k === "o") side(r); else { trOf(key).className = "cg-r" + (used(c) ? " cg-on" : ""); $("td.g", trOf(key)).textContent = gTxt(r, c); } return sum(); }
     if (k === "d") { c.di = ""; const q = nm(v); return show(e.target, q ? depts().filter((d) => nm(d.name).includes(q)).sort((a, b) => (nm(b.name).startsWith(q) ? 1 : 0) - (nm(a.name).startsWith(q) ? 1 : 0)).slice(0, 12) : [], (d) => { hide(); c.d = d.name; c.di = d.id; e.target.value = d.name; side(r); to(field(key, ctx.free() ? "m" : "j")); }); }
-    if (k === "p") { c.cp = ""; const set = (o) => { hide(); c.p = o.name; c.cp = String(o.id); draw(); down(r, "o"); };
+    if (k === "p") { c.cp = ""; const set = (o) => { hide(); c.p = o.name; c.cp = String(o.id); if (n) return draw([key, ctx.free() ? "m" : "o", n]); draw(); down(r, "o"); };
       if (c.k === "salary") { const seen = new Set(), L = [...D.sellers.filter((s) => nm(s.dept) === nm(r.dn)), ...D.sellers.filter((s) => nm(s.dept) !== nm(r.dn))].filter((s) => nm(s.counterparty).includes(nm(v)) && !seen.has(s.key) && seen.add(s.key)).slice(0, 12).map((s) => ({ name: s.counterparty, id: s.key, sub: s.dept })); return find(e.target, L, set); }
       return find(e.target, [], set); }
   }
   const down = (r, k, back) => { const j = R.indexOf(r) + (back ? -1 : 1); if (j < 0) return; if (j < R.length) return to(field(R[j].key, k)); to(field("+1", "n")); };
   function onKey(e) {
-    if (e.isComposing) return; const t0 = e.target, { r: key, k } = t0.dataset; if (!key) return;
+    if (e.isComposing) return; const t0 = e.target, { r: key, k, n } = t0.dataset; if (!key) return;
     if (sug && sug.e === t0) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sug.at = (sug.at + (e.key === "ArrowDown" ? 1 : sug.L.length - 1)) % sug.L.length; $$("button", pop).forEach((b, i) => { b.classList.toggle("on", i === sug.at); if (i === sug.at) b.scrollIntoView({ block: "nearest" }); }); return; }
       if (e.key === "Enter") { e.preventDefault(); return sug.choose(sug.L[sug.at]); } if (e.key === "Escape") { e.preventDefault(); return hide(); }
     }
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); return post(); }
     const r = rowOf(key), main = k === "i" || k === "o", col = main || k === "d" || k === "m"; if (e.key === "Escape" && main) { return t0.blur(); }
+    if (n) {  // следующий расход точки: сумма → на что → кому → к следующей строке
+      if (e.key !== "Enter" || t0.tagName === "SELECT") return; e.preventDefault(); const z = (cell(key).e || [])[n - 1]; if (!r || !z) return; if (k === "o") { if (Number.isNaN(num(t0.value))) { cell(key).chk = 1; side(r); return to(field(key, "o", n)); } norm(t0); if (val(z.o) && !z.k) { const b = $$("[data-seg]", trOf(key)).find((x) => x.dataset.n === n); if (b) return b.focus(); } }
+      const p = k === "o" && val(z.o) && z.k !== "point" && !z.cp && field(key, "p", n); if (p) { to(p); return onInput({ target: p }); } return down(r, "o");
+    }
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && col) { e.preventDefault(); norm(t0); return down(r, k, e.key === "ArrowUp"); }
     if (e.key !== "Enter" || t0.tagName === "SELECT") return; e.preventDefault(); if (!r) return;
     if (main && Number.isNaN(num(t0.value))) { cell(key).chk = 1; side(r); return t0.select(); }
@@ -234,8 +261,12 @@ window.adonaiCashGrid = (ctx) => {
     $("#cgPost").onclick = () => post(); $("#cgSum").onclick = (e) => { const x = e.target.closest("[data-ask]"); if (!x || !ask) return; const f = ask.f; ask = null; if (x.dataset.ask === "y") f(); else sum(); };
     b.addEventListener("input", onInput); b.addEventListener("keydown", onKey); b.addEventListener("focusout", (e) => { norm(e.target); setTimeout(() => { if (sug && document.activeElement !== sug.e) hide(); }, 120); });
     b.addEventListener("focusin", (e) => { if (e.target.dataset && e.target.dataset.k === "p" && !e.target.value) onInput({ target: e.target }); });
-    b.addEventListener("change", (e) => { if (e.target.tagName !== "SELECT") return; const r = rowOf(e.target.dataset.r); if (!r) return; const c = cell(r.key), k = e.target.dataset.k; c[k] = e.target.value; if (k === "j") return; c.err = ""; c.chk = 0; if (k === "ik") { c.ask_i = 1; c.ict = ""; } if (k === "ok") { c.ask_o = 1; c.oct = ""; } side(r); });
-    b.addEventListener("click", (e) => { const x = e.target.closest("[data-seg]"); if (!x || busy) return; const r = rowOf(x.dataset.seg), c = cell(r.key); if (c.k !== x.dataset.v) { c.k = x.dataset.v; c.p = ""; c.cp = ""; c.oct = ""; const s = c.k === "salary" && D.sellers.filter((z) => nm(z.dept) === nm(r.dn)); if (s && s.length === 1) { c.p = s[0].counterparty; c.cp = s[0].key; } } c.err = ""; c.chk = 0; side(r); const f = field(r.key, c.k === "point" ? (ctx.free() ? "m" : "c") : "p"); if (f) to(f); });
+    b.addEventListener("change", (e) => { if (e.target.tagName !== "SELECT") return; const r = rowOf(e.target.dataset.r); if (!r) return; const n = e.target.dataset.n, row = cell(r.key), c = n ? (row.e || [])[n - 1] : row, k = e.target.dataset.k; if (!c) return; c[k] = e.target.value; if (k === "j") return; row.err = ""; row.chk = 0; if (k === "ik") { c.ask_i = 1; c.ict = ""; } if (k === "ok") { c.ask_o = 1; c.oct = ""; } side(r); });
+    b.addEventListener("click", (e) => {
+      if (busy) return; const m = e.target.closest("[data-more]"), l = e.target.closest("[data-less]");
+      if (m) { const r = rowOf(m.dataset.more), c = cell(r.key); c.e = [...(c.e || []), { o: "", oi: uid(), k: "", p: "", cp: "", m: "", c: "" }]; side(r); return to(field(r.key, "o", c.e.length)); }
+      if (l) { const r = rowOf(l.dataset.row), c = cell(r.key); c.e = (c.e || []).filter((_, i) => i !== l.dataset.less - 1); c.err = ""; c.chk = 0; side(r); return sum(); }
+      const x = e.target.closest("[data-seg]"); if (!x) return; const n = x.dataset.n, r = rowOf(x.dataset.seg), row = cell(r.key), c = n ? (row.e || [])[n - 1] : row; if (!c) return; if (c.k !== x.dataset.v) { c.k = x.dataset.v; c.p = ""; c.cp = ""; c.oct = ""; const s = c.k === "salary" && D.sellers.filter((z) => nm(z.dept) === nm(r.dn)); if (s && s.length === 1) { c.p = s[0].counterparty; c.cp = s[0].key; } } row.err = ""; row.chk = 0; side(r); const f = field(r.key, c.k === "point" ? (ctx.free() ? "m" : "c") : "p", n); if (f) to(f); });
   }
   return { html, mount, dirty, load: () => (D && $("#cgBody") ? load() : null) };
 };
