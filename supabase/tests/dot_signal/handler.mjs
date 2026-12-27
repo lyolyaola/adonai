@@ -10,7 +10,7 @@ ok('GET refused',(await run(request('GET')))[0]===405);
 ok('wrong input refused',(await run(request('POST',{id,token:'garbage'})))[0]===401&&calls.length===0);
 ok('wrong token refused',(await run(request('POST',{id,token:'a'.repeat(64)})))[0]===401&&mail.length===0);
 ok('valid signal sent once',(await run(request('POST',{id,token,recipient:'evil@example.test',text:'private sensitive'})))[0]===200&&mail.length===1);
-ok('fixed receiver and no message content',mail[0].to==='owner@example.test'&&mail[0].subject==='ADONAI-DOT-WAKE-V1'&&!JSON.stringify(mail).includes('sensitive')&&!JSON.stringify(mail).includes('evil'));
+ok('fixed receiver and no message content',mail[0].to==='owner@example.test'&&mail[0].subject==='ADONAI-DOT-WAKE-V1'&&mail[0].text===''&&mail[0].html===''&&!JSON.stringify(mail).includes('sensitive')&&!JSON.stringify(mail).includes('evil'));
 ok('replayed signal refused',(await run(request('POST',{id,token})))[0]===401&&mail.length===1);
 claimed=false;ok('no SMTP secret fails closed',(await run(request('POST',{id,token}),{pass:''}))[0]===502&&mail.length===1);
 ok('failure saved without sensitive text',calls.at(-1)[0]==='dot_signal_result'&&calls.at(-1)[1].p_ok===false);
