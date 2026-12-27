@@ -81,6 +81,7 @@ svg.i { width: 20px; height: 20px; flex: none; stroke: currentColor; fill: none;
 
 /* ---------- Login ---------- */
 .login { min-height: 100%; display: grid; grid-template-columns: 1.1fr 1fr; }
+@media (min-width: 901px) { .login { min-height: 100vh; min-height: 100dvh; } }
 .login-art { position: relative; overflow: hidden; color: #fff; padding: 48px; display: flex; flex-direction: column; justify-content: space-between;
   background: radial-gradient(900px 500px at 10% 10%, rgba(139,92,246,.55), transparent 60%),
               radial-gradient(700px 600px at 90% 80%, rgba(34,193,164,.35), transparent 60%),
@@ -2744,3 +2745,4 @@ body.jg-max .main.main-full { padding-top: 14px; }
   .wc-edit span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
 @media(max-width:640px){.wc-search{max-width:none}.wc-private-form .input,.wc-search{font-size:16px}.wc-private-form .input,.wc-private-form label{width:100%}}
+.ai-go { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 8px; } .ai-go .btn { min-height: 40px; padding: 0 14px; } .ai-go svg.i { width: 16px; height: 16px; }

@@ -78,13 +78,16 @@
   window.addEventListener("online", () => alive(true));
   window.addEventListener("pageshow", (e) => { if (e.persisted) alive(true); });
 
+  // Сбой, который пройдёт сам: нет сети, ответ оборвался, сервер перегружен. Отказ сервера (401, 403 и прочие) сюда не входит: он закрывает вход, как и раньше.
+  const temporary = (e) => !!e && (e instanceof TypeError || e instanceof SyntaxError || /^(AbortError|TimeoutError)$/.test(e.name) || [408, 429].includes(e.status) || e.status >= 500);
+
   let refreshing = null;
   async function refresh() {
     if (!session || !session.refresh_token) throw new Error("no_session");
     if (!refreshing) {
       const used = session.refresh_token;
       refreshing = authCall("token?grant_type=refresh_token", { refresh_token: used })
-        .then((d) => { save(fromToken(d)); return session; })
+        .then((d) => { if (!d.access_token || !d.refresh_token) throw new TypeError("bad_answer"); save(fromToken(d)); return session; }) // ответ оборвался: прежний вход не портим
         .catch((e) => { const s = stored(); if (s && s.refresh_token && s.refresh_token !== used) { session = s; return session; } 
           // Вход закрыт, только если так ответил сервер. Нет связи или сбой сервера (429, 5xx) — вход остаётся, попробуем в следующий раз.
           if ([400, 401, 403].includes(e.status)) { save(null); closed(/ban/i.test(String(e.code) + e.message) ? "blocked" : "ended"); }
@@ -118,7 +121,7 @@
     if (!res.ok && res.status !== 206) {
       const d = await res.json().catch(() => ({}));
       const err = new Error(d.message || "request_failed_" + res.status);
-      err.details = d.details || ""; err.code = d.code || res.status;
+      err.details = d.details || ""; err.code = d.code || res.status; err.status = res.status;
       if (res.status === 403 || err.code === "42501") alive();
       if (err.message === "read_only") setTimeout(() => window.dispatchEvent(new Event("adonai-readonly")), 60);
       throw err;
@@ -196,6 +199,7 @@
   };
   window.Api = {
     ready,
+    temporary,
     emailCode,
     device,
     get recovery() { return recovery; },
