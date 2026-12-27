@@ -123,18 +123,18 @@ def login(sid, ua, ago='1 minute', alert='null'): return psql(f"insert into auth
 mk = lambda sid, task='Фото в кабинете', at="now() - interval '1 minute'": psql(f"select app_private.sec_mark_claude('{S(sid)}', '{task}', {at})")
 row = lambda sid: next((x for x in ctl('a1', '01', action='state')['users'][0]['sessions'] if x['id'] == S(sid)), None)
 al = psql("insert into app_private.sec_alerts(kind, ref_key, level, title, body) values ('login_country', 'проба', 'red', 'Вход из другой страны: Т', 'проверка') returning id")
-T('подготовка входов', [login('91', UA, alert=al), login('92', UA), login('93', CH), login('94', UA, '2 days')], [''] * 4)
+T('подготовка входов', [login('91', UA, alert=al), login('92', UA), login('93', CH), login('94', UA, '2 days'), login('95', UA), psql(f"update app_private.sec_logins set evaluated = false where session_id = '{S('95')}'")], [''] * 6)
 T('до пометки: браузер зовёт себя Claude, сайт говорит «не подтверждено»', [(row(x)['claude'], row(x)['claims']) for x in ('91', '93')], [(None, True), (None, False)])
 for who, k in (('владелец', dict(uid='a1', sid='01')), ('сотрудник', dict(uid='b1', sid='11')), ('без входа', dict(uid=None, sid=None, role='anon')), ('сервисный ключ', dict(uid=None, sid=None, role='service_role'))):
     T(f'{who}: пометить вход нельзя, таблица закрыта', ['permission denied' in q(k['uid'], k['sid'], x, role=k.get('role', 'authenticated')) for x in (f"select app_private.sec_mark_claude('{S('91')}', 'чужой', now())", f"insert into app_private.sec_marks values ('{S('91')}','{U('a1')}','чужой', now())", 'select * from app_private.sec_marks')], [True] * 3)
-T('обычный браузер, старый вход, другое время, несуществующий, без задачи: отказ', [x in mk(*a) for x, a in (('не браузер Claude', ('93',)), ('старые входы', ('94', 'задача', "now() - interval '2 days'")), ('не совпало', ('92', 'задача', "now() - interval '9 minutes'")), ('такого входа нет', ('99',)), ('нужна задача', ('92', ' ')))], [True] * 5)
+T('обычный браузер, старый вход, другое время, несуществующий, без задачи: отказ', [x in mk(*a) for x, a in (('не браузер Claude', ('93',)), ('старые входы', ('94', 'задача', "now() - interval '2 days'")), ('не совпало', ('92', 'задача', "now() - interval '9 minutes'")), ('ещё не проверен', ('95',)), ('такого входа нет', ('99',)), ('нужна задача', ('92', ' ')))], [True] * 6)
 T('пометка ставится один раз', [mk('91'), mk('91', 'другая задача')], ['помечен', 'уже помечен'])
 T('помечен только этот вход, с задачей и без «новое»', [(row(x)['claude'], row(x)['new']) for x in ('91', '92', '93')], [('Фото в кабинете', False), (None, True), (None, True)])
 T('в истории входов тоже', json.loads(q('a1', '01', "select json_agg(x->>'claude') filter (where x->>'claude' is not null) from json_array_elements(public.security_overview('{\"days\":30}')->'logins') x")), ['Фото в кабинете'])
 T('тревога из-за этого входа объяснена и прочитана', psql(f"select title || '|' || (body like '%Задача: Фото в кабинете%') || '|' || (seen_at is not null) from app_private.sec_alerts where id = {al}"), 'Claude, проверка: Вход из другой страны: Т|true|true')
 T('в журнале одна строка от имени Claude', psql("select count(*) || ' ' || min(user_name) || ' ' || bool_and(user_id is null) from public.audit_log where action = 'sec_claude'"), '1 Claude true')
 T('помеченный вход закрывается как любой другой', [ctl('a1', '01', action='end', session=S('91'))['n'], row('91')], [1, None])
-psql(f"delete from app_private.sec_logins where session_id in ('{S('91')}','{S('92')}','{S('93')}','{S('94')}'); delete from auth.sessions where id in ('{S('92')}','{S('93')}','{S('94')}'); delete from app_private.sec_alerts where id = {al}")
+psql(f"delete from app_private.sec_logins where session_id in ('{S('91')}','{S('92')}','{S('93')}','{S('94')}','{S('95')}'); delete from auth.sessions where id in ('{S('92')}','{S('93')}','{S('94')}','{S('95')}'); delete from app_private.sec_alerts where id = {al}")
 # 6. кто может командовать
 sessions(); ACT = [dict(action='state'), dict(action='end', session=S('21')), dict(action='end_user', user=U('b2')), dict(action='block', user=U('b2')), dict(action='unblock', user=U('b2')), dict(action='end_all'), dict(action='lock'), dict(action='unlock')]
 for u, s, n in (('b5', '51', 'директор'), ('b7', '71', 'администратор'), ('b1', '11', 'сотрудник')): T(f'{n}: все команды и состояние закрыты', ['not_allowed' in str(ctl(u, s, **dict(a))) for a in ACT], [True] * 8)
@@ -154,7 +154,7 @@ def my(uid, sid, **p):
     return o if o.startswith('ERR') else json.loads(o)
 sessions(); m = my('b1', '11', fresh=False)['sessions']
 T('свои входы: только свои, текущий первым и помечен', [[s['id'] for s in m], [s['me'] for s in m]], [[S('11'), S('12')], [True, False]])
-T('свои входы: видно устройство, адрес, время; токенов нет', [m[0]['device'], m[0]['ip'], bool(m[0]['at'] and m[0]['seen']), sorted(m[0])], ['Safari · iPhone', '10.0.0.1', True, ['at', 'code', 'country', 'device', 'id', 'ip', 'me', 'new', 'seen']])
+T('свои входы: видно устройство, адрес, время; токенов нет', [m[0]['device'], m[0]['ip'], bool(m[0]['at'] and m[0]['seen']), sorted(m[0])], ['Safari · iPhone', '10.0.0.1', True, ['at', 'claims', 'claude', 'code', 'country', 'device', 'id', 'ip', 'me', 'new', 'seen']])
 T('чужой вход закрыть нельзя, даже зная его номер', [my('b1', '11', action='end', session=S('21')), sees('b2', '21')], [{'ok': True, 'n': 0}, full])
 T('вход владельца сотруднику тоже не закрыть', [my('b1', '11', action='end', session=S('02'))['n'], sees('a1', '02').split(',')[0]], [0, '1'])
 T('текущий вход так не закрыть, для этого есть «Выйти»', 'own_session' in str(my('b1', '11', action='end', session=S('11'))))
@@ -192,7 +192,7 @@ res = []; L = [threading.Thread(target=lambda: res.append(ctl('a1', '01', action
 T('четыре одинаковых нажатия сразу: сработало одно', sorted(x['n'] if isinstance(x, dict) else 9 for x in res), [0, 0, 0, 1]); ctl('a1', '01', action='unlock')
 # 8. журнал и восстановление владельца
 j = psql("select string_agg(distinct action, ',' order by action) from public.audit_log where action like 'sec\\_%'")
-T('все действия в журнале регистрации', j, 'sec_block,sec_end,sec_end_all,sec_end_user,sec_lock,sec_my_end,sec_my_end_others,sec_unblock,sec_unlock')
+T('все действия в журнале регистрации', j, 'sec_block,sec_claude,sec_end,sec_end_all,sec_end_user,sec_lock,sec_my_end,sec_my_end_others,sec_unblock,sec_unlock')
 T('в журнале кто, над кем, основание; без номеров сеансов', [psql("select user_name || '|' || note from public.audit_log where action = 'sec_block' order by id limit 1"), psql("select count(*) from public.audit_log where action like 'sec\\_%' and (note like '%f0%' or old_data is not null or new_data is not null)")], ['Владелец|Перший · телефон украли', '0'])
 sessions(); rec = open(sys.argv[2]).read(); T('взломан вход владельца: восстановление без сайта', [psql(rec).startswith('ERR'), sees('a1', '01'), sees('a1', '02'), sees('b1', '11'), psql(f"select banned_until is null from auth.users where id = '{U('a1')}'")], [False, NO, NO, sees('b1', '11'), 't'])
 # 9. ни одна функция сайта не обходит проверку

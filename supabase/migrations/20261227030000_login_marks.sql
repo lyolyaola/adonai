@@ -21,6 +21,7 @@ begin
   if p_at is null or abs(extract(epoch from l.at - p_at)) > 90 then raise exception 'mark: время входа не совпало'; end if;
   if l.at < now() - interval '24 hours' then raise exception 'mark: старые входы не помечаются'; end if;
   if coalesce(l.user_agent, '') !~ 'Claude-Agent' then raise exception 'mark: это не браузер Claude'; end if;
+  if not l.evaluated then raise exception 'mark: вход ещё не проверен сайтом, повторите через минуту'; end if;
   insert into app_private.sec_marks(session_id, user_id, task, login_at) values (l.session_id, l.user_id, t, l.at) on conflict do nothing;
   if not found then return 'уже помечен'; end if;
   -- тревога, которая появилась только из-за этого входа: объясняем и считаем прочитанной
