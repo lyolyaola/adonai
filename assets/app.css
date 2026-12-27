@@ -1186,7 +1186,7 @@ body.ai-open .fab { display: none; }
 .cj-bal { text-align: right; color: var(--text-2); font-size: 12px; white-space: nowrap; }
 .cj-x { opacity: .6; }
 .cj-x .cj-sum, .cj-x-sum { text-decoration: line-through; }
-.cj-more { text-align: center; margin: 10px 0; font-size: 12.5px; }
+.cj-more { font-size: 12px; }
 .cj-cbox { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--out-soft); color: var(--out); font-size: 13px; }
 .check-row { display: flex; align-items: center; gap: 8px; font-size: 13.5px; margin: 4px 0 12px; cursor: pointer; }
 .cf-amt { font-size: 20px; font-weight: 800; }
@@ -2505,6 +2505,13 @@ body.jg-max .main.main-full { padding-top: 14px; }
 .jg .jg-rs:hover, .jg.jg-sizing .jg-rs:active { background: linear-gradient(var(--accent), var(--accent)) center / 2px 100% no-repeat; }
 .jg.jg-sizing { cursor: col-resize; }
 .jg th.jg-fill, .jg td.jg-fill { border-right: 0; padding: 0; }
+/* полосы прокрутки таблицы видны всегда: на Маке система прячет их, пока не крутишь (Оля, 27.12.2026: «внизу нет бегунка») */
+@media (pointer: fine) {
+  .jg-wrap::-webkit-scrollbar { width: 12px; height: 15px; }
+  .jg-wrap::-webkit-scrollbar-track, .jg-wrap::-webkit-scrollbar-corner { background: var(--bg-soft); }
+  .jg-wrap::-webkit-scrollbar-thumb { background: #a3a09a; border: 3px solid var(--bg-soft); border-radius: 9px; min-width: 60px; min-height: 40px; }
+  .jg-wrap::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+}
 .jg .jg-row { cursor: pointer; }
 .jg .jg-row:hover td { background: var(--bg-hover); }
 .jg .jg-row:focus { outline: none; }
@@ -2523,6 +2530,18 @@ body.jg-max .main.main-full { padding-top: 14px; }
 .jg .jg-row.jg-new td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
 .jg .jg-row.jg-cpdel td { background: var(--out-soft); }
 .jg .jg-row.jg-cpdel td.jg-who { color: var(--out); }
+/* номер ордера остаётся на месте, когда таблицу двигают вправо; щелчок по нему открывает ордер */
+@media (min-width: 641px) {
+  #cGrid th[data-k="no"], #cGrid td[data-k="no"] { position: sticky; left: 0; z-index: 1; border-right-color: var(--line-strong); }
+  #cGrid th[data-k="no"] { z-index: 3; }
+  #cGrid .jg-row td[data-k="no"] { background: var(--bg-elev); }
+  #cGrid .jg-row:hover td[data-k="no"] { background: var(--bg-hover); }
+  #cGrid .jg-row.jg-auto td[data-k="no"], #cGrid .jg-row.jg-sel td[data-k="no"], #cGrid .jg-row:focus td[data-k="no"] { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-elev); }
+  #cGrid .jg-row.jg-cpdel td[data-k="no"] { background: linear-gradient(var(--out-soft), var(--out-soft)), var(--bg-elev); }
+}
+#cGrid .jg-row td[data-k="no"], #cGrid .jg-row td[data-k="doc"] { cursor: pointer; }
+#cGrid .jg-row td[data-k="no"] span { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
+#cGrid .jg-row td[data-k="no"]:hover span { text-decoration-color: currentColor; }
 .jg .jg-row.jg-x td { color: var(--text-3); }
 .jg .jg-row.jg-x td.jg-sum b { text-decoration: line-through; color: var(--text-3); }
 .jg .jg-day td { height: 24px; background: var(--bg-soft); font-size: 11.5px; font-weight: 700; color: var(--text-2); }
@@ -2559,6 +2578,9 @@ body.jg-max .main.main-full { padding-top: 14px; }
 .cf-bar .btn { width: auto; flex: 0 0 auto; height: 30px; min-height: 30px; padding: 0 10px; border-radius: 8px; font-size: 13px; box-shadow: none; gap: 6px; white-space: nowrap; }
 .cf-bar .btn:disabled { opacity: .5; }
 .cf-bar kbd { font: 600 10.5px/1 inherit; font-family: inherit; color: var(--text-3); border: 1px solid var(--line-strong); border-radius: 4px; padding: 2px 4px; }
+.cf-bar [data-cf-b="off"]:disabled { display: none; }
+.cf-tip { position: fixed; z-index: 90; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: min(400px, 94vw); padding: 7px 8px 7px 11px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg-elev); box-shadow: var(--shadow-lg); font-size: 13px; line-height: 1.35; }
+.cf-tip span { flex: 1 1 200px; } .cf-tip .btn { width: auto; flex: none; height: 28px; min-height: 28px; padding: 0 11px; border-radius: 8px; font-size: 12.5px; box-shadow: none; }
 .cf-sep { width: 1px; height: 20px; background: var(--line-strong); margin: 0 3px; }
 .cf-msg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 30px; padding: 4px 10px; margin: 0 0 6px; border-radius: 8px; background: var(--bg-soft); color: var(--text-2); font-size: 12.5px; }
 .cf-msg:empty { display: none; }
@@ -2749,3 +2771,17 @@ body.jg-max .main.main-full { padding-top: 14px; }
 }
 @media(max-width:640px){.wc-search{max-width:none}.wc-private-form .input,.wc-search{font-size:16px}.wc-private-form .input,.wc-private-form label{width:100%}}
 .ai-go { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 8px; } .ai-go .btn { min-height: 40px; padding: 0 14px; } .ai-go svg.i { width: 16px; height: 16px; }
+
+/* Compact actions on each finished text message, including touch screens. */
+.msg-actions-btn { border:0; border-radius:7px; background:transparent; color:inherit; font:inherit; font-weight:800; min-width:30px; min-height:28px; padding:0 6px; cursor:pointer; opacity:.8; }
+.msg-actions-btn:hover,.msg-actions-btn:focus-visible { background:rgba(128,128,128,.16); opacity:1; }
+.ai-msg .msg-actions-btn { display:block; margin:1px 0 -4px auto; }
+.msg-actions-dialog { background:var(--bg,#fff); color:var(--text,#222); border:1px solid var(--line,#ddd); border-radius:16px; padding:18px; width:min(380px,calc(100% - 28px)); max-height:90dvh; overflow:auto; box-shadow:0 12px 48px #0003; }
+.msg-actions-dialog::backdrop { background:#0005; }
+.msg-actions-dialog h3 { margin:0 0 12px; font-size:16px; }
+.msg-actions-content { display:grid; gap:8px; }
+.msg-actions-content .btn,.msg-actions-dialog > .btn { justify-content:center; width:100%; min-height:40px; }
+.msg-actions-content select,.msg-actions-preview { width:100%; min-width:0; }
+.msg-actions-preview { min-height:90px; max-height:38vh; resize:vertical; white-space:pre-wrap; }
+.msg-actions-warn,.msg-actions-status { font-size:13px; line-height:1.4; margin:6px 0; }
+.msg-actions-dialog > .btn { margin-top:8px; }

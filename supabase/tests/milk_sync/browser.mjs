@@ -42,8 +42,21 @@ insert into app_private.milk_entry(id, token, tab, day, author, fields, cells, d
  select 50, gen_random_uuid(), 0, day, '00000000-0000-0000-0000-0000000000b1', '{}', jsonb_set(jsonb_set(cells, '{5}', to_jsonb((cells->>5)::numeric + 7)), '{15}', '9000'), 'ПМ-000050' from app_private.milk_source where tab=0 and day <= current_date order by rn desc limit 1`);
 await pg.reload(); await ready(pg); t = await txt(pg, '#mk-view');
 T('копия отстала: видно в строке и в тревоге', /Копия таблицы отстаёт/.test(t) && /живая таблица новее копии/.test(t) && !/Расхождений с один-эс нет/.test(t), t);
-T('конфликт таблицы и сайта: обе стороны и что считаем', /Записано и в таблице, и на сайте: 1/.test(t) && /Считаем сайт/.test(t) && /ПМ-000050/.test(t), t);
-await pg.screenshot({ path: out + '/копия отстала, есть конфликт.png' });
+T('возможный повтор: обе стороны, считаем обе, сверка не «ок»', /Одна поставка или две: 1\. Пока считаем обе/.test(t) && /ПМ-000050/.test(t) && /итог не окончательный/.test(t), t);
+const press = async (p, v) => { await p.click(`[data-pair="${v}"]`); await wait(1200); return txt(p, '#mk-view'); };
+await pg.screenshot({ path: out + '/возможный повтор.png' });
+t = await press(pg, 'same'); T('«Одна поставка»: цифры разные, считаем сайт, можно вернуть', /Одна поставка, цифры разные: 1\. Считаем сайт/.test(t) && !/одна поставка или две/i.test(t), t);
+await pg.screenshot({ path: out + '/одна поставка.png' });
+t = await press(pg, 'undo'); T('«Вернуть»: снова вопрос', /Одна поставка или две: 1/.test(t), t);
+t = await press(pg, 'other'); T('«Разные»: вопроса нет, решение в списке', !/Одна поставка или две/.test(t) && /Уже решено: 1/.test(t), t);
+await pg.$$eval('details', (L) => L.forEach((x) => { x.open = true; })); t = await press(pg, 'undo'); T('и его можно вернуть', /Одна поставка или две: 1/.test(t), t);
+const dayBox = async (p, d) => { await p.select('#mk-tab', '-1'); await wait(700); await p.$eval('#mk-day', (e, v) => { e.value = v; e.dispatchEvent(new Event('change')); }, d); await wait(900); return txt(p, '#mk-view'); };
+const D1 = psql("select max(s.day) from app_private.milk_overlap o join app_private.milk_source s on s.tab=o.tab and s.rn=o.rn").ok;
+t = await dayBox(pg, D1); T('баланс дня: итог не окончательный', /Итог не окончательный: возможен повтор, поставок 1, до [\d\s.,]+ кг/.test(t), t); await pg.screenshot({ path: out + '/день.png' });
+await pg.evaluate(() => { sessionStorage.setItem('mk-tab', '-4'); const b = document.createElement('div'); b.id = 'home'; document.body.append(b); return window.milkHome(b, { Api, esc }); });
+t = await txt(pg, '#home'); T('«Главная», анализ по годам: итог не окончательный', /Итог не окончательный: возможен повтор, поставок 1/.test(t), t.slice(0, 400));
+await pg.evaluate(() => sessionStorage.setItem('mk-tab', '-4')); await pg.reload(); await ready(pg);
+
 psql("update app_private.milk_sync_tab set hold='из таблицы пропало строк: 53, изменено: 0' where tab=0"); await pg.reload(); await ready(pg, '[data-accept]'); await pg.click('[data-accept]'); await wait(700);
 T('владелец принимает спорную версию', psql('select accept from app_private.milk_sync_tab where tab=0').ok === 't' && /Примем/.test(await pg.evaluate(() => window.lastToast)), 0);
 await pg.click('[data-do=sheet]'); await wait(300);
@@ -57,7 +70,7 @@ await pg.screenshot({ path: out + '/подключение таблицы.png' }
 const p2 = await open('b1');
 T('сотруднику: состояние видно, настройки нет', /таблиц/i.test(await txt(p2, '#mk-sheet')) && !(await p2.$('[data-do=sheet]')) && !(await p2.$('[data-accept]')), 0);
 await p2.select('#mk-tab', '0'); await wait(900); t = await txt(p2, '#mk-view');
-T('в журнале листа подписан повтор', /Расходится с сайтом, считаем сайт/.test(t), t);
+T('в журнале листа подписан повтор', /Возможен повтор: похожая есть на сайте/.test(t), t);
 dead = true; const p3 = await open('a1'); T('нет ответа: «неизвестна», а не молчание', /Свежесть таблицы неизвестна/.test(await txt(p3, '#mk-sheet')), 0); dead = false;
 const p4 = await open('a1', 390, 780); T('телефон: ничего не вылезает', await p4.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 0); await p4.screenshot({ path: out + '/телефон.png' });
 T('ошибок страницы нет', !errs.length, errs); await br.close(); srv.close(); process.exit(fail ? 1 : 0);

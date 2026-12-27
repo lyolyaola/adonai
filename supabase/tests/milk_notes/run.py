@@ -31,7 +31,7 @@ def who(u, p):
 def send(now, mode=''):
     r = subprocess.run(['node', R + '/tests/digest/send.mjs', DB, now, mode], capture_output=True, text=True); return json.loads(r.stdout) if r.returncode == 0 and r.stdout else {'err': r.stderr[-400:]}
 prep = lambda now: sql(f"select app_private.digest_prepare('{now}')"); last = lambda: sql("select status || '|' || coalesce(items::text, '') from app_private.digest_outbox where kind = 'milk' order by id desc limit 1")
-T('данные', [fresh()] + [chk(f'P1|{i}', 'Ферма <b>Тестова</b>', i, 'цена', 1000, 21000, 1000, 20000) for i in (1, 2, 3)] + [chk('P2|1', 'Маршрут Зразок', 1, 'вес', 1007.5, 10075, 1000, 10000), chk('P3|1', 'Свіжа', 1, 'вес', 10, 1, 20, 1, hours=2), chk('P4|1', 'Перевірена', 1, 'вес', 10, 1, 20, 1, status='ok'), chk('P5|1', 'Стара', 90, 'вес', 10, 1, 20, 1), chk('P6|1', 'Без документа', 1, 'нет в один-эс', 'null', 'null', 20, 1)], [''] * 9)
+T('данные', [fresh()] + [chk(f'P1|{i}', 'Ферма <b>Тестова</b>', i, 'цена', 1000, 21000, 1000, 20000) for i in (1, 2, 3)] + [chk('P2|1', 'Маршрут Зразок', 1, 'вес', 1007.5, 10075, 1000, 10000), chk('P3|1', 'Свіжа', 1, 'вес', 10, 1, 20, 1, hours=2), chk('P4|1', 'Перевірена', 1, 'вес', 10, 1, 20, 1, status='ok'), chk('P20|1', 'Двічі', 1, 'возможный повтор', 10, 1, 20, 1), chk('P5|1', 'Стара', 90, 'вес', 10, 1, 20, 1), chk('P6|1', 'Без документа', 1, 'нет в один-эс', 'null', 'null', 20, 1)], [''] * 10)
 # права и настройка
 T('сотруднику настройка закрыта', 'owner_only' in who(W, {}) and 'owner_only' in who(W, {'action': 'save', 'to': TO, 'enabled': True}))
 T('выключено: письмо не готовится', [prep(at(0)), sql("select count(*) from app_private.digest_outbox")], ['0', '0'])
