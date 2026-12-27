@@ -94,9 +94,14 @@ cs = rpc('a3', 'cp_settle', {'cp': 9001}); T('карточка контраге�
 
 # ---------- 2. касса ещё в один-эс: ничего не меняется ----------
 T('в кассу, которая ведётся в один-эс, на сайте не внести', save(desk_id=D[2]), 'ERR desk_1c'); T('задним числом до перехода тоже', save(op_at=one("select (now() - interval '12 days')::text")), 'ERR desk_1c')
-sl = save(kind='salary', counterparty_id=9004); T('касса ведётся на сайте: зарплату вносят на сайте, без точки в один-эс она не уходит', (st(sl), mark(sl)['why']), ('bad', 'dept')); cancel(sl)
+# с cash_z_point_1c зарплату продавцу вносят на сайте и отправляют; без неё она только приходит ведомостью
+PT = one("select to_regprocedure('app_private.cash_1c_point(bigint)') is not null") == 't'
+if PT: sl = save(kind='salary', counterparty_id=9004); T('касса ведётся на сайте: зарплату вносят на сайте, без точки в один-эс она не уходит', (st(sl), mark(sl)['why']), ('bad', 'dept')); cancel(sl)
+else: T('зарплату на сайте не внести: она приходит ведомостью', save(kind='salary', counterparty_id=9004), 'ERR salary_1c')
 one("select public.t_doc('ВыплатаЗарплатыВРознице', 'zp1', now() - interval '1 day', '{\"Номер\":\"З-1\",\"БанковскийСчетКасса\":\"Справочник.Кассы:k1\",\"Организация\":\"Справочник.Организации:org-1\",\"СуммаДокумента\":400}')")
-n = ALL(); sync(); T('выплату зарплаты набрали в один-эс после перехода: в кассу сама не входит, видна в «Лишнем»', (ALL() - n, [e['name'] for e in F(action='list')['extra'] if e['id'] == 'zp1']), (0, [None]))
+n = ALL(); sync()
+if PT: T('выплату зарплаты набрали в один-эс после перехода: в кассу сама не входит, видна в «Лишнем»', (ALL() - n, [e['name'] for e in F(action='list')['extra'] if e['id'] == 'zp1']), (0, [None]))
+else: T('ведомость на зарплату приходит и после перехода', (ALL() - n, one("select kind from public.cash_ops where onec_id='zp1'")), (1, 'salary'))
 one("select public.t_cash(false, 's2', now() - interval '1 day', 'ОплатаПоставщику', 'k2', 'Справочник.Контрагенты:p1', 'c1', 25)"); n = ALL(); d = debt('c1'); sync(); settle()
 T('касса в один-эс: ордер приходит и меняет долг, как раньше', (ALL() - n, debt('c1') - d), (1, 25.0))
 
