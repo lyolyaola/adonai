@@ -194,7 +194,7 @@
       : !me && thread.kind !== "direct" ? `<div class="ch-who ch-k${color(m.author_name)}">${ctx.esc(m.author_name || "")}</div>` : "";
     const fmtd = ai ? ctx.esc(m.text || "").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>") : null;
     const text2 = ai ? (m.text ? `<div class="ch-tx">${fmtd}</div>` : "") : text;
-    return `${day}<div class="ch-m${me ? " me" : ""}${ai ? " ai" : ""}" data-id="${m.id}">${who}${body}${text2}<div class="ch-t">${t.time}</div></div>`;
+    return `${day}<div class="ch-m${me ? " me" : ""}${ai ? " ch-ai-message" : ""}" data-id="${m.id}">${who}${body}${text2}<div class="ch-t">${t.time}</div></div>`;
   }
   function drawMsgs(toEnd) {
     const box = $("#chMsgs"); if (!box || !thread) return;
@@ -202,7 +202,7 @@
     let prev = "";
     box.innerHTML = (thread.msgs.length ? thread.msgs.map((m) => { const h = msgHtml(m, prev); prev = when(m.created_at).day; return h; }).join("")
       : `<div class="ch-empty">${tr("Напишите первое сообщение", "Напишіть перше повідомлення", "Write the first message")}</div>`)
-      + (aiBusy ? `<div class="ch-m ai"><div class="ch-who ch-aiw">${IC.spark}${ctx.esc(tr("ИИ-помощник", "ШІ-помічник", "AI assistant"))}</div><div class="ch-tx"><i>${ctx.esc(tr("пишет…", "пише…", "typing…"))}</i></div></div>` : "");
+      + (aiBusy ? `<div class="ch-m ch-ai-message"><div class="ch-who ch-aiw">${IC.spark}${ctx.esc(tr("ИИ-помощник", "ШІ-помічник", "AI assistant"))}</div><div class="ch-tx"><i>${ctx.esc(tr("пишет…", "пише…", "typing…"))}</i></div></div>` : "");
     loadMedia(box);
     if (toEnd || near) box.scrollTop = box.scrollHeight;
   }

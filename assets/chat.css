@@ -76,7 +76,7 @@
 [data-theme="dark"] .ch-k0 { color: #a99fff; } [data-theme="dark"] .ch-k2 { color: #ff8a8d; } [data-theme="dark"] .ch-k4 { color: #7fb4ff; }
 /* v109: ИИ-помощник в чате */
 .ch-ainote { color: var(--accent); background: var(--accent-soft); font-weight: 500; }
-.ch-m.ai { background: var(--bg-elev); border-color: var(--accent-soft); }
+.ch-m.ch-ai-message { background: var(--bg-elev); border-color: var(--accent-soft); }
 .ch-aiw { display: flex; align-items: center; gap: 4px; color: var(--accent); }
 .ch-aiw .i { width: 13px; height: 13px; }
 .ch-aib { color: var(--accent); }

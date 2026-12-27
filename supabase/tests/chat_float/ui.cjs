@@ -1,5 +1,5 @@
 const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict'),path=require('path');
-const root=path.resolve(__dirname,'../../..'), source=fs.readFileSync(path.join(root,'assets/chat.js'),'utf8'),css=fs.readFileSync(path.join(root,'assets/chat.css'),'utf8');
+const root=path.resolve(__dirname,'../../..'), source=fs.readFileSync(path.join(root,'assets/chat.js'),'utf8'),css=fs.readFileSync(path.join(root,'assets/chat.css'),'utf8'),appCss=fs.readFileSync(path.join(root,'assets/app.css'),'utf8');
 let n=0;const T=(name,ok)=>{assert.ok(ok,name);console.log('PASS',name);n++};
 (async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/tmp/chromium',headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-background-networking']});
 try{
@@ -7,9 +7,9 @@ const p=await b.newPage({viewport:{width:1024,height:740}});let errors=[];
 p.on('pageerror',e=>errors.push(e.message));
 await p.route('https://local.test/**',async r=>{
  const url=new URL(r.request().url());let contentType='text/html',body;
- if(url.pathname==='/chat.js'){contentType='application/javascript';body=source;}else if(url.pathname==='/chat.css'){contentType='text/css';body=css;}else if(url.pathname==='/fixture.js'){contentType='application/javascript';body=`
+ if(url.pathname==='/chat.js'){contentType='application/javascript';body=source;}else if(url.pathname==='/chat.css'){contentType='text/css';body=css;}else if(url.pathname==='/app.css'){contentType='text/css';body=appCss;}else if(url.pathname==='/fixture.js'){contentType='application/javascript';body=`
  window.calls=[];window.total=7;window.fail=false;window.api={signedIn:true,user:{id:'fake-one'},rpc:async(name)=>{calls.push(name);if(name==='chat_presence_ping')return true;if(name==='chat_unread'){if(fail)throw Error('offline');return total;}throw Error('unexpected');}};
- window.refresh=()=>adonaiChatUnread(api);refresh();`;}else{body='<html lang="ru"><head><meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'; style-src \'self\'"><link rel="stylesheet" href="/chat.css"></head><body><div id="root"><a data-nav="chat" href="#/chat">Чат</a><main>Тест</main></div><script src="/chat.js"></script><script src="/fixture.js"></script></body></html>';}
+ window.refresh=()=>adonaiChatUnread(api);refresh();`;}else{body='<html lang="ru"><head><meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'; style-src \'self\'"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/chat.css"></head><body><div id="root"><a data-nav="chat" href="#/chat">Чат</a><main>Тест</main></div><script src="/chat.js"></script><script src="/fixture.js"></script></body></html>';}
  await r.fulfill({status:200,contentType:contentType+'; charset=utf-8',body});
 });await p.route('**/*',async r=>{if(r.request().url().startsWith('https://local.test/'))await r.fallback();else await r.abort()});
 await p.goto('https://local.test/#/home');
@@ -52,6 +52,13 @@ T('Dot shortcut points to official separate ChatGPT channel',await p.locator('.c
 T('Claude assistant disabled inside conversations',await p.locator('[data-a="ai"]').count()===0);
 T('old leader and Claude visibility warning removed',await p.locator('.ch-note').count()===0);
 T('Dot reply has its own visible author label',await p.locator('.ch-who.ch-aiw').innerText()==='Дот Оли');
+await p.setViewportSize({width:1280,height:850});
+const message=p.locator('.ch-m.ch-ai-message').first(), input=p.locator('#chIn');
+T('Dot reply uses normal in-chat bubble, not standalone AI overlay',await message.evaluate(el=>getComputedStyle(el).position!=='fixed'&&el.offsetHeight<250&&!el.classList.contains('ai')));
+await input.click();await input.fill('test text');
+T('message input remains reachable with real site CSS',await input.inputValue()==='test text');
+await p.setViewportSize({width:390,height:844});
+T('mobile input not covered by message bubble',await input.evaluate(el=>{const r=el.getBoundingClientRect();return el===document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)}));
 T('no runtime errors',errors.length===0);
 console.log(n+'/'+n+' PASS - isolated Chromium with mocked unread RPC and live pointer input');
 }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
