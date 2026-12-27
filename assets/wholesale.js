@@ -64,7 +64,7 @@
         || `<option value="">${t("Нет типов цен", "Немає типів цін", "No price types")}</option>`;
 
       const whs = d.warehouses || [];
-      whSel.innerHTML = `<option value="">${t("Все склады и НТТ", "Усі склади й НТТ", "All warehouses")}</option>` +
+      whSel.innerHTML = `<option value="">${d.partial ? t("Все мои склады", "Усі мої склади", "All my warehouses") : t("Все склады и НТТ", "Усі склади й НТТ", "All warehouses")}</option>` +
         whs.map((w) => `<option value="${esc(w.code)}"${state.wh === w.code ? " selected" : ""}>${esc(w.name)}${w.kind ? ` (${esc(w.kind)})` : ""} · ${w.items}</option>`).join("");
 
       const rows = d.rows || [];
@@ -72,7 +72,8 @@
         ? `<span class="ws-shield all">${t("Режим владельца: видны все типы цен", "Режим власника: видно всі типи цін", "Owner mode: all price tiers visible")}</span>`
         : `<span class="ws-shield">🛡 ${t("Себестоимость и закупочные цены скрыты", "Собівартість і закупівельні ціни приховані", "Cost and purchase prices are hidden")}</span>`;
 
-      metaEl.innerHTML = `${shield}<span>${t("Показано позиций: {n}", "Показано позицій: {n}", "Items shown: {n}").replace("{n}", String(rows.length))}${d.refreshed_at ? ` · ${t("Остатки обновлены", "Залишки оновлено", "Stock updated")}: ${esc(fmtDateTime(d.refreshed_at))}` : ""}</span>`;
+      const part = d.partial ? `<span class="ws-shield">${t("Остатки и движение только по вашим складам и организациям", "Залишки й рух лише по ваших складах і організаціях", "Stock for your warehouses and companies only")}</span>` : "";
+      metaEl.innerHTML = `${shield}${part}<span>${t("Показано позиций: {n}", "Показано позицій: {n}", "Items shown: {n}").replace("{n}", String(rows.length))}${d.refreshed_at ? ` · ${t("Остатки обновлены", "Залишки оновлено", "Stock updated")}: ${esc(fmtDateTime(d.refreshed_at))}` : ""}</span>`;
 
       if (!rows.length) {
         bodyEl.innerHTML = `<div class="empty">${t("По выбранным фильтрам товаров не нашлось. Попробуйте снять галочку или изменить поиск.", "За обраними фільтрами товарів не знайдено.", "No matching items found.")}</div>`;
@@ -227,14 +228,14 @@
           : t("Индивидуальное правило только для этого сотрудника.", "Індивідуальне правило лише для цього співробітника.", "Individual motivation rule for this rep.")}</p>
         <form class="kpi-form" data-kpi-form>
           <div class="kpi-fgrid">
-            <label class="kpi-field">${t("Оклад в месяц, ₴", "Оклад за місяць, ₴", "Monthly base, ₴")}<input class="input" type="number" step="100" min="0" name="base_salary" value="${Number(rule.base_salary || 0)}"></label>
-            <label class="kpi-field">${t("% от чистых продаж", "% від чистих продажів", "% of net sales")}<input class="input" type="number" step="0.1" min="0" max="100" name="sales_pct" value="${Number(rule.sales_pct || 0)}"></label>
-            <label class="kpi-field">${t("План продаж на месяц, ₴", "План продажів на місяць, ₴", "Monthly target, ₴")}<input class="input" type="number" step="10000" min="0" name="plan_amount" value="${Number(rule.plan_amount || 0)}"></label>
-            <label class="kpi-field">${t("Премия за выполнение плана, ₴", "Премія за виконання плану, ₴", "Target bonus, ₴")}<input class="input" type="number" step="100" min="0" name="plan_bonus" value="${Number(rule.plan_bonus || 0)}"></label>
-            <label class="kpi-field">${t("Доп. % сверх плана", "Дод. % понад план", "Extra % above target")}<input class="input" type="number" step="0.1" min="0" max="100" name="over_plan_pct" value="${Number(rule.over_plan_pct || 0)}"></label>
-            <label class="kpi-field">${t("Бонус за активного клиента, ₴", "Бонус за активного клієнта, ₴", "Active client bonus, ₴")}<input class="input" type="number" step="10" min="0" name="client_bonus" value="${Number(rule.client_bonus || 0)}"></label>
-            <label class="kpi-field">${t("Допустимые возвраты, %", "Допустимі повернення, %", "Allowed returns, %")}<input class="input" type="number" step="0.5" min="0" max="100" name="max_return_pct" value="${Number(rule.max_return_pct ?? 5)}"></label>
-            <label class="kpi-field">${t("Штраф % с возвратов сверх нормы", "Штраф % з повернень понад норму", "Penalty % on excess returns")}<input class="input" type="number" step="0.1" min="0" max="100" name="return_penalty_pct" value="${Number(rule.return_penalty_pct || 0)}"></label>
+            <label class="kpi-field">${t("Оклад в месяц, ₴", "Оклад за місяць, ₴", "Monthly base, ₴")}<input class="input" type="number" step="any" min="0" name="base_salary" value="${Number(rule.base_salary || 0)}"></label>
+            <label class="kpi-field">${t("% от чистых продаж", "% від чистих продажів", "% of net sales")}<input class="input" type="number" step="any" min="0" max="100" name="sales_pct" value="${Number(rule.sales_pct || 0)}"></label>
+            <label class="kpi-field">${t("План продаж на месяц, ₴", "План продажів на місяць, ₴", "Monthly target, ₴")}<input class="input" type="number" step="any" min="0" name="plan_amount" value="${Number(rule.plan_amount || 0)}"></label>
+            <label class="kpi-field">${t("Премия за выполнение плана, ₴", "Премія за виконання плану, ₴", "Target bonus, ₴")}<input class="input" type="number" step="any" min="0" name="plan_bonus" value="${Number(rule.plan_bonus || 0)}"></label>
+            <label class="kpi-field">${t("Доп. % сверх плана", "Дод. % понад план", "Extra % above target")}<input class="input" type="number" step="any" min="0" max="100" name="over_plan_pct" value="${Number(rule.over_plan_pct || 0)}"></label>
+            <label class="kpi-field">${t("Бонус за активного клиента, ₴", "Бонус за активного клієнта, ₴", "Active client bonus, ₴")}<input class="input" type="number" step="any" min="0" name="client_bonus" value="${Number(rule.client_bonus || 0)}"></label>
+            <label class="kpi-field">${t("Допустимые возвраты, %", "Допустимі повернення, %", "Allowed returns, %")}<input class="input" type="number" step="any" min="0" max="100" name="max_return_pct" value="${Number(rule.max_return_pct ?? 5)}"></label>
+            <label class="kpi-field">${t("Штраф % с возвратов сверх нормы", "Штраф % з повернень понад норму", "Penalty % on excess returns")}<input class="input" type="number" step="any" min="0" max="100" name="return_penalty_pct" value="${Number(rule.return_penalty_pct || 0)}"></label>
           </div>
           <label class="kpi-field">${t("Пояснение правила для сотрудника", "Пояснення правила для співробітника", "Rule note for employee")}
             <small>${t("Этот текст сотрудник увидит в своём «Личном кабинете», чтобы понимать, как считается его зарплата.", "Цей текст співробітник побачить у своєму «Особистому кабінеті».", "Shown to the rep in their Personal Cabinet.")}</small>
@@ -307,6 +308,7 @@
       const totNet = rows.reduce((s, r) => s + Number(r.net_sales || 0), 0);
       const totSales = rows.reduce((s, r) => s + Number(r.sales_sum || 0), 0);
       const totRet = rows.reduce((s, r) => s + Number(r.ret_sum || 0), 0);
+      const canPay = data.can_pay !== false;
       const totPay = rows.reduce((s, r) => s + Number(r.total_pay || 0), 0);
       const retPct = totSales > 0 ? Math.round(totRet * 1000 / totSales) / 10 : 0;
 
@@ -314,20 +316,20 @@
         <div class="kpi-sum">
           <div class="kpi-stat"><div class="kpi-stat-l">${t("Чистые продажи", "Чисті продажі", "Net sales")}</div><div class="kpi-stat-v">${esc(fmtMoney(money, totNet))}</div><div class="kpi-stat-s">${t("Отгрузки минус возвраты", "Відвантаження мінус повернення", "Shipments minus returns")}</div></div>
           <div class="kpi-stat"><div class="kpi-stat-l">${t("Возвраты", "Повернення", "Returns")}</div><div class="kpi-stat-v">${esc(fmtMoney(money, totRet))}</div><div class="kpi-stat-s">${retPct}% ${t("от отгрузок", "від відвантажень", "of shipments")}</div></div>
-          <div class="kpi-stat"><div class="kpi-stat-l">${t("К начислению (предварительно)", "До нарахування (попередньо)", "Estimated payout")}</div><div class="kpi-stat-v">${esc(fmtMoney(money, totPay))}</div><div class="kpi-stat-s">${t("По действующим правилам", "За чинними правилами", "By active rules")}</div></div>
+          ${canPay || data.my_only ? `<div class="kpi-stat"><div class="kpi-stat-l">${t("К начислению (предварительно)", "До нарахування (попередньо)", "Estimated payout")}</div><div class="kpi-stat-v">${esc(fmtMoney(money, totPay))}</div><div class="kpi-stat-s">${t("По действующим правилам", "За чинними правилами", "By active rules")}</div></div>` : ""}
           <div class="kpi-stat"><div class="kpi-stat-l">${t("Активных менеджеров", "Активних менеджерів", "Active reps")}</div><div class="kpi-stat-v">${rows.length}</div><div class="kpi-stat-s">${rows.reduce((s, r) => s + Number(r.sales_cnt || 0), 0)} ${t("накладных", "накладних", "invoices")}</div></div>
         </div>
-        <div class="kpi-def">
+        ${data.default_rule ? `<div class="kpi-def">
           <div class="kpi-def-txt">
             <div class="kpi-def-t">${t("Общее правило отдела продаж", "Загальне правило відділу продажів", "Default department rule")}</div>
             <div class="kpi-def-f">${esc(ruleFormulaText(data.default_rule, money, t))}</div>
             ${data.default_rule && data.default_rule.note ? `<div class="kpi-def-n">${esc(data.default_rule.note)}</div>` : ""}
           </div>
           ${data.can_manage ? `<button type="button" class="btn btn-primary" data-kpi-edit-def>⚙ ${t("Изменить общее правило", "Змінити загальне правило", "Edit default rule")}</button>` : ""}
-        </div>
+        </div>` : data.my_only ? "" : `<div class="kpi-def"><div class="kpi-def-txt"><div class="kpi-def-n">${t("Условия и начисления видит тот, у кого есть «Зарплатная ведомость» по всем организациям и складам.", "Умови й нарахування бачить той, у кого є «Зарплатна відомість» за всіма організаціями і складами.", "Pay terms are visible to people with full payroll access.")}${data.partial ? " " + t("Продажи показаны только по вашим организациям и складам.", "Продажі показано лише за вашими організаціями і складами.", "Sales are shown for your companies and warehouses only.") : ""}</div></div></div>`}
         ${rows.length ? `<div class="kpi-cards">${rows.map((r, idx) => {
           const planPct = r.plan_pct !== null && r.plan_pct !== undefined ? Number(r.plan_pct) : null;
-          const highRet = Number(r.return_pct) > Number(r.rule.max_return_pct);
+          const highRet = r.rule && Number(r.return_pct) > Number(r.rule.max_return_pct);
           const parts = [];
           if (Number(r.base_part) > 0) parts.push(`<span>${t("Оклад", "Оклад", "Base")}: <b>${esc(fmtMoney(money, r.base_part))}</b></span>`);
           if (Number(r.pct_part) > 0) parts.push(`<span>${r.rule.sales_pct}% ${t("от продаж", "від продажів", "of sales")}: <b>${esc(fmtMoney(money, r.pct_part))}</b></span>`);
@@ -352,19 +354,19 @@
                   <span>${t("Клиентов", "Клієнтів", "Clients")}: ${r.clients_cnt}</span>
                 </div>
               </div>
-              <div class="kpi-pay">
+              ${r.pay === false ? "" : `<div class="kpi-pay">
                 <div class="kpi-pay-v">${esc(fmtMoney(money, r.total_pay))}</div>
                 <div class="kpi-pay-l">${t("предварительно к начислению", "попередньо до нарахування", "estimated payout")}</div>
-              </div>
+              </div>`}
             </div>
             ${planPct !== null ? `<div class="kpi-prog">
               <progress class="kpi-bar${planPct >= 100 ? " done" : ""}" max="100" value="${Math.min(100, Math.max(0, Math.round(planPct)))}"></progress>
               <span class="kpi-prog-t">${planPct}% ${t("от плана", "від плану", "of target")} (${esc(fmtMoney(money, r.rule.plan_amount))})</span>
             </div>` : ""}
-            <div class="kpi-break">
+            ${r.pay === false ? "" : `<div class="kpi-break">
               <div class="kpi-parts">${parts.join("") || `<span>${t("Начисления по правилу: 0 ₴", "Нарахування за правилом: 0 ₴", "0 ₴")}</span>`}</div>
               ${data.can_manage ? `<button type="button" class="btn btn-sm" data-kpi-edit-idx="${idx}">${t("Настроить правило", "Налаштувати правило", "Configure rule")}</button>` : ""}
-            </div>
+            </div>`}
           </div>`;
         }).join("")}</div>`
         : `<div class="empty">${t("За выбранный месяц нет проведённых реализаций по торговым агентам.", "За обраний місяць немає проведених реалізацій по торгових агентах.", "No sales found for this month.")}</div>`}`;
@@ -388,6 +390,7 @@
   /* ==================== 3. ВИДЖЕТ МОТИВАЦИИ ДЛЯ «МОЕГО КАБИНЕТА» ==================== */
   window.adonaiCabinetMotivationHtml = function (res, { esc, money, lang }) {
     if (!res || !res.has_sales || !res.row) return "";
+    if (Array.isArray(res.rows) && res.rows.length > 1) return res.rows.map((row) => window.adonaiCabinetMotivationHtml({ has_sales: true, row }, { esc, money, lang })).join("");
     const t = (r, u, e) => lang === "uk" ? u : lang === "en" ? e : r;
     const r = res.row;
     const planPct = r.plan_pct !== null && r.plan_pct !== undefined ? Number(r.plan_pct) : null;
