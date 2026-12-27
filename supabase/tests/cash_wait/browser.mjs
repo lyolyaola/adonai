@@ -6,7 +6,7 @@ const one = async (q) => (await S.psql(q)).o, until = async (f, ms = 9000) => { 
 const D2 = '00000000-0000-0000-0000-00000000d002';
 const doc = (no, kind, amt, who, vo) => one(`insert into public.onec_raw(meta,id,kind,data,doc_at) values ('Документ.${kind === 'in' ? 'Приходный' : 'Расходный'}КассовыйОрдер','${no}','doc','${JSON.stringify({ 'Касса': 'Справочник.Кассы:k2', 'СуммаДокумента': amt, 'Номер': no, 'ВидОперации': 'x:' + vo, 'Контрагент': who })}', now() - interval '3 minutes'); select app_private.onec_cash_sync()`);
 await doc('М0', 'in', 5, 'Справочник.Склады:w1', 'РозничнаяВыручка');
-const pg = await S.open('a3', { w: 1600, h: 860 }), K = pg.keyboard; pg.on('dialog', (d) => d.accept()); await until(() => pg.$('#cfBody')); await wait(500);
+const pg = await S.open('a3', { w: 1600, h: 860 }), K = pg.keyboard; pg.on('dialog', (d) => d.accept()); await until(() => pg.$('#cGrid tr[data-op]'), 15000); await wait(500);
 const msg = () => pg.$eval('#cfMsg', (e) => e.innerText), txt = (s) => pg.$eval(s, (e) => e.innerText.replace(/\s+/g, ' ').trim()), shot = (n, p = pg) => p.screenshot({ path: `${out}/два места — ${n}.png` });
 const list = (s) => pg.$$eval(s, (L) => L.map((e) => e.innerText.replace(/\s+/g, ' ').trim())), close = async () => { await pg.evaluate(() => { const b = document.querySelector('[data-act="close"]'); if (b) b.click(); }); await wait(350); };
 const put = (s, v) => pg.evaluate((s, v) => { const e = document.querySelector(s); e.value = v; for (const n of ['input', 'change']) e.dispatchEvent(new Event(n, { bubbles: true })); }, s, v);

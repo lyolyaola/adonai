@@ -109,6 +109,16 @@ h = ins(out=200, kind='accountable', cp='n:Перевіркін Іван'); one(
 one("insert into public.onec_raw(meta,id,kind,data,doc_at) values ('Документ.АвансовыйОтчет','АОУ','doc',$j$" + json.dumps({'Номер': 'АОУ', 'ФизЛицо': 'Справочник.ФизическиеЛица:f1', 'СуммаДокумента': 150, 'Проведен': True, 'ТЧ.ВыданныеАвансы': [{'ДокументАванса': 'Документ.РасходныйКассовыйОрдер:U1', 'Сумма': 150}], 'ТЧ.Прочее': []}, ensure_ascii=False) + f"$j$, ('{T0} 15:00')::timestamp at time zone 'Europe/Kyiv')")
 q = [z for x in C('load', desk=D[1], day=T0)['people'] if x['counterparty'] == 'Перевіркін Іван' for z in (x['open'] or []) if z['op'] == h['op']]; T('авансовый отчёт один-эс виден у ордера сайта: осталось 50', float(q[0]['left']) if q else None, 50.0)
 
+# ---- проект, подразделение, комментарий (Оля, 27.12.2026)
+one("insert into public.onec_raw(meta,id,kind,data) values ('Справочник.Проекты','pr1','ref','{\"Наименование\":\"Проект Весна\",\"ЭтоГруппа\":false}'),('Справочник.Проекты','pr2','ref','{\"Наименование\":\"Группа\",\"ЭтоГруппа\":true}'),('Справочник.Проекты','pr3','ref','{\"Наименование\":\"Старый\",\"ДатаОкончания\":\"2021-10-10T00:00:00\"}') on conflict do nothing")
+T('в списке проекты без групп и законченных', [x['name'] for x in C('load', desk=D[1], day=T0)['projects']], ['Проект Весна'])
+def jr(i, k='id'): return next((x for x in (rpc('cash_journal', 'a1', **{'from': Y1, 'to': T0, 'limit': 500}) or {}).get('rows', []) if x.get(k) == i), None)
+a = ins(out=31, kind='supplier', cp=9001, pj='pr1', dept='t2', cmt='скоба'); r = jr(a.get('op')) or {}; T('касса Адоная: проект, подразделение и комментарий в ордере', (r.get('project'), r.get('onec_dept'), r.get('comment')), ('Проект Весна', 'тт Нова', 'скоба'))
+b = ins('a3', 2, Y1, **{'in': 32, 'kind': 'retail', 'cp': 'n:ТТ Нова', 'pj': 'pr1', 'dept': 't2', 'cmt': 'утро'}); T('касса один-эс: всё то же у ждущего ордера', one(f"select app_private.cash_wait_row(w)->>'project' || '/' || (app_private.cash_wait_row(w)->>'onec_dept') || '/' || w.comment from app_private.cash_wait w where id = {b['wait']}") if 'wait' in b else b, 'Проект Весна/тт Нова/утро')
+T('чужого проекта и группы нет', (ins(out=33, kind='supplier', cp=9001, pj='zz').get('err'), ins('a3', 2, Y1, out=33, kind='supplier', cp=9001, pj='pr2').get('err')), ('bad_project', 'bad_project')); T('и ордер при этом не остался', one("select count(*) from app_private.cash_wait where amount = 33") + one("select count(*) from public.cash_ops where amount = 33"), '00')
+c = ins(out=34, kind='supplier', cp=9001); T('без проекта ордер как раньше', (jr(c.get('op')) or {'project': 1}).get('project'), None)
+P = {x['counterparty']: x for x in C('load', desk=D[1], day=T0)['people']}; T('водителю подставится подразделение прошлой выдачи', (P['Перевіркін Іван'].get('dept'), P['Перевіркін Іван'].get('dept_name')), ('g1', 'Роздріб'))
+
 # ---- закрыто снаружи
 for q1 in ('select * from app_private.cash_op_day', "select app_private.cash_person_cp('Інший Петро')", "select app_private.cash_by_1c('x')", "select app_private.cash_shop_1c('x')"): T('напрямую закрыто: ' + q1[7:45], 'permission denied' in sql(q1, 'a3'), True)
 print('ИТОГО', 'FAIL ' + str(bad) if bad else 'PASS'); sys.exit(1 if bad else 0)

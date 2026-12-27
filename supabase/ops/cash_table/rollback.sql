@@ -5,7 +5,7 @@ declare z record; d text; n int;
 begin
   for z in select * from (values
     -- черновик помнит выбранные договор и статью
-    (1, 'app_private.cash_draft_clean(jsonb)', 1, $q$'cpn', 'via')$q$, $q$'cpn', 'via', 'ct', 'it1')$q$),
+    (1, 'app_private.cash_draft_clean(jsonb)', 1, $q$'cpn', 'via')$q$, $q$'cpn', 'via', 'ct', 'it1', 'pj')$q$),
     (2, 'app_private.cash_fast_fn(jsonb)', 1, $q$'via', x->>'via', 'point', x->>'pt'));$q$, $q$'via', x->>'via', 'point', x->>'pt')
           || case when coalesce(x->>'ct', '') <> '' then jsonb_build_object('contract_1c', x->>'ct') else '{}'::jsonb end || case when coalesce(x->>'it1', '') <> '' then jsonb_build_object('item_1c', nullif(x->>'it1', '-')) else '{}'::jsonb end);$q$),
     (3, 'app_private.cash_wait_add(uuid,jsonb)', 1, $q$v_it1 := app_private.cash_contract_info(v_ct)->>'item'; end if;$q$, $q$v_it1 := app_private.cash_item_default(v_cp, v_kind, v_ct); end if;$q$),
@@ -28,9 +28,16 @@ $q$),
         || case when coalesce(x->>'ct', '') <> '' then jsonb_build_object('contract_1c', x->>'ct') else '{}'::jsonb end || case when coalesce(x->>'it1', '') not in ('', '-') then jsonb_build_object('item_1c', x->>'it1') else '{}'::jsonb end);
       if coalesce(x->>'it1', '') = '' then  -- статью не выбирали: основная из договора, иначе как в прошлом ордере
         update public.cash_ops q set item_1c = app_private.cash_item_default(q.counterparty_id, q.kind, q.contract_1c) where q.id = v_id and q.item_1c is null and q.item_id is null and q.contract_1c is not null and app_private.cash_item_default(q.counterparty_id, q.kind, q.contract_1c) is not null; end if;$q$),
-    (8, 'app_private.cash_fast_fn(jsonb)', 1, $q$      update app_private.cash_draft set op_id = v_id, posted_at$q$, $q$      if coalesce(x->>'pt', '') in ('1', 'true') or nullif(btrim(coalesce(x->>'via', '')), '') is not null then
-        insert into app_private.cash_op_day (op_id, point, via_name) values (v_id, coalesce(x->>'pt', '') in ('1', 'true'), nullif(left(btrim(coalesce(x->>'via', '')), 200), '')); end if;
+    (8, 'app_private.cash_fast_fn(jsonb)', 1, $q$      update app_private.cash_draft set op_id = v_id, posted_at$q$, $q$      if coalesce(x->>'pt', '') in ('1', 'true') or nullif(btrim(coalesce(x->>'via', '')), '') is not null or nullif(x->>'pj', '') is not null then
+        insert into app_private.cash_op_day (op_id, point, via_name, project_1c) values (v_id, coalesce(x->>'pt', '') in ('1', 'true'), nullif(left(btrim(coalesce(x->>'via', '')), 200), ''), app_private.cash_project_ok(x->>'pj')); end if;
       update app_private.cash_draft set op_id = v_id, posted_at$q$),
+    (11, 'app_private.cash_fast_fn(jsonb)', 1, $q$        update app_private.cash_draft set dropped_at = now(), data = '{}'::jsonb where id = r.rid;
+        v_w := v_w || v_id;$q$, $q$        if nullif(x->>'pj', '') is not null then update app_private.cash_wait set project_1c = app_private.cash_project_ok(x->>'pj') where id = v_id; end if;
+        update app_private.cash_draft set dropped_at = now(), data = '{}'::jsonb where id = r.rid;
+        v_w := v_w || v_id;$q$),
+    -- проект виден в открытом ордере
+    (12, 'app_private.cash_wait_row(app_private.cash_wait)', 1, $q$'purpose', w.purpose, 'comment', w.comment,$q$, $q$'purpose', w.purpose, 'project', app_private.onec_ref_name('Справочник.Проекты:' || w.project_1c), 'comment', w.comment,$q$),
+    (13, 'app_private.cash_journal(jsonb)', 1, $q$        o.acc, o.comment, o.dept_1c,$q$, $q$        o.acc, app_private.onec_ref_name('Справочник.Проекты:' || coalesce((select e.project_1c from app_private.cash_op_day e where e.op_id = o.id), (select z.project_1c from app_private.cash_wait z where z.op_id = o.id and z.cancelled_at is null))) project, o.comment, o.dept_1c,$q$),
 
     -- водитель: ордер сайта узнаём по имени, как и ждущий; оплата поставщику через него; отчёт один-эс к ордеру, который отправил сайт
     (20, 'app_private.cash_person_ops()', 1, $q$like 'Справочник.ФизическиеЛица:%'), 'n:' || app_private.cash_wait_nm(o.counterparty_name)) person,$q$,
@@ -56,7 +63,9 @@ $q$),
     (34, 'app_private.cash_day_fn(jsonb)', 1, $q$from (select o.onec->>'dept' dn, o.counterparty_name nm,$q$, $q$from (select coalesce(o.onec->>'dept', app_private.onec_ref_name(D || ':' || o.dept_1c)) dn, o.counterparty_name nm,$q$),
     (35, 'app_private.cash_day_fn(jsonb)', 1, $q$and coalesce(o.counterparty_name, '') <> '' and o.onec->>'dept' <> '' and exists$q$, $q$and coalesce(o.counterparty_name, '') <> '' and (o.onec->>'dept' <> '' or o.onec_id is null and o.dept_1c is not null) and exists$q$),
     -- на что точка тратила в прошлый раз: выбор подставится сам
-    (36, 'app_private.cash_day_fn(jsonb)', 1, $q$        'items', coalesce((select jsonb_agg(jsonb_build_object('id', i.id,$q$, $q$        'spent', coalesce((select jsonb_agg(jsonb_build_object('dept', q.dn, 'k', q.k, 'name', q.nm, 'key', q.key)) from (select distinct on (q.dn) q.* from (
+    (36, 'app_private.cash_day_fn(jsonb)', 1, $q$        'items', coalesce((select jsonb_agg(jsonb_build_object('id', i.id,$q$, $q$        'projects', coalesce((select jsonb_agg(jsonb_build_object('id', q.id, 'name', q.data->>'Наименование') order by q.data->>'Наименование') from public.onec_raw q where q.meta = 'Справочник.Проекты' and not q.removed
+            and coalesce((q.data->>'ЭтоГруппа')::boolean, false) is false and coalesce((q.data->>'ПометкаУдаления')::boolean, false) is false and coalesce(nullif(q.data->>'ДатаОкончания', '')::timestamp::date, v_day) >= v_day and coalesce(q.data->>'Наименование', '') <> ''), '[]'::jsonb),
+        'spent', coalesce((select jsonb_agg(jsonb_build_object('dept', q.dn, 'k', q.k, 'name', q.nm, 'key', q.key)) from (select distinct on (q.dn) q.* from (
             select coalesce(o.onec->>'dept', app_private.onec_ref_name(D || ':' || o.dept_1c)) dn, case when o.kind = 'salary' then 'salary' when coalesce(e.point, false) or coalesce(o.purpose, '') ~* '(затрат|расход|витрат)' then 'point' else 'supplier' end k, o.counterparty_name nm, coalesce(o.counterparty_id::text, 'n:' || o.counterparty_name) key, o.op_at at
               from public.cash_ops o left join app_private.cash_op_day e on e.op_id = o.id where o.desk_id = v_desk and o.direction = 'out' and (o.kind in ('salary', 'supplier') or e.point) and e.via_name is null and o.cancelled_at is null and o.op_at > t0 - interval '60 days' and o.op_at < t1 and exists (select 1 from ok where ok.desk_id = o.desk_id and ok.company_id is not distinct from o.company_id)
             union all select app_private.onec_ref_name(D || ':' || z.dept_1c), case when z.kind = 'salary' then 'salary' when z.point then 'point' else 'supplier' end, z.counterparty_name, coalesce(z.counterparty_id::text, 'n:' || z.counterparty_name), z.op_at
@@ -64,6 +73,9 @@ $q$),
             where q.dn like 'тт %' order by q.dn, q.at desc) q), '[]'::jsonb),
         'items', coalesce((select jsonb_agg(jsonb_build_object('id', i.id,$q$),
     (37, 'app_private.cash_day_fn(jsonb)', 1, $q$'items', app_private.cash_1c_options('item'))$q$, $q$'item', app_private.cash_item_default(nullif(p->>'cp', '')::bigint, p->>'kind', app_private.cash_1c_contract(nullif(p->>'cp', '')::bigint, p->>'kind', q.org)), 'items', app_private.cash_1c_options('item'))$q$)
+    ,(38, 'app_private.cash_day_fn(jsonb)', 1, $q$'left', coalesce(pp.left_, 0), 'open',$q$, $q$'dept', y.dept, 'dept_name', app_private.onec_ref_name('Справочник.Подразделения:' || y.dept), 'left', coalesce(pp.left_, 0), 'open',$q$),
+    (39, 'app_private.cash_day_fn(jsonb)', 1, $q$q order by q.pk, q.id) d on d.pk = pp.person) u(z)), '[]'::jsonb),$q$, $q$q order by q.pk, q.id) d on d.pk = pp.person
+              left join lateral (select l.dept from last l where l.side = 'adv' and app_private.cash_wait_nm(substr(l.key, 3)) = app_private.cash_wait_nm(coalesce(pp.name, d.name)) limit 1) y on true) u(z)), '[]'::jsonb),$q$)
   ) v(n, f, cnt, a, b) order by n desc
   loop
     d := pg_get_functiondef(z.f::regprocedure); n := (length(d) - length(replace(d, z.b, ''))) / length(z.b);
@@ -86,4 +98,5 @@ drop function if exists app_private.cash_shop_1c(text);
 drop function if exists app_private.cash_person_cp(text);
 drop function if exists app_private.cash_by_1c(text);
 drop function if exists app_private.cash_costs_guard();
+drop function if exists app_private.cash_project_ok(text);
 notify pgrst, 'reload schema';
