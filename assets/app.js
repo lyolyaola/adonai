@@ -1788,7 +1788,7 @@
     if (id === "users") return Users.render(main);
     if (id === "spend") return Spend.render(main);
     if (id === "lab") return window.milkCamera(main,{Api,esc,owner:state.role==="owner",viewer:state.role==="owner"||state.director,toast});
-    if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:accEdit("milk.docs")&&!state.director,openDrawer,closeDrawer,toast,openOnec:(id,push)=>window.adonaiReceipts.openDoc(rcCtx(),"main",id,{push,tab:"milk"})});
+    if (id === "milk") return window.milkPage(main,{check:accView("milk.check"),Api,esc,isoToday,edit:accEdit("milk.docs")&&!state.director,openDrawer,closeDrawer,toast,openOnec:(id,push)=>window.adonaiReceipts.openDoc(rcCtx(),"main",id,{push,tab:"milk"})});
     if (id === "counterparties") return Cps.render(main);
     if (id === "receipts" || id === "transfers") return window.adonaiDocs(main, docsCtx(id), id);
     if (id === "sales" && !state.agent && !/^#\/sales\/agents/.test(location.hash)) return window.adonaiDocs(main, docsCtx(id), id);
@@ -7635,6 +7635,7 @@
           <div class="cash-acts"><div class="ts-mon"><button type="button" class="btn jb" id="prPrev" aria-label="${esc(t("Прошлый месяц"))}">‹</button><b id="prMon"></b><button type="button" class="btn jb" id="prNext" aria-label="${esc(t("Следующий месяц"))}">›</button></div>
           <a class="btn jb jb-wide btn-lit" href="#/payroll" aria-pressed="true" title="${esc(t("Вернуться к табелю"))}">${I.clipboard}${t("Ведомость")}</a>${bankBtn(false)}</div></div>
         <div class="pr-bar fade-in" id="prBar"></div>
+        <div id="prPay"></div>
         <div class="st-tools fade-in"><label class="search">${I.search}<input class="input" id="prQ" type="search" autocomplete="off" placeholder="${esc(t("ФИО или должность"))}" value="${esc(pq)}"></label></div>
         <div id="prBox"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
       $("#prPrev").onclick = () => { month = shiftMonth(month, -1); loadPay(); };
@@ -7652,6 +7653,59 @@
         pay = r;
       } catch (e) { const b = $("#prBox"); if (b) b.innerHTML = `<div class="card empty"><p>${esc(errText(e))}</p></div>`; return; }
       drawPay(focus);
+      loadLink(my);
+    }
+    /* Ведомость ↔ заявка один-эс ↔ РКО (Оля 24.12): связь находит база, здесь только показ. */
+    let link = null;
+    async function loadLink(my) {
+      let r = null;
+      try { r = await Api.rpc("payroll_pays", { p_month: month + "-01" }); } catch (_) { /* ведомость работает и без этой строки */ }
+      if (my !== pid) return;
+      link = r; drawLink();
+    }
+    const lkDay = (x) => x ? new Date(x).toLocaleDateString(L.locale, { timeZone: "Europe/Kiev", day: "2-digit", month: "2-digit" }) : "";
+    const lkName = (k) => k === "adv" ? t("Аванс") : t("Зарплата");
+    const cents = (v) => Math.round((Number(v) || 0) * 100);
+    function lkState(x) {
+      const left = cents(x.need) - cents(x.paid);
+      if (x.closed) return ["idle", x.reqs.length ? t("Заявка есть") : t("Заявки нет")]; // касса закрыта: выдано или нет, не говорим
+      return !x.reqs.length && !x.pays.length ? ["idle", t("Заявки нет")] : !cents(x.paid) ? ["wait", t("Ждёт выплаты")] : left > 0 ? ["wait", t("Выплачено частично")] : left < 0 ? ["bad", t("Выплачено больше")] : ["ok", t("Выплачено")];
+    }
+    const lkDiff = (x) => { if (x.reqs.length && x.req == null) return t("сумма заявки не прочиталась"); const d = x.reqs.length ? cents(x.req) - cents(x.need) : 0; return !d ? "" : d < 0 ? t("заявка меньше ведомости на {n}", { n: money(-d / 100) }) : t("заявка больше ведомости на {n}", { n: money(d / 100) }); };
+    function drawLink() {
+      const box = $("#prPay"); if (!box) return;
+      const rows = (link && link.on && link.rows) || [];
+      if (!rows.length) { box.innerHTML = ""; return; }
+      const old = link.fresh ? t("Заявки и ордера приходят из один-эс сами. Последняя заявка пришла {d}.", { d: whenTxt(link.fresh) }) : "";
+      box.innerHTML = `<div class="card lk fade-in" title="${esc(old)}"><div class="lk-r lk-h"><span></span><span>${t("По ведомости")}</span><span>${t("Заявка один-эс")}</span><span>${t("Выдано из кассы")}</span><span>${t("Осталось")}</span><span></span></div>
+        ${rows.map((x, i) => { const st = lkState(x), df = lkDiff(x), left = cents(x.need) - cents(x.paid), one = x.pays.length === 1 ? x.pays[0] : null;
+          return `<div class="lk-r"><b>${esc(lkName(x.k))}</b><span class="num" data-l="${esc(t("По ведомости"))}">${money(Number(x.need) || 0)}</span>
+          <span data-l="${esc(t("Заявка один-эс"))}">${x.reqs.length ? x.reqs.map((q, j) => `<a data-rq="${i}:${j}" title="${esc(t("Открыть заявку"))}">${esc(q.no)}</a> <i>${esc(lkDay(q.at))}</i>`).join(", ") + (df ? ` <em>${esc(df)}</em>` : ` <i class="lk-ok">✓ ${esc(t("сошлось"))}</i>`) : `<i>${esc(t("нет"))}</i>`}</span>
+          <span data-l="${esc(t("Выдано из кассы"))}">${x.closed ? `<i>${esc(t("нет доступа к кассе"))}</i>` : `<b class="num">${money(Number(x.paid) || 0)}</b>`}${x.closed ? "" : one ? ` <i>${esc(one.desk || "")},</i> <a data-op="${i}:0">${esc(one.no)}</a> <i>${esc(lkDay(one.at))}</i>` : x.pays.length ? ` <a data-all="${i}">${esc(t("ордеров: {n}", { n: x.pays.length }))}</a>` : ""}</span>
+          <b class="num${left < 0 ? " neg" : ""}" data-l="${esc(t("Осталось выдать"))}">${x.closed ? "—" : money(left / 100)}</b><span class="flag ${st[0]}">${esc(st[1])}</span></div>`; }).join("")}</div>`;
+      const at = (v) => { const [i, j] = String(v).split(":").map(Number); return [rows[i], j]; };
+      box.onclick = (e) => {
+        const q = e.target.closest("[data-rq]"), o = e.target.closest("[data-op]"), a = e.target.closest("[data-all]");
+        if (q) { const [x, j] = at(q.dataset.rq); openReq(x, x.reqs[j]); }
+        else if (o) { const [x, j] = at(o.dataset.op); goOp(x, x.pays[j]); }
+        else if (a) { const x = rows[Number(a.dataset.all)]; openReq(x, x.reqs[0] || null); }
+      };
+    }
+    // РКО открывается в журнале кассы; кому касса закрыта, база ордера не присылает совсем
+    const goOp = (x, o) => { closeDrawer(); Cash.goDoc(Number(o.op), o.desk_id, o.no); };
+    function openReq(x, q) {
+      const kv = (k, v) => v ? `<dl class="kv"><dt>${esc(k)}</dt><dd><span>${esc(v)}</span></dd></dl>` : "";
+      const day = (v) => v ? new Date(String(v).length === 10 ? v + "T12:00:00Z" : v).toLocaleDateString(L.locale, { timeZone: "Europe/Kiev", day: "2-digit", month: "2-digit", year: "numeric" }) : "";
+      const st = lkState(x), df = lkDiff(x), odd = q && q.due && day(q.due) !== day(q.at) && new Date(q.due) < new Date(q.at) - 7 * 864e5;
+      openDrawer(`<h2 class="d-title">${q ? esc(t("Заявка {n}", { n: q.no })) : esc(t("Выплаты из кассы"))}</h2>
+        <p class="page-sub">${esc(t("Ведомость {n}, {m}", { n: (pay.sheet || {}).number || "", m: monthName(month) }))} · ${esc(lkName(x.k))} <span class="flag ${st[0]}">${esc(st[1])}</span></p>
+        ${q ? kv(t("Дата"), day(q.at)) + kv(t("Сумма заявки"), money(Number(q.sum) || 0)) : ""}${kv(t("По ведомости"), money(Number(x.need) || 0) + (df ? " · " + df : ""))}
+        ${q ? kv(t("Касса"), q.desk) + kv(t("Контрагент"), q.cp) + kv(t("Договор"), q.contract) + kv(t("Комментарий"), q.note) + kv(t("Дата расхода"), q.due ? day(q.due) + (odd ? " · " + t("раньше самой заявки") : "") : "")
+          + kv(t("Кто сделал"), q.who) + kv(t("Связана"), q.how === "sum" ? t("по сумме: в комментарии нет месяца") : t("по договору и месяцу в комментарии")) : ""}
+        <h3 class="d-title-2">${esc(t("Выдано из кассы"))}${x.closed ? "" : ": " + money(Number(x.paid) || 0)}</h3>
+        <div id="lkOps">${x.pays.length ? x.pays.map((o, i) => `<button type="button" data-o="${i}" class="rp-doc"><span class="num">${esc(lkDay(o.at))}</span><span class="rp-dw"><b>${esc(o.no)}</b><i>${esc(o.desk || "")}${o.how === "sum" ? " · " + esc(t("без заявки, сумма совпала")) : ""}</i></span><b class="num">${money(Number(o.sum) || 0)}</b></button>`).join("") : x.closed ? "" : `<p class="muted">${esc(t("Ещё не выдавали. Когда кассир проведёт ордер по этой заявке, он появится здесь сам."))}</p>`}${x.closed ? `<p class="muted">${esc(t("Ордера видит тот, у кого есть доступ к этой кассе."))}</p>` : ""}</div>
+        <p class="muted">${esc(t("Заявка сделана в один-эс, здесь только просмотр."))}</p>`);
+      $("#lkOps").onclick = (e) => { const b = e.target.closest("[data-o]"); if (b) goOp(x, x.pays[Number(b.dataset.o)]); };
     }
     function drawBar() {
       const bar = $("#prBar"); if (!bar || !pay) return;
