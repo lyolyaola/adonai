@@ -10,7 +10,7 @@ export async function handle(req,{rpc,pass,mail={},makeSMTP=smtp}){
    if(!pass||!c.sender||!c.recipient||!c.site)throw Error("not_configured");
    s=makeSMTP({...mail,user:c.sender,pass,site:c.site,name:"Адонай"});
    await s.open();
-   await s.send({to:c.recipient,key:"dot-signal-"+b.id,subject:"ADONAI-DOT-WAKE-V1",text:"Adonai notification",html:"<p>Adonai notification</p>"});
+   await s.send({to:c.recipient,key:"dot-signal-"+b.id,subject:"ADONAI-DOT-WAKE-V1",text:"",html:""});
    await rpc("dot_signal_result",{p_id:b.id,p_ok:true,p_code:null});
    return [200,{ok:true}];
  }catch(e){
