@@ -2796,7 +2796,7 @@
         const visiblePresets = ACC_PRESETS.filter((pr) => !pr.ownerOnly || own);
         const presetsBar = can ? `<div class="acc-presets">
           <span class="acc-presets-lbl">${t("Быстрый набор (просто расставит галочки ниже):")}</span>
-          ${visiblePresets.map((pr) => `<button type="button" class="acc-pbtn${pr.ownerOnly ? " boss" : ""}" data-preset="${pr.id}">${esc(pr.name)}</button>`).join("")}
+          ${visiblePresets.map((pr) => `<button type="button" class="acc-pbtn" data-preset="${pr.id}">${esc(pr.name)}</button>`).join("")}
           <div class="acc-preset-note hidden" data-preset-note></div>
         </div>` : "";
         return `${cur.director ? `<div class="u-self">${t("Директор: только «смотрит», «меняет» не действует.")}</div>` : ""}
@@ -2828,7 +2828,10 @@
           const curObj = collect(panel);
           if (cntEl) cntEl.textContent = summary(curObj.areas);
           if (save) save.disabled = JSON.stringify(curObj) === was;
+          const hb = $('[data-preset="helper"]', panel);
+          if (hb) hb.classList.toggle("on", !!(curObj.areas["sys.users"] && curObj.areas["sys.users"].edit));
         };
+        syncDirty();
         panel.onchange = (e) => {
           touched = Date.now();
           const v = e.target.closest("[data-av]"), ed = e.target.closest("[data-ae]"), sk = e.target.closest("[data-sk]");
@@ -2843,6 +2846,17 @@
             touched = Date.now();
             const pr = ACC_PRESETS.find((x) => x.id === pb.dataset.preset);
             if (!pr) return;
+            if (pr.id === "helper" && pb.classList.contains("on")) {
+              const uv = $('[data-av="sys.users"]', panel), ue = $('[data-ae="sys.users"]', panel);
+              if (ue && !ue.disabled) ue.checked = false;
+              if (uv && !uv.disabled) uv.checked = false;
+              if (noteEl) {
+                noteEl.textContent = t("Права администратора сняты (галочка «Пользователи» выключена). Нажмите «Сохранить права».");
+                noteEl.classList.remove("hidden");
+              }
+              syncDirty();
+              return;
+            }
             if (pr.viewOnly) {
               $$("[data-ae]", panel).forEach((c) => { if (!c.disabled) c.checked = false; });
             } else if (pr.allAreas) {
