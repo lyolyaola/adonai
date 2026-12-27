@@ -1190,9 +1190,10 @@
   /* ---------------- profile photos: a small round picture per person ---------------- */
   const Photos = (() => {
     let map = {}, loaded = null;
-    const inner = (uid, name) => uid && map[uid] ? `<img src="${esc(map[uid])}" alt="">` : esc(initials(name));
-    const ava = (uid, name, cls) => `<span class="avatar ava ${cls || ""}${uid && map[uid] ? " has-img" : ""}" data-ava="${esc(uid || "")}" data-ava-name="${esc(name || "")}">${inner(uid, name)}</span>`;
-    function paint() { $$("[data-ava]").forEach((el) => { const uid = el.dataset.ava; if (!uid) return; el.innerHTML = inner(uid, el.dataset.avaName); el.classList.toggle("has-img", !!map[uid]); }); }
+    const inner = (uid, name, txt) => uid && map[uid] ? `<img src="${esc(map[uid])}" alt="">` : esc(txt || initials(name));
+    // txt — буквы вместо обычных двух, если фото нет (в чате одна буква).
+    const ava = (uid, name, cls, txt) => `<span class="avatar ava ${cls || ""}${uid && map[uid] ? " has-img" : ""}" data-ava="${esc(uid || "")}" data-ava-name="${esc(name || "")}"${txt ? ` data-ava-txt="${esc(txt)}"` : ""}>${inner(uid, name, txt)}</span>`;
+    function paint() { $$("[data-ava]").forEach((el) => { const uid = el.dataset.ava; if (!uid) return; el.innerHTML = inner(uid, el.dataset.avaName, el.dataset.avaTxt); el.classList.toggle("has-img", !!map[uid]); }); }
     const load = () => loaded || (loaded = Api.select("user_photos", [["select", "user_id,img"]])
       .then(({ data }) => { map = {}; (data || []).forEach((r) => { if (r.img) map[r.user_id] = r.img; }); paint(); })
       .catch(() => { loaded = null; }));
@@ -1732,7 +1733,7 @@
     if (id === "fleet") return window.adonaiFleet(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast, card: (cid) => Cps.peek(cid), cps: () => Cps.list(), shrink: Ai.shrink });
     if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, view: id === "items" ? "items" : "orders" });
     if (id === "home") return Home.render(main);
-    if (id === "cabinet") return window.adonaiCabinet(main, { Api, esc, money, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, openDrawer, closeDrawer, toast, openProfile });
+    if (id === "cabinet") return window.adonaiCabinet(main, { Api, esc, money, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, openDrawer, closeDrawer, toast, openProfile, ava: Photos.ava });
     if (id === "audit") return Audit.render(main);
     if (id === "cash") return Cash.render(main);
     if (id === "desks") return Cash.renderDesks(main);
@@ -1742,7 +1743,7 @@
     if (id === "reports") return Reports.render(main);
     if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
-    if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, attachPick, pastedImage, pasteKeys, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, route: () => state.route, count: chatCount });
+    if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, attachPick, pastedImage, pasteKeys, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, myName: () => myFullName, ava: Photos.ava, route: () => state.route, count: chatCount });
     if (id === "contacts") return window.adonaiWorkContacts(main, { Api, lang:L.lang, route:()=>state.route });
     if (id === "tasks") return Tasks.render(main);
     if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, route: () => state.route });

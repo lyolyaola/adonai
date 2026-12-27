@@ -117,3 +117,11 @@
 .ch-voice-error:empty { display:none; }
 .ch-receipt { margin-left:3px; }
 .ch-receipt.read { color:var(--accent-text); font-weight:700; }
+
+/* Фото людей в чате (Оля, 27.12.2026): в списке, шапке, у сообщений и в «В сети». */
+.ch-hav { display: contents; }
+.ch-m { position: relative; margin-left: 30px; }
+.ch-m.me { margin: 0 30px 0 0; }
+.ch-av.ch-mav { position: absolute; left: -31px; top: 0; width: 24px; height: 24px; font-size: 11px; }
+.ch-m.me .ch-av.ch-mav { left: auto; right: -31px; }
+.ch-av.ch-av-xs { width: 18px; height: 18px; font-size: 9px; }
