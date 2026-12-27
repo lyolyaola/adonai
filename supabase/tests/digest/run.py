@@ -2,7 +2,7 @@
 """DIGEST-001: права каждого, очередь, отписка, языки, доставка. Люди и документы выдуманы, отправитель — заглушка в памяти."""
 import os, re; from qalib import *
 H = os.path.dirname(os.path.abspath(__file__)); R = H + '/../..'; D = 'digest'; NOW = '2026-12-24 08:05+02'; DAY = '2026-12-23'
-clone(D, 'cashtpl')
+clone(D, 'tpl')
 if psql(D, "select to_regclass('app_private.digest_outbox') is null") == 't': load(D, R + '/migrations/20261227060000_morning_digest.sql')
 T('после миграции рассылка выключена, пробный круг пуст', psql(D, "select enabled, only_users, mail_user, send_url, (select count(*) from cron.job where command ilike '%digest%'), (select count(*) from vault.secrets where name ilike '%digest%') from app_private.digest_settings"), 'f|{}|||0|0')
 load(D, '/qa/tests/seed_stand.sql'); load(D, H + '/seed.sql')
