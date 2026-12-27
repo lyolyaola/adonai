@@ -36,11 +36,12 @@
 .rc-main-tabs { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .rc-tab-pane { display: grid; gap: 10px; }
 .rc-tabs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.rc-tab { border: 1px solid var(--line-strong); background: var(--bg-elev); color: var(--text-2); border-radius: 999px; padding: 7px 13px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-.rc-tab:hover { border-color: var(--accent); color: var(--text); }
-.rc-tab[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+/* имя .rc-tab есть и у таблиц в «Отчётах» (app.css), поэтому вид кнопок действует только внутри .rc-tabs */
+.rc-tabs .rc-tab { border: 1px solid var(--line-strong); background: var(--bg-elev); color: var(--text-2); border-radius: 999px; padding: 7px 13px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.rc-tabs .rc-tab:hover { border-color: var(--accent); color: var(--text); }
+.rc-tabs .rc-tab[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .rc-tab-cnt { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: rgba(128,128,160,.18); }
-.rc-tab[aria-pressed="true"] .rc-tab-cnt { background: rgba(255,255,255,.22); }
+.rc-tabs .rc-tab[aria-pressed="true"] .rc-tab-cnt { background: rgba(255,255,255,.22); }
 .rc-res-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .rc-res-tools .input { flex: 1 1 220px; max-width: 340px; font-size: 14px; }
 .rc-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 14px; background: linear-gradient(110deg, #171832, #353365); border-radius: var(--radius-lg, 20px); color: #fff; }
