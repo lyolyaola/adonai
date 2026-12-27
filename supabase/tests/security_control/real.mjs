@@ -88,7 +88,7 @@ T('в браузере не осталось входа и сохранённо�
   // человек видит, почему пароль не сохранился: раньше ошибка была вверху формы, над полями, и при прокрутке к кнопке её не было видно
   const seen = (sel) => E2.evaluate((q) => { const e = document.querySelector(q); if (!e || !e.textContent.trim()) return false; const r = e.getBoundingClientRect(); if (r.height < 8 || r.top < 0 || r.bottom > innerHeight) return false; const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && (e.contains(h) || h.contains(e)); }, sel);
   const clean = async () => { for (const q of ['#pw1', '#pw2']) { await E2.$eval(q, (i) => { i.value = ''; i.dispatchEvent(new Event('input')); }); } };
-  await E2.setViewport({ width: 1280, height: 640 }); await clean(); await E2.type('#pw1', 'tolkobukvy'); await E2.type('#pw2', 'tolkobukvy'); T('пароль введён: видно, что он ещё не сохранён', await E2.$eval('#pwError', (e) => /ещё не сохранён/.test(e.textContent)), false);
+  await E2.setViewport({ width: 1280, height: 640 }); await clean(); await E2.type('#pw1', 'tolkobukvy'); await E2.type('#pw2', 'tolkobukvy'); T('негодный пароль сайт не предлагает сохранить', await E2.$eval('#pwError', (e) => /ещё не сохранён/.test(e.textContent)), false);
   await E2.$eval('#profSes', (b) => { b.style.minHeight = '900px'; }); await E2.$eval('#pwSave', (b) => { let d = b.parentElement; while (d && d.scrollHeight <= d.clientHeight + 4) d = d.parentElement; d.scrollTop += b.getBoundingClientRect().top - 110; }); await wait(300); await press(E2, '#pwSave'); await wait(400);
   T('пароль без цифр: причина видна на экране', await seen('#pwError')); await shot(E2, 'профиль пароль без цифр');
   T('пароль без цифр: пароль не сменился', (await signin('e2')).s, 200);

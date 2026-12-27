@@ -515,6 +515,22 @@
   };
   const pwState = (a, b) => ({ len: a.length >= 6, mix: /\p{L}/u.test(a) && /\d/.test(a), same: a.length > 0 && a === b });
 
+  // «Сохранить пароль»: чего не хватает, видно у кнопки; введённый, но не сохранённый пароль сайт не выдаёт за новый (27.12.2026).
+  function pwWatch(box, p1, p2, err) {
+    const say = (text, hint) => { err.textContent = text || ""; err.classList.toggle("is-hint", !!hint); err.classList.toggle("hidden", !text); };
+    const state = () => { const ok = pwState(p1.value, p2.value); $$(".pw-rules li", box).forEach((li) => { li.classList.toggle("ok", ok[li.dataset.rule]); if (ok[li.dataset.rule]) li.classList.remove("bad"); }); return ok; };
+    const typed = () => { const ok = state(); say(ok.len && ok.mix && ok.same ? t("Новый пароль ещё не сохранён. Нажмите «Сохранить пароль».") : "", true); };
+    p1.oninput = typed; p2.oninput = typed;
+    const check = () => {
+      const ok = state(); if (ok.len && ok.mix && ok.same) return true;
+      $$(".pw-rules li", box).forEach((li) => li.classList.toggle("bad", !ok[li.dataset.rule]));
+      say(t("Пароль не сохранён: ") + (!p1.value ? t("впишите новый пароль в оба поля.") : !ok.len ? t("нужно не меньше 6 символов.") : !ok.mix ? t("нужны и буквы, и цифры.") : t("поля не совпадают.")));
+      (ok.len && ok.mix ? p2 : p1).focus({ preventScroll: true }); err.scrollIntoView({ block: "nearest" });
+      return false;
+    };
+    return { check, say: (text) => { say(text); if (text) err.scrollIntoView({ block: "nearest" }); } };
+  }
+
   // Section checkboxes with ready-made sets. compact = small toggles for the users page.
   function picker(key, selected, compact) {
     const sel = new Set(selected || []);
@@ -744,24 +760,23 @@
       <section class="login-form-wrap"><div class="lang-row">${langSwitch()}</div><div class="login-card fade-in">${inner}</div></section></div>`;
   };
   const newPwFields = () => `
-    <div class="form-error hidden" id="npErr"></div>
     <div class="field"><label for="np1">${t("Новый пароль")}</label><div class="pw-wrap">${pwField("np1", "new-password")}${eyeBtn("np1")}</div></div>
     <div class="field"><label for="np2">${t("Повторите пароль")}</label><div class="pw-wrap">${pwField("np2", "new-password")}${eyeBtn("np2")}</div></div>
     <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Есть буквы и цифры")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
+    <div class="form-error pw-msg hidden" id="npErr" role="alert"></div>
     <button class="btn btn-primary" id="npSave" type="submit">${t("Сохранить пароль")}</button>`;
   // Checks the two boxes as they are typed; save(password) does the rest and throws a text to show.
   function wireNewPw(box, save) {
     const p1 = $("#np1"), p2 = $("#np2"), err = $("#npErr"), btn = $("#npSave");
-    const check = () => { const ok = pwState(p1.value, p2.value); $$(".pw-rules li", box).forEach((li) => li.classList.toggle("ok", ok[li.dataset.rule])); return ok.len && ok.mix && ok.same; };
-    p1.oninput = check; p2.oninput = check;
+    const w = pwWatch(box, p1, p2, err);
     wireEyes(box);
     setTimeout(() => p1.focus(), 300);
     onSend(box, btn, async () => {
-      err.classList.add("hidden");
-      if (!check()) { err.textContent = t("В пароле нужны буквы и цифры, не меньше 6 символов, и оба поля должны совпадать."); err.classList.remove("hidden"); return; }
+      if (!w.check()) return;
+      w.say("");
       btn.disabled = true; btn.textContent = t("Сохраняем…");
       try { await save(p1.value); }
-      catch (ex) { err.textContent = String(ex && ex.message || t("Не получилось сменить пароль. Попробуйте ещё раз.")); err.classList.remove("hidden"); btn.disabled = false; btn.textContent = t("Сохранить пароль"); }
+      catch (ex) { w.say(String(ex && ex.message || t("Не получилось сменить пароль. Попробуйте ещё раз."))); btn.disabled = false; btn.textContent = t("Сохранить пароль"); }
     });
   }
   const pwErrText = (c) => /same_password|different from the old/i.test(c) ? t("Новый пароль совпадает со старым. Придумайте другой.")
@@ -1540,7 +1555,6 @@
       <${FORM} class="pw-form" id="pwForm" novalidate>
         <div class="d-section">${t("Сменить пароль")}</div>
         <p class="muted pw-note">${t("Новый пароль вводится только здесь. Никому его не отправляйте.")}</p>
-        <div class="form-error hidden" id="pwError"></div>
         <div class="field"><label for="pw1">${t("Новый пароль")}</label>
           <div class="pw-wrap">${pwField("pw1", "new-password")}
           <button type="button" class="pw-eye" data-eye="pw1" aria-label="${t("Показать пароль")}">${I.eye}</button></div></div>
@@ -1548,6 +1562,7 @@
           <div class="pw-wrap">${pwField("pw2", "new-password")}
           <button type="button" class="pw-eye" data-eye="pw2" aria-label="${t("Показать пароль")}">${I.eye}</button></div></div>
         <ul class="pw-rules"><li data-rule="len">${t("Не короче 6 символов")}</li><li data-rule="mix">${t("Есть буквы и цифры")}</li><li data-rule="same">${t("Оба поля совпадают")}</li></ul>
+        <div class="form-error pw-msg hidden" id="pwError" role="alert"></div>
         <button class="btn btn-primary" id="pwSave" type="submit">${t("Сохранить пароль")}</button>
       </${FORM}>
       <div id="profSes"></div>
@@ -1565,16 +1580,11 @@
     if (window.adonaiMySessions) window.adonaiMySessions($("#profSes"), { Api, esc, toast, lang: L.lang });
     const p1 = $("#pw1"), p2 = $("#pw2"), err = $("#pwError"), btn = $("#pwSave");
     $$("[data-eye]").forEach((b) => b.onclick = () => flipEye($("#" + b.dataset.eye)));
-    const check = () => {
-      const ok = pwState(p1.value, p2.value);
-      $$(".pw-rules li").forEach((li) => li.classList.toggle("ok", ok[li.dataset.rule]));
-      return ok.len && ok.mix && ok.same;
-    };
-    p1.oninput = check; p2.oninput = check;
+    const w = pwWatch($("#pwForm"), p1, p2, err);
     setTimeout(() => p1.focus(), 350);
     onSend($("#pwForm"), btn, async () => {
-      err.classList.add("hidden");
-      if (!check()) { err.textContent = t("В пароле нужны буквы и цифры, не меньше 6 символов, и оба поля должны совпадать."); err.classList.remove("hidden"); return; }
+      if (!w.check()) return;
+      w.say("");
       btn.disabled = true; btn.textContent = t("Сохраняем…");
       try {
         await Api.updatePassword(p1.value);
@@ -1584,12 +1594,11 @@
         toast(t("Пароль изменён"));
       } catch (ex) {
         const c = String(ex.code || "") + " " + String(ex.message || "");
-        err.textContent = /same_password|different from the old/i.test(c) ? t("Новый пароль совпадает со старым. Придумайте другой.")
+        w.say(/same_password|different from the old/i.test(c) ? t("Новый пароль совпадает со старым. Придумайте другой.")
           : /weak|pwned|leaked/i.test(c) ? t("Пароль слишком простой. Придумайте посложнее.")
           : /reauth/i.test(c) ? t("Для смены пароля нужно войти заново. Выйдите и войдите, потом повторите.")
           : /fetch|network/i.test(c) ? t("Нет связи с сервером. Проверьте интернет.")
-          : t("Не получилось сменить пароль. Попробуйте ещё раз.");
-        err.classList.remove("hidden");
+          : t("Не получилось сменить пароль. Попробуйте ещё раз."));
       }
       btn.disabled = false; btn.textContent = t("Сохранить пароль");
     });
