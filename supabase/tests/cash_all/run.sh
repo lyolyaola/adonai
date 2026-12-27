@@ -5,7 +5,10 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root="$here/../.."; T="$root/tests"; db=${1:?имя новой базы}; tpl=${2:-cashtpl}; export PGOPTIONS='-c client_min_messages=warning'
 pg() { psql -X -q -v ON_ERROR_STOP=1 "$@"; }
 sig="select md5(string_agg(x, '|' order by x)) from (select n.nspname||p.proname||pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private') and p.prokind='f' union all select c.relname||coalesce(c.relacl::text,'') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private') union all select tgrelid::regclass||tgname from pg_trigger where not tgisinternal) z"
-pg -d postgres -c "create database ${db}_full template $tpl"; before=$(pg -At -d "${db}_full" -c "$sig")
+pg -d postgres -c "create database ${db}_full template $tpl"
+# kyiv_day общая с «Табелем по сменам»: откат её оставляет, поэтому права у неё сразу такие, как ставит касса
+pg -d "${db}_full" -c "do \$\$ begin if to_regprocedure('app_private.kyiv_day(timestamptz)') is not null then revoke all on function app_private.kyiv_day(timestamptz) from public, anon, authenticated; end if; end \$\$"
+before=$(pg -At -d "${db}_full" -c "$sig")
 while read -r m; do pg -d "${db}_full" -f "$root/migrations/$m.sql" >/dev/null; done < "$here/order.txt"
 one=$(pg -At -d "${db}_full" -c "$sig"); pg -d "${db}_full" -f "$root/migrations/20261226_cash_split_contracts.sql" -f "$root/migrations/20261228_cash_split_exact.sql" >/dev/null
 [ "$one" = "$(pg -At -d "${db}_full" -c "$sig")" ] && echo 'PASS | сборка: все миграции ставятся подряд, две последние повторяются без изменений' || { echo 'FAIL | сборка: повтор последних миграций'; rc=1; }
