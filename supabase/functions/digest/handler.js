@@ -7,7 +7,7 @@ export async function handle({ method, key }, { rpc, pass, mail = {}, max = 10 }
   if (!/^[a-f0-9]{64}$/.test(key || "")) return [401, { error: "no_access" }];
   const o = await rpc("digest_send_open", { p_key: key });   // null — чужой ключ
   if (!o) return [401, { error: "no_access" }];
-  if (!o.enabled) return [200, { stop: "off" }];
+  if (!o.enabled) return [200, { stop: "off", mail: await smtp({ ...mail, user: "", pass: "", site: o.site || "https://site.invalid/" }).probe() }];   // выключено: только видна ли почта с сервера
   let out;
   if (!pass || !o.user || !o.site) out = { stop: "not_configured" };   // очередь не тронута
   else {

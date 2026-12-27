@@ -105,7 +105,7 @@ def drain(now=NOW):   # будильник зовёт отправителя р�
 CONNECT = ('-v', 'mail_user=firma@test.invalid', '-v', 'site=https://site.invalid/adonai/', '-v', 'send_url=http://127.0.0.1:9/digest', '-f', R + '/ops/digest/connect.sql')
 q('update app_private.digest_settings set enabled = false'); psql(D, '', *CONNECT); psql(D, '', *CONNECT)
 T('подключение почты рассылку не включает; повторный запуск ничего не удваивает', q("select enabled, (select count(*) from vault.secrets where name = 'adonai_digest_key'), (select count(*) from cron.job where jobname like 'adonai-digest-%') from app_private.digest_settings"), 'f|1|2')
-T('пока выключена, отправитель очередь не трогает', send(mode='mail:ok')['out'], {'stop': 'off'})
+T('пока выключена, отправитель очередь не трогает', send(mode='mail:ok')['out'], {'stop': 'off', 'mail': 'ok'})
 clean(); prep(); s = send(mode='mail:ok'); T('за один вызов не больше 10 писем', [s['out']['sent'], len(s['box']), s['out']['stop']], [10, 10, None]); s['box'] += drain()
 T('письма ушли через почту фирмы, каждому одно', [len({m['to'] for m in s['box']}) == len(s['box']), {m['from'] for m in s['box']}], [True, {'Адонай <firma@test.invalid>'}])
 T('номер письма сохранён; пропущены только пустые сводки', [q("select count(*) from app_private.digest_outbox where status = 'sent' and provider_id = '<digest-' || id || '@site.invalid>'"), q("select count(*) from app_private.digest_outbox where status not in ('sent') and reason is distinct from 'empty'")], [str(len(s['box'])), '0'])

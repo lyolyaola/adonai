@@ -2,13 +2,13 @@
 // В письме только то, что пришло в data: счётчики, статусы, названия юрлиц и короткий текст выпусков.
 const L = {
   ru: { loc: "ru-RU", subj: "Адонай: сводка за {d}", hi: "Сводка за {d}", a: "Требует внимания", y: "Вчера", n: "Что нового", none: "Новых событий нет.", calm: "Срочных дел нет.",
-    part: "данные неполные", nodata: "нет данных: источник ещё не обновился", foot: "Подробности открываются на сайте после входа.", off: "Отключить письма", open: "Открыть Адонай",
+    part: "данные неполные", nodata: "нет данных: источник ещё не обновился", foot: "Письмо собрал и отправил автоматически агент (программа) сайта Адонай. Подробности видны после входа.", off: "Отключить письма", open: "Открыть Адонай",
     warn: "Часть данных за вчера ещё не дошла, такие строки помечены.", fop: "все ФОП", late: "просрочено {n}", cash: "приход {in}, расход {out}, перемещения {move}" },
   uk: { loc: "uk-UA", subj: "Адонай: зведення за {d}", hi: "Зведення за {d}", a: "Потребує уваги", y: "Учора", n: "Що нового", none: "Нових подій немає.", calm: "Термінових справ немає.",
-    part: "дані неповні", nodata: "немає даних: джерело ще не оновилося", foot: "Подробиці відкриваються на сайті після входу.", off: "Вимкнути листи", open: "Відкрити Адонай",
+    part: "дані неповні", nodata: "немає даних: джерело ще не оновилося", foot: "Лист зібрав і надіслав автоматично агент (програма) сайту Адонай. Подробиці видно після входу.", off: "Вимкнути листи", open: "Відкрити Адонай",
     warn: "Частина даних за вчора ще не надійшла, такі рядки позначено.", fop: "усі ФОП", late: "прострочено {n}", cash: "прихід {in}, витрата {out}, переміщення {move}" },
   en: { loc: "en-GB", subj: "Adonai: summary for {d}", hi: "Summary for {d}", a: "Needs attention", y: "Yesterday", n: "What's new", none: "No new events.", calm: "Nothing urgent.",
-    part: "data incomplete", nodata: "no data: the source has not updated yet", foot: "Details open on the site after you sign in.", off: "Turn off these emails", open: "Open Adonai",
+    part: "data incomplete", nodata: "no data: the source has not updated yet", foot: "This email was put together and sent automatically by the Adonai site agent (a program). Details open after sign-in.", off: "Turn off these emails", open: "Open Adonai",
     warn: "Some of yesterday's data has not arrived yet; those lines are marked.", fop: "all FOPs", late: "{n} overdue", cash: "in {in}, out {out}, transfers {move}" }
 };
 // строка: [раздел сайта (null — журнала на сайте нет, строка без ссылки), есть ли там отбор за день, ru, uk, en]
