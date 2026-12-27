@@ -151,7 +151,7 @@
     room.innerHTML = `
       <div class="ch-head"><button class="ch-back" id="chBack" aria-label="${tr("Назад", "Назад", "Back")}">${IC.back}</button>
         <span class="ch-av ch-c${color(name)}">${ctx.esc(ini(name))}</span>
-        <div class="ch-ht"><b>${ctx.esc(name)}</b><span>${ctx.esc(sub)}</span></div>${dotLink()}</div>
+        <div class="ch-ht"><b>${ctx.esc(name)}</b><span>${ctx.esc(sub)}</span></div>${dotLink()}<button type="button" class="ch-sound" id="chSound" disabled aria-label="${tr("Настройка звука","Налаштування звуку","Sound setting")}">${IC.bell}</button></div>
       ${thread.kind === "group" && thread.can_write ? `<div id="chPresence" class="ch-presence" title="${tr("Статус в Адонае. Обновляется автоматически, без отключения; не означает рабочее время.", "Статус в Адонаї. Оновлюється автоматично, без вимкнення; не означає робочий час.", "Adonai presence. Updates automatically; not working hours.")}">${tr("Уточняем статус…", "Уточнюємо статус…", "Checking presence…")}</div>` : ""}
       ${ctx.ai && thread.can_write ? `<div class="ch-note ch-ainote">${IC.spark}<span>${ctx.esc(tr("Чтобы спросить ИИ-помощника, начните сообщение с «ИИ,» или нажмите звёздочку. Его ответ видят все в этой переписке.", "Щоб запитати ШІ-помічника, почніть повідомлення з «ШІ,» або натисніть зірочку. Його відповідь бачать усі в цьому листуванні.", "To ask the AI assistant, start with «AI,» or tap the star. Everyone in this chat sees its answer.") + " " + ctx.aiExt())}</span></div>` : ""}
       <div class="ch-msgs" id="chMsgs"></div>
@@ -162,6 +162,7 @@
         ${ctx.ai ? `<button class="ch-ic ch-aib" data-a="ai" title="${tr("Отправить и спросить ИИ", "Надіслати й запитати ШІ", "Send and ask the AI")}">${IC.spark}</button>` : ""}
         <button class="ch-ic ch-send" data-a="send" title="${tr("Отправить", "Надіслати", "Send")}">${IC.send}</button>
       </div>` : `<div class="ch-ro">${tr("Вы читаете эту переписку. Писать в неё могут только её участники.", "Ви читаєте це листування. Писати можуть лише його учасники.", "You can read this chat. Only its members can write.")}</div>`}`;
+    loadSound(id);
     $("#chBack").onclick = () => { cur = null; stopRec(true); $("#ch").classList.remove("open"); drawList(); };
     const bar = $("#chBar");
     if (bar) {
@@ -179,6 +180,30 @@
     };
     drawMsgs(true);
     pingPresence(ctx.Api); refreshPresence(true);
+  }
+  async function loadSound(roomId) {
+    const b=$("#chSound"); if(!b)return;
+    let silent;
+    const draw=()=>{
+      const label=silent?tr("Звук выключен","Звук вимкнено","Sound off"):tr("Звук включён","Звук увімкнено","Sound on");
+      b.setAttribute("aria-label",label);b.setAttribute("aria-pressed",String(silent));
+      b.title=label;b.classList.toggle("muted",silent);
+      b.innerHTML=IC.bell+(silent?'<span class="ch-sound-slash" aria-hidden="true"></span>':'');
+    };
+    try { const result=await ctx.Api.rpc("chat_sound_get",{p_room:roomId});
+      if(cur!==roomId||$("#chSound")!==b)return;
+      if(typeof result!=="boolean")throw Error("bad_sound");
+      silent=result;draw();b.disabled=false;
+    } catch(_) { if($("#chSound")===b)b.title=tr("Настройка звука недоступна","Налаштування звуку недоступне","Sound setting unavailable");return; }
+    b.onclick=async()=>{
+      if(b.disabled||cur!==roomId)return;b.disabled=true;
+      try {const result=await ctx.Api.rpc("chat_sound_set",{p_room:roomId,p_silent:!silent});
+        if(cur!==roomId||$("#chSound")!==b)return;
+        if(typeof result!=="boolean"||result===silent)throw Error("bad_sound");
+        silent=result;draw();ctx.toast(silent?tr("Уведомления без звука","Сповіщення без звуку","Silent notifications"):tr("Звук включён","Звук увімкнено","Sound on"));
+      }catch(_){if($("#chSound")===b)ctx.toast(tr("Не удалось изменить звук","Не вдалося змінити звук","Could not change sound"));}
+      finally{if($("#chSound")===b)b.disabled=false;}
+    };
   }
   function grow() { const i = $("#chIn"); if (!i) return; i.style.height = "auto"; i.style.height = Math.min(i.scrollHeight, 140) + "px"; }
 
