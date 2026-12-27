@@ -5,6 +5,7 @@ window.renderLedger = async function(main,{Api,esc:E,money,isoToday,fmtD,lang}){
  const title=T("Бухгалтерия","Бухгалтерія","Accounting"),all=T("Все организации","Усі організації","All companies"),tot=T("Итого","Разом","Total"),dt=T("Дт","Дт","Dr"),ct=T("Кт","Кт","Cr"),acct=T("Счёт","Рахунок","Account"),open=T("На начало","На початок","Opening"),end=T("На конец","На кінець","Closing"),turn=T("Обороты","Обороти","Turnover"),date=T("Дата","Дата","Date"),empty=T("Нет данных за выбранный период","Немає даних за вибраний період","No data in this period");
  const root=document.createElement('section');root.className='ld';main.replaceChildren(root);
  let tab='osv',from=isoToday().slice(0,7)+'-01',to=isoToday(),company='',account='311',pair=null,page=0,version=0,data,detail,expanded=new Set(),back=null;
+ const go=window.donaiGo&&donaiGo('ledger');if(go){if(names[go.tab])tab=go.tab;if(go.from){from=go.from;to=go.to}}
  const $=s=>root.querySelector(s),rpc=(mode,extra={})=>Api.rpc('ledger_review',{p:{mode,from,to,company,...extra}});
  const cents=x=>Math.round(Number(x||0)*100), cash=x=>money(x/100), num=x=>x?cash(x):'—', signed=x=>x?cash(Math.abs(x))+' '+(x>0?dt:ct):'—';
  const label=r=>r[lang]||r.ru||r.code, opts=(rows,v)=>rows.map(([k,n])=>'<option value="'+E(k)+'"'+(v===k?' selected':'')+'>'+E(n)+'</option>').join('');

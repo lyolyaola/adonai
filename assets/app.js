@@ -217,6 +217,11 @@
 
   /* ---------------- sections & roles ---------------- */
   // ERP-style structure: documents and movements grouped by area, reference books, reports.
+  // 8 независимых модулей-блоков (одинаковые в меню слева, в правах и в будущей продаже как конструктор)
+  const ALL_MODS = ["finance", "hr", "wholesale", "retail", "warehouse", "fleet", "production", "accounting"];
+  const enabledMods = new Set(Array.isArray(window.ADONAI_CONFIG && window.ADONAI_CONFIG.modules) ? window.ADONAI_CONFIG.modules : ALL_MODS);
+  const modOn = (m) => !m || enabledMods.has(m);
+
   const NAV = [
     { title: "", items: [
       { id: "home", name: t("Главная"), icon: "home", ready: true, perm: "any" },
@@ -225,43 +230,45 @@
       { id: "chat", name: L.lang === "uk" ? "Чат" : L.lang === "en" ? "Chat" : "Чат", icon: "chat", ready: true, perm: "any" },
       { id: "contacts", name: L.lang === "uk" ? "Робочі контакти" : L.lang === "en" ? "Work contacts" : "Рабочие контакты", icon: "users", ready: true, perm: "any" }
     ]},
-    { title: t("Финансы"), items: [
+    { title: t("Финансы"), mod: "finance", items: [
       { id: "bank", name: t("Банк"), icon: "bank", ready: true, perm: ["bank"] },
-      { id: "reconcile", name: L.lang==="uk"?"Акти звірок":L.lang==="en"?"Reconciliation":"Акты сверок", icon: "clipboard", ready: true, perm: ["bank"] },
       { id: "cash", name: t("Касса"), icon: "cash", ready: true, perm: ["cash"] },
       { id: "spend", name: t("Заявки на расходы"), icon: "clipboard", ready: true, perm: ["requests", "payments"] },
-      { id: "payroll", name: t("Зарплата"), icon: "wallet", ready: true, perm: ["salary"] }
+      { id: "reconcile", name: L.lang==="uk"?"Акти звірок":L.lang==="en"?"Reconciliation":"Акты сверок", icon: "clipboard", ready: true, perm: ["bank"] }
     ]},
-    { title: t("Оптовая торговля"), items: [
+    { title: t("Кадры и Зарплата"), mod: "hr", items: [
+      { id: "payroll", name: t("Зарплата"), icon: "wallet", ready: true, perm: ["salary"] },
+      { id: "staff", name: t("Сотрудники"), icon: "users", ready: true, perm: ["salary"] }
+    ]},
+    { title: t("Оптовая торговля"), mod: "wholesale", items: [
       { id: "sales", name: L.lang==="uk"?"Замовлення та реалізації":L.lang==="en"?"Orders and sales":"Заказы и реализации", icon: "receipt", ready: true, perm: ["sales"] }
     ]},
-    { title: t("Розничная сеть"), items: [
+    { title: t("Розничная сеть"), mod: "retail", items: [
       { id: "handover", name: t("Сдача выручки"), icon: "cash", ready: true, perm: ["shops", "cash"] }
     ]},
-    { title: t("Склад"), items: [
+    { title: t("Склад"), mod: "warehouse", items: [
       { id: "receipts", name: L.lang==="uk"?"Надходження товарів і послуг":L.lang==="en"?"Goods & services receipts":"Поступление товаров и услуг", icon: "box", ready: true, perm: ["stock", "cash", "bank", "payments", "reports", "production"] },
-      { id: "stock", name: t("Остатки товаров"), icon: "warehouse", perm: ["stock"] },
-      { id: "transfers", name: t("Перемещения"), icon: "swap", ready: true, perm: [] }
+      { id: "transfers", name: t("Перемещения"), icon: "swap", ready: true, perm: [] },
+      { id: "stock", name: t("Остатки товаров"), icon: "warehouse", perm: ["stock"] }
     ]},
-    { title: t("Производство"), items: [
+    { title: t("Автопарк и логистика"), mod: "fleet", items: [
+      { id: "fleet", name: t("Автопарк"), icon: "truck", ready: true, perm: ["fleet"] },
+      { id: "trips", name: t("Путевые листы"), icon: "route", ready: true, perm: ["fleet"] }
+    ]},
+    { title: t("Производство"), mod: "production", items: [
       { id: "lab", name: L.lang==="uk"?"Замір жирності":L.lang==="en"?"Milk fat test":"Замер жирности", icon: "factory", ready:true, perm: [] },
       { id: "milk", name: L.lang==="uk"?"Молочна сировина":L.lang==="en"?"Dairy intake":"Молочное сырьё", icon: "factory", ready:true, perm: [] },
       { id: "production", name: t("Производство"), icon: "factory", perm: ["production"] }
     ]},
-    { title: t("Транспорт"), items: [
-      { id: "fleet", name: t("Автопарк"), icon: "truck", ready: true, perm: ["fleet"] },
-      { id: "trips", name: t("Путевые листы"), icon: "route", ready: true, perm: ["fleet"] }
+    { title: t("Бухгалтерия и отчёты"), mod: "accounting", items: [
+      { id: "ledger", name: L.lang === "uk" ? "Бухгалтерія" : L.lang === "en" ? "Accounting" : "Бухгалтерия", icon: "clipboard", ready: true, perm: ["reports"] },
+      { id: "reports", name: t("Отчёты"), icon: "chart", ready: true, perm: ["reports"] }
     ]},
     { title: t("Справочники"), items: [
       { id: "companies", name: t("Организации"), icon: "building", ready: true, perm: ["bank"] },
       { id: "counterparties", name: t("Контрагенты"), icon: "handshake", ready: true, perm: ["bank", "payments"] },
       { id: "desks", name: t("Кассы"), icon: "cash", ready: true, perm: ["cash"] },
-      { id: "items", name: t("Номенклатура"), icon: "box", ready: true, perm: ["stock", "production", "sales"] },
-      { id: "staff", name: t("Сотрудники"), icon: "users", ready: true, perm: ["salary"] }
-    ]},
-    { title: t("Аналитика"), items: [
-      { id: "ledger", name: L.lang === "uk" ? "Бухгалтерія" : L.lang === "en" ? "Accounting" : "Бухгалтерия", icon: "clipboard", ready: true, perm: ["reports"] },
-      { id: "reports", name: t("Отчёты"), icon: "chart", ready: true, perm: ["reports"] }
+      { id: "items", name: t("Номенклатура"), icon: "box", ready: true, perm: ["stock", "production", "sales"] }
     ]},
     { title: t("Администрирование"), items: [
       { id: "users", name: t("Пользователи"), icon: "users", ready: true },
@@ -270,6 +277,7 @@
       { id: "security", name: L.lang === "uk" ? "Безпека" : L.lang === "en" ? "Security" : "Безопасность", icon: "lock", ready: true }
     ]}
   ];
+  const sectionMod = Object.fromEntries(NAV.flatMap((g) => g.items.map((it) => [it.id, g.mod || ""])));
   // Access is given by sections (checkboxes). The database checks the same sections.
   const PERMS = [
     { id: "bank", name: t("Банк"), icon: "bank", about: t("Счета, выписки, организации") },
@@ -320,6 +328,7 @@
   };
   const allSections = NAV.flatMap((g) => g.items);
   const canSee = (role, id) => {
+    if (sectionMod[id] && !modOn(sectionMod[id])) return false;
     // A sales agent (торговый) sees only his orders (Оля, 19.12.2026: «вход только для торговых»).
     if (state.agent && role !== "owner" && !state.director) return ["sales", "cabinet", "tasks", "feedback", "chat", "contacts"].includes(id);
     if (id === "security") return role === "owner";
@@ -451,7 +460,24 @@
   }
 
   /* ---------------- boot ---------------- */
+  /* Нет связи при загрузке (Оля, 27.12.2026: «Исправить и выпустить»): вход остаётся, сайт сам пробует ещё раз. Раньше любой оборванный
+     запрос закрывал вход и показывал страницу входа. Настоящий отказ сервера сюда не попадает (Api.temporary). */
+  let bootNo = 0, linkTry = 0, linkTimer = null;
+  const inTime = (p) => { let h; return Promise.race([p, new Promise((_, no) => { h = setTimeout(() => no(Object.assign(new Error("timeout"), { name: "TimeoutError" })), 20000); })]).finally(() => clearTimeout(h)); };
+  function noLink(e) {
+    const n = linkTry++, again = () => { if (linkTimer) boot(); };
+    linkTimer = setTimeout(again, [700, 2000, 4000, 8000, 15000][n] || 30000);
+    if (n < 2 && navigator.onLine !== false && e.name !== "TimeoutError" || $("#noLink")) return; // короткий обрыв: просто ждём на заставке
+    statusScreen({ icon: "clock", title: t("Нет связи с сервером"), text: t("Вход сохранён, пароль вводить не нужно. Когда связь появится, сайт откроется сам."),
+      art: [t("Ждём связь"), t("Проверьте интернет.")], extra: '<i id="noLink" hidden></i>' });
+    $("#reload").onclick = again;
+    $("#out").onclick = async () => { bootNo++; clearTimeout(linkTimer); linkTimer = null; linkTry = 0; await Api.signOut(); renderLogin(); };
+    hideSplash();
+  }
+  window.addEventListener("online", () => { if (linkTimer) boot(); });
   async function boot() {
+    const my = ++bootNo, old = () => my !== bootNo; // начата новая попытка или человек вышел: эта больше ничего не рисует
+    clearTimeout(linkTimer); linkTimer = null;
     stopForgot();
     await Api.ready;
     if (Api.recovery) { renderNewPassword(); hideSplash(); return; }
@@ -466,11 +492,13 @@
     syncLang();
     // Code from the phone: someone who turned it on is asked for it after the password, also after a reload.
     // Код из письма (Оля, 20.12: «Да, код по почте»): a new device gets a code by mail after the password; a known one is remembered 90 days.
-    let dev = null; try { dev = await Api.rpc("security_device_state", { p: { device: Api.device.get() } }); } catch (_) { dev = null; }
+    let dev = null; try { dev = await inTime(Api.rpc("security_device_state", { p: { device: Api.device.get() } })); } catch (e) { if (old()) return; if (Api.temporary(e)) return noLink(e); dev = null; }
+    if (old()) return;
     if (dev && dev.required && !dev.trusted) { renderEmailCode(dev.email || (Api.user && Api.user.email) || ""); hideSplash(); return; }
     if (dev && dev.remember) { try { const r = await Api.rpc("security_device_trust", { p: {} }); if (r && r.device) Api.device.set(r.device); } catch (_) {} }
     try {
-      const acc = await Api.rpc("app_my_access");
+      const acc = await inTime(Api.rpc("app_my_access"));
+      if (old()) return;
       state.role = acc ? acc.role : null;
       state.admin = !!(acc && acc.admin);
       state.accountant = !!(acc && acc.accountant);
@@ -486,8 +514,11 @@
       state.sections = state.director ? [] : (acc && Array.isArray(acc.edit_sections) ? acc.edit_sections : state.view);
       state.title = acc && typeof acc.title === "string" ? acc.title : "";
     } catch (e) {
+      if (old()) return;
+      if (Api.temporary(e)) return noLink(e);
       await Api.signOut(); renderLogin(); hideSplash(); return;
     }
+    linkTry = 0;
     if (!state.role) { await renderWaiting(); hideSplash(); return; }
     state.milkLab=false;
     if(state.role!=="owner"&&!state.director){try{state.milkLab=(await Api.rpc("milk_camera",{p:{action:"access"}}))===true}catch{}}
@@ -917,15 +948,15 @@
     no_key: t("ИИ ещё не подключён."),
     no_balance: t("На счёте Anthropic закончились деньги. Пополните его в console.anthropic.com."),
     bad_key: t("Ключ ИИ не подходит."),
-    busy: t("ИИ сейчас занят. Попробуйте через минуту."),
-    refused: t("ИИ не стал отвечать на этот вопрос."),
+    busy: t("Donai сейчас занят. Попробуйте через минуту."),
+    refused: t("Donai не стал отвечать на этот вопрос."),
     net: t("Нет связи с сервером. Проверьте интернет."),
     not_allowed: t("Нет доступа к этому разделу."),
     file_size: t("Файл слишком большой, ИИ читает до 5 МБ."),
     file_type: t("Этот файл ИИ не читает. Нужен PDF или фото."),
     unreadable: t("ИИ не смог прочитать счёт."),
     no_pics: t("Снимок не дошёл до помощника. Попробуйте ещё раз.")
-  })[code] || t("ИИ не смог ответить. Попробуйте ещё раз.");
+  })[code] || t("Donai не смог ответить. Попробуйте ещё раз.");
   // Куда уходят голос и снимок: то же место, где написано про внешний ИИ
   const aiInp = () => t("Снимки к вопросу уходят туда же, на сайте они не хранятся. Голос в текст переводит браузер: Chrome через Google, Safari через Apple.");
   const speechLang = () => ({ uk: "uk-UA", en: "en-US" })[L.lang] || "ru-RU";
@@ -955,6 +986,10 @@
     let speak = false; // reading answers aloud was taken out (Dec 12): she found it confusing
     const fmt = (s) => esc(s).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
     const box = () => $("#aiBox");
+    // Donai (assets/donai.js): где что находится. Меню, готовность и права берутся с сайта в момент вопроса и ещё раз при показе кнопки
+    const nav = () => ({ lang: L.lang, today: isoToday(), sections: allSections, see: (id) => canSee(state.role, id), area: (c) => c.endsWith("!") ? accEdit(c.slice(0, -1)) || !!state.director : accView(c) });
+    const goBtns = (m) => { if (!window.Donai || !Array.isArray(m.go)) return ""; const c = nav(), L1 = m.go.map((g) => [g, Donai.find(g && g.id)]).filter(([, x]) => x && Donai.open(x, c));
+      return L1.length ? `<div class="ai-go">${L1.map(([g, x]) => `<button type="button" class="btn" data-go="${esc(JSON.stringify({ id: x.id, from: g.from, to: g.to }))}">${I.open}<span>${m.go.length > 1 ? esc(Donai.title(x, c)) : t("Открыть")}</span></button>`).join("")}</div>` : ""; };
     function draw() {
       const log = $("#aiLog"); if (!log) return;
       const f = $("#aiForm"); if (f) f.classList.toggle("hidden", !!fb);
@@ -966,9 +1001,9 @@
       const think = (st) => `<span class="ai-think"><i></i><i></i><i></i>${st ? `<em>${esc(st)}</em>` : ""}</span>`;
       const typing = busy ? (live && live.text ? `<div class="ai-msg ai-live">${fmt(live.text)}${live.st ? `<div>${think(live.st)}</div>` : ""}</div>`
         : `<div class="ai-msg typing">${think(live && live.st ? live.st : t("Думаю…"))}</div>`) : "";
-      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())} ${esc(aiInp())}</div>` + (msgs.length || busy ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${m.about ? `<small class="ai-re">${esc(m.about)}</small>` : ""}${m.pics ? seen.get(m) ? `<span class="ai-pics-in">${seen.get(m).map((p) => `<img src="${p.url}" alt="">`).join("")}</span>` : `<small class="ai-re">${esc(t("Снимков: {n}", { n: m.pics }))}</small>` : ""}${fmt(m.text)}</div>`).join("") + typing
+      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())} ${esc(aiInp())}</div>` + (msgs.length || busy ? msgs.map((m, idx) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${m.about ? `<small class="ai-re">${esc(m.about)}</small>` : ""}${m.pics ? seen.get(m) ? `<span class="ai-pics-in">${seen.get(m).map((p) => `<img src="${p.url}" alt="">`).join("")}</span>` : `<small class="ai-re">${esc(t("Снимков: {n}", { n: m.pics }))}</small>` : ""}${fmt(m.text)}<button type="button" class="msg-actions-btn" data-ai="msg-actions" data-msg-index="${idx}" title="${esc(L.lang === "uk" ? "Дії з повідомленням" : L.lang === "en" ? "Message actions" : "Действия с сообщением")}" aria-label="${esc(L.lang === "uk" ? "Дії з повідомленням" : L.lang === "en" ? "Message actions" : "Действия с сообщением")}">···</button></div>${goBtns(m)}`).join("") + typing
         : about ? "" : `<div class="ai-intro">${t("Спрашивайте про деньги, операции, заявки и кассы: отвечу цифрами. Попросите график, и я поставлю его на главную. Ничего не плачу и не отправляю.")}</div>
-           <div class="ai-hints">${[t("Сколько денег на счетах?"), t("Топ-10 получателей платежей за месяц"), t("Приход по каждому ФОП по неделям за 3 месяца"), t("Расходы по контрагентам за прошлый месяц, круговая"), t("Заявки на согласовании")].map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>
+           <div class="ai-hints">${[t("Где акты сверки?"), t("Сколько денег на счетах?"), t("Топ-10 получателей платежей за месяц"), t("Приход по каждому ФОП по неделям за 3 месяца"), t("Расходы по контрагентам за прошлый месяц, круговая"), t("Заявки на согласовании")].map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>
 `);
       if (stick || !busy) log.scrollTop = log.scrollHeight;
     }
@@ -993,8 +1028,8 @@
       load();
       if (box()) { $("#aiIn").focus(); return; }
       const el = document.createElement("section");
-      el.id = "aiBox"; el.className = "ai"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", t("ИИ-помощник"));
-      el.innerHTML = `<div class="ai-grab" data-ai="grow" aria-hidden="true"></div><div class="ai-head">${I.sparkle}<b>${t("ИИ-помощник")}</b>
+      el.id = "aiBox"; el.className = "ai"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Donai");
+      el.innerHTML = `<div class="ai-grab" data-ai="grow" aria-hidden="true"></div><div class="ai-head">${I.sparkle}<b>Donai</b>
         <button type="button" class="chip ai-fb" data-ai="fb" title="${t("Сообщить о проблеме или идее")}">${I.pen}<span>${t("Замечание")}</span></button>
         <button type="button" class="icon-btn" data-ai="clear" title="${t("Новый разговор")}" aria-label="${t("Новый разговор")}">${I.plus}</button>
         <button type="button" class="icon-btn ai-grow" data-ai="grow" title="${t("Развернуть")}" aria-label="${t("Развернуть")}">${I.chevron || "↕"}</button>
@@ -1121,12 +1156,24 @@
       b.remove(); document.body.classList.remove("ai-open");
     }
     function onClick(e) {
+      const g = e.target.closest("[data-go]");
+      if (g) { let x = null; try { x = JSON.parse(g.dataset.go); } catch (_) {} if (x) { if (phone()) close(); Donai.go(x); } return; }
       const h = e.target.closest("[data-ai-hint]");
       if (h) { $("#aiIn").value = h.textContent; send(); return; }
       const lg = e.target.closest("[data-ai-lang]"); if (lg) { voice.setLang(lg.dataset.aiLang); return; }
       const np = e.target.closest("[data-ai-nopic]"); if (np) { pics.drop(Number(np.dataset.aiNopic)); return; }
       const b = e.target.closest("[data-ai]"); if (!b) return;
       const a = b.dataset.ai;
+      if (a === "msg-actions") {
+        const m = msgs[Number(b.dataset.msgIndex)]; if (!m || owner !== keyFor()) return;
+        window.adonaiMessageActions?.({Api, lang:L.lang, toast, text:m.text, source:m.role === "assistant" ? "Donai" : (L.lang === "uk" ? "Моє питання до Donai" : L.lang === "en" ? "My question to Donai" : "Мой вопрос Donai"),reply: (text) => {
+          const i = $("#aiIn"); if(!i || owner !== keyFor())return;
+          const quoted = "> " + text.replace(/\n/g, "\n> ") + "\n\n" + i.value;
+          if(quoted.length > i.maxLength) { toast(L.lang === "uk" ? "Цитата задовга" : L.lang === "en" ? "Quote too long" : "Цитата слишком длинная"); return; }
+          i.value=quoted;sizeIn();i.focus();
+        }});
+        return;
+      }
       if (a === "close") close();
       if (a === "grow") grow();
       if (a === "clear") { if (busy) return; msgs = []; store(); if (canSay) speechSynthesis.cancel(); draw(); $("#aiIn").focus(); }
@@ -1145,10 +1192,13 @@
       if (a === "fbsend") sendFb();
     }
     async function send() {
-      if (!externalAiEnabled) return status(aiPause(), true);
       const i = $("#aiIn"); if (!i || busy) return;
       if (pics.busy()) return status(t("Снимок ещё готовится…"));
       const q = i.value.trim() || (pics.count() ? t("Что на снимке?") : ""); if (!q) return;
+      // простой вопрос «где это» — сразу из справочника: без ИИ, без сети и бесплатно; вопрос о записи или со снимком — всегда к ИИ
+      const local = window.Donai && !about && !pics.count() ? Donai.answer(q, nav()) : null;
+      if (local) { voice.drop(); status(""); i.value = ""; sizeIn(); msgs.push({ role: "user", text: q }, { role: "assistant", text: local.text, go: local.go }); store(); draw(); return; }
+      if (!externalAiEnabled) return status(aiPause(), true);
       voice.drop(); status("");
       const shots = pics.take();
       i.value = ""; sizeIn(); msgs.push({ role: "user", text: q, ...(about ? { about: about.kind + " · " + about.name + (about.cell ? " · " + about.cell : ""), lead: about.lead } : {}), ...(shots.length ? { pics: shots.length } : {}) }); if (shots.length) seen.set(msgs[msgs.length - 1], shots); about = null; busy = true; live = { text: "", st: "" }; store(); draw();
@@ -1172,10 +1222,12 @@
       busy = false; live = null;
       if (sentPics && r && !r.error && r.pics !== sentPics) r = { error: "no_pics" }; // ответ без снимка хуже, чем честная ошибка
       if (shots.length && r && r.error) pics.back(shots);
-      if (r && typeof r.text === "string" && r.text.trim()) { msgs.push({ role: "assistant", text: r.text.trim() }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
+      if (r && typeof r.text === "string" && r.text.trim()) { msgs.push(marks(r.text.trim())); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
       else msgs.push({ role: "assistant", text: aiErr(r && r.error), err: true });
       store(); draw();
     }
+    // ИИ ставит в ответ [[пункт справочника]]: превращаем в кнопки, незнакомые и закрытые пункты просто убираем
+    function marks(text) { const go = []; const x = text.replace(/\s*\[\[([a-z.]{2,24})\]\]/g, (_, id) => { if (window.Donai && Donai.find(id) && go.length < 3) go.push({ id }); return ""; }).trim(); return go.length ? { role: "assistant", text: x, go } : { role: "assistant", text: x }; }
     function say(text) {
       try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(String(text).replace(/\*\*/g, "")); u.lang = speechLang(); speechSynthesis.speak(u); } catch (_) {}
     }
@@ -1334,11 +1386,11 @@
             <div class="lang-mini lang-top">${langSwitch()}</div>
             <span class="upd" data-upd></span>
             <button class="icon-btn qk-top-btn" data-act="qsearch" aria-label="${t("Поиск")}" title="${t("Быстрый поиск")} (⌘K)">${I.search}</button>
-            <div class="top-actions"><button class="icon-btn ai-top" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")}">${I.sparkle}</button></div>
+            <div class="top-actions"><button class="icon-btn ai-top" data-act="ai" aria-label="Donai" title="Donai">${I.sparkle}</button></div>
           </header>
           <main class="main" id="main"></main>
         </div>
-        <button type="button" class="ai-float" id="aiFloat" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")} · ${t("Кнопку можно перетащить")}">${I.sparkle}<b>${t("ИИ")}</b></button>
+        <button type="button" class="ai-float" id="aiFloat" data-act="ai" aria-label="Donai" title="Donai · ${t("Кнопку можно перетащить")}">${I.sparkle}<b>Donai</b></button>
       </div>
       <div class="scrim" id="scrim"></div>
       <aside class="drawer" id="drawer" aria-hidden="true"><div class="drawer-head"><div></div><button class="icon-btn" data-act="close" title="${t("Закрыть")}" aria-label="${t("Закрыть")}">${I.x}</button></div><div class="drawer-body" id="drawerBody"></div></aside>`;
@@ -1441,7 +1493,7 @@
       if (act === "qsearch") { closeMenu(); if (window.AdonaiMorning) window.AdonaiMorning.openSearch(); }
       return;
     }
-    if (e.target.id === "scrim") { userCloseTop(); closeMenu(); }
+    if (e.target.id === "scrim" && Date.now() - drawerAt > 500) { userCloseTop(); closeMenu(); }  // второй щелчок двойного не закрывает то, что открыл первый
     if (e.target.closest(".nav-item, .nav-sub-item")) closeMenu();
   }
   const openMenu = () => { $("#sidebar").classList.add("open"); $("#scrim").classList.add("show"); };
@@ -1455,10 +1507,10 @@
   const askRec = (k, x) => { drawerRec = Ask ? Ask.R[k](x) : null; drawerBack(); };
   function drawerBack() {
     const h = $("#drawer .drawer-head > div"); if (!h) return;
-    h.innerHTML = `<button type="button" class="d-back" data-act="back" title="${esc(t("Назад"))}">${I.back}<span>${esc(t("Назад"))}</span></button>${drawerRec ? `<button type="button" class="d-ask" data-act="askrec">${I.sparkle}<span>${esc(t("Спросить у ИИ"))}</span></button>` : ""}`;
+    h.innerHTML = `<button type="button" class="d-back" data-act="back" title="${esc(t("Назад"))}">${I.back}<span>${esc(t("Назад"))}</span></button>${drawerRec ? `<button type="button" class="d-ask" data-act="askrec">${I.sparkle}<span>${esc(t("Спросить у Donai"))}</span></button>` : ""}`;
   }
   // Phone «назад» and unsaved forms (Оля, 20.12.2026: «захожу в приходный, хочу выйти с него, не сохраняя»).
-  let drawerDirty = false, drawerTok = 0;
+  let drawerDirty = false, drawerTok = 0, drawerAt = 0;
   const ownEntry = () => !!drawerTok && !!history.state && history.state.adDrawer === drawerTok;
   const drawerEntry = () => { if (ownEntry()) return; drawerTok = Date.now() + Math.random(); history.pushState({ adDrawer: drawerTok }, "", location.href); };
   function userCloseTop() {
@@ -1476,7 +1528,7 @@
     if (popDrawer()) { drawerEntry(); return; }
     closeDrawer();
   });
-  function openDrawer(html) { drawerDirty = false; drawerRec = null; drawerEntry(); drawerStack.length = 0; drawerBack(); $("#drawerBody").innerHTML = html; $("#drawer").classList.add("show"); $("#drawer").setAttribute("aria-hidden", "false"); $("#scrim").classList.add("show"); }
+  function openDrawer(html) { drawerAt = Date.now(); drawerDirty = false; drawerRec = null; drawerEntry(); drawerStack.length = 0; drawerBack(); $("#drawerBody").innerHTML = html; $("#drawer").classList.add("show"); $("#drawer").setAttribute("aria-hidden", "false"); $("#scrim").classList.add("show"); }
   function pushDrawer(html) {
     const b = $("#drawerBody"), keep = document.createDocumentFragment();
     while (b.firstChild) keep.appendChild(b.firstChild);
@@ -1766,7 +1818,7 @@
     if (id === "users") return Users.render(main);
     if (id === "spend") return Spend.render(main);
     if (id === "lab") return window.milkCamera(main,{Api,esc,owner:state.role==="owner",viewer:state.role==="owner"||state.director,toast});
-    if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:accEdit("milk.docs")&&!state.director,openDrawer,closeDrawer,toast,openOnec:(id,push)=>window.adonaiReceipts.openDoc(rcCtx(),"main",id,{push,tab:"milk"})});
+    if (id === "milk") return window.milkPage(main,{check:accView("milk.check"),owner:isOwnerRole(),Api,esc,isoToday,edit:accEdit("milk.docs")&&!state.director,openDrawer,closeDrawer,toast,openOnec:(id,push)=>window.adonaiReceipts.openDoc(rcCtx(),"main",id,{push,tab:"milk"})});
     if (id === "counterparties") return Cps.render(main);
     if (id === "receipts" || id === "transfers") return window.adonaiDocs(main, docsCtx(id), id);
     if (id === "sales" && !state.agent && !/^#\/sales\/agents/.test(location.hash)) return window.adonaiDocs(main, docsCtx(id), id);
@@ -1870,7 +1922,8 @@
     }
 
     function render(main) {
-      const sub = subPath();
+      const sub = subPath(), go = window.donaiGo && donaiGo("bank");
+      if (go && go.from) Object.assign(jf, { period: "custom", from: go.from, to: go.to });
       // «Личная карта» — только владелец; остальных возвращает в «Банк», сервер проверяет ещё раз
       if (sub === "card") { if (isOwnerRole() && window.adonaiPcard) return window.adonaiPcard(main, Object.assign(rcCtx(), { dateRange, wireRange })); location.replace("#/bank"); return; }
       listCo = sub.startsWith("co/") ? sub.slice(3) : "";
@@ -2761,10 +2814,25 @@
     const when = (ts) => ts ? new Date(ts).toLocaleString(L.locale, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: KYIV }) : "";
     const tags = (arr) => permList(arr).map((n) => `<span class="ptag">${esc(n)}</span>`).join("") || `<span class="muted">${t("ничего")}</span>`;
 
-    // Должности по подразделениям (утверждённая структура Оли 27.12.2026):
-    // каждая должность прозрачно расставляет галочки; ниже — границы «только своё», особые замки и тонкая настройка.
+    // Должности и права разложены строго по 8 модулям сайта (1-в-1 с левым меню и будущей продажей модулей).
     const ROLE_BLOCKS = [
-      { grp: t("Оптовая торговля"), roles: [
+      { mod: "finance", grp: t("1. Финансы"), roles: [
+        { id: "cashier", name: t("Кассир"), sub: t("ПКО/РКО, кассовая книга, приём сдачи выручки"),
+          closed: t("банк всех ФОП, отправка в Приват, зарплаты, себестоимость"),
+          v: ["cash.journal", "cash.book", "cash.transfer", "sales.handover", "ref.desks", "spend.own"],
+          e: ["cash.journal", "cash.book", "cash.transfer", "sales.handover", "spend.own"] },
+        { id: "acct", name: t("Бухгалтер"), sub: t("Банк, сверки, касса, заявки, 1С, справочники, ОСВ"),
+          closed: t("отправка в Приват, чужие ФОП, настройки пользователей"),
+          v: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.companies", "ref.cps", "ref.persons", "ref.desks", "acc.ledger", "acc.reports"],
+          e: ["bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "ref.cps", "ref.persons", "ref.desks"] }
+      ]},
+      { mod: "hr", grp: t("2. Кадры и Зарплата"), roles: [
+        { id: "hr", name: t("Кадровик / зарплата"), sub: t("Табель, ведомость зарплаты, сотрудники, физлица"),
+          closed: t("банк, касса, продажи, склад, производство"),
+          v: ["salary.sheet", "salary.bank", "ref.staff", "ref.persons", "spend.own"],
+          e: ["salary.sheet", "ref.staff", "ref.persons", "spend.own"] }
+      ]},
+      { mod: "wholesale", grp: t("3. Оптовая торговля"), roles: [
         { id: "sales_mgr", name: t("Менеджер по продажам"), sub: t("Все оптовые клиенты и заказы агентов, договоры, акты сверок, долги, остатки и продажные цены"),
           closed: t("себестоимость, розница, банк, касса, чужие зарплаты, автопарк"),
           v: ["sales.orders", "doc.sale", "doc.ret", "doc.receipt", "ref.cps", "ref.goods", "bank.recon", "spend.own"],
@@ -2774,7 +2842,7 @@
           v: ["sales.orders", "ref.goods", "spend.own"],
           e: ["sales.orders", "spend.own"] }
       ]},
-      { grp: t("Розничная сеть"), roles: [
+      { mod: "retail", grp: t("4. Розничная сеть"), roles: [
         { id: "seller", name: t("Продавец"), sub: t("Только сдача выручки своей торговой точки"),
           closed: t("чужие точки, опт, водители, банк, общая касса, зарплаты"),
           v: ["sales.handover", "spend.own"],
@@ -2784,17 +2852,23 @@
           v: ["sales.handover", "cash.journal", "cash.book", "ref.desks", "spend.own"],
           e: ["sales.handover", "cash.journal", "cash.book", "spend.own"] }
       ]},
-      { grp: t("Логистика и автопарк"), roles: [
+      { mod: "warehouse", grp: t("5. Склад"), roles: [
+        { id: "stock", name: t("Кладовщик"), sub: t("Документы 1С (поступления, перемещения) по своим складам и номенклатура"),
+          closed: t("банк, касса, зарплаты, себестоимость"),
+          v: ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "doc.move", "doc.writeoff", "doc.gain", "doc.count", "ref.goods", "spend.own"],
+          e: ["spend.own"] }
+      ]},
+      { mod: "fleet", grp: t("6. Автопарк и логистика"), roles: [
         { id: "driver", name: t("Водитель"), sub: t("Только свой путевой лист и точки маршрута на сегодня"),
           closed: t("другие водители, розница, опт, банк, касса"),
           v: ["fleet", "spend.own"],
           e: ["fleet", "spend.own"] },
-        { id: "logist", name: t("Логист / автопарк"), sub: t("Все машины, ремонты, путевые листы водителей"),
+        { id: "logist", name: t("Логист / диспетчер"), sub: t("Все машины, ремонты, путевые листы водителей"),
           closed: t("банк, касса, розница, зарплаты, себестоимость"),
           v: ["fleet", "ref.cps", "spend.own"],
           e: ["fleet", "spend.own"] }
       ]},
-      { grp: t("Производство и склад"), roles: [
+      { mod: "production", grp: t("7. Производство"), roles: [
         { id: "lab", name: t("Лаборант"), sub: t("Только экран «Замер жирности» — ничего лишнего"),
           closed: t("накладные, цены, документы 1С, финансы, все остальные отделы"),
           v: ["milk.lab"],
@@ -2803,34 +2877,18 @@
           closed: t("банк, касса, зарплаты, продажи, себестоимость"),
           v: ["milk.docs", "milk.check", "spend.own"],
           e: ["milk.docs", "milk.check", "spend.own"] },
-        { id: "prod_mgr", name: t("Начальник производства"), sub: t("Всё молочное сырьё, замеры, анализ, поступление сырья"),
+        { id: "prod_mgr", name: t("Начальник производства"), sub: t("Всё молочное сырьё, замеры, анализ, поступление и выпуск"),
           closed: t("банк, касса, розница, опт, зарплаты"),
-          v: ["milk.docs", "milk.check", "milk.report", "milk.lab", "doc.receipt", "doc.receipt_proc", "ref.goods", "spend.own"],
-          e: ["milk.docs", "milk.check", "milk.lab", "spend.own"] },
-        { id: "stock", name: t("Кладовщик"), sub: t("Документы 1С по своим складам и номенклатура"),
-          closed: t("банк, касса, зарплаты, себестоимость"),
-          v: ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.goods", "spend.own"],
-          e: ["spend.own"] }
+          v: ["milk.docs", "milk.check", "milk.report", "milk.lab", "doc.receipt", "doc.receipt_proc", "doc.prod", "ref.goods", "spend.own"],
+          e: ["milk.docs", "milk.check", "milk.lab", "spend.own"] }
       ]},
-      { grp: t("Финансы и кадры"), roles: [
-        { id: "cashier", name: t("Кассир"), sub: t("ПКО/РКО, кассовая книга, приём сдачи выручки"),
-          closed: t("банк всех ФОП, отправка в Приват, зарплаты, себестоимость"),
-          v: ["cash.journal", "cash.book", "cash.transfer", "sales.handover", "ref.desks", "spend.own"],
-          e: ["cash.journal", "cash.book", "cash.transfer", "sales.handover", "spend.own"] },
-        { id: "acct", name: t("Бухгалтер"), sub: t("Банк, сверки, касса, заявки, 1С, справочники, ОСВ"),
-          closed: t("отправка в Приват, чужие ФОП, настройки пользователей"),
-          v: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.companies", "ref.cps", "ref.persons", "ref.desks", "acc.ledger", "acc.reports"],
-          e: ["bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "ref.cps", "ref.persons", "ref.desks"] },
+      { mod: "accounting", grp: t("8. Бухгалтерия и отчёты"), roles: [
         { id: "chief_acct", name: t("Главный бухгалтер"), sub: t("Все финансы, зарплата, ОСВ, отчёты, правила проводок"),
           closed: t("отправка в Приват и права пользователей (включаются отдельно)"),
           v: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "salary.bank", "doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.companies", "ref.cps", "ref.persons", "ref.desks", "ref.staff", "acc.ledger", "acc.rules", "acc.reports"],
-          e: ["bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "ref.cps", "ref.persons", "ref.desks", "ref.staff", "acc.rules"] },
-        { id: "hr", name: t("Кадровик / зарплата"), sub: t("Табель, ведомость зарплаты, сотрудники, физлица"),
-          closed: t("банк, касса, продажи, склад, производство"),
-          v: ["salary.sheet", "salary.bank", "ref.staff", "ref.persons", "spend.own"],
-          e: ["salary.sheet", "ref.staff", "ref.persons", "spend.own"] }
+          e: ["bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "ref.cps", "ref.persons", "ref.desks", "ref.staff", "acc.rules"] }
       ]},
-      { grp: t("Управление"), roles: [
+      { mod: "", grp: t("Управление (Ядро)"), roles: [
         { id: "helper", name: t("★ Администратор"), sub: t("Одобряет пользователей, настраивает права и помогает по сайту"),
           closed: t("права владельца и отправка платежей в Приват"),
           ownerOnly: true, allAreas: true, except: ["spend.bank", "sales.crm"], allScopes: true }
@@ -2846,26 +2904,41 @@
       { code: "sys.tasks", mode: "edit", name: t("Давать задания другим"), danger: false },
       { code: "sys.users", mode: "edit", name: t("Администратор (пользователи)"), danger: true }
     ];
+    // Единая раскладка строк прав по тем же 8 модулям + Справочники + Администрирование
+    const AREA_MOD_GROUPS = [
+      { mod: "finance", name: t("1. Финансы"), codes: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "spend.approve", "spend.bank"] },
+      { mod: "hr", name: t("2. Кадры и Зарплата"), codes: ["salary.sheet", "salary.bank", "ref.staff", "ref.persons"] },
+      { mod: "wholesale", name: t("3. Оптовая торговля"), codes: ["sales.orders", "doc.sale", "doc.ret"] },
+      { mod: "retail", name: t("4. Розничная сеть"), codes: ["sales.handover"] },
+      { mod: "warehouse", name: t("5. Склад"), codes: ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.retsup", "doc.retntt", "doc.move", "doc.writeoff", "doc.gain", "doc.count"] },
+      { mod: "fleet", name: t("6. Автопарк и логистика"), codes: ["fleet"] },
+      { mod: "production", name: t("7. Производство"), codes: ["milk.lab", "milk.docs", "milk.check", "milk.report", "doc.prod"] },
+      { mod: "accounting", name: t("8. Бухгалтерия и отчёты"), codes: ["acc.ledger", "acc.rules", "acc.reports"] },
+      { mod: "", name: t("Справочники"), codes: ["ref.companies", "ref.cps", "ref.desks", "ref.goods"] },
+      { mod: "", name: t("Администрирование и скрытые данные"), codes: ["sys.users", "sys.journal", "sys.exchange", "sys.tasks", "data.cost", "data.iban_full", "data.free_text"] }
+    ];
     const BLOCK_SUMS = [
-      [t("Опт"), ["sales.orders"]],
-      [t("Розница"), ["sales.handover"]],
-      [t("Автопарк"), ["fleet"]],
-      [t("Производство"), ["milk.docs", "milk.check", "milk.report", "milk.lab"]],
-      [t("Склад 1С"), ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt"]],
-      [t("Банк и касса"), ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.all"]],
-      [t("Зарплата и кадры"), ["salary.sheet", "salary.bank", "ref.staff"]],
-      [t("Учёт и отчёты"), ["acc.ledger", "acc.rules", "acc.reports"]],
-      [t("Управление"), ["sys.users", "sys.journal", "sys.exchange"]]
+      ["finance", t("Финансы"), ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.all"]],
+      ["hr", t("Кадры и Зарплата"), ["salary.sheet", "salary.bank", "ref.staff"]],
+      ["wholesale", t("Оптовая торговля"), ["sales.orders", "doc.sale", "doc.ret"]],
+      ["retail", t("Розничная сеть"), ["sales.handover"]],
+      ["warehouse", t("Склад"), ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.retsup", "doc.retntt", "doc.move", "doc.writeoff", "doc.gain", "doc.count"]],
+      ["fleet", t("Автопарк"), ["fleet"]],
+      ["production", t("Производство"), ["milk.docs", "milk.check", "milk.report", "milk.lab", "doc.prod"]],
+      ["accounting", t("Бухгалтерия"), ["acc.ledger", "acc.rules", "acc.reports"]],
+      ["", t("Управление"), ["sys.users", "sys.journal", "sys.exchange"]]
     ];
 
-    function matchRole(areasObj) {
+    function matchRole(areasObj, catalogAreas) {
       const keys = Object.keys(areasObj || {}).filter((k) => areasObj[k] && (areasObj[k].view || areasObj[k].edit));
       if (!keys.length) return null;
       if (areasObj["sys.users"] && areasObj["sys.users"].edit) return ALL_ROLES.find((r) => r.id === "helper") || null;
       const ks = new Set(keys);
+      const catSet = catalogAreas ? new Set(catalogAreas.map((a) => a.code)) : null;
       for (const r of ALL_ROLES) {
         if (r.allAreas || !r.v) continue;
-        if (r.v.length === ks.size && r.v.every((c) => ks.has(c))) return r;
+        const rv = catSet ? r.v.filter((c) => catSet.has(c)) : r.v;
+        if (rv.length === ks.size && rv.every((c) => ks.has(c))) return r;
       }
       return null;
     }
@@ -2873,7 +2946,8 @@
     function blocksOf(areasObj) {
       const a = areasObj || {};
       const open = [], closed = [];
-      BLOCK_SUMS.forEach(([name, codes]) => {
+      BLOCK_SUMS.forEach(([mod, name, codes]) => {
+        if (!modOn(mod)) return;
         if (codes.some((c) => a[c] && a[c].view)) open.push(name);
         else closed.push(name);
       });
@@ -2921,8 +2995,21 @@
       function html(cur) {
         const can = !!cur.can_change, own = !!cat.owner, groups = [];
         const visibleAreas = (cat.areas || []).filter((a) => a.code !== "sales.crm" || (cur.areas && cur.areas["sales.crm"]));
-        visibleAreas.forEach((a) => { let g = groups.find((x) => x.name === a.grp); if (!g) groups.push(g = { name: a.grp, rows: [] }); g.rows.push(a); });
         const areaMeta = Object.fromEntries((cat.areas || []).map((a) => [a.code, a]));
+        const placed = new Set(), hiddenByMod = new Set();
+        AREA_MOD_GROUPS.forEach((mg) => {
+          if (!modOn(mg.mod)) { mg.codes.forEach((c) => hiddenByMod.add(c)); return; }
+          const rows = mg.codes.map((c) => areaMeta[c]).filter((a) => a && visibleAreas.includes(a));
+          rows.forEach((a) => placed.add(a.code));
+          if (rows.length) groups.push({ name: mg.name, rows });
+        });
+        visibleAreas.forEach((a) => {
+          if (placed.has(a.code) || hiddenByMod.has(a.code)) return;
+          let g = groups.find((x) => x.name === a.grp);
+          if (!g) groups.push(g = { name: a.grp, rows: [] });
+          g.rows.push(a);
+        });
+        const shownAreaTotal = visibleAreas.filter((a) => !hiddenByMod.has(a.code)).length;
         const row = (a) => {
           const c = (cur.areas || {})[a.code] || {}, lock = !can || (a.critical && !own);
           return `<div class="acc-r${a.critical ? " crit" : ""}"><span class="acc-n">${esc(a.name)}${a.critical ? `<i>${t("владелец")}</i>` : ""}</span>
@@ -2939,8 +3026,8 @@
             ${other.map((x) => `<label class="muted"><input type="checkbox" data-sk="${k}" value="${esc(x)}" checked disabled>${t("другая, выдал владелец")}</label>`).join("")}</span></div>`;
         };
         const roleGroupsHtml = can ? `<div class="acc-step">
-          <div class="acc-step-h"><span>1</span><b>${t("Выберите должность по подразделению")}</b><small>${t("расставит нужные права и закроет чужие отделы")}</small></div>
-          <div class="acc-rblocks">${ROLE_BLOCKS.map((b) => {
+          <div class="acc-step-h"><span>1</span><b>${t("Выберите должность по модулю")}</b><small>${t("блоки совпадают с левым меню — нужный модуль откроется, чужие будут закрыты")}</small></div>
+          <div class="acc-rblocks">${ROLE_BLOCKS.filter((b) => modOn(b.mod)).map((b) => {
             const rs = b.roles.filter((r) => !r.ownerOnly || own);
             if (!rs.length) return "";
             return `<div class="acc-rb"><div class="acc-rb-h">${esc(b.grp)}</div><div class="acc-rb-list">${rs.map((r) =>
@@ -2951,14 +3038,14 @@
             <button type="button" class="acc-pbtn acc-pbtn-util" data-preset="viewonly">${t("Только просмотр (убрать «меняет»)")}</button>
             <button type="button" class="acc-pbtn acc-pbtn-util" data-preset="clear">${t("Снять все права")}</button>
           </div>
-          <div class="acc-explain" data-acc-explain>${explainHtml(cur.areas, matchRole(cur.areas))}</div>
-        </div>` : `<div class="acc-explain" data-acc-explain>${explainHtml(cur.areas, matchRole(cur.areas))}</div>`;
+          <div class="acc-explain" data-acc-explain>${explainHtml(cur.areas, matchRole(cur.areas, cat.areas))}</div>
+        </div>` : `<div class="acc-explain" data-acc-explain>${explainHtml(cur.areas, matchRole(cur.areas, cat.areas))}</div>`;
 
         const locksHtml = `<div class="acc-step">
           <div class="acc-step-h"><span>3</span><b>${t("Особые «замки» безопасности")}</b><small>${t("чувствительные права вынесены отдельно, чтобы всегда были на виду")}</small></div>
           <div class="acc-locks">${LOCK_DEFS.map((l) => {
             const meta = areaMeta[l.code];
-            if (!meta) return "";
+            if (!meta || hiddenByMod.has(l.code)) return "";
             const c = (cur.areas || {})[l.code] || {};
             const on = l.mode === "edit" ? !!c.edit : !!c.view;
             const dis = !can || (meta.critical && !own) || (l.mode === "edit" && cur.director);
@@ -2969,7 +3056,7 @@
           }).join("")}</div>
         </div>`;
 
-        const vCount = Object.keys(cur.areas || {}).length;
+        const vCount = Object.keys(cur.areas || {}).filter((c) => !hiddenByMod.has(c)).length;
         return `${cur.director ? `<div class="u-self">${t("Директор: только «смотрит», «меняет» не действует.")}</div>` : ""}
           ${roleGroupsHtml}
           <div class="acc-step">
@@ -2978,7 +3065,7 @@
           </div>
           ${locksHtml}
           <details class="acc-adv">
-            <summary><span class="acc-adv-t">${t("Тонкая настройка по каждому документу и журналу")}</span><span class="acc-adv-c" data-adv-cnt>${t("отмечено {v} из {n}", { v: vCount, n: visibleAreas.length })}</span></summary>
+            <summary><span class="acc-adv-t">${t("Тонкая настройка по каждому документу и журналу")}</span><span class="acc-adv-c" data-adv-cnt>${t("отмечено {v} из {n}", { v: vCount, n: shownAreaTotal })}</span></summary>
             <div class="acc-grid">${groups.map((g, gi) => `<div class="acc-g" data-acc-g="${gi}">
               <div class="acc-gh-row"><div class="acc-gh">${esc(g.name)}</div>${can ? `<button type="button" class="acc-g-all" data-gall="${gi}">${t("Отметить все")}</button>` : ""}</div>
               ${g.rows.map(row).join("")}
@@ -3000,7 +3087,7 @@
         const save = $("[data-acc-save]", panel), cntEl = $("[data-acc-cnt]", panel), expEl = $("[data-acc-explain]", panel), advCnt = $("[data-adv-cnt]", panel);
         const totalAreas = $$("[data-av]", panel).length;
         const was = JSON.stringify(collect(panel));
-        let lastRole = matchRole(cur.areas);
+        let lastRole = matchRole(cur.areas, cat.areas);
         const syncDirty = () => {
           const curObj = collect(panel);
           if (cntEl) cntEl.textContent = summary(curObj.areas);
@@ -3015,7 +3102,7 @@
             if (lbl) lbl.classList.toggle("on", on);
           });
           // Подсветка активной роли (только если реально совпадает!)
-          const matched = matchRole(curObj.areas);
+          const matched = matchRole(curObj.areas, cat.areas);
           $$("[data-preset]", panel).forEach((b) => {
             const id = b.dataset.preset;
             if (id === "helper") b.classList.toggle("on", !!(curObj.areas["sys.users"] && curObj.areas["sys.users"].edit));
@@ -3441,7 +3528,7 @@
     let rid = 0;
     const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы"), site: t("Сайт"), system: t("Фоновые задачи"), salary: t("Зарплата"), tasks: t("Задания") };
     const ACTS = { seq_start: t("Восстановление последовательности начато"), seq_done: t("Последовательность проводок восстановлена"), insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"), backup: t("Ночная копия базы"), release: t("Обновление сайта"), job_off: t("Задача выключена после 3 сбоев"),
-      logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"), mfa_on: t("Включил(а) код с телефона"), mfa_reset: t("Сбросил(а) код с телефона"), device_forget: t("Забыл(а) устройство"), code_on: t("Включил(а) код из письма для всех"), code_off: t("Выключил(а) код из письма"), mfa_off: t("Выключил(а) код с телефона"),
+      logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"), mfa_on: t("Включил(а) код с телефона"), mfa_reset: t("Сбросил(а) код с телефона"), device_forget: t("Забыл(а) устройство"), code_on: t("Включил(а) код из письма для всех"), code_off: t("Выключил(а) код из письма"), mfa_off: t("Выключил(а) код с телефона"), milk_notes_on: t("Включил(а) письма заводу"), milk_notes_off: t("Выключил(а) письма заводу"),
       sec_claude: t("Claude, проверка"), sec_end: t("Закрыл(а) вход"), sec_end_user: t("Закрыл(а) все входы человека"), sec_my_end: t("Закрыл(а) свой вход"), sec_my_end_others: t("Закрыл(а) свои остальные входы"), sec_block: t("Заблокировал(а) доступ"), sec_unblock: t("Разблокировал(а) доступ"), sec_end_all: t("Закрыл(а) входы всем"), sec_lock: t("Остановил(а) доступ всем сотрудникам"), sec_unlock: t("Вернул(а) доступ сотрудникам"),
       reset_request: t("Просит сменить пароль"), reset_approved: t("Разрешил(а) сменить пароль"), reset_rejected: t("Отклонил(а) смену пароля"),
       reset_done: t("Задал(а) новый пароль после разрешения"), reset_mailed: t("Письмо владельцу для смены пароля") };
@@ -4154,6 +4241,7 @@
     }
 
     function drawList() {
+      if (!$("#rTabs")) return;
       const tabs = seeAll() ? TABS_PAY : TABS_MY;
       if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
       const base = list.filter(passF);
@@ -4673,7 +4761,7 @@
     const errText = (e) => { const g = glErr(e); if (g) return g; const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
     const num = (v) => { const s = String(v || "").replace(/\s/g, "").replace(",", "."); return s === "" ? null : Number(s); };
     Object.assign(ERR, { pur_acc_new: t("Номер счёта в назначении указан не полностью. Впишите его целиком."), pur_acc_same: t("Номера счетов в назначении показаны не полностью. Верните назначение, как было, или впишите номера целиком.") });
-    Object.assign(ERR, { need_cp: t("Выберите контрагента."), bad_row: t("Проверьте сумму и дату в строке."), bad_dept: t("Такого подразделения больше нет в один-эс."), desk_1c: t("Касса ведётся в один-эс, документ придёт оттуда сам."), from_1c: t("Эту ячейку ведёт один-эс: правку здесь стёр бы ближайший обмен. Меняются подсвеченные ячейки."), cell_form: t("Это меняется в самом ордере: откройте его двойным щелчком по номеру."), cell_no_ct: t("У этого вида операции договора нет."), cell_bills: t("Сумма посчитана по купюрам: откройте ордер и поправьте купюры."), cell_adv: t("По ордеру есть отчёт подотчётника: откройте ордер и сначала поправьте отчёт."), cell_bank: t("Ордер связан с выпиской банка, в таблице он не меняется."), cell_changed: t("Этот ордер уже изменили в другом окне. Показаны новые данные, повторите правку."), cell_hidden: t("Часть текста закрыта вашими правами, поэтому здесь он не меняется."), cell_bux: t("Ордер в бухучёте: организация должна совпадать с кассой. Откройте ордер и сначала смените учёт."), cell_no_item: t("Статья нужна только для оплаты поставщику, зарплаты и прочего расхода."), use_form: t("Банк и перемещение вносятся кнопкой «Приход» или «Расход»."), too_many_drafts: t("Слишком много непроведённых строк. Проведите или удалите лишние.") });
+    Object.assign(ERR, { need_cp: t("Выберите контрагента."), bad_counterparty: t("Выберите контрагента."), bad_row: t("Проверьте сумму и дату в строке."), bad_dept: t("Такого подразделения больше нет в один-эс."), desk_1c: t("Касса ведётся в один-эс, документ придёт оттуда сам."), from_1c: t("Эту ячейку ведёт один-эс: правку здесь стёр бы ближайший обмен. Меняются подсвеченные ячейки."), cell_form: t("Это меняется в самом ордере: откройте его щелчком по номеру."), cell_no_ct: t("У этого вида операции договора нет."), cell_bills: t("Сумма посчитана по купюрам: откройте ордер и поправьте купюры."), cell_adv: t("По ордеру есть отчёт подотчётника: откройте ордер и сначала поправьте отчёт."), cell_bank: t("Ордер связан с выпиской банка, в таблице он не меняется."), cell_changed: t("Этот ордер уже изменили в другом окне. Показаны новые данные, повторите правку."), cell_hidden: t("Часть текста закрыта вашими правами, поэтому здесь он не меняется."), cell_bux: t("Ордер в бухучёте: организация должна совпадать с кассой. Откройте ордер и сначала смените учёт."), cell_no_item: t("Статья нужна только для оплаты поставщику, зарплаты и прочего расхода."), use_form: t("Банк и перемещение вносятся кнопкой «Приход» или «Расход»."), too_many_drafts: t("Слишком много непроведённых строк. Проведите или удалите лишние.") });
     Object.assign(ERR, { bad_bills: t("Количество купюр — целое число."), no_bills: t("Впишите купюры или сумму.") });
     // «Покупюрно»: how many notes of each kind; the sum counts itself. Optional: a plain sum is enough.
     const DENOMS = ["1000", "500", "200", "100", "50", "20", "10", "5", "2", "1"];
@@ -4954,7 +5042,7 @@
         { k: "st", n: t("Состояние"), ty: "id", full: true, opts: () => [["ok", t("Проведён")], ["off", t("отменена")]] }
       ];
     };
-    const fldOf = (k) => k === "link" ? { k, n: t("Связанные с"), ty: "id" } : FLD().find((x) => x.k === k) || { k, n: k, ty: "text" };
+    const fldOf = (k) => k === "own" ? { k, n: t("Отличия от один-эс"), ty: "id" } : k === "link" ? { k, n: t("Связанные с"), ty: "id" } : FLD().find((x) => x.k === k) || { k, n: k, ty: "text" };
     // прежние быстрые отборы и условия окна — одно и то же: список «поле → условие»
     function curConds() {
       const L = [...flt.c], F = FLD(), nm = (k, v) => { const f = F.find((x) => x.k === k), o = f && f.opts && f.opts().find((x) => x[0] === v); return o ? o[1] : v; };
@@ -5043,6 +5131,7 @@
     ];
     // a phone keeps its own settings: there the sum and the counterparty come first, the narrow marks are hidden
     const jgPhone = () => innerWidth <= 640;
+    const jgTail = () => jgPhone() ? 0 : 60;  // пусто справа: последний столбец не прячется под круглыми кнопками чата и Donai
     const jgKey = () => "adonai.jg.cash." + (jgPhone() ? "m." : "") + ((Api.user && Api.user.id) || "anon");
     function jgCfg() {
       let s = null; try { s = JSON.parse(localStorage.getItem(jgKey()) || "null"); } catch (_) { s = null; }
@@ -5063,7 +5152,8 @@
       day: (x) => kyiv(x).d, ctName, desks: () => desks, companies: () => companies, items: () => items || [], itemName, oneDesk: () => desk, ops: () => (data && data.rows) || [], copyable,
       accFix: (k) => ACC_FIX[k] ? ACC_FIX[k]() : "", openDrawer, closeDrawer: (force) => { if (force) drawerDirty = false; closeDrawer(); }, drawerOpen: () => $("#drawer").classList.contains("show"), menuOpen: cmenuOpen,
       findCp: async (q) => ((await Api.rpc("spend_recipients", { q })) || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) })),
-      history: () => fltHist.map((h) => ({ label: h.label, run: () => { dropAll(); Object.assign(flt, JSON.parse(h.s)); if (flt.c.some((x) => x.f === "link")) { flt.def = false; setPer("all"); } drawFilters(); reload(); } })),
+      history: () => fltHist.map((h) => ({ label: h.label, run: () => { dropAll(); Object.assign(flt, JSON.parse(h.s)); if (flt.c.some((x) => x.f === "link" || x.f === "own")) { flt.def = false; setPer("all"); } drawFilters(); reload(); } })),
+      fit: () => jgFit(), ownTxt, ownFlt: () => { dropAll(); flt.c = [{ f: "own", op: "in", v: ["1"], n: [t("есть")] }]; flt.def = false; setPer("all"); drawFilters(); reload(); },
       offFlt: () => { dropAll(); drawFilters(); reload(); }
     }));
     // «История отборов»: последние двенадцать, у каждого человека свои. Лежат на сервере: в браузере отборы с названиями не остаются,
@@ -5085,6 +5175,8 @@
     const jgCols = (c) => c.order.filter((k) => !c.hide.includes(k)).map((k) => JG.find((x) => x.k === k));
     const jgW = (c, col) => Math.max(24, Math.min(900, Number(c.w[col.k]) || (jgPhone() && { tm: 74, who: 190 }[col.k]) || col.w));
     const editedTxt = (o) => t("изменён {at}, {who}", { at: stamp(o.edited_at), who: o.edited_by_name || "—" });
+    // что стоит в один-эс там, где на сайте поменяли своё
+    const ownTxt = (o, k) => { const v = (o.own || {})[k]; return v === false ? t("закрыто правами") : k === "co" && v === "none" ? t("МК") : v || "—"; };
     const ctName = (o) => o.contract ? [o.contract.code, o.contract.name].filter(Boolean).join(" · ") : "";
     // what each cell shows: [html, plain text for the hint]
     function jgCell(o, k) {
@@ -5135,12 +5227,13 @@
       const x = !!o.cancelled_at, unchk = o.auto && !o.checked_at && !x, F = fast();
       const cls = ["jg-row", o.direction === "in" ? "jg-in" : "jg-out", x ? "jg-x" : "", o.auto ? "jg-auto" : "", unchk ? "jg-new" : "", o.cp_del ? "jg-cpdel" : ""].filter(Boolean).join(" ");
       return `<tr class="${cls}" data-op="${o.id}" tabindex="-1">${cols.map((c) => {
-        const [h, txt] = jgCell(o, c.k);
-        return `<td class="jg-${c.k}${c.al ? " jg-" + c.al : ""}${F && F.can(o, c.k) ? " cf-can" : ""}"${c.cf ? ` data-cf="${c.cf}"` : ""} data-k="${c.k}"${txt ? ` title="${esc(txt)}"` : ""}>${h}</td>`;
+        let [h, txt] = jgCell(o, c.k); const own = o.own && c.k in o.own;
+        if (own) txt = (txt || "—") + " · " + t("в один-эс: {x}", { x: ownTxt(o, c.k) });
+        return `<td class="jg-${c.k}${c.al ? " jg-" + c.al : ""}${own ? " cf-own" : ""}${F && F.can(o, c.k) ? " cf-can" : ""}"${c.cf ? ` data-cf="${c.cf}"` : ""} data-k="${c.k}"${txt ? ` title="${esc(txt)}"` : ""}>${h}</td>`;
       }).join("")}<td class="jg-fill"></td></tr>`;
     }
     function drawList() {
-      const box = $("#cList");
+      const box = $("#cList"); if (!box) return;   // со страницы уже ушли
       if (!data) { box.innerHTML = `<div class="card empty"><p>${t("Не получилось. Попробуйте ещё раз.")}</p></div>`; return; }
       const rows = data.rows || [];
       const on = anyFlt();
@@ -5152,7 +5245,7 @@
         return;
       }
       const cfg = jgCfg(), cols = jgCols(cfg);
-      const sum = cols.reduce((a, c) => a + jgW(cfg, c), 0);
+      const sum = cols.reduce((a, c) => a + jgW(cfg, c), 0) + jgTail();
       let body = rows.map((o) => jgRow(o, cols)).join("");  // без строк по дням: место дороже, остаток виден в колонке (Оля, 24.12.2026)
       const tt = data.totals || {}, c = esc(cur(dCur()));
       if (!rows.length) body = `<tr class="jg-day"><td colspan="${cols.length + 1}"><span>${esc(on ? t("Нет записей по этим отборам.") : t("За {p} документов нет", { p: perName() }))}</span>${on ? ` <button type="button" class="link-btn" data-reset>${esc(t("Сбросить"))}</button>` : ""}</td></tr>`;
@@ -5164,7 +5257,8 @@
         `<span>${esc(t("Расход"))} <b class="num out-text">−${money(tt.expense || 0)}</b></span>`,
         Number(tt.moves_in) || Number(tt.moves_out) ? `<span class="faint" title="${esc(t("Перемещения и банк: не оборот"))}">${esc(t("перемещения"))} <b class="num">+${money(tt.moves_in || 0)} / −${money(tt.moves_out || 0)}</b></span>` : "",
         !data.filtered && data.closing != null ? `<span>${esc(t("На конец"))} <b class="num">${money(data.closing)}</b> ${c}</span>` : "",
-        dr ? `<span>${esc(t("Не проведено строк: {n}", { n: dr.n }))} <b class="num">${money(dr.s)}</b></span>` : ""
+        dr ? `<span>${esc(t("Не проведено строк: {n}", { n: dr.n }))} <b class="num">${money(dr.s)}</b></span>` : "",
+        rows.length >= 500 ? `<span class="faint cj-more">${esc(flt.sort.length ? t("Показаны первые 500 записей в выбранном порядке. Сузьте отбор, чтобы увидеть остальные.") : t("Показаны последние 500 записей. Сузьте период, чтобы увидеть остальные."))}</span>` : ""
       ].filter(Boolean).join("");
       box.innerHTML = `<div class="card jg-card">
         <div class="jg-wrap" id="cGrid"><table class="jg">
@@ -5174,7 +5268,7 @@
         </table></div>
         <div class="jg-bar"><div class="jg-tot">${foot}</div>
           <span class="fadd"><button type="button" class="link-btn jg-colbtn" id="cCols" aria-haspopup="true">${esc(t("Колонки"))}</button></span></div>
-      </div>${rows.length >= 500 ? `<p class="muted cj-more">${flt.sort.length ? t("Показаны первые 500 записей в выбранном порядке. Сузьте отбор, чтобы увидеть остальные.") : t("Показаны последние 500 записей. Сузьте период, чтобы увидеть остальные.")}</p>` : ""}`;
+      </div>`;
       // widths go in through the style property: the site's rules do not allow style="" in the page text
       cols.forEach((col) => { const el = $(`col[data-k="${col.k}"]`, box); if (el) el.style.width = jgW(cfg, col) + "px"; });
       $(".jg", box).style.width = `max(100%, ${sum}px)`;
@@ -5189,11 +5283,11 @@
       const bar = w.nextElementSibling, top = w.getBoundingClientRect().top + (window.scrollY || 0);
       const small = innerWidth <= 640;
       const h = Math.round(innerHeight - top - (bar ? bar.offsetHeight : 0) - (small ? 12 : 20));
-      w.style.height = Math.max(small ? Math.round(innerHeight * 0.72) : 320, h) + "px";
+      w.style.height = Math.max(small ? Math.round(innerHeight * 0.72) : 200, h) + "px";
     }
     function jgWire(box, cfg) {
       const tbl = $(".jg", box), wrap = $("#cGrid");
-      const width = () => { tbl.style.width = `max(100%, ${$$("col[data-k]", tbl).reduce((a, c) => a + parseFloat(c.style.width), 0)}px)`; };
+      const width = () => { tbl.style.width = `max(100%, ${$$("col[data-k]", tbl).reduce((a, c) => a + parseFloat(c.style.width), 0) + jgTail()}px)`; };
       // ширина: потянуть край заголовка (мышью или пальцем); двойной щелчок по краю — как было
       $$(".jg-rs", tbl).forEach((h) => {
         h.addEventListener("pointerdown", (e) => {
@@ -5376,6 +5470,7 @@
     async function render(main) {
       const sub = subPath();
       if (sub) { flt.desks = [sub]; location.replace("#/cash"); return; }  // old links to one desk: the same journal, filtered
+      const go = window.donaiGo && donaiGo("cash"); if (go && go.from) { flt.def = false; setPer("custom"); flt.from = go.from; flt.to = go.to; }
       syncDesk();
       const ld = linkDay(); if (ld) { flt.def = false; flt.period = "custom"; flt.from = flt.to = ld; }
       const c = can();
@@ -5477,6 +5572,7 @@
         ${o.kind === "accountable" ? advView(o, c) : ""}
         ${o.auto ? autoBox(o) : ""}
         ${kv(t("Внесено"), stamp(o.entered_at) + (o.entered_by_name ? ", " + o.entered_by_name : ""))}
+        ${o.own ? `<div class="op-hist" id="opOwn"><div class="d-section">${esc(t("В один-эс стоит другое"))}</div>${["who", "co", "purpose"].filter((k) => k in o.own).map((k) => `<div class="op-h op-own"><p><i>${esc({ who: t("Контрагент"), co: t("Организация"), purpose: t("Назначение") }[k])}:</i> <b>${esc(ownTxt(o, k))}</b></p>${ok && o.own[k] !== false ? `<button type="button" class="btn btn-sm" data-own="${k}">${esc(t("Вернуть как в один-эс"))}</button>` : ""}</div>`).join("")}</div>` : ""}
         ${o.edited_at ? `<div id="opHist" class="op-hist"><b>${esc(editedTxt(o))}</b></div>` : ""}
         <div id="opGl"></div>
         ${o.cancelled_at ? "" : `<div class="sig-box" id="opSigns">${signSlots(o, null)}</div><div class="ph-box" id="opPhotos"></div>`}
@@ -5487,6 +5583,11 @@
       const cpb = $("#opCopy"); if (cpb) cpb.onclick = () => copyOp(o);
       const ab = $("#opAdv"); if (ab) ab.onclick = () => openAdvance(o);
       if (o.edited_at) drawHist(o);
+      document.querySelectorAll("#opOwn [data-own]").forEach((b) => { b.onclick = async () => {
+        if ((o.signs || []).length && !confirm(t("Ордер {no} подписан. После изменения подпись снимется. Изменить?", { no: noOf(o) }))) return;
+        b.disabled = true;
+        try { await Api.rpc("cash_cell", { p: { action: "reset", id: o.id, field: b.dataset.own } }); toast(t("Снова как в один-эс")); await refresh(); openOp(o.id); } catch (e) { b.disabled = false; toast(errText(e)); }
+      }; });
       if (!move) glBlock($("#opGl"), { op: o.id }, ok, () => { refresh(); });
       if (o.auto) wireAuto(o);
       x1c().wire($("#drawerBody")); if (o.kind === "buyer" && !o.onec_no) csp().box($("#opSplit"), o.id);
@@ -6357,6 +6458,7 @@
 
     async function render(m) {
       main = m;
+      const go = window.donaiGo && donaiGo("reports"); if (go) { if (go.tab) st.tab = go.tab; if (go.from) { setPer("custom"); st.from = go.from; st.to = go.to; } }
       if (/^#\/reports\/debts/.test(location.hash)) st.tab = "debts";
       main.innerHTML = `<div class="page-head fade-in"><div><h1 class="page-title">${t("Отчёты")}</h1></div></div>
         <div class="r-flt fade-in" id="rFlt"></div>
@@ -6732,6 +6834,7 @@
       }
     }
     async function render(main) {
+      const go = window.donaiGo && donaiGo("handover"); if (go && go.from) { setPer("custom"); flt.from = go.from; flt.to = go.to; }
       main.innerHTML = `<div class="page-head fade-in cash-head"><div><h1 class="page-title">${t("Сдача выручки")}</h1><div class="page-sub" id="hSub">${esc(t("Сколько денег точка передала инкассатору"))}</div></div></div>
         <div id="hShift"></div><div id="hForm"></div>
         <div class="r-tot fade-in" id="hTot"></div>
@@ -6900,7 +7003,7 @@
     const secName = (id) => { const s = allSections.find((x) => x.id === id); return s ? s.name : id || ""; };
     const myId = () => Api.user && Api.user.id;
     // The assistant answers here only while the site's AI is switched on (paused 16.12, back on 20.12).
-    const callsAi = (s) => Ai.on && /^\s*@?(ии|ai|ші|помощник|помічник)[\s,:!.?]/i.test(s + " ");
+    const callsAi = (s) => Ai.on && /^\s*@?(donai|донай|ии|ai|ші|помощник|помічник)[\s,:!.?]/i.test(s + " ");
     const fmt = (s) => esc(s).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
     const fail = (ex) => {
       const m = String((ex && ex.message) || "");
@@ -6960,11 +7063,11 @@
       const ai = m.kind === "ai", me = !ai && m.author_id === myId();
       return `<div class="fbc-m${ai ? " is-ai" : ""}${me ? " me" : ""}">
         ${me ? "" : ai ? `<span class="fbc-ava">${I.sparkle}</span>` : Photos.ava(m.author_id, m.author_name, "ava-xs")}
-        <div class="fbc-b"><div class="fbc-h"><b>${esc(ai ? t("ИИ-помощник") : me ? t("Я") : m.author_name)}</b><span class="num">${esc(when(m.created_at))}</span></div>
+        <div class="fbc-b"><div class="fbc-h"><b>${esc(ai ? "Donai" : me ? t("Я") : m.author_name)}</b><span class="num">${esc(when(m.created_at))}</span></div>
           ${m.text ? `<div class="fbc-t">${fmt(m.text)}</div>` : ""}${ph(m.photos)}</div></div>`;
     };
-    const msgsHtml = () => !thread ? `<div class="sk sk-line"></div>` : (thread.msgs.length ? thread.msgs.map(msg).join("") : `<div class="fbc-empty">${(Ai.on ? t("Сообщений пока нет. Напишите первым или спросите ИИ.") : t("Сообщений пока нет. Напишите первым."))}</div>`)
-      + (aiBusy ? `<div class="fbc-m is-ai"><span class="fbc-ava">${I.sparkle}</span><div class="fbc-b"><span class="ai-think"><i></i><i></i><i></i><em>${t("ИИ-помощник пишет…")}</em></span></div></div>` : "");
+    const msgsHtml = () => !thread ? `<div class="sk sk-line"></div>` : (thread.msgs.length ? thread.msgs.map(msg).join("") : `<div class="fbc-empty">${(Ai.on ? t("Сообщений пока нет. Напишите первым или спросите Donai.") : t("Сообщений пока нет. Напишите первым."))}</div>`)
+      + (aiBusy ? `<div class="fbc-m is-ai"><span class="fbc-ava">${I.sparkle}</span><div class="fbc-b"><span class="ai-think"><i></i><i></i><i></i><em>${t("Donai пишет…")}</em></span></div></div>` : "");
     function detail(r) {
       return `<div class="fbr-det">
         <p class="fbr-full">${esc(r.text).replace(/\n/g, "<br>")}</p>
@@ -6974,9 +7077,9 @@
         <div class="fbc" id="fbThread">${msgsHtml()}</div>
         <div class="fbc-in">
           <div class="fbc-drafts" id="fbDraft">${pickThumbs(draft.photos, "fbrm")}</div>
-          <textarea class="input" id="fbIn" rows="1" maxlength="4000" placeholder="${esc(Ai.on ? t("Сообщение… Начните с «ИИ,», чтобы спросить помощника") : t("Сообщение…"))}" aria-label="${esc(t("Сообщение"))}">${esc(draft.text || "")}</textarea>
+          <textarea class="input" id="fbIn" rows="1" maxlength="4000" placeholder="${esc(Ai.on ? t("Сообщение… Начните с «Donai,», чтобы спросить помощника") : t("Сообщение…"))}" aria-label="${esc(t("Сообщение"))}">${esc(draft.text || "")}</textarea>
           <button type="button" class="icon-btn" data-fbc="att" title="${t("Фото, файл или скриншот ({k})", { k: pasteKeys() })}" aria-label="${t("Прикрепить")}">${I.clip}</button>
-          ${Ai.on ? `<button type="button" class="icon-btn fbc-ai" data-fbc="ai" title="${t("Отправить и спросить ИИ")}" aria-label="${t("Отправить и спросить ИИ")}">${I.sparkle}</button>` : ""}
+          ${Ai.on ? `<button type="button" class="icon-btn fbc-ai" data-fbc="ai" title="${t("Отправить и спросить Donai")}" aria-label="${t("Отправить и спросить Donai")}">${I.sparkle}</button>` : ""}
           <button type="button" class="icon-btn fbc-send" data-fbc="send" title="${t("Отправить")}" aria-label="${t("Отправить")}">${I.send}</button>
         </div>
         ${Ai.on ? `<div class="ai-intro ai-ext">${esc(aiExt())}</div>` : ""}
@@ -7032,7 +7135,7 @@
     function syncRow() {
       const r = list.find((x) => x.id === open); if (!r || !thread || !thread.msgs.length) return;
       const m = thread.msgs[thread.msgs.length - 1];
-      Object.assign(r, { msgs: thread.msgs.length, last_at: m.created_at, last_name: m.kind === "ai" ? t("ИИ-помощник") : m.author_name, last_kind: m.kind, last_text: m.text });
+      Object.assign(r, { msgs: thread.msgs.length, last_at: m.created_at, last_name: m.kind === "ai" ? "Donai" : m.author_name, last_kind: m.kind, last_text: m.text });
       updRow(r);
     }
     // Refreshes one line of the list (count, last message, dot) without touching the open chat.
@@ -7048,7 +7151,7 @@
       const d = await Api.fn("fb-ai", { fb: id, lang: L.lang, section_name: r ? secName(r.section) : "" }).catch(() => ({ error: "net" }));
       aiBusy = false;
       if (d && d.msg) { if (thread && thread.id === id && !thread.msgs.some((x) => x.id === d.msg.id)) thread.msgs.push(d.msg); syncRow(); }
-      else toast(d && d.error === "no_question" ? t("ИИ уже ответил. Напишите вопрос.") : aiErr(d && d.error));
+      else toast(d && d.error === "no_question" ? t("Donai уже ответил. Напишите вопрос.") : aiErr(d && d.error));
       drawThread();
     }
     async function send(ai) {
@@ -7613,6 +7716,7 @@
           <div class="cash-acts"><div class="ts-mon"><button type="button" class="btn jb" id="prPrev" aria-label="${esc(t("Прошлый месяц"))}">‹</button><b id="prMon"></b><button type="button" class="btn jb" id="prNext" aria-label="${esc(t("Следующий месяц"))}">›</button></div>
           <a class="btn jb jb-wide btn-lit" href="#/payroll" aria-pressed="true" title="${esc(t("Вернуться к табелю"))}">${I.clipboard}${t("Ведомость")}</a>${bankBtn(false)}</div></div>
         <div class="pr-bar fade-in" id="prBar"></div>
+        <div id="prPay"></div>
         <div class="st-tools fade-in"><label class="search">${I.search}<input class="input" id="prQ" type="search" autocomplete="off" placeholder="${esc(t("ФИО или должность"))}" value="${esc(pq)}"></label></div>
         <div id="prBox"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
       $("#prPrev").onclick = () => { month = shiftMonth(month, -1); loadPay(); };
@@ -7630,6 +7734,59 @@
         pay = r;
       } catch (e) { const b = $("#prBox"); if (b) b.innerHTML = `<div class="card empty"><p>${esc(errText(e))}</p></div>`; return; }
       drawPay(focus);
+      loadLink(my);
+    }
+    /* Ведомость ↔ заявка один-эс ↔ РКО (Оля 24.12): связь находит база, здесь только показ. */
+    let link = null;
+    async function loadLink(my) {
+      let r = null;
+      try { r = await Api.rpc("payroll_pays", { p_month: month + "-01" }); } catch (_) { /* ведомость работает и без этой строки */ }
+      if (my !== pid) return;
+      link = r; drawLink();
+    }
+    const lkDay = (x) => x ? new Date(x).toLocaleDateString(L.locale, { timeZone: "Europe/Kiev", day: "2-digit", month: "2-digit" }) : "";
+    const lkName = (k) => k === "adv" ? t("Аванс") : t("Зарплата");
+    const cents = (v) => Math.round((Number(v) || 0) * 100);
+    function lkState(x) {
+      const left = cents(x.need) - cents(x.paid);
+      if (x.closed) return ["idle", x.reqs.length ? t("Заявка есть") : t("Заявки нет")]; // касса закрыта: выдано или нет, не говорим
+      return !x.reqs.length && !x.pays.length ? ["idle", t("Заявки нет")] : !cents(x.paid) ? ["wait", t("Ждёт выплаты")] : left > 0 ? ["wait", t("Выплачено частично")] : left < 0 ? ["bad", t("Выплачено больше")] : ["ok", t("Выплачено")];
+    }
+    const lkDiff = (x) => { if (x.reqs.length && x.req == null) return t("сумма заявки не прочиталась"); const d = x.reqs.length ? cents(x.req) - cents(x.need) : 0; return !d ? "" : d < 0 ? t("заявка меньше ведомости на {n}", { n: money(-d / 100) }) : t("заявка больше ведомости на {n}", { n: money(d / 100) }); };
+    function drawLink() {
+      const box = $("#prPay"); if (!box) return;
+      const rows = (link && link.on && link.rows) || [];
+      if (!rows.length) { box.innerHTML = ""; return; }
+      const old = link.fresh ? t("Заявки и ордера приходят из один-эс сами. Последняя заявка пришла {d}.", { d: whenTxt(link.fresh) }) : "";
+      box.innerHTML = `<div class="card lk fade-in" title="${esc(old)}"><div class="lk-r lk-h"><span></span><span>${t("По ведомости")}</span><span>${t("Заявка один-эс")}</span><span>${t("Выдано из кассы")}</span><span>${t("Осталось")}</span><span></span></div>
+        ${rows.map((x, i) => { const st = lkState(x), df = lkDiff(x), left = cents(x.need) - cents(x.paid), one = x.pays.length === 1 ? x.pays[0] : null;
+          return `<div class="lk-r"><b>${esc(lkName(x.k))}</b><span class="num" data-l="${esc(t("По ведомости"))}">${money(Number(x.need) || 0)}</span>
+          <span data-l="${esc(t("Заявка один-эс"))}">${x.reqs.length ? x.reqs.map((q, j) => `<a data-rq="${i}:${j}" title="${esc(t("Открыть заявку"))}">${esc(q.no)}</a> <i>${esc(lkDay(q.at))}</i>`).join(", ") + (df ? ` <em>${esc(df)}</em>` : ` <i class="lk-ok">✓ ${esc(t("сошлось"))}</i>`) : `<i>${esc(t("нет"))}</i>`}</span>
+          <span data-l="${esc(t("Выдано из кассы"))}">${x.closed ? `<i>${esc(t("нет доступа к кассе"))}</i>` : `<b class="num">${money(Number(x.paid) || 0)}</b>`}${x.closed ? "" : one ? ` <i>${esc(one.desk || "")},</i> <a data-op="${i}:0">${esc(one.no)}</a> <i>${esc(lkDay(one.at))}</i>` : x.pays.length ? ` <a data-all="${i}">${esc(t("ордеров: {n}", { n: x.pays.length }))}</a>` : ""}</span>
+          <b class="num${left < 0 ? " neg" : ""}" data-l="${esc(t("Осталось выдать"))}">${x.closed ? "—" : money(left / 100)}</b><span class="flag ${st[0]}">${esc(st[1])}</span></div>`; }).join("")}</div>`;
+      const at = (v) => { const [i, j] = String(v).split(":").map(Number); return [rows[i], j]; };
+      box.onclick = (e) => {
+        const q = e.target.closest("[data-rq]"), o = e.target.closest("[data-op]"), a = e.target.closest("[data-all]");
+        if (q) { const [x, j] = at(q.dataset.rq); openReq(x, x.reqs[j]); }
+        else if (o) { const [x, j] = at(o.dataset.op); goOp(x, x.pays[j]); }
+        else if (a) { const x = rows[Number(a.dataset.all)]; openReq(x, x.reqs[0] || null); }
+      };
+    }
+    // РКО открывается в журнале кассы; кому касса закрыта, база ордера не присылает совсем
+    const goOp = (x, o) => { closeDrawer(); Cash.goDoc(Number(o.op), o.desk_id, o.no); };
+    function openReq(x, q) {
+      const kv = (k, v) => v ? `<dl class="kv"><dt>${esc(k)}</dt><dd><span>${esc(v)}</span></dd></dl>` : "";
+      const day = (v) => v ? new Date(String(v).length === 10 ? v + "T12:00:00Z" : v).toLocaleDateString(L.locale, { timeZone: "Europe/Kiev", day: "2-digit", month: "2-digit", year: "numeric" }) : "";
+      const st = lkState(x), df = lkDiff(x), odd = q && q.due && day(q.due) !== day(q.at) && new Date(q.due) < new Date(q.at) - 7 * 864e5;
+      openDrawer(`<h2 class="d-title">${q ? esc(t("Заявка {n}", { n: q.no })) : esc(t("Выплаты из кассы"))}</h2>
+        <p class="page-sub">${esc(t("Ведомость {n}, {m}", { n: (pay.sheet || {}).number || "", m: monthName(month) }))} · ${esc(lkName(x.k))} <span class="flag ${st[0]}">${esc(st[1])}</span></p>
+        ${q ? kv(t("Дата"), day(q.at)) + kv(t("Сумма заявки"), money(Number(q.sum) || 0)) : ""}${kv(t("По ведомости"), money(Number(x.need) || 0) + (df ? " · " + df : ""))}
+        ${q ? kv(t("Касса"), q.desk) + kv(t("Контрагент"), q.cp) + kv(t("Договор"), q.contract) + kv(t("Комментарий"), q.note) + kv(t("Дата расхода"), q.due ? day(q.due) + (odd ? " · " + t("раньше самой заявки") : "") : "")
+          + kv(t("Кто сделал"), q.who) + kv(t("Связана"), q.how === "sum" ? t("по сумме: в комментарии нет месяца") : t("по договору и месяцу в комментарии")) : ""}
+        <h3 class="d-title-2">${esc(t("Выдано из кассы"))}${x.closed ? "" : ": " + money(Number(x.paid) || 0)}</h3>
+        <div id="lkOps">${x.pays.length ? x.pays.map((o, i) => `<button type="button" data-o="${i}" class="rp-doc"><span class="num">${esc(lkDay(o.at))}</span><span class="rp-dw"><b>${esc(o.no)}</b><i>${esc(o.desk || "")}${o.how === "sum" ? " · " + esc(t("без заявки, сумма совпала")) : ""}</i></span><b class="num">${money(Number(o.sum) || 0)}</b></button>`).join("") : x.closed ? "" : `<p class="muted">${esc(t("Ещё не выдавали. Когда кассир проведёт ордер по этой заявке, он появится здесь сам."))}</p>`}${x.closed ? `<p class="muted">${esc(t("Ордера видит тот, у кого есть доступ к этой кассе."))}</p>` : ""}</div>
+        <p class="muted">${esc(t("Заявка сделана в один-эс, здесь только просмотр."))}</p>`);
+      $("#lkOps").onclick = (e) => { const b = e.target.closest("[data-o]"); if (b) goOp(x, x.pays[Number(b.dataset.o)]); };
     }
     function drawBar() {
       const bar = $("#prBar"); if (!bar || !pay) return;

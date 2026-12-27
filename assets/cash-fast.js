@@ -112,7 +112,7 @@ window.adonaiCashFast = (ctx) => {
   const AUTO = { purpose: "purp", comment: "cmt" };
   const listOf = (r, k) => k === "desk" ? ctx.desks().filter((d) => d.active).map((d) => [d.id, d.name, (deskRef(d.id) || {}).ledger === "1c" ? t("ведётся в один-эс") : d.company || ""])
     : k === "kind" ? (dir(r) === "out" ? ["out", "in"] : ["in", "out"]).flatMap((d) => kindsOf(d).map((x) => [x[0], x[1], d === "in" ? t("приход") : t("расход")]))
-    : k === "co" ? [["none", t("МК"), ""], ...ctx.companies().map((c) => [c.id, c.name, ""])]
+    : k === "co" ? [...(r.op && r.op.onec_no && ctx.companies().some((c) => c.name === "МК") ? [] : [["none", t("МК"), ""]]), ...ctx.companies().map((c) => [c.id, c.name, ""])]
     : k === "dept" ? [["", t("без подразделения"), ""], ...((refs && refs.depts) || []).map((d) => [d.id, d.name, ""])]
     : [["", t("без статьи"), ""], ...ctx.items().filter((i) => i.active).map((i) => [String(i.id), ctx.itemName(i), ""])];
   function cell(r, k) {
@@ -145,7 +145,7 @@ window.adonaiCashFast = (ctx) => {
   /* ---------- кнопки и строка сообщений ---------- */
   const bar = () => ctx.can() ? `<div class="cf-bar" id="cfBar">${[["add", t("+ Строка"), "Ins"], ["copy", t("Копировать"), "F9"], ["open", t("Открыть"), "F2"], ["del", t("Удалить"), "Del"]].map(([k, n, h]) => `<button type="button" class="btn btn-sm" data-cf-b="${k}">${esc(n)} <kbd>${h}</kbd></button>`).join("")}
       <button type="button" class="btn btn-sm btn-primary" data-cf-b="post">${esc(t("Провести"))}</button><span class="cf-sep"></span>${fbtns()}</div><div class="cf-msg" id="cfMsg" role="status" aria-live="polite"></div>` : `<div class="cf-bar" id="cfBar"><button type="button" class="btn btn-sm" data-cf-b="open">${esc(t("Открыть"))} <kbd>F2</kbd></button>${fbtns()}</div>`;
-  const fbtns = () => `<button type="button" class="btn btn-sm" data-cf-b="val" title="${esc(t("Нажмите на ячейку, потом сюда"))}">${esc(t("Отбор по ячейке"))}</button><button type="button" class="btn btn-sm" data-cf-b="hist">${esc(t("История отборов"))}</button><button type="button" class="btn btn-sm" data-cf-b="off">${esc(t("Снять отбор"))}</button>`;
+  const fbtns = () => `<button type="button" class="btn btn-sm" data-cf-b="val" title="${esc(t("Нажмите на ячейку, потом сюда"))}">${esc(t("Отбор по ячейке"))}</button><button type="button" class="btn btn-sm" data-cf-b="hist">${esc(t("История отборов"))}</button><button type="button" class="btn btn-sm" data-cf-b="own" title="${esc(t("Ордера, где на сайте поменяли контрагента, организацию или назначение, а в один-эс стоит другое"))}">${esc(t("Отличия от один-эс"))}</button><button type="button" class="btn btn-sm" data-cf-b="off">${esc(t("Снять отбор"))}</button>`;
   function tools() {
     const b = (k) => $(`#cfBar [data-cf-b="${k}"]`); if (!$("#cfBar")) return;
     const r = act && row(act.id), o = act && op(act.id), n = rows.filter(ready).length, set = (k, off) => { const e = b(k); if (e) e.disabled = !!off; };
@@ -154,7 +154,14 @@ window.adonaiCashFast = (ctx) => {
     set("off", !ctx.anyFlt()); set("hist", !ctx.history().length);
   }
   const tell = (x, c) => { note = { x, c: c || "ok" }; say(); };
-  const quiet = () => { note = null; ask = null; };
+  const quiet = () => { note = null; ask = null; untip(); };
+  // ответ рядом с самой ячейкой: строку вверху легко не заметить. Почему закрыто и кнопка, которая открывает ордер
+  let tipEl = null; const untip = () => { if (tipEl) { tipEl.remove(); tipEl = null; } };
+  function tip(td, x, o) {
+    untip(); if (!td) return; tipEl = document.createElement("div"); tipEl.className = "cf-tip"; tipEl.innerHTML = `<span>${esc(x)}</span><button type="button" class="btn btn-sm btn-primary">${esc(t("Открыть ордер"))}</button>`;
+    document.body.appendChild(tipEl); $("button", tipEl).onclick = () => { untip(); ctx.openOp(o.id); };
+    const a = td.getBoundingClientRect(), h = tipEl.offsetHeight; tipEl.style.left = Math.max(6, Math.min(a.left, innerWidth - tipEl.offsetWidth - 6)) + "px"; tipEl.style.top = (a.bottom + h + 8 > innerHeight ? a.top - h - 4 : a.bottom + 4) + "px";
+  }
   function say() {
     const m = $("#cfMsg"); if (!m) return; const r = act && row(act.id); let c = "", h = "";
     const B = (k, n) => `<button type="button" class="btn btn-sm" data-cf-m="${k}">${esc(n)}</button>`;
@@ -170,14 +177,19 @@ window.adonaiCashFast = (ctx) => {
       else if (r.out && d && r.out > Number(d.balance || 0) + 0.004) { c = "w"; h = esc(t("В кассе «{d}» сейчас {h}. После этого расхода будет минус {m}.", { d: d.name, h: money(d.balance), m: money(r.out - Number(d.balance || 0)) })); }
       else h = esc(t("Строка готова. Enter начинает следующую, «Провести готовые» делает ордера."));
       if (!r.err && dir(r) && !cf && !in1c(r)) h = `<span>${h}</span>${B("flip", r.in ? t("Сделать расходом") : t("Сделать приходом"))}`;
-    } else h = esc(phone() ? t("Нажмите на ячейку, впишите сумму и выберите контрагента. Остальное подставится.") : t("Новая строка: сумма (расход с минусом), Enter, первые буквы контрагента, Enter. Готовый ордер: щёлкните по подсвеченной ячейке и впишите своё."));
-    m.className = "cf-msg" + (c ? " " + c : ""); m.innerHTML = h;
+    } else h = esc(phone() ? t("Нажмите на ячейку, впишите сумму и выберите контрагента. Остальное подставится.") : t("Щёлкните по жёлтой ячейке и впишите своё. Щелчок по номеру открывает ордер. Новая строка: сумма (расход с минусом), Enter, первые буквы контрагента, Enter."));
+    const mh = m.offsetHeight; m.className = "cf-msg" + (c ? " " + c : ""); m.innerHTML = h; if (m.offsetHeight !== mh) ctx.fit();
   }
 
   /* ---------- движение ---------- */
   const wrap = () => $("#cGrid"), focus = () => { const w = wrap(); if (w) w.focus({ preventScroll: true }); };
   const tdOf = (id, k) => $(id[0] === "o" && op(id) ? `#cGrid tr[data-op="${id.slice(1)}"] td[data-k="${k}"]` : `#cfBody tr[data-dr="${id}"] td[data-k="${k}"]`);
-  const see = (td) => { if (!td) return; const w = wrap(), a = td.getBoundingClientRect(), b = w.getBoundingClientRect(); if (a.left < b.left) w.scrollLeft -= b.left - a.left + 8; else if (a.right > b.right) w.scrollLeft += a.right - b.right + 8; if (a.top < b.top + 32) w.scrollTop -= b.top + 32 - a.top; else if (a.bottom > b.bottom) w.scrollTop += a.bottom - b.bottom + 4; };
+  const see = (td) => {
+    if (!td) return; const w = wrap(), a = td.getBoundingClientRect(), b = w.getBoundingClientRect(), n = $('th[data-k="no"]', w), q = n && td.dataset.k !== "no" && getComputedStyle(n).position === "sticky" && getComputedStyle(n).left === "0px" ? n.getBoundingClientRect() : null;
+    const L = q && q.left - b.left < 3 ? q.right : b.left, R = b.left + w.clientWidth, B = b.top + w.clientHeight;
+    if (td.dataset.k !== "no") { if (a.left < L) w.scrollLeft -= L - a.left + 8; else if (a.right > R) w.scrollLeft += Math.min(a.right - R + 8, a.left - L); }
+    if (a.top < b.top + 32) w.scrollTop -= b.top + 32 - a.top; else if (a.bottom > B) w.scrollTop += a.bottom - B + 4;
+  };
   function go(id, k, edit) { act = { id, k }; draw(); see(tdOf(id, k)); if (edit) start(); if (!ed) focus(); }
   const allIds = () => [...rows.map((r) => r.id), ...$$("#cGrid tr[data-op]").map((e) => "o" + e.dataset.op)];
   function step(dx, dy) {
@@ -204,19 +216,20 @@ window.adonaiCashFast = (ctx) => {
   /* ---------- правка в ячейке ---------- */
   function start(ch) {
     let r = row(act.id); const e = EDIT[act.k]; quiet();
-    if (!r) { const o = op(act.id); if (!o) return; const no = locked(o, act.k); if (no || !ctx.can()) { if (no) tell(no, "i"); return; } if (saving) return; r = asRow(o);
+    if (!r) { const o = op(act.id); if (!o) return; const no = locked(o, act.k); if (no || !ctx.can()) { const x = ctx.can() ? no : t("У вас просмотр: менять ордера может тот, у кого есть право «меняет»."); if (ctx.can()) tell(x, "i"); tip(tdOf(act.id, act.k), x, o); return; } if (saving) return; r = asRow(o);
       if (act.k === "b") { const w = noBux(r); if (o.acc !== "both" && w) { tell(ctx.accFix(w), "w"); return; } askSign(o, "b", o.acc === "both" ? "mgmt" : "both", o.acc, o.acc === "both" ? t("Убрать {no} из бухгалтерского учёта?", { no: ctx.noOf(o) }) : t("Провести {no} и по бухгалтерскому учёту?", { no: ctx.noOf(o) })); say(); return; } }
     if ((!e && !(r.op && act.k === "ct")) || busy) { say(); return; }
     if (e === "tog") { const no = noBux(r); if (!r.b && no) { tell(ctx.accFix(no), "w"); return; } r.b = r.b ? 0 : 1; touch(r); draw(); focus(); return; }
     if (act.k === "item" && !r.op && !ITEM_KINDS.includes(r.kind)) { tell(t("Статья нужна только для оплаты поставщику, зарплаты и прочего расхода."), "w"); return; }
-    const e0 = act.k === "ct" ? "list" : e; const td = tdOf(r.id, act.k); if (!td) return; const back = td.innerHTML; td.classList.add("cf-ed"); td.innerHTML = `<input autocomplete="off" spellcheck="false" maxlength="500">`;
+    const e0 = act.k === "ct" ? "list" : e; const td = tdOf(r.id, act.k); if (!td) return; const back = td.innerHTML, seen = td.textContent.trim(); td.classList.add("cf-ed"); td.innerHTML = `<input autocomplete="off" spellcheck="false" maxlength="500">`;
     const i = td.firstChild, k = act.k; i.setAttribute("aria-label", (cols.find((c) => c.k === k) || { n: () => k }).n());
     if (e === "num") i.inputMode = "decimal"; if (e === "date") { i.type = "date"; i.max = isoToday(); }
     const far = r.op && (k === "ct" || k === "item");  // список зависит от ордера: договоры контрагента, статьи один-эс или сайта
     const cur = far ? (k === "ct" ? r.op.contract && ctx.ctName(r.op) : r.op.item_name) || "" : e === "num" && r.op ? String(r.in || r.out).replace(".", ctx.decimal) : e === "num" ? (dir(r) ? (r.out ? "-" : "") + String(r.in || r.out).replace(".", ctx.decimal) : "") : e === "date" ? r.dt : AUTO[k] ? r[AUTO[k]] || "" : k === "who" ? r.cpn || "" : (listOf(r, k).find((x) => String(x[0]) === String(r[k] || "")) || [])[1] || "";
-    i.value = ch !== undefined && e !== "date" ? ch : cur;
+    i.value = ch !== undefined && e !== "date" ? ch : cur; if (!cur && r.op) i.placeholder = seen;  // контрагент без карточки в справочнике: имя остаётся видно
+    
     ed = { r, k, e: e0, i, was: cur, at: 0, opts: [], typed: ch !== undefined, req: 0, back, far };
-    if (r.op) tell(t("Enter — записать, Esc — оставить как было. Ордер получит пометку «изменён»."), "");
+    if (r.op) tell(r.op.onec_no && OWN.includes(k) ? (r.op.own && k in r.op.own ? t("В один-эс стоит: {x}.", { x: ctx.ownTxt(r.op, k) }) + " " : "") + t("Enter — записать, Esc — оставить как было. Меняется только на сайте, в один-эс останется прежнее.") : t("Enter — записать, Esc — оставить как было. Ордер получит пометку «изменён»."), "");
     if (far) farOpts(ed);
     if (e0 === "list" || e0 === "find") { i.setAttribute("role", "combobox"); i.oninput = () => { ed.at = 0; ed.typed = true; sug(); }; sug(); }
     i.focus(); if (ch === undefined && e !== "date") i.select();
@@ -233,19 +246,21 @@ window.adonaiCashFast = (ctx) => {
   /* ---------- правка проведённого ордера: одно поле, сервер помечает ордер «изменён» ---------- */
   const OPF = { tm: "dt", sum: "sum", kind: "kind", b: "acc", who: "cp", ct: "ct", purpose: "purp", comment: "cmt", co: "co", item: "item", dept: "dept" }; let saving = false;
   const asRow = (o) => ({ id: "o" + o.id, op: o, kind: o.kind, dt: ctx.day(o.op_at), desk: o.desk_id, [o.direction]: Number(o.amount), sum: Number(o.amount), acc: o.acc, cp: o.counterparty_id || "", cpn: o.counterparty_id ? o.counterparty || "" : "", co: o.company_id || "none", item: o.item_id ? String(o.item_id) : "", ct: o.contract_1c || "", dept: o.dept_1c || "", purp: o.purpose || "", cmt: o.comment || "" });
+  const OWN = ["who", "co", "purpose"];  // у ордера из один-эс это меняется поверх него: обмен правку не стирает, прежнее значение видно
   const CTK = ["buyer", "supplier_return", "loan_in", "loan_return", "supplier", "buyer_refund", "loan_out"];  // виды с договором, как на сервере
   // почему эту ячейку нельзя поменять здесь; пусто — можно
   function locked(o, k) {
     const mv = ["to_desk", "from_desk"].includes(o.kind), bk = ["to_bank", "from_bank"].includes(o.kind);
-    if (["no", "doc"].includes(k)) return t("Двойной щелчок по номеру открывает ордер целиком.");
-    if (k === "desk") return t("Касса у проведённого ордера не меняется: отмените его и внесите в другой кассе.");
+    if (["no", "doc"].includes(k)) return t("Щёлкните по номеру: откроется весь ордер.");
+    if (k === "desk") return o.onec_no ? t("Это поле приходит из один-эс, здесь оно закрыто. Меняются жёлтые ячейки.") : t("Касса у проведённого ордера не меняется: отмените его и внесите в другой кассе.");
     if (!OPF[k]) return t("Эта колонка считается сама.");
     if (o.cancelled_at) return t("Документ отменён.");
     if (o.onec_no) {
       if (k === "comment") return "";
+      if (OWN.includes(k)) return o.bank_tx_id || o.auto ? t("Ордер связан с выпиской банка: здесь меняется только комментарий.") : k !== "purpose" && (mv || bk) ? t("У перемещения и операций с банком контрагент и организация не меняются.") : "";
       if (k === "dept" && !mv && !o.fix_dept || k === "item" && !o.fix_item && ITEM_KINDS.includes(o.kind)) return "";
       if (k === "item" && !o.fix_item) return t("Статья нужна только для оплаты поставщику, зарплаты и прочего расхода.");
-      return t("Эту ячейку ведёт один-эс: правку здесь стёр бы ближайший обмен. Меняются подсвеченные ячейки.");
+      return t("Это поле приходит из один-эс, здесь оно закрыто. Меняются жёлтые ячейки.");
     }
     if ((o.bank_tx_id || o.auto) && k !== "comment") return t("Ордер связан с выпиской банка: здесь меняется только комментарий.");
     if (mv && !["tm", "sum", "purpose", "comment"].includes(k)) return t("У перемещения здесь меняются дата, сумма, назначение и комментарий.");
@@ -261,7 +276,8 @@ window.adonaiCashFast = (ctx) => {
     try { await Api.rpc("cash_cell", { p: { action: "set", id: o.id, field: k, value: String(v), was: String(was) } }); }
     catch (e) { bad = /fetch|network|timeout/i.test(String(e && e.message)) ? t("Сервер не ответил. Проверьте, что в ячейке, и повторите.") : ctx.errText(e); }
     await ctx.refresh(); saving = false; if (act && act.id === "o" + o.id && !ed) { draw(); focus(); }
-    tell(bad || t("{no}: записано, ордер помечен «изменён».", { no: ctx.noOf(o) }), bad ? "e" : "ok");
+    const n = op("o" + o.id), own = o.onec_no && OWN.includes(k);
+    tell(bad || (own && n && !(n.own && k in n.own) ? t("{no}: записано, снова как в один-эс.", { no: ctx.noOf(o) }) : own && k === "who" ? t("{no}: записано на сайте. Договор, накладные и долги остаются по один-эс.", { no: ctx.noOf(o) }) : own ? t("{no}: записано на сайте, в один-эс осталось прежнее.", { no: ctx.noOf(o) }) : t("{no}: записано, ордер помечен «изменён».", { no: ctx.noOf(o) })), bad ? "e" : "ok");
   }
   // подпись стояла под другими данными — сначала вопрос; q — вопрос, который нужен и без подписи
   function askSign(o, k, v, was, q) {
@@ -279,7 +295,7 @@ window.adonaiCashFast = (ctx) => {
     else if (typed && !v0) { if (k === "kind") { unEd(); return true; } v = k === "co" ? "none" : ""; }
     else if (typed || pick) { const z = opts[at]; if (z) v = String(z[0]); else if (typed) { tell(t("«{v}» нет в справочнике.", { v: v0 }), "e"); return false; } }
     unEd(); if (String(v) === String(was)) return true;
-    if (k === "who" && !v && o.kind !== "retail") { tell(t("Выберите контрагента."), "e"); return true; }
+    if (k === "who" && !v && (o.kind !== "retail" || o.onec_no)) { tell(t("Выберите контрагента."), "e"); return true; }
     askSign(o, k, v, was); return true;
   }
   // черновики draw() рисует заново, а ячейку проведённого ордера возвращаем как была
@@ -414,23 +430,24 @@ window.adonaiCashFast = (ctx) => {
       const x = td.closest("tr"), id = x.dataset.dr || "o" + x.dataset.op, k = td.dataset.k; if (!done()) return; quiet();
       if (x.dataset.dr && EDIT[k] && (k !== "b" || !phone())) return go(id, k, 1);
       if (x.dataset.dr) { go(id, k); if (phone()) side(row(id)); return; }
-      // проведённый ордер: щелчок меняет ячейку или говорит, почему нельзя; сам документ открывают двойной щелчок по номеру, «Открыть» или F2, на телефоне — касание номера
+      // проведённый ордер: щелчок меняет ячейку или говорит рядом, почему нельзя; сам документ открывают щелчок по номеру или виду документа, «Открыть» или F2
       if (phone() && (["no", "doc", "u"].includes(k) || !ctx.can())) { go(id, k); return ctx.openOp(Number(x.dataset.op)); }
-      go(id, k, 1);
+      go(id, k, !["no", "doc"].includes(k));
     });
-    g.addEventListener("dblclick", (e) => { const x = e.target.closest("tr[data-op]"), td = e.target.closest("td[data-k]"); if (x && td && !e.target.closest("[data-chk]") && (["no", "doc"].includes(td.dataset.k) || !ctx.can())) ctx.openOp(Number(x.dataset.op)); });
-    g.addEventListener("scroll", () => { if (ed && pop) show(); }, { passive: true });
+    g.addEventListener("click", (e) => { if (phone()) return; const x = e.target.closest("tr[data-op]"), td = e.target.closest("td[data-k]"); if (x && td && ["no", "doc"].includes(td.dataset.k)) ctx.openOp(Number(x.dataset.op)); });
+    if (!ctx.can()) g.addEventListener("dblclick", (e) => { const x = e.target.closest("tr[data-op]"), td = e.target.closest("td[data-k]"); if (x && td && !["no", "doc"].includes(td.dataset.k)) ctx.openOp(Number(x.dataset.op)); });
+    g.addEventListener("scroll", () => { untip(); if (ed && pop) show(); }, { passive: true });
     const b = $("#cfBar"); if (b && !b.dataset.w) {
       b.dataset.w = 1; b.addEventListener("mousedown", (e) => e.preventDefault());
       b.onclick = (e) => { const x = e.target.closest("[data-cf-b]"); if (!x || x.disabled) return; const k = x.dataset.cfB; if (k !== "del" && !done()) return; const q = x.getBoundingClientRect();
-        ({ add, copy, open, del, post: () => post(), val: () => { const f = op(act && act.id) && ctx.valFilter(op(act.id), act.k); if (f) f.run(); }, off: ctx.offFlt, hist: () => hist(q.left, q.bottom + 4) })[k](); };
+        ({ add, copy, open, del, post: () => post(), val: () => { const f = op(act && act.id) && ctx.valFilter(op(act.id), act.k); if (f) f.run(); }, off: ctx.offFlt, own: ctx.ownFlt, hist: () => hist(q.left, q.bottom + 4) })[k](); };
       const m = $("#cfMsg"); if (m) m.onclick = (e) => {
         const x = e.target.closest("[data-cf-m]"); if (!x) return; const k = x.dataset.cfM, r = act && row(act.id);
         if (k === "y") { const f = ask.f; ask = null; f(); } else if (k === "n") { ask = null; draw(); }
         else if (r) { if (k === "org") { r.co = conflict(r).company_id; delete r.auto.co; } else if (k === "flip") setVal(r, "sum", r.in || r.out, r.in ? "out" : "in"); else r.okorg = 1; touch(r); draw(); focus(); }
       };
     }
-    if (!wired) { wired = true; document.addEventListener("keydown", keys); addEventListener("pagehide", () => { if (dirty.size) flush(); }); addEventListener("beforeunload", (e) => { if (dirty.size && saveBad) { e.preventDefault(); e.returnValue = ""; } }); }
+    if (!wired) { wired = true; document.addEventListener("keydown", keys); document.addEventListener("mousedown", (e) => { if (tipEl && !tipEl.contains(e.target)) untip(); }, true); addEventListener("hashchange", untip); addEventListener("pagehide", () => { if (dirty.size) flush(); }); addEventListener("beforeunload", (e) => { if (dirty.size && saveBad) { e.preventDefault(); e.returnValue = ""; } }); }
     marks(); tools(); say();
     // журнал дозагрузился, пока человек печатал: возвращаем ту же ячейку с тем же текстом
     const w = keep; keep = null;
@@ -464,5 +481,5 @@ window.adonaiCashFast = (ctx) => {
     if (K === "Delete" || (K === "Backspace" && !r)) { e.preventDefault(); return del(); }
     if (K.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); start(K === " " ? undefined : K); }
   }
-  return { load, html, bar, wire, can, copyOp, canCopy, menu, select: (id, k) => { act = { id, k }; draw(); }, act: () => act, sums: () => { const U = rows.filter(used); return U.length ? { n: U.length, s: U.reduce((a, r) => a + (r.in || 0) - (r.out || 0), 0) } : null; }, stop: () => { keep = ed && { id: ed.r.id, k: ed.k, v: ed.i.value, typed: ed.typed || ed.i.value !== ed.was }; ed = null; hide(); }, rowsForTest: () => rows };
+  return { load, html, bar, wire, can, copyOp, canCopy, menu, select: (id, k) => { act = { id, k }; draw(); }, act: () => act, sums: () => { const U = rows.filter(used); return U.length ? { n: U.length, s: U.reduce((a, r) => a + (r.in || 0) - (r.out || 0), 0) } : null; }, stop: () => { keep = ed && { id: ed.r.id, k: ed.k, v: ed.i.value, typed: ed.typed || ed.i.value !== ed.was }; ed = null; hide(); untip(); }, rowsForTest: () => rows };
 };

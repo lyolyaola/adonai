@@ -3,7 +3,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root="$here/../.."; db=${1:?имя новой базы}
 pg() { su postgres -c "psql -X -q -v ON_ERROR_STOP=1 $*"; }
-mig="$root/migrations/20261227_cash_rows.sql"; back="$root/ops/cash_rows/rollback.sql"
+mig="$root/migrations/20261227_cash_rows.sql -f $root/migrations/20261227_cash_rows_own.sql"; back="$root/ops/cash_rows/rollback_own.sql -f $root/ops/cash_rows/rollback.sql"
 sig="select md5(string_agg(x, '|' order by x)) from (select n.nspname||p.proname||pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private') and p.prokind='f' union all select c.relname||coalesce(c.relacl::text,'') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private') union all select pg_get_triggerdef(t.oid) from pg_trigger t where t.tgrelid='public.cash_ops'::regclass and not t.tgisinternal union all select column_name from information_schema.columns where table_schema='public' and table_name='cash_ops') z"
 pg "-d postgres -c 'create database ${db}_full template ${TPL:-cashtpl}'"; while read -r m; do pg "-d ${db}_full -f $root/migrations/$m.sql" >/dev/null 2>&1; done < "$here/../cash_all/order.txt"
 pg "-d postgres -c 'create database $db template ${db}_full'"

@@ -27,7 +27,7 @@ window.adonaiAiAsk = ({ t, sees, about, cellMenu, rec, fmtD }) => {
   const cellOf = (n, v) => { n = cut(n, 40); v = cut(v, 120); return n && v ? { n, v } : null; };
   const start = (r, cell) => about({ kind: r.kind, name: r.name, cell: cell ? cell.n + ": " + cell.v : "", hints: r.hints, lead: lead(r, cell) });
   // строка меню правой кнопки; нет записи или прав — нет и строки
-  const item = (r, cell) => r ? [{ sep: true }, { label: "✦ " + t("Спросить у ИИ"), run: () => start(r, cell) }] : [];
+  const item = (r, cell) => r ? [{ sep: true }, { label: "✦ " + t("Спросить у Donai"), run: () => start(r, cell) }] : [];
 
   /* Списки, у которых своего меню нет: контрагенты, номенклатура, долги, молоко. */
   const txt = (el) => el ? el.textContent : "";
@@ -47,13 +47,13 @@ window.adonaiAiAsk = ({ t, sees, about, cellMenu, rec, fmtD }) => {
   }
   const rowMenu = (el, _, target) => {
     const sel = Object.keys(ROW).find((s) => el.matches(s)), r = sel && ROW[sel](el); if (!r) return [];
-    return [{ head: r.kind }, { label: t("Открыть"), run: () => el.click() }, { label: "✦ " + t("Спросить у ИИ"), run: () => start(r, cell(el, target)) }];
+    return [{ head: r.kind }, { label: t("Открыть"), run: () => el.click() }, { label: "✦ " + t("Спросить у Donai"), run: () => start(r, cell(el, target)) }];
   };
   // строка внутри открытого документа склада: спрашиваем о документе, ячейка — под рукой
   const lineMenu = (el, _, target) => {
     const r = rec(), td = target.closest("td"), h = [...el.closest("table").querySelectorAll("th")], i = td ? [...el.children].indexOf(td) : -1; if (!r || i < 0 || !h[i]) return [];
     const n = h.findIndex((x) => /^Номенклатура$/.test(txt(x).trim())), g = n >= 0 ? cut(txt(el.children[n]), 60) : "";
-    const c = cellOf(txt(h[i]) + (g && i !== n ? ", " + g : ""), txt(td)) || cellOf(t("Товар"), g); return c ? [{ label: "✦ " + t("Спросить у ИИ"), run: () => start(r, c) }] : [];
+    const c = cellOf(txt(h[i]) + (g && i !== n ? ", " + g : ""), txt(td)) || cellOf(t("Товар"), g); return c ? [{ label: "✦ " + t("Спросить у Donai"), run: () => start(r, c) }] : [];
   };
   const wire = (main, drawer) => { cellMenu(main, Object.keys(ROW).join(","), rowMenu); cellMenu(drawer, ".od-doc .od-t tbody tr", lineMenu); };
   return { R, item, cellOf, start, wire };

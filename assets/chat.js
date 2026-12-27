@@ -14,7 +14,7 @@
   let receiptGeneration = 0;
   let ctx = null, rooms = [], cur = null, thread = null, people = null, timer = null, listTimer = null, rec = null, busy = false, q = "", aiBusy = false;
   // «ИИ, …» or «помощник, …» at the start of a message asks the site's assistant (v109, 20.12.2026).
-  const callsAi = (s) => ctx.ai && /^\s*@?(ии|ai|ші|помощник|помічник)[\s,:!.?]/i.test(String(s || "") + " ");
+  const callsAi = (s) => ctx.ai && /^\s*@?(donai|донай|ии|ai|ші|помощник|помічник)[\s,:!.?]/i.test(String(s || "") + " ");
 
   const tr = (r, u, e) => ctx.lang === "uk" ? u : ctx.lang === "en" ? e : r;
   const $ = (s) => ctx.main.querySelector(s);
@@ -124,7 +124,7 @@
   };
   const lastLine = (r) => {
     const l = r.last; if (!l) return tr("Пока нет сообщений", "Поки немає повідомлень", "No messages yet");
-    const who = r.kind !== "direct" && l.author ? (l.author === "ИИ-помощник" ? tr("ИИ-помощник", "ШІ-помічник", "AI assistant") : l.author.split(" ")[0]) + ": " : "";
+    const who = r.kind !== "direct" && l.author ? (l.author === "ИИ-помощник" ? "Donai" : l.author.split(" ")[0]) + ": " : "";
     const what = l.kind === "photo" ? tr("Фото", "Фото", "Photo") : l.kind === "voice" ? tr("Голосовое", "Голосове", "Voice") : l.kind === "file" ? tr("Файл", "Файл", "File") : l.text;
     return who + what;
   };
@@ -234,14 +234,14 @@
         <span class="ch-hav" id="chHav"></span>
         <div class="ch-ht"><b>${ctx.esc(name)}</b><span>${ctx.esc(sub)}</span></div><button type="button" class="ch-sound" id="chSound" disabled aria-label="${tr("Настройка звука","Налаштування звуку","Sound setting")}">${IC.bell}</button></div>
       ${thread.kind === "group" && thread.can_write ? `<div id="chPresence" class="ch-presence" title="${tr("Статус в Адонае. Обновляется автоматически, без отключения; не означает рабочее время.", "Статус в Адонаї. Оновлюється автоматично, без вимкнення; не означає робочий час.", "Adonai presence. Updates automatically; not working hours.")}">${tr("Уточняем статус…", "Уточнюємо статус…", "Checking presence…")}</div>` : ""}
-      ${ctx.ai && thread.can_write ? `<div class="ch-note ch-ainote">${IC.spark}<span>${ctx.esc(tr("Чтобы спросить ИИ-помощника, начните сообщение с «ИИ,» или нажмите звёздочку. Его ответ видят все в этой переписке.", "Щоб запитати ШІ-помічника, почніть повідомлення з «ШІ,» або натисніть зірочку. Його відповідь бачать усі в цьому листуванні.", "To ask the AI assistant, start with «AI,» or tap the star. Everyone in this chat sees its answer.") + " " + ctx.aiExt())}</span></div>` : ""}
+      ${ctx.ai && thread.can_write ? `<div class="ch-note ch-ainote">${IC.spark}<span>${ctx.esc(tr("Чтобы спросить Donai, начните сообщение с «Donai,» или нажмите звёздочку. Его ответ видят все в этой переписке.", "Щоб запитати Donai, почніть повідомлення з «Donai,» або натисніть зірочку. Його відповідь бачать усі в цьому листуванні.", "To ask Donai, start with «Donai,» or tap the star. Everyone in this chat sees its answer.") + " " + ctx.aiExt())}</span></div>` : ""}
       <div class="ch-msgs" id="chMsgs"></div>
       ${thread.can_write ? `<div class="ch-bar" id="chBar">
         ${thread.kind === "group" && (thread.members || []).length > 1 ? `<div class="ch-mention-hint" id="chMentionHint" role="status" hidden>${tr("Вызов Дота в группе пока не подключён. Личный чат работает.", "Виклик Дота в групі ще не підключено. Особистий чат працює.", "Group Dot is not connected yet. Personal chat works.")}</div>` : ""}
         <button class="ch-ic" data-a="att" title="${tr("Фото, файл или скриншот", "Фото, файл або скриншот", "Photo, file or screenshot")} (${ctx.pasteKeys()})">${IC.clip}</button>
         <textarea class="ch-in" id="chIn" rows="1" maxlength="4000" placeholder="${tr("Сообщение", "Повідомлення", "Message")}"></textarea>
         <button class="ch-ic" data-a="mic" id="chMic" title="${tr("Голосовое", "Голосове", "Voice")}">${IC.mic}</button>
-        ${ctx.ai ? `<button class="ch-ic ch-aib" data-a="ai" title="${tr("Отправить и спросить ИИ", "Надіслати й запитати ШІ", "Send and ask the AI")}">${IC.spark}</button>` : ""}
+        ${ctx.ai ? `<button class="ch-ic ch-aib" data-a="ai" title="${tr("Отправить и спросить Donai", "Надіслати й запитати Donai", "Send and ask Donai")}">${IC.spark}</button>` : ""}
         <button class="ch-ic ch-send" data-a="send" title="${tr("Отправить", "Надіслати", "Send")}">${IC.send}</button>
       </div>` : `<div class="ch-ro">${tr("Вы читаете эту переписку. Писать в неё могут только её участники.", "Ви читаєте це листування. Писати можуть лише його учасники.", "You can read this chat. Only its members can write.")}</div>`}`;
     drawHead(); loadSound(id);
@@ -257,6 +257,23 @@
       inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); sendText(); } });
     }
     $("#chMsgs").onclick = (e) => {
+      const act = e.target.closest("[data-msg-actions]");
+      if (act) {
+        const current=thread, m=current?.msgs.find(x=>String(x.id)===act.dataset.msgActions);
+        if(!m || !m.text)return;
+        window.adonaiMessageActions?.({Api:ctx.Api,lang:ctx.lang,toast:ctx.toast,text:m.text,source:m.author_name||"",
+          ...(current.can_write ? {reply:(text)=>{
+            if(thread!==current || cur!==current.id)return;
+            const i=$("#chIn");if(!i)return;
+            const quote="> "+text.replace(/\n/g,"\n> ")+"\n\n"+i.value;
+            if(quote.length>i.maxLength)return ctx.toast(tr("Цитата слишком длинная","Цитата задовга","Quote too long"));
+            i.value=quote;grow();i.focus();
+          }} : {}),afterSend:(sent,room)=>{
+            if(thread?.id===room && cur===room && !thread.msgs.some(x=>x.id===sent.id))appendMsgs([sent],true);
+            loadList().catch(()=>{});
+          }});
+        return;
+      }
       const im = e.target.closest("[data-img]"); if (im) { ctx.openDrawer(`<img class="ch-big" src="${files.get(im.dataset.img) || ""}" alt="">`); return; }
       const f = e.target.closest("[data-file]"); if (f) { e.preventDefault(); openFile(f.dataset.file, f.dataset.name); }
     };
@@ -299,11 +316,11 @@
     if (m.kind === "file") body = `<a class="ch-file" href="#" data-file="${ctx.esc(m.file_path)}" data-name="${ctx.esc(m.file_name)}">${IC.file}<span>${ctx.esc(m.file_name)}<i>${m.file_size ? size(m.file_size) : ""}</i></span></a>`;
     if (m.kind === "voice") body = `<div class="ch-voice" data-voice="${ctx.esc(m.file_path)}"><button type="button" class="ch-voice-play" aria-label="${tr("Прослушать голосовое","Прослухати голосове","Play voice message")}">▶</button><audio controls preload="metadata" hidden></audio><i>${secs(m.duration || 0)}</i><a class="ch-voice-save" href="#" data-file="${ctx.esc(m.file_path)}" data-name="${ctx.esc(m.file_name || "voice")}" title="${tr("Скачать запись","Завантажити запис","Download recording")}">↓</a><span class="ch-voice-error" role="status"></span></div>`;
     const text = m.text ? `<div class="ch-tx">${fmt(m.text)}</div>` : "";
-    const who = ai ? `<div class="ch-who ch-aiw">${IC.spark}${ctx.esc(m.author_name === "Дот Оли" ? tr("Дот Оли", "Дот Олі", "Olha’s Dot") : tr("ИИ-помощник", "ШІ-помічник", "AI assistant"))}</div>`
+    const who = ai ? `<div class="ch-who ch-aiw">${IC.spark}${ctx.esc(m.author_name === "Дот Оли" ? tr("Дот Оли", "Дот Олі", "Olha’s Dot") : "Donai")}</div>`
       : !me && thread.kind !== "direct" ? `<div class="ch-who ch-k${color(m.author_name)}">${ctx.esc(m.author_name || "")}</div>` : "";
     const fmtd = ai ? ctx.esc(m.text || "").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>") : null;
     const text2 = ai ? (m.text ? `<div class="ch-tx">${fmtd}</div>` : "") : text;
-    return `${day}<div class="ch-m${me ? " me" : ""}${ai ? " ch-ai-message" : ""}" data-id="${m.id}">${ava}${who}${body}${text2}<div class="ch-t">${t.time}${me ? ` <span class="ch-receipt" aria-label="${tr("Отправлено","Надіслано","Sent")}">✓</span>` : ""}</div></div>`;
+    return `${day}<div class="ch-m${me ? " me" : ""}${ai ? " ch-ai-message" : ""}" data-id="${m.id}">${ava}${who}${body}${text2}<div class="ch-t">${t.time}${me ? ` <span class="ch-receipt" aria-label="${tr("Отправлено","Надіслано","Sent")}">✓</span>` : ""}${m.text ? ` <button type="button" class="msg-actions-btn" data-msg-actions="${ctx.esc(String(m.id))}" title="${tr("Действия с сообщением","Дії з повідомленням","Message actions")}" aria-label="${tr("Действия с сообщением","Дії з повідомленням","Message actions")}">···</button>` : ""}</div></div>`;
   }
   function drawMsgs(toEnd) {
     const box = $("#chMsgs"); if (!box || !thread) return;
@@ -311,7 +328,7 @@
     let prev = null;
     box.innerHTML = (thread.msgs.length ? thread.msgs.map((m) => { const h = msgHtml(m, prev); prev = m; return h; }).join("")
       : `<div class="ch-empty">${tr("Напишите первое сообщение", "Напишіть перше повідомлення", "Write the first message")}</div>`)
-      + (aiBusy ? `<div class="ch-m ch-ai-message"><div class="ch-who ch-aiw">${IC.spark}${ctx.esc(tr("ИИ-помощник", "ШІ-помічник", "AI assistant"))}</div><div class="ch-tx"><i>${ctx.esc(tr("пишет…", "пише…", "typing…"))}</i></div></div>` : "");
+      + (aiBusy ? `<div class="ch-m ch-ai-message"><div class="ch-who ch-aiw">${IC.spark}${"Donai"}</div><div class="ch-tx"><i>${ctx.esc(tr("пишет…", "пише…", "typing…"))}</i></div></div>` : "");
     loadMedia(box);
     refreshReceipts();
     if (toEnd || near) box.scrollTop = box.scrollHeight;

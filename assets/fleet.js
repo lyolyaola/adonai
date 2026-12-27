@@ -16,6 +16,7 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
   const soon = (s) => { if (!s) return ""; const days = Math.round((new Date(s + "T12:00:00Z") - Date.now()) / 864e5); return days < 0 ? "late" : days <= 30 ? "soon" : ""; };
 
   let R = null, tab = (location.hash.match(/[?&]t=(\w+)/) || [])[1] || "routes", q = "", all = false;
+  const go = window.donaiGo && donaiGo("fleet"); if (go && go.tab) tab = go.tab;
   main.innerHTML = `<section class="fl"><div class="page-head"><div><h1 class="page-title">${t("Автопарк", "Автопарк", "Fleet")}</h1>
       <div class="page-sub fl-sub"></div></div></div>
     <div class="fl-bar"><span class="seg seg-sm fl-tabs"></span>
