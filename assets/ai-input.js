@@ -11,7 +11,7 @@ window.adonaiAiVoice = ({ t, $, esc, lang, touch, field, grew, note, fallback })
   const saved = () => { let v = ""; try { v = localStorage.getItem(KEY); } catch (_) { /* private mode */ } return LANGS[v] ? v : LANGS[lang()] ? lang() : "ru"; };
   const join = (a, b) => (a.trim() + " " + b.trim()).trim();
   function paint() {
-    const el = $("#aiMic"), b = $('[data-ai="mic"]'); if (!el) return;
+    const el = $("#aiMic"), b = $('.ai-form [data-ai="mic"]'); if (!el) return;
     el.classList.toggle("hidden", !s); if (b) { b.classList.toggle("on", !!s); b.setAttribute("aria-pressed", String(!!s)); }
     if (!s) { el.innerHTML = ""; return; }
     const show = lang() === "en" ? ["ru", "uk", "en"] : ["ru", "uk"]; if (!show.includes(s.lang)) show.push(s.lang);
