@@ -217,6 +217,11 @@
 
   /* ---------------- sections & roles ---------------- */
   // ERP-style structure: documents and movements grouped by area, reference books, reports.
+  // 8 независимых модулей-блоков (одинаковые в меню слева, в правах и в будущей продаже как конструктор)
+  const ALL_MODS = ["finance", "hr", "wholesale", "retail", "warehouse", "fleet", "production", "accounting"];
+  const enabledMods = new Set(Array.isArray(window.ADONAI_CONFIG && window.ADONAI_CONFIG.modules) ? window.ADONAI_CONFIG.modules : ALL_MODS);
+  const modOn = (m) => !m || enabledMods.has(m);
+
   const NAV = [
     { title: "", items: [
       { id: "home", name: t("Главная"), icon: "home", ready: true, perm: "any" },
@@ -225,43 +230,45 @@
       { id: "chat", name: L.lang === "uk" ? "Чат" : L.lang === "en" ? "Chat" : "Чат", icon: "chat", ready: true, perm: "any" },
       { id: "contacts", name: L.lang === "uk" ? "Робочі контакти" : L.lang === "en" ? "Work contacts" : "Рабочие контакты", icon: "users", ready: true, perm: "any" }
     ]},
-    { title: t("Финансы"), items: [
+    { title: t("Финансы"), mod: "finance", items: [
       { id: "bank", name: t("Банк"), icon: "bank", ready: true, perm: ["bank"] },
-      { id: "reconcile", name: L.lang==="uk"?"Акти звірок":L.lang==="en"?"Reconciliation":"Акты сверок", icon: "clipboard", ready: true, perm: ["bank"] },
       { id: "cash", name: t("Касса"), icon: "cash", ready: true, perm: ["cash"] },
       { id: "spend", name: t("Заявки на расходы"), icon: "clipboard", ready: true, perm: ["requests", "payments"] },
-      { id: "payroll", name: t("Зарплата"), icon: "wallet", ready: true, perm: ["salary"] }
+      { id: "reconcile", name: L.lang==="uk"?"Акти звірок":L.lang==="en"?"Reconciliation":"Акты сверок", icon: "clipboard", ready: true, perm: ["bank"] }
     ]},
-    { title: t("Оптовая торговля"), items: [
+    { title: t("Кадры и Зарплата"), mod: "hr", items: [
+      { id: "payroll", name: t("Зарплата"), icon: "wallet", ready: true, perm: ["salary"] },
+      { id: "staff", name: t("Сотрудники"), icon: "users", ready: true, perm: ["salary"] }
+    ]},
+    { title: t("Оптовая торговля"), mod: "wholesale", items: [
       { id: "sales", name: L.lang==="uk"?"Замовлення та реалізації":L.lang==="en"?"Orders and sales":"Заказы и реализации", icon: "receipt", ready: true, perm: ["sales"] }
     ]},
-    { title: t("Розничная сеть"), items: [
+    { title: t("Розничная сеть"), mod: "retail", items: [
       { id: "handover", name: t("Сдача выручки"), icon: "cash", ready: true, perm: ["shops", "cash"] }
     ]},
-    { title: t("Склад"), items: [
+    { title: t("Склад"), mod: "warehouse", items: [
       { id: "receipts", name: L.lang==="uk"?"Надходження товарів і послуг":L.lang==="en"?"Goods & services receipts":"Поступление товаров и услуг", icon: "box", ready: true, perm: ["stock", "cash", "bank", "payments", "reports", "production"] },
-      { id: "stock", name: t("Остатки товаров"), icon: "warehouse", perm: ["stock"] },
-      { id: "transfers", name: t("Перемещения"), icon: "swap", ready: true, perm: [] }
+      { id: "transfers", name: t("Перемещения"), icon: "swap", ready: true, perm: [] },
+      { id: "stock", name: t("Остатки товаров"), icon: "warehouse", perm: ["stock"] }
     ]},
-    { title: t("Производство"), items: [
+    { title: t("Автопарк и логистика"), mod: "fleet", items: [
+      { id: "fleet", name: t("Автопарк"), icon: "truck", ready: true, perm: ["fleet"] },
+      { id: "trips", name: t("Путевые листы"), icon: "route", ready: true, perm: ["fleet"] }
+    ]},
+    { title: t("Производство"), mod: "production", items: [
       { id: "lab", name: L.lang==="uk"?"Замір жирності":L.lang==="en"?"Milk fat test":"Замер жирности", icon: "factory", ready:true, perm: [] },
       { id: "milk", name: L.lang==="uk"?"Молочна сировина":L.lang==="en"?"Dairy intake":"Молочное сырьё", icon: "factory", ready:true, perm: [] },
       { id: "production", name: t("Производство"), icon: "factory", perm: ["production"] }
     ]},
-    { title: t("Транспорт"), items: [
-      { id: "fleet", name: t("Автопарк"), icon: "truck", ready: true, perm: ["fleet"] },
-      { id: "trips", name: t("Путевые листы"), icon: "route", ready: true, perm: ["fleet"] }
+    { title: t("Бухгалтерия и отчёты"), mod: "accounting", items: [
+      { id: "ledger", name: L.lang === "uk" ? "Бухгалтерія" : L.lang === "en" ? "Accounting" : "Бухгалтерия", icon: "clipboard", ready: true, perm: ["reports"] },
+      { id: "reports", name: t("Отчёты"), icon: "chart", ready: true, perm: ["reports"] }
     ]},
     { title: t("Справочники"), items: [
       { id: "companies", name: t("Организации"), icon: "building", ready: true, perm: ["bank"] },
       { id: "counterparties", name: t("Контрагенты"), icon: "handshake", ready: true, perm: ["bank", "payments"] },
       { id: "desks", name: t("Кассы"), icon: "cash", ready: true, perm: ["cash"] },
-      { id: "items", name: t("Номенклатура"), icon: "box", ready: true, perm: ["stock", "production", "sales"] },
-      { id: "staff", name: t("Сотрудники"), icon: "users", ready: true, perm: ["salary"] }
-    ]},
-    { title: t("Аналитика"), items: [
-      { id: "ledger", name: L.lang === "uk" ? "Бухгалтерія" : L.lang === "en" ? "Accounting" : "Бухгалтерия", icon: "clipboard", ready: true, perm: ["reports"] },
-      { id: "reports", name: t("Отчёты"), icon: "chart", ready: true, perm: ["reports"] }
+      { id: "items", name: t("Номенклатура"), icon: "box", ready: true, perm: ["stock", "production", "sales"] }
     ]},
     { title: t("Администрирование"), items: [
       { id: "users", name: t("Пользователи"), icon: "users", ready: true },
@@ -270,6 +277,7 @@
       { id: "security", name: L.lang === "uk" ? "Безпека" : L.lang === "en" ? "Security" : "Безопасность", icon: "lock", ready: true }
     ]}
   ];
+  const sectionMod = Object.fromEntries(NAV.flatMap((g) => g.items.map((it) => [it.id, g.mod || ""])));
   // Access is given by sections (checkboxes). The database checks the same sections.
   const PERMS = [
     { id: "bank", name: t("Банк"), icon: "bank", about: t("Счета, выписки, организации") },
@@ -320,6 +328,7 @@
   };
   const allSections = NAV.flatMap((g) => g.items);
   const canSee = (role, id) => {
+    if (sectionMod[id] && !modOn(sectionMod[id])) return false;
     // A sales agent (торговый) sees only his orders (Оля, 19.12.2026: «вход только для торговых»).
     if (state.agent && role !== "owner" && !state.director) return ["sales", "cabinet", "tasks", "feedback", "chat", "contacts"].includes(id);
     if (id === "security") return role === "owner";
@@ -2805,10 +2814,25 @@
     const when = (ts) => ts ? new Date(ts).toLocaleString(L.locale, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: KYIV }) : "";
     const tags = (arr) => permList(arr).map((n) => `<span class="ptag">${esc(n)}</span>`).join("") || `<span class="muted">${t("ничего")}</span>`;
 
-    // Должности по подразделениям (утверждённая структура Оли 27.12.2026):
-    // каждая должность прозрачно расставляет галочки; ниже — границы «только своё», особые замки и тонкая настройка.
+    // Должности и права разложены строго по 8 модулям сайта (1-в-1 с левым меню и будущей продажей модулей).
     const ROLE_BLOCKS = [
-      { grp: t("Оптовая торговля"), roles: [
+      { mod: "finance", grp: t("1. Финансы"), roles: [
+        { id: "cashier", name: t("Кассир"), sub: t("ПКО/РКО, кассовая книга, приём сдачи выручки"),
+          closed: t("банк всех ФОП, отправка в Приват, зарплаты, себестоимость"),
+          v: ["cash.journal", "cash.book", "cash.transfer", "sales.handover", "ref.desks", "spend.own"],
+          e: ["cash.journal", "cash.book", "cash.transfer", "sales.handover", "spend.own"] },
+        { id: "acct", name: t("Бухгалтер"), sub: t("Банк, сверки, касса, заявки, 1С, справочники, ОСВ"),
+          closed: t("отправка в Приват, чужие ФОП, настройки пользователей"),
+          v: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.companies", "ref.cps", "ref.persons", "ref.desks", "acc.ledger", "acc.reports"],
+          e: ["bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "ref.cps", "ref.persons", "ref.desks"] }
+      ]},
+      { mod: "hr", grp: t("2. Кадры и Зарплата"), roles: [
+        { id: "hr", name: t("Кадровик / зарплата"), sub: t("Табель, ведомость зарплаты, сотрудники, физлица"),
+          closed: t("банк, касса, продажи, склад, производство"),
+          v: ["salary.sheet", "salary.bank", "ref.staff", "ref.persons", "spend.own"],
+          e: ["salary.sheet", "ref.staff", "ref.persons", "spend.own"] }
+      ]},
+      { mod: "wholesale", grp: t("3. Оптовая торговля"), roles: [
         { id: "sales_mgr", name: t("Менеджер по продажам"), sub: t("Все оптовые клиенты и заказы агентов, договоры, акты сверок, долги, остатки и продажные цены"),
           closed: t("себестоимость, розница, банк, касса, чужие зарплаты, автопарк"),
           v: ["sales.orders", "doc.sale", "doc.ret", "doc.receipt", "ref.cps", "ref.goods", "bank.recon", "spend.own"],
@@ -2818,7 +2842,7 @@
           v: ["sales.orders", "ref.goods", "spend.own"],
           e: ["sales.orders", "spend.own"] }
       ]},
-      { grp: t("Розничная сеть"), roles: [
+      { mod: "retail", grp: t("4. Розничная сеть"), roles: [
         { id: "seller", name: t("Продавец"), sub: t("Только сдача выручки своей торговой точки"),
           closed: t("чужие точки, опт, водители, банк, общая касса, зарплаты"),
           v: ["sales.handover", "spend.own"],
@@ -2828,17 +2852,23 @@
           v: ["sales.handover", "cash.journal", "cash.book", "ref.desks", "spend.own"],
           e: ["sales.handover", "cash.journal", "cash.book", "spend.own"] }
       ]},
-      { grp: t("Логистика и автопарк"), roles: [
+      { mod: "warehouse", grp: t("5. Склад"), roles: [
+        { id: "stock", name: t("Кладовщик"), sub: t("Документы 1С (поступления, перемещения) по своим складам и номенклатура"),
+          closed: t("банк, касса, зарплаты, себестоимость"),
+          v: ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "doc.move", "doc.writeoff", "doc.gain", "doc.count", "ref.goods", "spend.own"],
+          e: ["spend.own"] }
+      ]},
+      { mod: "fleet", grp: t("6. Автопарк и логистика"), roles: [
         { id: "driver", name: t("Водитель"), sub: t("Только свой путевой лист и точки маршрута на сегодня"),
           closed: t("другие водители, розница, опт, банк, касса"),
           v: ["fleet", "spend.own"],
           e: ["fleet", "spend.own"] },
-        { id: "logist", name: t("Логист / автопарк"), sub: t("Все машины, ремонты, путевые листы водителей"),
+        { id: "logist", name: t("Логист / диспетчер"), sub: t("Все машины, ремонты, путевые листы водителей"),
           closed: t("банк, касса, розница, зарплаты, себестоимость"),
           v: ["fleet", "ref.cps", "spend.own"],
           e: ["fleet", "spend.own"] }
       ]},
-      { grp: t("Производство и склад"), roles: [
+      { mod: "production", grp: t("7. Производство"), roles: [
         { id: "lab", name: t("Лаборант"), sub: t("Только экран «Замер жирности» — ничего лишнего"),
           closed: t("накладные, цены, документы 1С, финансы, все остальные отделы"),
           v: ["milk.lab"],
@@ -2847,34 +2877,18 @@
           closed: t("банк, касса, зарплаты, продажи, себестоимость"),
           v: ["milk.docs", "milk.check", "spend.own"],
           e: ["milk.docs", "milk.check", "spend.own"] },
-        { id: "prod_mgr", name: t("Начальник производства"), sub: t("Всё молочное сырьё, замеры, анализ, поступление сырья"),
+        { id: "prod_mgr", name: t("Начальник производства"), sub: t("Всё молочное сырьё, замеры, анализ, поступление и выпуск"),
           closed: t("банк, касса, розница, опт, зарплаты"),
-          v: ["milk.docs", "milk.check", "milk.report", "milk.lab", "doc.receipt", "doc.receipt_proc", "ref.goods", "spend.own"],
-          e: ["milk.docs", "milk.check", "milk.lab", "spend.own"] },
-        { id: "stock", name: t("Кладовщик"), sub: t("Документы 1С по своим складам и номенклатура"),
-          closed: t("банк, касса, зарплаты, себестоимость"),
-          v: ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.goods", "spend.own"],
-          e: ["spend.own"] }
+          v: ["milk.docs", "milk.check", "milk.report", "milk.lab", "doc.receipt", "doc.receipt_proc", "doc.prod", "ref.goods", "spend.own"],
+          e: ["milk.docs", "milk.check", "milk.lab", "spend.own"] }
       ]},
-      { grp: t("Финансы и кадры"), roles: [
-        { id: "cashier", name: t("Кассир"), sub: t("ПКО/РКО, кассовая книга, приём сдачи выручки"),
-          closed: t("банк всех ФОП, отправка в Приват, зарплаты, себестоимость"),
-          v: ["cash.journal", "cash.book", "cash.transfer", "sales.handover", "ref.desks", "spend.own"],
-          e: ["cash.journal", "cash.book", "cash.transfer", "sales.handover", "spend.own"] },
-        { id: "acct", name: t("Бухгалтер"), sub: t("Банк, сверки, касса, заявки, 1С, справочники, ОСВ"),
-          closed: t("отправка в Приват, чужие ФОП, настройки пользователей"),
-          v: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.companies", "ref.cps", "ref.persons", "ref.desks", "acc.ledger", "acc.reports"],
-          e: ["bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "ref.cps", "ref.persons", "ref.desks"] },
+      { mod: "accounting", grp: t("8. Бухгалтерия и отчёты"), roles: [
         { id: "chief_acct", name: t("Главный бухгалтер"), sub: t("Все финансы, зарплата, ОСВ, отчёты, правила проводок"),
           closed: t("отправка в Приват и права пользователей (включаются отдельно)"),
           v: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "salary.bank", "doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.companies", "ref.cps", "ref.persons", "ref.desks", "ref.staff", "acc.ledger", "acc.rules", "acc.reports"],
-          e: ["bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "ref.cps", "ref.persons", "ref.desks", "ref.staff", "acc.rules"] },
-        { id: "hr", name: t("Кадровик / зарплата"), sub: t("Табель, ведомость зарплаты, сотрудники, физлица"),
-          closed: t("банк, касса, продажи, склад, производство"),
-          v: ["salary.sheet", "salary.bank", "ref.staff", "ref.persons", "spend.own"],
-          e: ["salary.sheet", "ref.staff", "ref.persons", "spend.own"] }
+          e: ["bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "ref.cps", "ref.persons", "ref.desks", "ref.staff", "acc.rules"] }
       ]},
-      { grp: t("Управление"), roles: [
+      { mod: "", grp: t("Управление (Ядро)"), roles: [
         { id: "helper", name: t("★ Администратор"), sub: t("Одобряет пользователей, настраивает права и помогает по сайту"),
           closed: t("права владельца и отправка платежей в Приват"),
           ownerOnly: true, allAreas: true, except: ["spend.bank", "sales.crm"], allScopes: true }
@@ -2890,26 +2904,41 @@
       { code: "sys.tasks", mode: "edit", name: t("Давать задания другим"), danger: false },
       { code: "sys.users", mode: "edit", name: t("Администратор (пользователи)"), danger: true }
     ];
+    // Единая раскладка строк прав по тем же 8 модулям + Справочники + Администрирование
+    const AREA_MOD_GROUPS = [
+      { mod: "finance", name: t("1. Финансы"), codes: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "spend.approve", "spend.bank"] },
+      { mod: "hr", name: t("2. Кадры и Зарплата"), codes: ["salary.sheet", "salary.bank", "ref.staff", "ref.persons"] },
+      { mod: "wholesale", name: t("3. Оптовая торговля"), codes: ["sales.orders", "doc.sale", "doc.ret"] },
+      { mod: "retail", name: t("4. Розничная сеть"), codes: ["sales.handover"] },
+      { mod: "warehouse", name: t("5. Склад"), codes: ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.retsup", "doc.retntt", "doc.move", "doc.writeoff", "doc.gain", "doc.count"] },
+      { mod: "fleet", name: t("6. Автопарк и логистика"), codes: ["fleet"] },
+      { mod: "production", name: t("7. Производство"), codes: ["milk.lab", "milk.docs", "milk.check", "milk.report", "doc.prod"] },
+      { mod: "accounting", name: t("8. Бухгалтерия и отчёты"), codes: ["acc.ledger", "acc.rules", "acc.reports"] },
+      { mod: "", name: t("Справочники"), codes: ["ref.companies", "ref.cps", "ref.desks", "ref.goods"] },
+      { mod: "", name: t("Администрирование и скрытые данные"), codes: ["sys.users", "sys.journal", "sys.exchange", "sys.tasks", "data.cost", "data.iban_full", "data.free_text"] }
+    ];
     const BLOCK_SUMS = [
-      [t("Опт"), ["sales.orders"]],
-      [t("Розница"), ["sales.handover"]],
-      [t("Автопарк"), ["fleet"]],
-      [t("Производство"), ["milk.docs", "milk.check", "milk.report", "milk.lab"]],
-      [t("Склад 1С"), ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt"]],
-      [t("Банк и касса"), ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.all"]],
-      [t("Зарплата и кадры"), ["salary.sheet", "salary.bank", "ref.staff"]],
-      [t("Учёт и отчёты"), ["acc.ledger", "acc.rules", "acc.reports"]],
-      [t("Управление"), ["sys.users", "sys.journal", "sys.exchange"]]
+      ["finance", t("Финансы"), ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.all"]],
+      ["hr", t("Кадры и Зарплата"), ["salary.sheet", "salary.bank", "ref.staff"]],
+      ["wholesale", t("Оптовая торговля"), ["sales.orders", "doc.sale", "doc.ret"]],
+      ["retail", t("Розничная сеть"), ["sales.handover"]],
+      ["warehouse", t("Склад"), ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.retsup", "doc.retntt", "doc.move", "doc.writeoff", "doc.gain", "doc.count"]],
+      ["fleet", t("Автопарк"), ["fleet"]],
+      ["production", t("Производство"), ["milk.docs", "milk.check", "milk.report", "milk.lab", "doc.prod"]],
+      ["accounting", t("Бухгалтерия"), ["acc.ledger", "acc.rules", "acc.reports"]],
+      ["", t("Управление"), ["sys.users", "sys.journal", "sys.exchange"]]
     ];
 
-    function matchRole(areasObj) {
+    function matchRole(areasObj, catalogAreas) {
       const keys = Object.keys(areasObj || {}).filter((k) => areasObj[k] && (areasObj[k].view || areasObj[k].edit));
       if (!keys.length) return null;
       if (areasObj["sys.users"] && areasObj["sys.users"].edit) return ALL_ROLES.find((r) => r.id === "helper") || null;
       const ks = new Set(keys);
+      const catSet = catalogAreas ? new Set(catalogAreas.map((a) => a.code)) : null;
       for (const r of ALL_ROLES) {
         if (r.allAreas || !r.v) continue;
-        if (r.v.length === ks.size && r.v.every((c) => ks.has(c))) return r;
+        const rv = catSet ? r.v.filter((c) => catSet.has(c)) : r.v;
+        if (rv.length === ks.size && rv.every((c) => ks.has(c))) return r;
       }
       return null;
     }
@@ -2917,7 +2946,8 @@
     function blocksOf(areasObj) {
       const a = areasObj || {};
       const open = [], closed = [];
-      BLOCK_SUMS.forEach(([name, codes]) => {
+      BLOCK_SUMS.forEach(([mod, name, codes]) => {
+        if (!modOn(mod)) return;
         if (codes.some((c) => a[c] && a[c].view)) open.push(name);
         else closed.push(name);
       });
@@ -2965,8 +2995,21 @@
       function html(cur) {
         const can = !!cur.can_change, own = !!cat.owner, groups = [];
         const visibleAreas = (cat.areas || []).filter((a) => a.code !== "sales.crm" || (cur.areas && cur.areas["sales.crm"]));
-        visibleAreas.forEach((a) => { let g = groups.find((x) => x.name === a.grp); if (!g) groups.push(g = { name: a.grp, rows: [] }); g.rows.push(a); });
         const areaMeta = Object.fromEntries((cat.areas || []).map((a) => [a.code, a]));
+        const placed = new Set(), hiddenByMod = new Set();
+        AREA_MOD_GROUPS.forEach((mg) => {
+          if (!modOn(mg.mod)) { mg.codes.forEach((c) => hiddenByMod.add(c)); return; }
+          const rows = mg.codes.map((c) => areaMeta[c]).filter((a) => a && visibleAreas.includes(a));
+          rows.forEach((a) => placed.add(a.code));
+          if (rows.length) groups.push({ name: mg.name, rows });
+        });
+        visibleAreas.forEach((a) => {
+          if (placed.has(a.code) || hiddenByMod.has(a.code)) return;
+          let g = groups.find((x) => x.name === a.grp);
+          if (!g) groups.push(g = { name: a.grp, rows: [] });
+          g.rows.push(a);
+        });
+        const shownAreaTotal = visibleAreas.filter((a) => !hiddenByMod.has(a.code)).length;
         const row = (a) => {
           const c = (cur.areas || {})[a.code] || {}, lock = !can || (a.critical && !own);
           return `<div class="acc-r${a.critical ? " crit" : ""}"><span class="acc-n">${esc(a.name)}${a.critical ? `<i>${t("владелец")}</i>` : ""}</span>
@@ -2983,8 +3026,8 @@
             ${other.map((x) => `<label class="muted"><input type="checkbox" data-sk="${k}" value="${esc(x)}" checked disabled>${t("другая, выдал владелец")}</label>`).join("")}</span></div>`;
         };
         const roleGroupsHtml = can ? `<div class="acc-step">
-          <div class="acc-step-h"><span>1</span><b>${t("Выберите должность по подразделению")}</b><small>${t("расставит нужные права и закроет чужие отделы")}</small></div>
-          <div class="acc-rblocks">${ROLE_BLOCKS.map((b) => {
+          <div class="acc-step-h"><span>1</span><b>${t("Выберите должность по модулю")}</b><small>${t("блоки совпадают с левым меню — нужный модуль откроется, чужие будут закрыты")}</small></div>
+          <div class="acc-rblocks">${ROLE_BLOCKS.filter((b) => modOn(b.mod)).map((b) => {
             const rs = b.roles.filter((r) => !r.ownerOnly || own);
             if (!rs.length) return "";
             return `<div class="acc-rb"><div class="acc-rb-h">${esc(b.grp)}</div><div class="acc-rb-list">${rs.map((r) =>
@@ -2995,14 +3038,14 @@
             <button type="button" class="acc-pbtn acc-pbtn-util" data-preset="viewonly">${t("Только просмотр (убрать «меняет»)")}</button>
             <button type="button" class="acc-pbtn acc-pbtn-util" data-preset="clear">${t("Снять все права")}</button>
           </div>
-          <div class="acc-explain" data-acc-explain>${explainHtml(cur.areas, matchRole(cur.areas))}</div>
-        </div>` : `<div class="acc-explain" data-acc-explain>${explainHtml(cur.areas, matchRole(cur.areas))}</div>`;
+          <div class="acc-explain" data-acc-explain>${explainHtml(cur.areas, matchRole(cur.areas, cat.areas))}</div>
+        </div>` : `<div class="acc-explain" data-acc-explain>${explainHtml(cur.areas, matchRole(cur.areas, cat.areas))}</div>`;
 
         const locksHtml = `<div class="acc-step">
           <div class="acc-step-h"><span>3</span><b>${t("Особые «замки» безопасности")}</b><small>${t("чувствительные права вынесены отдельно, чтобы всегда были на виду")}</small></div>
           <div class="acc-locks">${LOCK_DEFS.map((l) => {
             const meta = areaMeta[l.code];
-            if (!meta) return "";
+            if (!meta || hiddenByMod.has(l.code)) return "";
             const c = (cur.areas || {})[l.code] || {};
             const on = l.mode === "edit" ? !!c.edit : !!c.view;
             const dis = !can || (meta.critical && !own) || (l.mode === "edit" && cur.director);
@@ -3013,7 +3056,7 @@
           }).join("")}</div>
         </div>`;
 
-        const vCount = Object.keys(cur.areas || {}).length;
+        const vCount = Object.keys(cur.areas || {}).filter((c) => !hiddenByMod.has(c)).length;
         return `${cur.director ? `<div class="u-self">${t("Директор: только «смотрит», «меняет» не действует.")}</div>` : ""}
           ${roleGroupsHtml}
           <div class="acc-step">
@@ -3022,7 +3065,7 @@
           </div>
           ${locksHtml}
           <details class="acc-adv">
-            <summary><span class="acc-adv-t">${t("Тонкая настройка по каждому документу и журналу")}</span><span class="acc-adv-c" data-adv-cnt>${t("отмечено {v} из {n}", { v: vCount, n: visibleAreas.length })}</span></summary>
+            <summary><span class="acc-adv-t">${t("Тонкая настройка по каждому документу и журналу")}</span><span class="acc-adv-c" data-adv-cnt>${t("отмечено {v} из {n}", { v: vCount, n: shownAreaTotal })}</span></summary>
             <div class="acc-grid">${groups.map((g, gi) => `<div class="acc-g" data-acc-g="${gi}">
               <div class="acc-gh-row"><div class="acc-gh">${esc(g.name)}</div>${can ? `<button type="button" class="acc-g-all" data-gall="${gi}">${t("Отметить все")}</button>` : ""}</div>
               ${g.rows.map(row).join("")}
@@ -3044,7 +3087,7 @@
         const save = $("[data-acc-save]", panel), cntEl = $("[data-acc-cnt]", panel), expEl = $("[data-acc-explain]", panel), advCnt = $("[data-adv-cnt]", panel);
         const totalAreas = $$("[data-av]", panel).length;
         const was = JSON.stringify(collect(panel));
-        let lastRole = matchRole(cur.areas);
+        let lastRole = matchRole(cur.areas, cat.areas);
         const syncDirty = () => {
           const curObj = collect(panel);
           if (cntEl) cntEl.textContent = summary(curObj.areas);
@@ -3059,7 +3102,7 @@
             if (lbl) lbl.classList.toggle("on", on);
           });
           // Подсветка активной роли (только если реально совпадает!)
-          const matched = matchRole(curObj.areas);
+          const matched = matchRole(curObj.areas, cat.areas);
           $$("[data-preset]", panel).forEach((b) => {
             const id = b.dataset.preset;
             if (id === "helper") b.classList.toggle("on", !!(curObj.areas["sys.users"] && curObj.areas["sys.users"].edit));
