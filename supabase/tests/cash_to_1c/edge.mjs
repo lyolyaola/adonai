@@ -1,0 +1,20 @@
+// Функция exchange-1c: режимы type=cash. База подменена, сеть не нужна. node --experimental-strip-types edge.mjs
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url)); let bad = 0, n = 0; const calls = [];
+const T = (name, got, want) => { n++; const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) bad++; console.log((ok ? 'PASS' : 'FAIL') + ' | ' + name + (ok ? '' : ' | ' + JSON.stringify(got))); };
+const src = fs.readFileSync(path.join(here, '../../functions/exchange-1c/index.ts'), 'utf8').replace(/import \{ createClient \}.*/, 'const createClient = (..._a: unknown[]) => (globalThis as any).__db;').replace(/import \{ XMLParser \}.*/, 'class XMLParser { constructor(_o: unknown) {} parse(_x: string): any { return {}; } }');
+const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ef-')), 'index.ts'); fs.writeFileSync(file, src);
+let q = 'off=1', fail = false; const TOK = 'a'.repeat(48);
+globalThis.__db = { rpc: (f, a) => { calls.push([f, a]); const r = f === 'exchange_1c_auth' ? { data: a.p_password === 'ok' ? TOK : null } : f === 'exchange_1c_session_ok' ? { data: a.p_token === TOK } : fail ? { error: { message: 'сбой' } } : f === 'exchange_cash_queue' ? { data: q } : f === 'exchange_cash_ack' ? { data: 1 } : { data: null }; return Promise.resolve(r); } };
+let h; globalThis.Deno = { env: { get: () => 'x' }, serve: (f) => { h = f; } }; await import(file);
+const go = async (u, o = {}) => (await h(new Request('http://x/exchange-1c?' + u, o))).text(), C = { cookie: 'ADONAI1C=' + TOK }, post = (body, headers = C) => ({ method: 'POST', body, headers });
+T('вход', (await go('type=cash&mode=checkauth', { headers: { authorization: 'Basic ' + btoa('1c:ok') } })).split('\n').slice(0, 2), ['success', 'ADONAI1C']);
+T('без входа очередь не отдаётся', [(await go('type=cash&mode=query', post('База', {}))).split('\n')[0], calls.some((c) => c[0] === 'exchange_cash_queue')], ['failure', false]);
+T('выключено', await go('type=cash&mode=query', post('\uFEFFБаза копия \n')), 'success\noff=1'); T('имя базы дошло кириллицей', calls.filter((c) => c[0] === 'exchange_cash_queue').pop()[1], { p_base: 'База копия', p_limit: 50 });
+const logs = () => calls.filter((c) => c[0] === 'exchange_1c_log_add').map((c) => c[1]); T('пустой запрос журнал не засоряет', logs().filter((x) => x.p_mode === 'query' && x.p_kind === 'cash').length, 0);
+q = 'doc=1\nend=\ndone=1'; T('очередь отдана как есть', await go('type=cash&mode=query', post('Б')), 'success\n' + q); T('и записана в журнал обмена', logs().pop().p_note, 'Кассовые ордера отданы в один-эс: 1');
+q = 'base=no'; await go('type=cash&mode=query', post('Чужая')); T('чужая база видна в журнале', [logs().pop().p_ok, logs().pop().p_note], [false, 'Ордера запросила другая база один-эс, не отданы']);
+T('ответ принят', await go('type=cash&mode=ack', post('u|1|ok|МК-1\nv|1|err|Период закрыт')), 'success'); T('отказ виден', [logs().pop().p_ok, logs().pop().p_note], [false, 'Один-эс ответила по ордерам: 2, записано 1, отказов 1']);
+fail = true; T('сбой базы: отказ, а не пустая очередь', (await go('type=cash&mode=query', post('Б'))).split('\n')[0], 'failure'); T('сбой ответа', (await go('type=cash&mode=ack', post('u|1|ok|1'))).split('\n')[0], 'failure'); fail = false;
+T('неизвестный режим', (await go('type=cash&mode=zzz', post(''))).split('\n')[0], 'failure'); T('заказы по-прежнему не отдаются', /КоммерческаяИнформация/.test(await go('type=sale&mode=query', { headers: C })), true); T('настройка обмена работает как раньше', await go('type=catalog&mode=config', { headers: C }), '');
+console.log(`Итог: ${n - bad} из ${n}`); process.exit(bad ? 1 : 0);
