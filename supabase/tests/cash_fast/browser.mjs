@@ -14,7 +14,7 @@ const cell = async (sel, i, k) => (await pg.$$(sel))[i].$(`td[data-k="${k}"]`); 
 
 if (part === 'a') {
 T('открывается за этот месяц', await pg.$eval('#cPer', (e) => e.value) === 'month', 0);
-const TH = await pg.$$eval('.jg th[data-k]', (L) => L.map((x) => x.dataset.k).join()); T('колонки и порядок как в кассе, с договором, комментарием, накладными и «через кого»', TH === 'u,b,tm,no,doc,kind,desk,sum,bal,who,ct,purpose,comment,co,item,dept,pays,pers,whos,note', TH);
+const TH = await pg.$$eval('.jg th[data-k]', (L) => L.map((x) => x.dataset.k).join()); T('колонки и порядок как в кассе, с договором, комментарием, накладными и «через кого»', TH === 'u,b,tm,no,src,doc,kind,desk,sum,bal,who,ct,purpose,comment,co,item,dept,pays,pers,whos,note', TH);
 T('приход зелёный с плюсом, расход красный с минусом', (await pg.$$eval('#cGrid tr[data-op] td[data-k="sum"] b', (L) => L.map((x) => x.className + x.innerText.replace(/\s/g, '')))).join() === 'in-text+400,00,out-text−300,00', await pg.$$eval('#cGrid tr[data-op] td[data-k="sum"]', (L) => L.map((x) => x.innerHTML)));
 T('строк по дням нет, остаток в колонке', !(await pg.$('.jg-day')) && (await ps()).every((x) => /\d/.test(x.bal)), await ps());
 await pg.screenshot({ path: out + '/касса — пустая строка.png' });
@@ -61,7 +61,7 @@ p = await ps(); const ir = p.findIndex((x) => x.item === 'Топливо' && /^[
 T('F9: новая строка с теми же полями, сегодня, без номера', d[0].no === 'черновик' && sum(d[0].sum) === 300 && neg(d[0].sum) && d[0].item === 'Топливо' && d[0].dept === 'Виробництво', d[0]); T('исходный ордер не изменился', (await ps())[ir].no === p[ir].no, 0); await key('Delete'); await wait(400);
 // меню и отборы
 await (await cell(P, ir, 'who')).click({ button: 'right' }); await wait(200); await pg.screenshot({ path: out + '/касса — меню.png' }); const M = await pg.$$eval('#cMenu button span', (L) => L.map((x) => x.innerText));
-T('меню: Добавить, Копировать, Открыть, отмена, потом один отбор', M.slice(0, 4).join() === 'Добавить,Копировать,Открыть,Отменить запись' && M.filter((x) => /^Отобрать/.test(x)).length === 1, M);
+T('меню: Добавить, Копировать, Открыть, Удалить, потом один отбор', M.slice(0, 4).join() === 'Добавить,Копировать,Открыть,Удалить' && M.filter((x) => /^Отобрать/.test(x)).length === 1, M);
 await pg.evaluate(() => [...document.querySelectorAll('#cMenu button')].find((x) => /^Отобрать/.test(x.innerText)).click()); await wait(1200); T('отбор по ячейке', (await ps()).every((x) => x.who === 'АЗС Синя') && !(await dis('off')), await ps());
 T('под отбором тоже без строк по дням', !(await pg.$('.jg-day')), 0);
 await btn('off'); await wait(1000); T('отбор снят, период остался', (await ps()).length > 3 && await pg.$eval('#cPer', (e) => e.value) === 'month', 0); await btn('hist'); await wait(150); await pg.click('#cMenu button'); await wait(1000); T('история вернула отбор', (await ps()).every((x) => x.who === 'АЗС Синя'), 0);

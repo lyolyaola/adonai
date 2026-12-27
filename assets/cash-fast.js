@@ -351,15 +351,21 @@ window.adonaiCashFast = (ctx) => {
 
   /* ---------- события ---------- */
   function wire() {
-    const g = wrap(); if (!g) return; g.tabIndex = 0;
+    const g = wrap(); if (!g) return; g.tabIndex = 0; let press = null;
     g.addEventListener("mousedown", (e) => {
       if (e.target.closest("th, [data-chk]") || e.target.tagName === "INPUT" || e.button) return; const td = e.target.closest("td[data-k]"); if (!td || td.closest("#cwBody")) return; e.preventDefault();
       const x = td.closest("tr"), id = x.dataset.dr || "o" + x.dataset.op, k = td.dataset.k; if (!done()) return; quiet();
       if (x.dataset.dr && EDIT[k] && (k !== "b" || !phone())) return go(id, k, 1);
       if (x.dataset.dr) { go(id, k); if (phone()) side(row(id)); return; }
-      go(id, k);  // на телефоне ордер открывает click ниже: иначе это же касание попадало в фон и закрывало его. На компьютере щелчок выбирает строку: «Копировать», «Удалить», «Открыть». Ордер открывает щелчок по номеру или двойной щелчок
+      // Записанный ордер: щелчок выбирает строку («Копировать», «Удалить»), ордер открывает click: иначе это же касание попадало в фон и закрывало его.
+      // Таблицу под пальцем не двигаем и помним, где нажали: сдвиг между нажатием и отпусканием терял открытие
+      press = { op: Number(x.dataset.op), k, x: e.clientX, y: e.clientY }; act = { id, k }; draw(); focus();
     });
-    g.addEventListener("click", (e) => { const x = e.target.closest("tr[data-op]"), td = e.target.closest("td[data-k]"); if (x && td && (["no", "doc"].includes(td.dataset.k) || phone())) ctx.openOp(Number(x.dataset.op)); });
+    g.addEventListener("click", (e) => {
+      const p = press, x = e.target.closest("tr[data-op]"), td = e.target.closest("td[data-k]"); press = null; if (e.target.closest("th, [data-chk], #cfBody, #cwBody")) return;
+      const at = p && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 10 ? p : !p && x && td ? { op: Number(x.dataset.op), k: td.dataset.k } : null;
+      if (at && (["no", "doc"].includes(at.k) || phone())) ctx.openOp(at.op);
+    });
     g.addEventListener("dblclick", (e) => { const x = e.target.closest("tr[data-op]"), td = e.target.closest("td[data-k]"); if (x && td && !["no", "doc"].includes(td.dataset.k)) ctx.openOp(Number(x.dataset.op)); });
     g.addEventListener("scroll", () => { if (ed && pop) show(); }, { passive: true });
     const b = $("#cfBar"); if (b && !b.dataset.w) {
