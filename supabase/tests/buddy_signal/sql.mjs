@@ -17,9 +17,14 @@ insert into public.chat_members(room_id,user_id) values(50,'${o}'),(50,'${a}'),(
 let room=(await q("select app_private.dot_inbox_open('o@example.test') r"))[0].r;await x(read('owner-prepare.sql'));
 await x(`update app_private.dot_signal_config set enabled=true,endpoint='https://fake.supabase.co/functions/v1/dot-signal',hq_room_id=50,hq_other_id='${a}'`);
 await x(fs.readFileSync(new URL('../../migrations/20261227202843_dot_buddy_disabled_pilot.sql',import.meta.url),'utf8'));
+await x(fs.readFileSync(new URL('../../migrations/20261227204042_dot_buddy_panel_status.sql',import.meta.url),'utf8'));
 const acting=async(role,id)=>x(`reset role;set test.uid='${id??''}';set role ${role}`),send=async(room,text)=>(await q(`select public.chat_send(jsonb_build_object('room',${room},'text','${text}')) r`))[0].r.id;
 const count=t=>q(`select count(*)::int n from ${t}`).then(r=>r[0].n);
 const claim=async v=>(await q(`select public.buddy_signal_claim('${v.id}','${v.token}') r`))[0].r;
+await acting('authenticated',a);ok('status limited account and exact room',(await q('select public.buddy_status(50) s'))[0].s.eligible===true&&(await q('select public.buddy_status(51) s'))[0].s.eligible===false);
+ok('status returns disabled and no consent initially',(await q('select public.buddy_status(50) s'))[0].s.enabled===false&&(await q('select public.buddy_status(50) s'))[0].s.consented===false);
+await acting('authenticated',o);ok('owner does not see Buddy controls',(await q('select public.buddy_status(50) s'))[0].s.eligible===false);
+await acting('anon','');await assert.rejects(()=>q('select public.buddy_status(50)'),e=>e.code==='42501');ok('anon cannot discover status',true);
 await acting('authenticated',a);await send(50,'@Дружок disabled');await x('reset role');ok('pilot disabled initially',await count('app_private.buddy_queue')===0);
 await x("update app_private.buddy_config set endpoint='https://fake.supabase.co/functions/v1/buddy-signal'");
 const probe=(await q('select app_private.buddy_probe() id'))[0].id;let p=(await q('select body from net.requests'))[0].body;
@@ -29,7 +34,7 @@ ok('probe fixed recipient', (await claim(p)).recipient==='a@example.test');ok('p
 await x(`select public.buddy_signal_result('${probe}',true,null)`);
 await acting('authenticated',a);ok('probe never exposes a chat',await count('public.buddy_pending()')===0);
 await acting('authenticated',o);await assert.rejects(()=>q('select public.buddy_consent(true)'),e=>e.message.includes('not_allowed'));ok('other member cannot consent',true);
-await acting('authenticated',a);ok('own consent accepted',(await q('select public.buddy_consent(true) c'))[0].c===true);await send(50,'@Дружок still disabled');await x('reset role');ok('consent alone does not enable',await count('app_private.buddy_queue')===1);
+await acting('authenticated',a);ok('own consent accepted',(await q('select public.buddy_consent(true) c'))[0].c===true);await send(50,'@Дружок still disabled');await x('reset role');ok('consent alone does not enable',await count('app_private.buddy_queue')===1);await acting('authenticated',a);ok('consent and server enable separate in status',(await q('select public.buddy_status(50) s'))[0].s.consented===true&&(await q('select public.buddy_status(50) s'))[0].s.enabled===false);await x('reset role');
 await x('update app_private.buddy_config set enabled=true');
 await acting('authenticated',a);let bmsg=await send(50,'@Дружок тест');await send(50,'@Дружокслитно');await send(50,'normal text');
 await acting('authenticated',o);let omsg=await send(50,'@Дот independent');await send(50,'@Дружок not owner');
