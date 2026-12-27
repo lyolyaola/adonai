@@ -8,6 +8,7 @@ m="$root/migrations"; mig="$m/20261227160000_buh_audit_scope.sql"
 for d in "$db" "${db}_rb"; do pg -d postgres -c "create database $d template $tpl"
   # раздел может уже быть в шаблоне стенда
   if [ "$(pg -d "$d" -c "select to_regprocedure('public.dps_srv_global_sync_save(jsonb)') is null")" = t ]; then pg -d "$d" -f "$m/20261227121500_buh_audit.sql" -f "$m/20261227124000_dps_ecabinet.sql" -f "$m/20261227124500_dps_ecabinet_srv.sql" -f "$m/20261227134000_dps_global_key.sql" >/dev/null; fi
+  if [ "$(pg -d "$d" -c "select to_regprocedure('public.buh_audit_partners(jsonb)') is null")" = t ]; then pg -d "$d" -f "$m/20261227143000_audit_services_suite.sql" >/dev/null; fi
   if [ "$(pg -d "$d" -c "select to_regprocedure('public.dps_ecabinet_access()') is not null")" = t ]; then pg -d "$d" -f "$root/ops/buh_audit_scope/rollback.sql" >/dev/null; fi
   # защита Дота «только владелец», как в рабочей базе
   if [ "$(pg -d "$d" -c "select count(*) from app_private.fn_snapshot where tag like 'dot_%_owner_guard_%'")" = 0 ]; then pg -d "$d" -f "$m/20261227134505_dot_buh_audit_temporary_owner_only.sql" -f "$m/20261227134726_dot_dps_cabinet_temporary_owner_only.sql" >/dev/null; fi

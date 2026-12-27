@@ -33,7 +33,7 @@ T('владелец: кнопка запуска видна', await vis(pg, '[da
 const c0 = calls.length; await pg.click('[data-ba-run]'); await wait(1200);
 T('владелец: запуск сохранён, сказано об этом', [calls.slice(c0), await pg.evaluate(() => lastToast)], [['buh_audit_run_save'], 'Полный аудит выполнен и сохранён в журнал']);
 t = await tab(pg, 'taxes'); T('владелец: обе организации, «нет доступа» нигде нет', [t.includes('ФОП Своя'), t.includes('ФОП Чужа'), t.includes('нет доступа')], [true, true, false]);
-t = await tab(pg, 'dps'); T('владелец: история запусков и общий ключ видны', [t.includes('История запусков'), t.includes('Один ключ сразу на все'), await pg.$$eval('[data-gkey-sync], [data-gkey-open]', (L) => L.length)], [true, true, 3]); await shot(pg, 'владелец'); await pg.close();
+t = await tab(pg, 'dps'); T('владелец: история запусков и общий ключ видны', [t.includes('История запусков'), t.includes('Безопасные сервисы аудита'), await pg.$$eval('[data-gkey-sync], [data-gkey-open]', (L) => L.length)], [true, true, 4]); await shot(pg, 'владелец'); await pg.close();
 
 pg = await open('b1'); t = await txt(pg);
 T('только банк: вместо оценки прочерк и «Аудит неполный»', [(await txt(pg, '.ba-ring b')).trim(), t.includes('Аудит неполный'), t.includes('Вам не открыто: другие организации, проводки, акты сверок, касса, зарплата')], ['—', true, true]);
@@ -42,7 +42,7 @@ T('«не проверено» без «Поставить задачу» и «�
 T('только банк: на экране нет «под контролем» и чужого', /Бухгалтерия под контролем|Чужа/.test(t), false); await shot(pg, 'только банк');
 await pg.click('[data-ba-ai]'); const ask = await pg.evaluate(() => window.asked); T('вопрос помощнику говорит, что аудит неполный', [/не посчитан|неполный/.test(ask), /null|undefined/.test(ask)], [true, false]);
 t = await tab(pg, 'taxes'); T('только банк: своя организация с оборотом, чужой нет', [t.includes('ФОП Своя'), t.includes('Чужа'), t.includes('100,00')], [true, false, true]);
-t = await tab(pg, 'dps'); T('только банк: общего ключа и кнопок подключения нет', [t.includes('Один ключ сразу'), await pg.$$eval('[data-gkey-open], [data-dps-connect], [data-dps-sync-one], [data-dps-sync-all]', (L) => L.length)], [false, 0]); T('ДПС: истории запусков нет, внутренний учёт «проверено не всё»', [t.includes('История запусков'), t.includes('проверено не всё')], [false, true]); await pg.close();
+t = await tab(pg, 'dps'); T('только банк: общего ключа и кнопок подключения нет', [t.includes('Безопасные сервисы аудита'), await pg.$$eval('[data-gkey-open], [data-dps-connect], [data-dps-sync-one], [data-dps-sync-all]', (L) => L.length)], [false, 0]); T('ДПС: истории запусков нет, внутренний учёт «проверено не всё»', [t.includes('История запусков'), t.includes('проверено не всё')], [false, true]); await pg.close();
 
 pg = await open('b9'); t = await tab(pg, 'taxes');
 T('без банка: обороты и налоги «нет доступа», а не ноль', [t.includes('Обороты, лимиты и уплата налогов: нет доступа'), /0,00 ₴/.test(t), /не найден/.test(t)], [true, false, false]); await shot(pg, 'без банка');
@@ -53,8 +53,14 @@ pg = await open('b5'); T('директор: оценка есть, запуск�
 pg = await open('b3'); await tab(pg, 'dps'); T('все права, одна организация: личный кабинет своей можно, общего ключа нет', [await pg.$$eval('[data-gkey-open]', (L) => L.length), await pg.$$eval('[data-dps-connect], [data-dps-sync-one]', (L) => L.length)], [0, 1]); await pg.close();
 psql("update public.tax_dps_checks set source='dps_open', tax_debt_uah=0, checked_at=now()");
 pg = await open('a1'); t = await tab(pg, 'dps'); T('бесплатный токен: «долг не проверялся», а не ноль', [(t.match(/долг не проверялся/g) || []).length, t.includes('0,00 ₴')], [2, false]); await shot(pg, 'бесплатный токен'); await pg.close();
+// «Контрагенты (риски)», v206
+const has = (pg, x) => pg.$$eval(x, (L) => L.filter((e) => e.offsetParent !== null).length);
+pg = await open('b3'); T('контрагенты: без права «Контрагенты» вкладки нет', await has(pg, '[data-ba-tab="partners"]'), 0); await pg.close();
+pg = await open('b1'); t = await tab(pg, 'partners'); T('контрагенты: только смотрит — список есть, проверить нечем, курсы не обновить', [t.includes('Постачальник Тест'), await has(pg, '[data-pt-check], [data-pt-check-any], [data-nbu-sync]')], [true, 0]); await pg.close();
+pg = await open('a1'); t = await tab(pg, 'partners'); T('контрагенты: владелец проверяет', [t.includes('Постачальник Тест'), await has(pg, '[data-pt-check]') > 0, await has(pg, '[data-pt-check-any]'), await has(pg, '[data-nbu-sync]')], [true, true, 1, 1]); await shot(pg, 'контрагенты');
+await tab(pg, 'dps'); T('YouControl: подключает тот же, кто и другие ключи', await has(pg, '[data-gkey-open]') >= 3); await pg.close();
 pg = await open('c1'); T('без прав: раздел закрыт, кнопки запуска нет', [(await txt(pg)).includes('Нет доступа к разделу'), await vis(pg, '[data-ba-run]')], [true, false]); await pg.close();
 pg = await open('b1', 390, 800); const w = [await wide(pg)]; await shot(pg, 'телефон');
-for (const k of ['taxes', 'dps']) { await tab(pg, k); w.push(await wide(pg)); } T('телефон: ничего не вылезает', w, [true, true, true]); await pg.close();
+for (const k of ['taxes', 'dps', 'partners']) { await tab(pg, k); w.push(await wide(pg)); } T('телефон: ничего не вылезает', w, [true, true, true, true]); await pg.close();
 for (const [l, x] of [['uk', 'Аудит неповний'], ['en', 'Partial audit']]) { pg = await open('b1', 1280, 900, l); T(`язык ${l}`, (await txt(pg)).includes(x)); await pg.close(); }
 T('ошибок страницы нет', errs, []); await br.close(); srv.close(); console.log(`ИТОГО: ${n - bad} из ${n}`); process.exit(bad ? 1 : 0);

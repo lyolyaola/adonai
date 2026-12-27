@@ -3,16 +3,16 @@
 --       «Не платник ПДВ» ставило признак плательщика; источник сверки задавал браузер.
 -- Стало: строка, число и проверка считаются по организациям (кассам) человека и по праву именно на эту часть. Чего он не видит, то «не проверено», а не «в норме».
 --       Общая оценка, запуск и история — только при полном обзоре. Права людей не меняются.
---       Раздел по-прежнему открыт ТОЛЬКО ВЛАДЕЛЬЦУ (временная защита Дота 20261227134505 и 20261227134726): её держит замок app_private.buh_audit_gate().
+--       Раздел по-прежнему открыт ТОЛЬКО ВЛАДЕЛЬЦУ (временная защита Дота 20261227134505 и 20261227134726, 20261227143500): её держит замок app_private.buh_audit_gate().
 --       Открыть людям — отдельно, ops/buh_audit_gate/open.sql, по слову Оли; закрыть — ops/buh_audit_gate/close.sql.
--- Зависит от 20261227121500, 20261227124000, 20261227124500, 20261227134000 (общий ключ ДПС).
+-- Зависит от 20261227121500, 20261227124000, 20261227124500, 20261227134000 (общий ключ ДПС), 20261227143000 (сервисы v206).
 
 do $$ begin
-  if to_regprocedure('public.dps_srv_global_sync_save(jsonb)') is null or to_regprocedure('app_private.desk_all()') is null then raise exception 'Сначала 20261227134000_dps_global_key.sql'; end if;
+  if to_regprocedure('public.buh_audit_partners(jsonb)') is null or to_regprocedure('app_private.desk_all()') is null then raise exception 'Сначала 20261227143000_audit_services_suite.sql'; end if;
 end $$;
 insert into app_private.fn_snapshot(tag, fn, def)
   select 'buh_audit_scope_20261227', x, pg_get_functiondef(x)
-  from unnest(array['public.buh_audit_overview(jsonb)', 'public.buh_audit_run_save(jsonb)', 'public.tax_dps_check_save(jsonb)', 'public.dps_ecabinet_data(jsonb)']::regprocedure[]) x
+  from unnest(array['public.buh_audit_overview(jsonb)', 'public.buh_audit_run_save(jsonb)', 'public.tax_dps_check_save(jsonb)', 'public.dps_ecabinet_data(jsonb)', 'public.buh_audit_partners(jsonb)']::regprocedure[]) x
   on conflict (tag, fn) do nothing;
 
 -- Плательщик ПДВ? true / false / null — из текста не понять, решает человек
@@ -30,6 +30,11 @@ revoke all on function app_private.dps_vat_flag(text) from public, anon, authent
 -- Замок раздела. Сейчас: только владелец. Открытый замок пускает дальше, к проверке прав и организаций; сам он никому ничего не даёт.
 create or replace function app_private.buh_audit_gate() returns boolean language sql stable security definer set search_path to '' as $$ select app_private.is_owner() $$;
 revoke all on function app_private.buh_audit_gate() from public, anon, authenticated;
+
+-- Вкладка «Контрагенты (риски)» из v206: это весь справочник контрагентов, поэтому кроме права на аудит нужно право «Контрагенты»
+create or replace function app_private.buh_partners_ok() returns boolean language sql stable security definer set search_path to '' as $$
+  select app_private.is_owner() or app_private.acc_view('ref.cps') and app_private.acc_view_any(array['acc.ledger','acc.rules','acc.reports','bank.journal']) $$;
+revoke all on function app_private.buh_partners_ok() from public, anon, authenticated;
 
 -- Подключать, обновлять и отключать ДПС (спрашивает функция dps-ecabinet от имени человека). Просмотр раздела этого не даёт:
 -- нужна правка «Организаций» (там же, где токены банка). companies — по каким организациям, all — общий ключ сразу на все.
@@ -243,7 +248,7 @@ begin
       case when v_bank then coalesce(mt.total_tax, 0) end as total_tax,
       case when v_bank then coalesce(mt.tax_cnt, 0) end as tax_cnt,
       d.source as dps_source,
-      case when d.source = 'dps_open' and coalesce(d.tax_debt_uah, 0) = 0 then null else d.tax_debt_uah end as dps_debt,   -- открытые реестры ДПС о долге не говорят: это «не проверено», а не 0
+      case when d.source in ('dps_open', 'youscore') and coalesce(d.tax_debt_uah, 0) = 0 then null else d.tax_debt_uah end as dps_debt,   -- открытые реестры ДПС о долге не говорят: это «не проверено», а не 0
       d.ep_status as dps_ep_status,
       d.vat_status as dps_vat_status,
       d.rro_status as dps_rro_status,
@@ -555,6 +560,7 @@ begin
     'can_vat', app_private.can_tax_group(),
     'can_dps', jsonb_array_length(v_dps_acc->'companies') > 0,
     'can_dps_all', (v_dps_acc->>'all')::boolean,
+    'can_partners', app_private.buh_partners_ok(),
     'can_run', v_full and (v_owner or v_acc) and not app_private.is_director(),
     'full', v_full,
     'missing', to_jsonb(v_miss),
@@ -772,5 +778,165 @@ begin
     'connections', v_conn_list
   );
 end $$;
+
+create or replace function public.buh_audit_partners(p jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_q text := lower(btrim(coalesce(p->>'q', '')));
+  v_filter text := lower(btrim(coalesce(p->>'filter', 'all')));
+  v_rows jsonb;
+  v_nbu jsonb;
+  v_stats jsonb;
+begin
+  -- «Контрагенты (риски)»: замок раздела, право на аудит и право «Контрагенты». Проверять по общему ключу — dps_ecabinet_access().all
+  if not (app_private.buh_audit_gate() and app_private.buh_partners_ok()) then
+    raise exception using errcode = '42501', message = 'not_allowed';
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'cc', cc, 'txt', txt, 'rate', rate, 'rate_date', rate_date, 'synced_at', synced_at
+  ) order by case cc when 'USD' then 1 when 'EUR' then 2 when 'PLN' then 3 else 4 end), '[]'::jsonb)
+  into v_nbu
+  from public.audit_nbu_rates;
+
+  with base as (
+    select
+      cp.id,
+      cp.code,
+      cp.name,
+      cp.kind,
+      cp.last_op,
+      pc.provider,
+      pc.risk_level,
+      pc.reg_status,
+      pc.vat_status,
+      pc.ep_status,
+      pc.tax_debt_uah,
+      pc.courts_cnt,
+      pc.enforcement_cnt,
+      pc.risk_score,
+      pc.note,
+      pc.checked_at
+    from public.counterparties cp
+    left join public.audit_partner_checks pc on pc.code = cp.code
+    where cp.code ~ '^[0-9]{8,10}$'
+      and cp.code not in (select tax_id from public.bank_companies where tax_id is not null)
+  ),
+  extra_checked as (
+    select
+      null::bigint as id,
+      pc.code,
+      coalesce(nullif(pc.name, ''), 'Контрагент ' || pc.code) as name,
+      'external'::text as kind,
+      null::date as last_op,
+      pc.provider,
+      pc.risk_level,
+      pc.reg_status,
+      pc.vat_status,
+      pc.ep_status,
+      pc.tax_debt_uah,
+      pc.courts_cnt,
+      pc.enforcement_cnt,
+      pc.risk_score,
+      pc.note,
+      pc.checked_at
+    from public.audit_partner_checks pc
+    where not exists (select 1 from base b where b.code = pc.code)
+  ),
+  all_p as (
+    select * from base
+    union all
+    select * from extra_checked
+  )
+  select jsonb_build_object(
+    'total', count(*)::int,
+    'checked', count(*) filter (where checked_at is not null)::int,
+    'risky', count(*) filter (where risk_level in ('warn', 'crit'))::int,
+    'crit', count(*) filter (where risk_level = 'crit')::int
+  ) into v_stats from all_p;
+
+  with base as (
+    select
+      cp.id,
+      cp.code,
+      cp.name,
+      cp.kind,
+      cp.last_op,
+      pc.provider,
+      pc.risk_level,
+      pc.reg_status,
+      pc.vat_status,
+      pc.ep_status,
+      pc.tax_debt_uah,
+      pc.courts_cnt,
+      pc.enforcement_cnt,
+      pc.risk_score,
+      pc.note,
+      pc.checked_at
+    from public.counterparties cp
+    left join public.audit_partner_checks pc on pc.code = cp.code
+    where cp.code ~ '^[0-9]{8,10}$'
+      and cp.code not in (select tax_id from public.bank_companies where tax_id is not null)
+  ),
+  extra_checked as (
+    select
+      null::bigint as id,
+      pc.code,
+      coalesce(nullif(pc.name, ''), 'Контрагент ' || pc.code) as name,
+      'external'::text as kind,
+      null::date as last_op,
+      pc.provider,
+      pc.risk_level,
+      pc.reg_status,
+      pc.vat_status,
+      pc.ep_status,
+      pc.tax_debt_uah,
+      pc.courts_cnt,
+      pc.enforcement_cnt,
+      pc.risk_score,
+      pc.note,
+      pc.checked_at
+    from public.audit_partner_checks pc
+    where not exists (select 1 from base b where b.code = pc.code)
+  ),
+  filtered as (
+    select * from (select * from base union all select * from extra_checked) u
+    where (v_q = '' or lower(u.name) like '%' || v_q || '%' or u.code like '%' || v_q || '%')
+      and (
+        v_filter = 'all'
+        or (v_filter = 'risky' and u.risk_level in ('warn', 'crit'))
+        or (v_filter = 'checked' and u.checked_at is not null)
+        or (v_filter = 'unchecked' and u.checked_at is null)
+      )
+    order by
+      case u.risk_level when 'crit' then 0 when 'warn' then 1 when 'ok' then 2 else 3 end,
+      u.checked_at desc nulls last,
+      u.last_op desc nulls last,
+      u.name
+    limit 80
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', id, 'code', code, 'name', name, 'kind', kind, 'last_op', last_op,
+    'provider', provider, 'risk_level', risk_level, 'reg_status', reg_status,
+    'vat_status', vat_status, 'ep_status', ep_status, 'tax_debt_uah', tax_debt_uah,
+    'courts_cnt', courts_cnt, 'enforcement_cnt', enforcement_cnt, 'risk_score', risk_score,
+    'note', note, 'checked_at', checked_at
+  )), '[]'::jsonb)
+  into v_rows
+  from filtered;
+
+  return jsonb_build_object(
+    'stats', v_stats,
+    'nbu', v_nbu,
+    'partners', v_rows
+  );
+end $$;
+revoke all on function public.buh_audit_partners(jsonb) from public, anon;
+grant execute on function public.buh_audit_partners(jsonb) to authenticated;
 
 notify pgrst, 'reload schema';

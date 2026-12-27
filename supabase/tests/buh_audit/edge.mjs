@@ -7,9 +7,13 @@ const T = (name, got, want = true) => { const ok = JSON.stringify(got) === JSON.
 const A = 'aaaaaaaa-0000-0000-0000-000000000001', B = 'bbbbbbbb-0000-0000-0000-000000000002';
 const people = { owner: { acc: { role: 'owner', areas: {} }, can: { companies: [A, B], all: true } }, one: { acc: { role: 'member', areas: { 'bank.journal': 'e' } }, can: { companies: [A], all: false } }, view: { acc: { role: 'member', areas: { 'acc.ledger': 'v' } }, can: { companies: [], all: false } },
   dir: { acc: { role: 'member', director: true, areas: { 'bank.journal': 'e' } }, can: { companies: [], all: false } }, none: { acc: { role: 'member', areas: {} }, can: { companies: [], all: false } }, old: { acc: { role: 'member', areas: { 'bank.journal': 'e' } }, can: 'сбой' } };
+let pdvDown = false, ys = () => J({ name: 'Тест' }), saved = null, provider = 'dps_open';
 const J = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
 globalThis.fetch = async (url, o = {}) => {
   const u = new URL(url), who = people[(o.headers?.Authorization || '').replace('Bearer ', '')], b = o.body ? JSON.parse(o.body) : null;
+  if (u.host === 'bank.gov.ua') { log.push('НБУ'); return J([{ cc: 'USD', rate: 1, exchangedate: '01.01.2026' }]); }
+  if (u.host === 'api.youscore.com.ua') { log.push('YS'); return ys(u.pathname); }
+  if (u.pathname.includes('/pdv_act/') && pdvDown) return J({}, 500);
   if (u.host === 'opendatabot.com') { log.push('ODB'); return J({ data: { taxDebt: 0 } }); }
   if (u.host === 'cabinet.tax.gov.ua' && u.pathname.includes('/registers/')) { log.push('реестр'); return J([]); }
   if (u.host === 'cabinet.tax.gov.ua') { log.push('ДПС ' + u.pathname); return J(u.pathname.includes('incoming') || u.pathname.includes('reg_doc') ? { content: [] } : []); }
@@ -20,7 +24,8 @@ globalThis.fetch = async (url, o = {}) => {
   if (o.headers?.apikey !== 'srv') return J({}, 403);
   if (fn === 'dps_srv_token_list') return J([A, B].filter((x) => !b.p_company_id || b.p_company_id === x).map((x) => ({ company_id: x, tax_id: '1', company_name: x === A ? 'Своя' : 'Чужа', auth_sig_b64: 'S' })));
   if (fn === 'dps_srv_companies_list') return J([A, B].map((x) => ({ id: x, name: x, tax_id: x === A ? '12345678' : '87654321', active: true })));
-  if (fn === 'dps_srv_global_key_get') return J([{ provider: 'dps_open', api_key: 'КЛЮЧ-ТАЄМНИЙ' }]);
+  if (fn === 'dps_srv_global_key_get') return J([{ provider, api_key: 'КЛЮЧ-ТАЄМНИЙ' }]);
+  if (fn === 'dps_srv_partner_save' || fn === 'dps_srv_global_sync_save') saved = b.p;
   log.push(fn + ' ' + (b.p?.company_id || b.p_company_id)); return J({ ok: true });
 };
 await import(pathToFileURL(root + '/supabase/functions/dps-ecabinet/index.ts'));
@@ -44,4 +49,15 @@ for (const [m, x] of [['global_connect', { provider: 'dps_open', api_key: 'кл�
   r = await call('owner', { mode: m, ...x }); T(`${m}: владелец может, ключ в ответе не виден`, [r.s, r.j.ok, r.log.length > 0, /ТАЄМНИЙ|12345678"/.test(JSON.stringify(r.j))], [200, true, true, false]);
 }
 r = await call('one', { mode: 'global_connect', provider: 'opendatabot', api_key: 'ключ-12345678', company_id: A }); T('общий ключ: своя организация в запросе не помогает', [r.s, r.log], [403, []]);
+// v206: курсы НБУ, проверка контрагентов, YouControl
+for (const [m, x] of [['partner_check', { code: '12345678' }], ['global_connect', { provider: 'youscore', api_key: 'ключ-12345678' }]]) {
+  for (const w of ['one', 'view', 'dir', 'none', 'old']) { r = await call(w, { mode: m, ...x }); T(`${m} (v206): ${w} отказ, ключ не тронут`, [r.s, r.log], [403, []]); }
+  r = await call('owner', { mode: m, ...x }); T(`${m} (v206): владелец может, ключ в ответе не виден`, [r.s, r.j.ok, /ТАЄМНИЙ/.test(JSON.stringify(r.j))], [200, true, false]);
+}
+for (const w of ['view', 'dir', 'none', 'old']) { r = await call(w, { mode: 'nbu_rates' }); T(`курсы НБУ: ${w} не обновляет`, [r.s, r.log], [403, []]); }
+r = await call('owner', { mode: 'nbu_rates' }); T('курсы НБУ: владелец обновляет', [r.j.ok, r.log[0]], [true, 'НБУ']);
+pdvDown = true; r = await call('owner', { mode: 'global_sync' }); T('реестр ПДВ не ответил: статус не переписан на «Не платник»', saved.items.map((x) => x.vat_status), ['', '']);
+r = await call('owner', { mode: 'partner_check', code: '12345678' }); T('контрагент, реестр ПДВ не ответил: «не проверено», а не «в норме»', [saved.vat_status, saved.risk_level], ['ПДВ не перевірено', 'warn']); pdvDown = false;
+provider = 'youscore'; saved = null; ys = () => J({}, 500); r = await call('owner', { mode: 'partner_check', code: '12345678' }); T('YouControl не ответил: ошибка, «в норме» не записано', [r.j.ok, saved], [false, null]);
+ys = (p) => p.includes('/usr/') ? J({ name: 'Тест' }) : J({}, 500); r = await call('owner', { mode: 'partner_check', code: '12345678' }); T('YouControl ответил частично: «проверить», ПДВ неизвестен', [saved.risk_level, saved.vat_status, saved.note.includes('не перевірено')], ['warn', '', true]);
 console.log(`ИТОГО: ${n - bad} из ${n}`); process.exit(bad ? 1 : 0);

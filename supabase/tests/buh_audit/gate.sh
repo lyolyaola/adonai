@@ -8,6 +8,7 @@ as() { local q="set role authenticated; select set_config('request.jwt.claims','
   local o; o=$(pg -d "$db" -c "$q" 2>&1 || true); case "$o" in *not_allowed*) echo закрыто;; *ответ*) echo открыто;; *) echo "иначе: ${o:0:200}";; esac; }
 m="$root/migrations"; pg -d postgres -c "create database $db template $tpl"
 if [ "$(pg -d "$db" -c "select to_regprocedure('public.dps_srv_global_sync_save(jsonb)') is null")" = t ]; then for x in 20261227121500_buh_audit 20261227124000_dps_ecabinet 20261227124500_dps_ecabinet_srv 20261227134000_dps_global_key; do pg -d "$db" -f "$m/$x.sql" >/dev/null; done; fi
+if [ "$(pg -d "$db" -c "select to_regprocedure('public.buh_audit_partners(jsonb)') is null")" = t ]; then pg -d "$db" -f "$m/20261227143000_audit_services_suite.sql" >/dev/null; fi
 if [ "$(pg -d "$db" -c "select to_regprocedure('public.dps_ecabinet_access()') is not null")" = t ]; then pg -d "$db" -f "$root/ops/buh_audit_scope/rollback.sql" >/dev/null; fi
 if [ "$(pg -d "$db" -c "select count(*) from app_private.fn_snapshot where tag like 'dot_%_owner_guard_%'")" = 0 ]; then pg -d "$db" -f "$m/20261227134505_dot_buh_audit_temporary_owner_only.sql" -f "$m/20261227134726_dot_dps_cabinet_temporary_owner_only.sql" >/dev/null; fi
 SEED_ONLY=1 python3 "$here/run.py" "$db" >/dev/null
