@@ -3461,7 +3461,8 @@
       return "";
     }
     function row(e) {
-      const who = e.user_name || (e.user_id ? "" : t("Автоматически"));
+      const attributed = window.adonaiReleaseAuthor?.(e);
+      const who = attributed?.name || e.user_name || (e.user_id ? "" : t("Автоматически"));
       const obj = e.action === "job_off" || e.action === "seq_start" || e.action === "seq_done" ? "" : e.action === "release" ? t("Версия {v}", { v: String(e.row_id || "").replace(/^v/, "") }) : [e.tbl ? KIND[e.tbl] || e.tbl : "", numOf(e), e.obj || ""].filter(Boolean).join(" ");
       const bad = e.note === "error" || e.action === "delete";
       return `<button type="button" class="ar ${open === e.id ? "on" : ""}" data-ae="${e.id}">
@@ -3475,7 +3476,7 @@
     function detail(e) {
       if (e.action === "login" || e.action === "seq_start" || e.action === "seq_done") return "";
       if (e.action === "job_off") return `<div class="ar-det"><p>${esc(t("Задача «{j}» упала 3 раза подряд и выключена, чтобы не нагружать базу. Claude проверит и включит её снова.", { j: (e.new_data || {}).job || "" }))}</p>${(e.new_data || {}).error ? `<p class="muted">${esc(e.new_data.error)}</p>` : ""}</div>`;
-      if (e.action === "release") { const d = e.new_data || {}; return `<div class="ar-det"><ul class="rl-list">${RL.map(([k, c, l]) => (d[k] || []).map((x) => `<li class="${c}"><b>${esc(l)}:</b>${esc(x)}</li>`).join("")).join("")}</ul></div>`; }
+      if (e.action === "release") { const d = e.new_data || {}; const credited = window.adonaiReleaseAuthor?.(e); return `<div class="ar-det">${credited?.corrected ? `<p class="muted">${esc(t("Автор уточнён по истории выпуска"))}: ${esc(credited.name)} · ${esc(credited.evidence)}. ${esc(t("Исходная запись сохранена."))}</p>` : ""}<ul class="rl-list">${RL.map(([k, c, l]) => (d[k] || []).map((x) => `<li class="${c}"><b>${esc(l)}:</b>${esc(x)}</li>`).join("")).join("")}</ul></div>`; }
       const o = e.old_data || {}, n = e.new_data || {};
       const ks = [...new Set([...Object.keys(o), ...Object.keys(n)])].filter((k) => !["id", "created_at", "created_by", "payload"].includes(k));
       if (!ks.length) return "";
