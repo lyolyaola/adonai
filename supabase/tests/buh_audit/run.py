@@ -1,5 +1,5 @@
 # python3 run.py <база> — BUH-AUDIT-001: «Аудит бухгалтерии» и кабинет ДПС под людьми с разными правами.
-# База: копия устройства с миграциями 20261227121500, 20261227124000, 20261227124500, 20261227160000. Люди, организации и суммы выдуманы.
+# База: копия устройства с миграциями 20261227121500, 20261227124000, 20261227124500, 20261227134000, защитой Дота 20261227134505 и 20261227134726 и 20261227160000. Люди, организации и суммы выдуманы.
 import subprocess, sys, json, os
 db = sys.argv[1]; bad = n = 0
 def q(sql, ok=True):
@@ -63,6 +63,7 @@ s += f"insert into public.buh_audit_runs(month,score,crit_cnt,run_by_name) value
 s += "insert into app_private.gl_state(one) values (true) on conflict do nothing; update app_private.gl_state set seq_from='2026-11-05' where one;\n"
 s = 'delete from public.reconciliation_acts; delete from public.employees; delete from public.cash_ops; delete from public.payroll_sheets; delete from public.bank_daily; delete from public.bank_transactions; delete from public.buh_audit_runs;\n'.join([s[:s.index('\n') + 1], s[s.index('\n') + 1:]])
 q(s)
+q(f"insert into app_private.dps_global_keys(provider,api_key,synced_count,connected_by_name) values ('dps_open','ТАЄМНИЙ-КЛЮЧ',2,'Людина') on conflict do nothing")
 if os.environ.get('SEED_ONLY'): print('данные готовы'); sys.exit(0)
 def O(u):   # до исправления этих полей не было: проверки должны показать провал, а не упасть
     r = rpc(u, 'buh_audit_overview')
@@ -73,7 +74,14 @@ ck = lambda r: {c['id']: c for c in r['checks']} if isinstance(r, dict) else {}
 det = lambda r, i: ck(r).get(i, {}).get('detail', '')
 def clean(name, r, *marks):   # ни одного чужого слова или числа в ответе целиком
     t = json.dumps(r, ensure_ascii=False); T(name, [m for m in marks if m in t], [])
-FOREIGN = ('Чужа', '9900000022', '7777.77', '22.22', '5555.55', '1234.56', B, 'ПІДПИС', 'Таємний Запуск')
+FOREIGN = ('Чужа', '9900000022', 'ТАЄМНИЙ-КЛЮЧ', 'dps_open', '7777.77', '22.22', '5555.55', '1234.56', B, 'ПІДПИС', 'Таємний Запуск')
+gate = lambda how: q(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'ops', 'buh_audit_gate', how + '.sql'), encoding='utf8').read())
+NO = {'companies': [], 'all': False}; acc = lambda u: rpc(u, 'dps_ecabinet_access', _no=1); jacc = lambda u: (lambda x: json.loads(x) if x[:1] == '{' else x)(acc(u))
+def closed(when):
+    T(when + ': раздел открыт только владельцу', [rpc(u, f) for u in P for f in ('buh_audit_overview', 'buh_audit_run_save', 'dps_ecabinet_data')], ['not_allowed'] * 3 * len(P))
+    T(when + ': ДПС подключает и обновляет только владелец', ([u for u in P if jacc(u) != NO], len(jacc('a1')['companies']), jacc('a1')['all']), ([], 2, True))
+    T(when + ': владелец видит всё', (ids(O('a1')), O('a1')['full'], len(rpc('a1', 'dps_ecabinet_data', company_id=B)['budget'])), (['ФОП Своя', 'ФОП Чужа'], True, 1))
+if not os.environ.get('BEFORE'): closed('сразу после выпуска'); gate('open')
 R = {u: O(u) for u in ('a1', *P)}
 
 r = R['a1']; T('владелец: видит обе организации', ids(r), ['ФОП Своя', 'ФОП Чужа'])
@@ -107,8 +115,9 @@ r = R['b8']; T('одна касса из двух: аудит неполный, 
 r = R['b9']; T('бухгалтерия без банка: оборотов, лимитов и налогов нет', [(c['year_inc'], c['limit_pct'], c['ep_sum'], c['total_tax'], c['token_status']) for c in r['companies']], [(None,) * 5] * 2)
 T('бухгалтерия без банка: последовательность видна, банк не проверен', ('gl_seq' in ck(r), 'fop_limit_na' in ck(r), r['score']), (True, True, None)); clean('бухгалтерия без банка: банковских сумм нет', r, '7777.77', '22.22', '11.11')
 r = R['c3']; T('без кассы, сверок и зарплаты: числа закрыты', (r['missing'], 'recon_na' in ck(r), 'Касса без проверки: нет доступа' in det(r, 'bank_cash_unclassified'), 'ведомостей: нет доступа' in det(r, 'payroll_4df')), (['recon', 'cash', 'salary'], True, True, True))
-T('без входа: ни одной функции', [rpc(None, f) for f in ('buh_audit_overview', 'buh_audit_run_save', 'tax_dps_check_save', 'dps_ecabinet_data')] + [rpc(None, 'dps_ecabinet_can', _no=1)], ['not_allowed'] * 5)
-T('служебные функции кабинета закрыты и сотруднику, и владельцу', [rpc(u, 'dps_srv_sync_save') for u in ('a1', 'b4')] + [rpc(u, 'dps_srv_token_save') for u in ('a1', 'b4')], ['not_allowed'] * 4)
+T('без входа: ни одной функции', [rpc(None, f) for f in ('buh_audit_overview', 'buh_audit_run_save', 'tax_dps_check_save', 'dps_ecabinet_data')] + [acc(None)], ['not_allowed'] * 5)
+T('служебные функции кабинета закрыты и сотруднику, и владельцу', [rpc(u, 'dps_srv_sync_save') for u in ('a1', 'b4')] + [rpc(u, 'dps_srv_token_save') for u in ('a1', 'b4')] + [rpc(u, f) for u in ('a1', 'b4') for f in ('dps_srv_global_key_save', 'dps_srv_global_sync_save')], ['not_allowed'] * 8)
+T('общий ключ ДПС не отдаётся никому, его состояние видит тот, кому открыты все организации', ([u for u in R if 'ТАЄМНИЙ' in json.dumps(R[u], ensure_ascii=False)], [u for u in R if isinstance(R[u], dict) and R[u]['dps_global_keys']]), ([], ['a1', 'b4', 'b5', 'b8', 'b9', 'c3']))
 T('таблицы раздела напрямую не читаются', [q(f"set role authenticated; select set_config('request.jwt.claims','{{\"role\":\"authenticated\",\"sub\":\"{U('b4')}\"}}',false); select count(*) from {t}", False).split('ERROR:')[-1].strip()[:17] for t in ('public.tax_dps_checks', 'public.buh_audit_runs', 'public.dps_budget_accounts', 'public.dps_reports', 'public.dps_incoming', 'public.dps_payer_cards', 'app_private.dps_ecabinet_tokens')], ['permission denied'] * 7)
 T('кривой месяц не роняет', [rpc('a1', 'buh_audit_overview', month=m)['month'] for m in ('2026-13', '2026-00', 'x', '')], [M] * 4)
 
@@ -134,9 +143,14 @@ dd = lambda u, **p: rpc(u, 'dps_ecabinet_data', **p); T('кабинет ДПС �
 r = dd('b3', company_id=A); T('своя: счета, отчёты, письма, карта на месте', (len(r['budget']), len(r['reports']), len(r['incoming']), r['card']['ep_text']), (1, 1, 1, 'Картка ФОП Своя')); clean('своя: в списке подключений чужих нет', r, *FOREIGN); T('список подключений без организации — только свои', [len(dd(u)['connections']) for u in ('b1', 'b3', 'a1')], [1, 1, 2])
 T('бюджетный счёт: целиком только с правом на номера', ('899998' in dd('b3', company_id=A)['budget'][0]['budget_iban'], '899998' in dd('b1', company_id=A)['budget'][0]['budget_iban']), (True, False))
 T('кабинет закрыт: зарплата, администратор, закрытый, без прав', [dd(u, company_id=A) for u in ('b2', 'b6', 'b7', 'c1')], ['not_allowed'] * 4); T('чужой код организации текстом не роняет базу', dd('b3', company_id='x').startswith('invalid input'))
-can = lambda u: rpc(u, 'dps_ecabinet_can', _no=1); T('подключать кабинет: только свои организации', [can(u) for u in ('b3', 'c2')], ['{' + A + '}'] * 2); T('подключать кабинет: полный обзор и владелец', [sorted(can(u).strip('{}').split(',')) == sorted([A, B]) for u in ('a1', 'b4')], [True, True])
-T('подключать кабинет: смотрящий, директор, администратор, закрытый, без прав — никто', [can(u) for u in ('b1', 'b5', 'b6', 'b7', 'c1', 'b2')], ['{}'] * 6)
+T('подключать ДПС: только своя организация, общий ключ закрыт', jacc('b3'), {'companies': [A], 'all': False}); T('подключать ДПС: все организации — и общий ключ', [(sorted(jacc(u)['companies']) == sorted([A, B]), jacc(u)['all']) for u in ('a1', 'b4')], [(True, True)] * 2)
+T('подключать ДПС: просмотр, правка банка, директор, администратор, закрытый, без прав — никто', [u for u in ('b1', 'b2', 'b5', 'b6', 'b7', 'b8', 'b9', 'c1', 'c2', 'c3') if jacc(u) != NO], [])
+T('кнопки подключения на экране — тем же людям', [(u, R[u]['can_dps'], R[u]['can_dps_all']) for u in ('a1', 'b1', 'b3', 'b4', 'b5', 'c2')], [('a1', True, True), ('b1', False, False), ('b3', True, False), ('b4', True, True), ('b5', False, False), ('c2', False, False)])
+q("update public.tax_dps_checks set source='dps_open', tax_debt_uah=0, checked_at=now(); update public.dps_incoming set is_read=1"); r = O('a1')
+T('бесплатный токен о долге не знает: «не проверено», а не «долгов нет»', ('dps_ok' in ck(r), ck(r).get('dps_debt_na', {}).get('sev'), [c['dps_debt'] for c in r['companies']]), (False, 'na', [None, None]))
+q("update public.tax_dps_checks set source='opendatabot'"); r = O('a1'); T('источник с долгом: «долгов нет»', ('dps_ok' in ck(r), [float(c['dps_debt']) for c in r['companies']]), (True, [0, 0])); r = O('b3'); T('одна организация: «сверены ваши», а не «все»', ck(r)['dps_ok']['title'], 'Ваши организации сверены с ДПС, долгов нет'); q('update public.dps_incoming set is_read=0')
 q(f"set session_replication_role=replica; insert into public.reconciliation_acts(company_code,company_name,agreed,diff_kop,period_from,period_to,created_by) values ('0000','Нічия',false,99900,'{M}-01','{M}-02','{U('a1')}')")
 T('акт без нашей организации: у сотрудника аудит неполный, у владельца полный', (O('b4')['missing'], O('b4')['score'], O('a1')['full']), (['recon'], None, True)); q("delete from public.reconciliation_acts where company_code='0000'")
-q(f"update public.app_users set status='disabled' where user_id='{U('b4')}'"); T('доступ закрыли — тот же вход сразу ничего не видит', (O('b4'), dd('b4'), can('b4')), ('not_allowed', 'not_allowed', '{}')); q(f"update public.app_users set status='active' where user_id='{U('b4')}'")
+q(f"update public.app_users set status='disabled' where user_id='{U('b4')}'"); T('доступ закрыли — тот же вход сразу ничего не видит', (O('b4'), dd('b4'), jacc('b4')), ('not_allowed', 'not_allowed', NO)); q(f"update public.app_users set status='active' where user_id='{U('b4')}'")
+if not os.environ.get('BEFORE'): gate('close'); closed('замок закрыли снова')
 print(f'ИТОГО: {n - bad} из {n}'); sys.exit(1 if bad else 0)

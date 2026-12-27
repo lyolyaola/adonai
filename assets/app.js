@@ -4765,7 +4765,7 @@
     const toIso = (d, tm) => { const g = Date.parse(d + "T" + tm + ":00Z"); const k = kyiv(g); return new Date(g - (Date.parse(k.d + "T" + k.tm + ":00Z") - g)).toISOString(); };
     const stamp = (ts) => { const k = kyiv(ts); return fmtD(k.d) + " " + k.tm; };
     // an entry made straight from a bank line is the bank's document: it shows the bank's number
-    const noOf = (o) => !o.doc_no && o.onec_no ? o.onec_no : !o.doc_no && o.bank_tx_id ? t("Банк") + " " + (o.bank_doc || "") : docNo(o.direction === "in" ? "cash_in" : "cash_out", o.doc_no);
+    const noOf = (o) => o.wait ? "А-" + o.wait : !o.doc_no && o.onec_no ? o.onec_no : !o.doc_no && o.bank_tx_id ? t("Банк") + " " + (o.bank_doc || "") : docNo(o.direction === "in" ? "cash_in" : "cash_out", o.doc_no);
     const fromBank = (o) => !!(o && o.bank_tx_id && !o.doc_no);
     const accShort = (a) => a ? "…" + String(a).slice(-4) : "";
     const accLink = (a) => a && canSee(state.role, "bank") ? `<a class="lbl-link" href="#/bank/${encodeURIComponent(a)}" title="${esc(t("Открыть счёт"))}">${esc(a)}</a>` : esc(a || "");
@@ -4859,6 +4859,7 @@
     let x1 = null;
     let csX = null; const csp = () => csX || (csX = window.adonaiCashSplit({ t, esc, money, Api, toast, fmtD, errText, decimal: L.decimal }));  // расшифровка платежа (assets/cash-split.js)
     const x1c = () => x1 || (x1 = window.adonaiCash1c({ t, esc, money, Api, toast, isoToday, stamp, errText, goDoc, refresh, openDrawer, closeDrawer, desks: () => desks }));
+    Object.assign(ERR, { del_1c: t("Этот ордер внесён в один-эс, удаляют его там."), wait_paired: t("Этот ордер уже слит с ордером из один-эс. Сначала разъедините их."), wait_not_same: t("Этот ордер из один-эс уже занят или изменился. Обновите страницу."), wait_move: t("Перемещения и операции с банком в этой кассе вносят в один-эс."), desk_adonai: t("Эта касса уже ведётся в Адонае: внесите обычный ордер.") });
     Object.assign(ERR, { desk_1c: t("Эта касса пока ведётся в один-эс: ордер вносят там, сюда он придёт сам."), salary_1c: t("Зарплату выдают ведомостью в один-эс, на сайт она придёт сама."),
       split_sum: t("Сумма строк расшифровки не равна сумме ордера."), split_dup: t("Одна накладная записана в расшифровке дважды."), split_doc: t("Эту накладную сейчас выбрать нельзя: она изменилась или закрыта для вас. Откройте расшифровку заново."), bad_split: t("Проверьте строки расшифровки."),
       split_stale: t("У ордера есть расшифровка по накладным. Откройте его форму и поправьте строки."), split_cur: t("Расшифровка работает только для гривневой кассы."), split_over: t("Накладная уже оплачена."),
@@ -4897,7 +4898,7 @@
       syncDesk();
       if (desk) p.desk = desk; else if (flt.desks.length) p.desks = flt.desks;
       if (flt.sort.length) p.sort = flt.sort;
-      const res = await Api.rpc("cash_journal", { p });
+      const [res] = await Promise.all([Api.rpc("cash_journal", { p }), wx() ? wx().load(p) : null]);
       if (my !== rid) return false;
       data = res; companies = (res && res.companies) || companies;
       await x1c().marks(data && data.rows);
@@ -5135,6 +5136,7 @@
       { k: "b", n: () => t("Б"), tip: () => t("Бухгалтерский учёт"), w: 30, al: "c", cf: "acc" },
       { k: "tm", n: () => t("Дата"), w: 116, cf: "tm" },
       { k: "no", n: () => t("Номер"), w: 112, cf: "no" },
+      { k: "src", n: () => t("Источник"), tip: () => t("Ордер внесён в один-эс, на сайте Адонай или в обоих местах"), w: 88 },
       { k: "doc", n: () => t("Вид документа"), w: 46, cf: "no" },
       { k: "kind", n: () => t("Вид операции"), w: 130, cf: "kind" },
       { k: "desk", n: () => t("Касса"), w: 92, cf: "desk" },
@@ -5150,8 +5152,7 @@
       { k: "pays", n: () => t("Накладные"), tip: () => t("Какие документы закрывает эта оплата"), w: 84 },
       { k: "pers", n: () => t("Через кого"), tip: () => t("Принято от / выдать, если это не сам контрагент"), w: 100 },
       { k: "whos", n: () => t("Ответственный"), w: 104, cf: "whos" },
-      { k: "note", n: () => t("Отметки"), w: 150 },
-      { k: "src", n: () => t("Источник"), w: 80 }
+      { k: "note", n: () => t("Отметки"), w: 150 }
     ];
     // a phone keeps its own settings: there the sum and the counterparty come first, the narrow marks are hidden
     const jgPhone = () => innerWidth <= 640;
@@ -5161,21 +5162,25 @@
       let s = null; try { s = JSON.parse(localStorage.getItem(jgKey()) || "null"); } catch (_) { s = null; }
       s = s && typeof s === "object" ? s : {};
       const all = JG.map((c) => c.k);
-      const base = jgPhone() ? ["u", "tm", "sum", "who", "comment", "purpose", "no", "kind", "desk", "bal", "co", "item", "dept", "ct", "pays", "pers", "whos", "note", "b", "doc", "src"] : all;
-      const order = (Array.isArray(s.order) ? s.order : base).filter((k) => all.includes(k));
+      const base = jgPhone() ? ["u", "tm", "sum", "who", "comment", "purpose", "no", "src", "kind", "desk", "bal", "co", "item", "dept", "ct", "pays", "pers", "whos", "note", "b", "doc"] : all;
+      const seen = !!s.src2;  // «Источник» раньше был спрятан в конце: один раз показываем его рядом с номером, дальше как поставит человек
+      const order = (Array.isArray(s.order) ? s.order : base).filter((k) => all.includes(k) && (seen || k !== "src"));
       base.forEach((k, i) => { if (!order.includes(k)) order.splice(Math.min(i, order.length), 0, k); });
-      const hide = Array.isArray(s.hide) ? s.hide : jgPhone() ? ["b", "doc"] : [];
-      if (!Array.isArray(s.order) || !s.order.includes("src")) hide.push("src");  // «Источник» есть в «Колонки», сам не показывается
-      return { order, w: s.w && typeof s.w === "object" ? s.w : {}, hide: hide.filter((k) => all.includes(k)) };
+      if (!seen && Array.isArray(s.order)) { order.splice(order.indexOf("src"), 1); order.splice(order.indexOf("no") + 1, 0, "src"); }
+      const hide = (Array.isArray(s.hide) ? s.hide : jgPhone() ? ["b", "doc"] : []).filter((k) => seen || k !== "src");
+      return { order, src2: 1, w: s.w && typeof s.w === "object" ? s.w : {}, hide: hide.filter((k) => all.includes(k)) };
     }
     const jgSave = (c) => { try { localStorage.setItem(jgKey(), JSON.stringify(c)); } catch (_) { /* the browser forgets, the journal still works */ } };
     // ввод строками (assets/cash-fast.js): что ему нужно от журнала
-    let fastX = null;
+    let fastX = null, waitX = null;
+    // ордера сайта, которые ждут такие же из один-эс (assets/cash-wait.js)
+    function wx() { return waitX || !window.adonaiCashWait ? waitX : (waitX = window.adonaiCashWait({ t, esc, money, Api, KIND_NAME: CASH_KIND, toast, errText, can, noOf, stamp, refresh, openDrawer, closeDrawer, cell: jgCell,
+      curOf: (id) => cur((deskOf(id) || {}).currency || "UAH"), copy: (o) => { const F = fast(); if (F) F.copyOp(o); } })); }
     const fast = () => isBook() || !window.adonaiCashFast ? null : fastX || (fastX = window.adonaiCashFast({
       t, esc, money, Api, KINDS: CASH_KINDS, KIND_NAME: CASH_KIND, isoToday, fmtD, decimal: L.decimal, errText, can, noOf, refresh, miniSug, openForm, openOp, copyOp, cancelOp, anyFlt, valFilter, linkFilter,
       day: (x) => kyiv(x).d, ctName, desks: () => desks, companies: () => companies, items: () => items || [], itemName, oneDesk: () => desk, ops: () => (data && data.rows) || [], copyable,
       accFix: (k) => ACC_FIX[k] ? ACC_FIX[k]() : "", openDrawer, closeDrawer: (force) => { if (force) drawerDirty = false; closeDrawer(); }, drawerOpen: () => $("#drawer").classList.contains("show"), menuOpen: cmenuOpen,
-      findCp: async (q) => ((await Api.rpc("spend_recipients", { q })) || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) })),
+      findCp: async (q, in1c) => { const [N, L] = await Promise.all([in1c && wx() ? wx().who(q) : [], Api.rpc("spend_recipients", { q })]); return [...N, ...(L || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; },
       history: () => fltHist.map((h) => ({ label: h.label, run: () => { dropAll(); Object.assign(flt, JSON.parse(h.s)); if (flt.c.some((x) => x.f === "link" || x.f === "own")) { flt.def = false; setPer("all"); } drawFilters(); reload(); } })),
       fit: () => jgFit(), ownTxt, ownFlt: () => { dropAll(); flt.c = [{ f: "own", op: "in", v: ["1"], n: [t("есть")] }]; flt.def = false; setPer("all"); drawFilters(); reload(); },
       offFlt: () => { dropAll(); drawFilters(); reload(); }
@@ -5212,7 +5217,7 @@
       if (k === "ct") { const s = ctName(o); return [esc(o.contract ? o.contract.name || s : ""), s]; }
       if (k === "pers") { const s = o.onec_who && o.onec_who !== o.counterparty ? o.onec_who : ""; return [esc(s), s]; }
       if (k === "pays") { const L = (o.pays || []).filter((x) => x.no); return [esc(L.map((x) => String(x.no).replace(/^\D*0*/, "")).join(", ")), L.map((x) => `${ONEC_DOC[x.kind] || ""} № ${x.no}${x.at ? " " + t("от") + " " + fmtD(String(x.at).slice(0, 10)) : ""}: ${money(x.sum)}`).join("; ")]; }
-      if (k === "src") { const s = o.onec_no ? t("один-эс") : fromBank(o) ? t("Банк") : t("Адонай"); return [`<span class="cf-src${o.onec_no || fromBank(o) ? "" : " a"}">${esc(s)}</span>`, s]; }
+      if (k === "src") return wx() ? wx().source(o) : ["", ""];
       const curTxt = (() => { const d = deskOf(o.desk_id); return d && d.currency && d.currency !== "UAH" ? " " + cur(d.currency) : ""; })();
       switch (k) {
         case "u": return x ? ["", t("отменена")] : ["<span class=\"jg-ok\">✓</span>", t("Управленческий учёт")];
@@ -5231,7 +5236,7 @@
         case "note": {
           const out = [];  // [html, text]
           if (o.edited_at) { const s = editedTxt(o); out.push([`<span class="cf-chg-t">${esc(s)}</span>`, s]); }
-          if (x) out.push([`<span class="out-text">${esc(t("отменена"))}</span>`, t("отменена")]);
+          if (x) { const s = t("удалена {at}, {who}", { at: stamp(o.cancelled_at), who: o.cancelled_by_name || "—" }) + (o.cancel_reason ? ": " + o.cancel_reason : ""); out.push([`<span class="out-text">${esc(s)}</span>`, s]); }
           if (o.cp_del) out.push([`<span class="cj-del">${esc(t("контрагент помечен на удаление в один-эс"))}</span>`, t("контрагент помечен на удаление в один-эс")]);
           { const m = x1c().chip(o); if (m) out.push(m); }
           if (handedDiff(o)) { const s = t("сдано точками {a}, расхождение {d}", { a: money(o.handed), d: (Number(o.amount) > Number(o.handed) ? "+" : "−") + money(Math.abs(Number(o.amount) - Number(o.handed))) }); out.push([`<span class="out-text">${esc(s)}</span>`, s]); }
@@ -5248,12 +5253,12 @@
       return ["", ""];
     }
     function jgRow(o, cols) {
-      const x = !!o.cancelled_at, unchk = o.auto && !o.checked_at && !x, F = fast();
+      const x = !!o.cancelled_at, unchk = o.auto && !o.checked_at && !x;
       const cls = ["jg-row", o.direction === "in" ? "jg-in" : "jg-out", x ? "jg-x" : "", o.auto ? "jg-auto" : "", unchk ? "jg-new" : "", o.cp_del ? "jg-cpdel" : ""].filter(Boolean).join(" ");
       return `<tr class="${cls}" data-op="${o.id}" tabindex="-1">${cols.map((c) => {
         let [h, txt] = jgCell(o, c.k); const own = o.own && c.k in o.own;
         if (own) txt = (txt || "—") + " · " + t("в один-эс: {x}", { x: ownTxt(o, c.k) });
-        return `<td class="jg-${c.k}${c.al ? " jg-" + c.al : ""}${own ? " cf-own" : ""}${F && F.can(o, c.k) ? " cf-can" : ""}"${c.cf ? ` data-cf="${c.cf}"` : ""} data-k="${c.k}"${txt ? ` title="${esc(txt)}"` : ""}>${h}</td>`;
+        return `<td class="jg-${c.k}${c.al ? " jg-" + c.al : ""}${own ? " cf-own" : ""}"${c.cf ? ` data-cf="${c.cf}"` : ""} data-k="${c.k}"${txt ? ` title="${esc(txt)}"` : ""}>${h}</td>`;
       }).join("")}<td class="jg-fill"></td></tr>`;
     }
     function drawList() {
@@ -5288,7 +5293,7 @@
         <div class="jg-wrap" id="cGrid"><table class="jg">
           <colgroup>${cols.map((col) => `<col data-k="${col.k}">`).join("")}<col></colgroup>
           <thead><tr>${cols.map((col) => `<th class="${col.al ? "jg-" + col.al : ""}" data-k="${col.k}" draggable="true" title="${esc((col.tip ? col.tip() + ". " : "") + t("Потяните заголовок, чтобы переставить колонку, а его край — чтобы изменить ширину"))}">${esc(col.n())}${flt.sort.filter((x) => x.f === col.k).map((x) => `<b class="jg-ar">${x.d === "d" ? "↓" : "↑"}</b>`).join("")}<span class="jg-rs" data-rs="${col.k}"></span></th>`).join("")}<th class="jg-fill"></th></tr></thead>
-          ${F ? F.html(cols) : ""}<tbody>${body}</tbody>
+          ${F ? F.html(cols) : ""}${wx() && !isBook() ? wx().html(cols, anyFlt()) : ""}<tbody>${body}</tbody>
         </table></div>
         <div class="jg-bar"><div class="jg-tot">${foot}</div>
           <span class="fadd"><button type="button" class="link-btn jg-colbtn" id="cCols" aria-haspopup="true">${esc(t("Колонки"))}</button></span></div>
@@ -5299,6 +5304,7 @@
       jgWire(box, cfg);
       const rs = $("[data-reset]", box); if (rs) rs.onclick = reset;
       if (F) F.wire();
+      if (wx()) wx().wire(drawList);
       jgFit();
     }
     // the table takes the rest of the window, as a 1С journal; the page itself does not scroll past it
@@ -5580,7 +5586,7 @@
           ${o.purpose ? `<div class="d-purpose">${esc(o.purpose)}</div>` : ""}
         </div>
         ${kv(t("Комментарий"), o.comment)}
-        ${o.cancelled_at ? `<div class="cj-cbox">${esc(t("Отменена {at}, {who}", { at: stamp(o.cancelled_at), who: o.cancelled_by_name || "—" }))}${o.cancel_reason ? ": " + esc(o.cancel_reason) : ""}</div>` : ""}
+        ${o.cancelled_at ? `<div class="cj-cbox">${esc(t("Удалена {at}, {who}", { at: stamp(o.cancelled_at), who: o.cancelled_by_name || "—" }))}${o.cancel_reason ? ": " + esc(o.cancel_reason) : ""}</div>` : ""}
         ${diff ? `<div class="cj-cbox">${esc(t("Точки сдали {a}, в ордере {b}. Расхождение {d}.", { a: money(o.handed) + " " + c, b: money(o.amount) + " " + c, d: (Number(o.amount) > Number(o.handed) ? "+" : "−") + money(Math.abs(Number(o.amount) - Number(o.handed))) + " " + c }))}</div>` : ""}
         ${kvGo(t("Касса"), o.desk_name || od.name, "desk:" + o.desk_id, "ref.desks")}
         ${move ? kv(inc ? t("Из кассы") : t("В кассу"), (o.peer_desk || "") + (o.peer_doc_no ? " · " + docNo(inc ? "cash_out" : "cash_in", o.peer_doc_no) : "")) : o.counterparty_id ? kvGo(inc ? t("От кого") : t("Кому"), o.counterparty, "cp:" + o.counterparty_id, "ref.cps") : kv(inc ? t("От кого") : t("Кому"), o.counterparty)}
@@ -5594,7 +5600,7 @@
         ${o.bank_tx_id ? kv(t("Выписка"), t("строка банка {no}", { no: o.bank_doc || "" })) : ["from_bank", "to_bank"].includes(o.kind) && !o.cancelled_at ? kv(t("Выписка"), t("в выписке такой строки пока нет")) : ""}
         ${kv(t("Заявка"), o.spend_request_id ? docNo("spend", o.spend_request_id) : "")}
         ${o.onec_no ? "" : kv(t("Статья"), o.item_name)}
-        ${onecBox(o, c)}<div id="opSplit"></div>${x1c().box(o)}
+        ${wx() ? wx().box(o) : ""}${onecBox(o, c)}<div id="opSplit"></div>${x1c().box(o)}
         ${o.kind === "accountable" ? `<div id="opAdvBox">${o.onec_no ? `<div class="adv-box"><div class="adv-h"><b>${esc(t("Авансовый отчёт"))}</b></div><div class="sk sk-line"></div></div>` : advView(o, c)}</div>` : ""}
         ${o.auto ? autoBox(o) : ""}
         ${kv(t("Внесено"), stamp(o.entered_at) + (o.entered_by_name ? ", " + o.entered_by_name : ""))}
@@ -5602,7 +5608,7 @@
         ${o.edited_at ? `<div id="opHist" class="op-hist"><b>${esc(editedTxt(o))}</b></div>` : ""}
         <div id="opGl"></div>
         ${o.cancelled_at ? "" : `<div class="sig-box" id="opSigns">${signSlots(o, null)}</div><div class="ph-box" id="opPhotos"></div>`}
-        ${ok ? `<div class="d-actions d-acts"><button class="btn" id="opPrint">${t("Печать")}</button>${copyable(o) ? `<button class="btn" id="opCopy" title="${esc(t("Новый ордер с теми же данными, дата сегодня"))}">${t("Копировать")}</button>` : ""}${fromBank(o) ? "" : o.onec_no ? "" : `<button class="btn btn-primary" id="opEdit">${t("Изменить")}</button>`}${o.spend_request_id ? "" : `<button class="btn btn-danger" id="opCancel">${move ? t("Отменить перемещение") : fromBank(o) ? t("Убрать из кассы") : t("Отменить запись")}</button>`}</div>`
+        ${ok ? `<div class="d-actions d-acts"><button class="btn" id="opPrint">${t("Печать")}</button>${copyable(o) ? `<button class="btn" id="opCopy" title="${esc(t("Новый ордер с теми же данными, дата сегодня"))}">${t("Копировать")}</button>` : ""}${o.spend_request_id || o.onec_no ? "" : `<button class="btn btn-danger" id="opCancel">${fromBank(o) ? t("Убрать из кассы") : t("Удалить")}</button>`}</div>`
           : copyable(o) ? `<div class="d-actions"><button class="btn" id="opCopy">${t("Копировать")}</button></div>` : ""}`);
       $$("[data-rcno]", $("#drawerBody")).forEach((b) => b.onclick = () => window.adonaiReceipts && window.adonaiReceipts.openDoc(rcCtx(), b.dataset.rck, null, { push: true, no: b.dataset.rcno, at: b.dataset.rcat || null }));
       $$("[data-kvgo]", $("#drawerBody")).forEach((b) => b.onclick = () => { const [w, v] = b.dataset.kvgo.split(/:(.*)/); if (w === "cp") Cps.peek(Number(v)); else peekDesk(v); });
@@ -5617,19 +5623,19 @@
       }; });
       if (!move) glBlock($("#opGl"), { op: o.id }, ok, () => { refresh(); });
       if (o.auto) wireAuto(o);
+      if (wx()) wx().wireBox(o);
       x1c().wire($("#drawerBody")); if (o.kind === "buyer" && !o.onec_no) csp().box($("#opSplit"), o.id);
       if (!o.cancelled_at) { wireSigns(o); wirePhotos(o); }
       const pr = $("#opPrint"); if (pr) pr.onclick = async () => { let sg = []; try { sg = (await Api.rpc("cash_op_signs", { p: { ops: [o.id] } })) || []; } catch (_) { /* print without them */ } printDocs(orderHtml(o, sg)); };
       if (o.kind === "accountable" && o.onec_no) loadAdv1c(o, c);
-      const ed = $("#opEdit"); if (ed) ed.onclick = () => move ? openForm(o.direction === "in" ? { ...o, desk_id: o.peer_desk_id, peer_desk_id: o.desk_id, direction: "out", kind: "to_desk" } : o, "out") : openForm(o, o.direction);
       const cn = $("#opCancel");
       if (cn) cn.onclick = () => cancelOp(o, cn);
     }
+    // записанный ордер не меняют, а удаляют: строка остаётся зачёркнутой, видно кто и когда (Оля, 27.12.2026)
     async function cancelOp(o, btn) {
-      const why = prompt(["to_desk", "from_desk"].includes(o.kind) ? t("Почему отменяете перемещение? Оба ордера останутся в журналах зачёркнутыми.") : t("Почему отменяете {no}? Запись останется в журнале зачёркнутой.", { no: noOf(o) }), "");
-      if (why === null) return;
+      if (!confirm(["to_desk", "from_desk"].includes(o.kind) ? t("Удалить перемещение? Оба ордера останутся в журналах зачёркнутыми.") : t("Удалить {no}? Строка останется в журнале зачёркнутой.", { no: noOf(o) }))) return;
       if (btn) btn.disabled = true;
-      try { await Api.rpc("cash_op_cancel", { p_id: o.id, p_reason: why }); if (btn) closeDrawer(); toast(t("Запись отменена")); await refresh(); }
+      try { await Api.rpc("cash_op_cancel", { p_id: o.id, p_reason: "" }); if (btn) closeDrawer(); toast(t("Строка удалена")); await refresh(); }
       catch (e) { if (btn) btn.disabled = false; toast(errText(e)); }
     }
 
@@ -6140,7 +6146,16 @@
               throw ex;
             }
           };
-          const res = await send(p); if (res === null) { b.disabled = false; return; }
+          let res = null;
+          try { res = await send(p); }
+          catch (ex) {
+            if (o || ex.message !== "desk_1c" || !wx()) throw ex;
+            const lost = [p.handovers.length ? t("сдачи точек") : "", p.advance && p.advance.length ? t("авансовый отчёт") : "", p.split && p.split.length ? t("накладные") : "", Object.keys(p.bills || {}).length ? t("купюры") : ""].filter(Boolean);
+            if (lost.length && !confirm(t("Эту кассу ведёт один-эс. Ордер будет ждать такой же оттуда, а {x} в нём не сохранятся. Записать?", { x: lost.join(", ") }))) { b.disabled = false; return; }
+            const w = await Api.rpc("cash_wait", { p: { action: "add", key: p.key || "", desk_id: p.desk_id, direction: p.direction, kind: p.kind, amount: p.amount, op_at: p.op_at, counterparty_id: p.counterparty_id, counterparty_name: p.counterparty_name, company_id: p.company_id, purpose: p.purpose, item: p.item } });
+            closeDrawer(); toast(w.op ? t("Такой ордер уже есть в один-эс: слит в одну строку") : t("Записано, ждёт такой же ордер из один-эс")); await refresh(); return;
+          }
+          if (res === null) { b.disabled = false; return; }
           const id = Number(res);
           closeDrawer();
           if (!o && desk && p.desk_id !== desk) { flt.desks = [p.desk_id]; drawFilters(); }

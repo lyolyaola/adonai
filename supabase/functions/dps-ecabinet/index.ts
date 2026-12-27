@@ -1,9 +1,14 @@
-// Адонай — защищённый коннектор к Приватній частині Електронного кабінету ДПС (https://cabinet.tax.gov.ua/ws/public_api/)
-// ВАЖНО: работает СТРОГО НА ЧТЕНИЕ (только GET-запросы) и НИКОГДА не принимает/не хранит приватные ключи КЭП.
-// Авторизация по официальной документации ДПС: в заголовке Authorization передаётся подпись (.p7s в Base64) только 8/10-значного кода ЄДРПОУ/ІПН.
+// Адонай — защищённый коннектор к ДПС и госреестрам (СТРОГО НА ЧТЕНИЕ)
+// Поддерживает 2 безопасных режима:
+// 1) Единый ключ на ВСЕ компании (100% без КЭП):
+//    - dps_open: бесплатный токен открытых реестров ДПС (cabinet.tax.gov.ua/user/settings -> «Токени відкритої частини»)
+//    - opendatabot: 1 API-ключ OpenDataBot (долг ДПС, группа ЕН, ПДВ, ЕГР, суды)
+// 2) Приватний Електронний кабінет ДПС по отдельной компании (только GET по подписи .p7s кода ЄДРПОУ/ІПН; приватные ключи КЭП НИКОГДА не принимаются и не хранятся).
 
 const ALLOWED_ORIGINS = ["https://lyolyaola.github.io"];
-const DPS_BASE = "https://cabinet.tax.gov.ua/ws/public_api";
+const DPS_PRIVATE_BASE = "https://cabinet.tax.gov.ua/ws/public_api";
+const DPS_OPEN_BASE = "https://cabinet.tax.gov.ua/ws/api/public/registers";
+const ODB_BASE = "https://opendatabot.com/api/v3";
 const MAX_SIG_B64 = 120_000;
 
 function corsHeaders(req: Request): Record<string, string> {
@@ -30,6 +35,16 @@ interface AuthResult {
   userName?: string;
   canManage?: boolean;
   companies?: string[];
+  allCompanies?: boolean;
+}
+
+interface CompanyRow {
+  id: string;
+  name: string;
+  tax_id: string;
+  tax_group: number | null;
+  vat_payer: boolean;
+  active: boolean;
 }
 
 async function verifyAccess(req: Request): Promise<AuthResult> {
@@ -53,35 +68,31 @@ async function verifyAccess(req: Request): Promise<AuthResult> {
   if (!accRes.ok) return { ok: false, status: 403, error: "not_allowed" };
   const rawAcc = await accRes.json().catch(() => null);
   const acc = Array.isArray(rawAcc) ? rawAcc[0] : rawAcc;
-  const areas = acc && acc.areas && typeof acc.areas === "object" ? acc.areas : {};
-  const isOwner = acc && acc.role === "owner";
-  const isDir = Boolean(acc && acc.director);
-  const canView = Boolean(isOwner || areas["acc.ledger"] || areas["acc.rules"] || areas["acc.reports"] || areas["bank.journal"]);
-  const canManage = Boolean(!isDir && (isOwner || areas["acc.rules"] === "e" || areas["bank.journal"] === "e"));
-  if (!canView) return { ok: false, status: 403, error: "not_allowed" };
+  if (!acc || !acc.role) return { ok: false, status: 403, error: "not_allowed" };
 
-  // BUH-AUDIT-001: право «меняет» действует только на организации этого человека. Нет ответа базы — нет доступа.
-  let companies: string[] = [];
-  if (canManage) {
-    const canRes = await fetch(`${supabaseUrl}/rest/v1/rpc/dps_ecabinet_can`, {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: "{}"
-    });
-    const list = canRes.ok ? await canRes.json().catch(() => null) : null;
-    companies = Array.isArray(list) ? list.map(String) : [];
-  }
+  // BUH-AUDIT-001: кому и по каким организациям можно подключать и обновлять ДПС, решает база (замок раздела, право, организации).
+  // Нет ответа базы — нет доступа. Смотреть раздел можно и без этого, данные отдаёт dps_ecabinet_data.
+  const canRes = await fetch(`${supabaseUrl}/rest/v1/rpc/dps_ecabinet_access`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: "{}"
+  });
+  const can = canRes.ok ? await canRes.json().catch(() => null) : null;
+  const companies = can && Array.isArray(can.companies) ? can.companies.map(String) : [];
+  const canManage = companies.length > 0;
+  if (!canManage) return { ok: false, status: 403, error: "not_allowed" };
 
   return {
     ok: true,
     userId: String(user.id),
     userName: String(acc?.full_name || user.email || "Владелец"),
-    canManage: canManage && companies.length > 0,
-    companies
+    canManage,
+    companies,
+    allCompanies: can.all === true
   };
 }
 
-async function srvRpc(name: string, payload: Record<string, unknown>) {
+async function srvRpc(name: string, payload: Record<string, unknown> = {}) {
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
   const srvKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
   const res = await fetch(`${supabaseUrl}/rest/v1/rpc/${name}`, {
@@ -97,9 +108,345 @@ async function srvRpc(name: string, payload: Record<string, unknown>) {
   const txt = await res.text();
   let json: unknown = null;
   try { json = JSON.parse(txt); } catch { json = txt; }
-  if (!res.ok) throw new Error(typeof json === "object" && json && "message" in json ? String((json as Record<string, unknown>).message) : `rpc_${name}_${res.status}`);
+  if (!res.ok) {
+    throw new Error(
+      typeof json === "object" && json && "message" in json
+        ? String((json as Record<string, unknown>).message)
+        : `rpc_${name}_${res.status}`
+    );
+  }
   return json;
 }
+
+// ============================================================================
+// MODE A: 1 SINGLE KEY FOR ALL 26 COMPANIES (dps_open & opendatabot)
+// ============================================================================
+
+async function fetchJsonWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 12000
+): Promise<{ ok: boolean; status: number; data?: unknown; raw: string }> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...init, signal: ctrl.signal });
+    const raw = await res.text();
+    let data: unknown = null;
+    try { data = JSON.parse(raw); } catch { data = null; }
+    return { ok: res.ok, status: res.status, data, raw };
+  } catch (e) {
+    return { ok: false, status: 0, raw: String(e) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function dpsOpenPost(path: string, payload: Record<string, unknown>, timeoutMs = 12000) {
+  const r = await fetchJsonWithTimeout(
+    `${DPS_OPEN_BASE}${path}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(payload)
+    },
+    timeoutMs
+  );
+  if (!r.ok) return r;
+  if (r.data && typeof r.data === "object" && !Array.isArray(r.data)) {
+    const o = r.data as Record<string, unknown>;
+    if ("error" in o || "errorMessage" in o || (typeof o.message === "string" && /токен|token|ліміт|авториз/i.test(o.message))) {
+      return { ok: false, status: 401, data: r.data, raw: r.raw };
+    }
+  }
+  return r;
+}
+
+function diagnoseDpsOpenError(status: number, raw: string): string {
+  const low = raw.toLowerCase();
+  if (low.includes("токен") || low.includes("token") || status === 401 || status === 403) {
+    return "ДПС отклонила токен открытых реестров. Проверьте, что скопировали токен целиком из cabinet.tax.gov.ua → Налаштування → «Токени відкритої частини» (и не превышен лимит 1000 запросов в день).";
+  }
+  if (status === 0 || status >= 500) {
+    return `Сервер відкритих реєстрів ДПС временно не отвечает (код ${status}). Попробуйте повторить через пару минут.`;
+  }
+  return `Ответ ДПС (код ${status}): ${raw.slice(0, 220)}`;
+}
+
+async function runGlobalDpsOpenSync(
+  token: string,
+  companies: CompanyRow[],
+  userId: string,
+  userName: string,
+  validateOnlyFirst = false
+) {
+  if (!companies.length) {
+    return { ok: false, error: "В базе нет активных организаций с ЄДРПОУ/ІПН." };
+  }
+
+  // Probe first company to verify the token immediately before full batch
+  const probe = await dpsOpenPost("/registration", { tins: companies[0].tax_id, name: null, token }, 12000);
+  if (!probe.ok) {
+    return { ok: false, error: diagnoseDpsOpenError(probe.status, probe.raw) };
+  }
+  if (validateOnlyFirst) return { ok: true };
+
+  // 1. VAT registry (batch up to 10 TINs per call — only 3 requests for all 23–26 companies!)
+  const vatMap = new Map<string, { status: string; ipn: string; cancelled: boolean }>();
+  for (let i = 0; i < companies.length; i += 10) {
+    const chunk = companies.slice(i, i + 10);
+    const tinList = chunk.map((c) => c.tax_id).join(" ");
+    const vRes = await dpsOpenPost("/pdv_act/list", { kodPdvList: null, tinList, name: null, token }, 14000);
+    if (vRes.ok && Array.isArray(vRes.data)) {
+      for (const row of vRes.data as Array<Record<string, unknown>>) {
+        const t = String(row.tin || "").trim();
+        if (!t) continue;
+        const datAnul = row.datAnul ? String(row.datAnul).slice(0, 10) : "";
+        const kodPdvs = String(row.kodPdvs || row.kodPdv || "").trim();
+        const prev = vatMap.get(t);
+        if (!datAnul) {
+          vatMap.set(t, { status: kodPdvs ? `Платник ПДВ (${kodPdvs})` : "Платник ПДВ", ipn: kodPdvs, cancelled: false });
+        } else if (!prev || prev.cancelled) {
+          vatMap.set(t, { status: `ПДВ анульовано (${datAnul})`, ipn: kodPdvs, cancelled: true });
+        }
+      }
+    }
+  }
+
+  // 2. Tax registration + RRO/PRRO in parallel chunks of 6 companies
+  const items: Array<Record<string, unknown>> = [];
+  let vatIssues = 0;
+  let regIssues = 0;
+
+  for (let i = 0; i < companies.length; i += 6) {
+    const chunk = companies.slice(i, i + 6);
+    const chunkResults = await Promise.all(
+      chunk.map(async (co) => {
+        const [regRes, rroRes] = await Promise.all([
+          dpsOpenPost("/registration", { tins: co.tax_id, name: null, token }, 10000),
+          dpsOpenPost("/rro", { tins: co.tax_id, name: null, nFis: null, token }, 10000)
+        ]);
+
+        const regObj = regRes.ok
+          ? ((Array.isArray(regRes.data) ? regRes.data[0] : regRes.data) as Record<string, unknown> | null)
+          : null;
+        const closedDate = regObj && regObj.D_ZAKR_STI ? String(regObj.D_ZAKR_STI).trim() : "";
+        const dpiName = regObj && regObj.C_STI_MAIN_NAME ? String(regObj.C_STI_MAIN_NAME).trim() : "";
+        const regDate = regObj && regObj.D_REG_STI ? String(regObj.D_REG_STI).trim() : "";
+        const epStatus = closedDate
+          ? `⚠ Знято з обліку (${closedDate})`
+          : regObj && regObj.TIN_S
+            ? (co.tax_group ? `Облік ДПС: діючий (гр. ${co.tax_group})` : "Облік ДПС: діючий")
+            : "";
+        if (closedDate) regIssues += 1;
+
+        const vatInfo = vatMap.get(co.tax_id);
+        let vatStatus = vatInfo ? vatInfo.status : "Не платник ПДВ";
+        let stoppedNote = "";
+        if (vatInfo && vatInfo.cancelled) vatIssues += 1;
+
+        if (vatInfo && !vatInfo.cancelled && vatInfo.ipn) {
+          const stRes = await dpsOpenPost("/inv-stopped", { ipn: vatInfo.ipn, num: null, crtDate: null, token }, 8000);
+          const stArr = stRes.ok && Array.isArray(stRes.data) ? stRes.data : [];
+          if (stArr.length > 0) {
+            stoppedNote = `⚠ Зупинені ПН/РК: ${stArr.length} шт.`;
+            vatIssues += 1;
+          }
+        }
+
+        const rroArr = rroRes.ok
+          ? (Array.isArray(rroRes.data) ? rroRes.data : (rroRes.data && typeof rroRes.data === "object" && Object.keys(rroRes.data as Record<string, unknown>).length ? [rroRes.data] : []))
+          : [];
+        const rroStatus = rroArr.length > 0 ? `РРО/ПРРО: ${rroArr.length} шт.` : "Без РРО";
+
+        const noteParts = [
+          "Перевірено через 1 токен відкритих реєстрів ДПС",
+          dpiName ? `ДПІ: ${dpiName.slice(0, 90)}` : "",
+          regDate ? `на обліку з ${regDate}` : "",
+          stoppedNote
+        ].filter(Boolean);
+
+        return {
+          company_id: co.id,
+          tax_id: co.tax_id,
+          has_debt_data: false,
+          tax_debt_uah: 0,
+          ep_status: epStatus,
+          vat_status: vatStatus,
+          rro_status: rroStatus,
+          note: noteParts.join(" · ")
+        };
+      })
+    );
+    items.push(...chunkResults);
+  }
+
+  const saved = (await srvRpc("dps_srv_global_sync_save", {
+    p: {
+      provider: "dps_open",
+      status: "ok",
+      user_id: userId,
+      user_name: userName,
+      items
+    }
+  })) as Record<string, unknown>;
+
+  return {
+    ok: true,
+    provider: "dps_open",
+    synced: Number(saved?.synced || items.length),
+    debts: 0,
+    vat_issues: vatIssues,
+    reg_issues: regIssues
+  };
+}
+
+function parseOpenDataBotCompany(raw: unknown, co: CompanyRow) {
+  const root = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const data = (root.data && typeof root.data === "object" ? root.data : root) as Record<string, unknown>;
+  const reg = (data.registry && typeof data.registry === "object" ? data.registry : data) as Record<string, unknown>;
+  const tax = (data.tax && typeof data.tax === "object" ? data.tax : data) as Record<string, unknown>;
+  const factors = Array.isArray(data.factors) ? (data.factors as Array<Record<string, unknown>>) : [];
+
+  // 1. Tax debt (UAH)
+  let debt = 0;
+  const directDebt = tax.taxDebt ?? data.taxDebt ?? tax.debt ?? data.debt;
+  if (typeof directDebt === "number" && !Number.isNaN(directDebt)) {
+    debt = Math.max(0, directDebt);
+  } else if (directDebt && typeof directDebt === "object") {
+    const o = directDebt as Record<string, unknown>;
+    debt = Math.max(0, Number(o.total || o.sum || o.amount || o.value || 0) || 0);
+  }
+  for (const f of factors) {
+    const fType = String(f.type || f.factorGroup || f.name || "").toLowerCase();
+    if (fType.includes("taxdebt") || fType.includes("податков") || fType.includes("борг")) {
+      const fSum = Number(f.sum || f.amount || f.debt || 0);
+      if (fSum > debt) debt = fSum;
+    }
+  }
+  debt = Math.round(debt * 100) / 100;
+
+  // 2. Single Tax (EP) & Registry status
+  const regStatus = String(reg.status || data.status || "").trim();
+  const st = (tax.singleTax || data.singleTax || reg.singleTax) as Record<string, unknown> | string | null | undefined;
+  let epStatus = "";
+  if (typeof st === "string" && st.trim()) {
+    epStatus = st.trim();
+  } else if (st && typeof st === "object") {
+    const grp = st.group || st.taxGroup || st.rate;
+    const stText = st.status || st.text || "";
+    epStatus = [grp ? `ЄП гр. ${grp}` : "", stText ? String(stText) : ""].filter(Boolean).join(" · ");
+  }
+  if (!epStatus && regStatus) epStatus = `ЄДР: ${regStatus}`;
+  if (regStatus && /припин|ліквід|банкрут/i.test(regStatus)) {
+    epStatus = `⚠ ${regStatus}`;
+  }
+
+  // 3. VAT status
+  const vatObj = (tax.vat || data.vat || reg.vat) as Record<string, unknown> | boolean | string | null | undefined;
+  let vatStatus = "Не платник ПДВ";
+  if (vatObj === true) {
+    vatStatus = "Платник ПДВ";
+  } else if (typeof vatObj === "string" && vatObj.trim()) {
+    vatStatus = vatObj.trim();
+  } else if (vatObj && typeof vatObj === "object") {
+    const active = vatObj.active ?? vatObj.isActive ?? (!vatObj.dateCancel && !vatObj.datAnul);
+    const num = vatObj.number || vatObj.code || vatObj.kodPdvs || "";
+    vatStatus = active ? (num ? `Платник ПДВ (${num})` : "Платник ПДВ") : "ПДВ анульовано";
+  }
+
+  // 4. Risk factors / courts / enforcement
+  const riskNotes: string[] = ["Перевірено через OpenDataBot API"];
+  if (regStatus) riskNotes.push(`ЄДР: ${regStatus}`);
+  const courts = Array.isArray(data.courtCases) ? data.courtCases.length : Number(data.courtCasesCount || 0);
+  if (courts > 0) riskNotes.push(`Судові справи: ${courts}`);
+  const enf = Array.isArray(data.enforcement) ? data.enforcement.length : Number(data.enforcementCount || 0);
+  if (enf > 0) riskNotes.push(`⚠ Виконавчі провадження: ${enf}`);
+
+  return {
+    company_id: co.id,
+    tax_id: co.tax_id,
+    has_debt_data: true,
+    tax_debt_uah: debt,
+    ep_status: epStatus,
+    vat_status: vatStatus,
+    rro_status: "",
+    note: riskNotes.join(" · ")
+  };
+}
+
+async function fetchOpenDataBotOne(code: string, apiKey: string) {
+  const clean = code.replace(/\D+/g, "");
+  const keyQ = `apiKey=${encodeURIComponent(apiKey)}`;
+  const primary = clean.length === 10
+    ? `${ODB_BASE}/fop/${clean}?${keyQ}`
+    : `${ODB_BASE}/full-company/${clean}?${keyQ}`;
+  let res = await fetchJsonWithTimeout(primary, { method: "GET", headers: { Accept: "application/json" } }, 12000);
+  if (!res.ok && clean.length === 8 && (res.status === 403 || res.status === 404)) {
+    res = await fetchJsonWithTimeout(`${ODB_BASE}/company/${clean}?${keyQ}`, { method: "GET", headers: { Accept: "application/json" } }, 12000);
+  }
+  return res;
+}
+
+async function runGlobalOpenDataBotSync(
+  apiKey: string,
+  companies: CompanyRow[],
+  userId: string,
+  userName: string,
+  validateOnlyFirst = false
+) {
+  if (!companies.length) {
+    return { ok: false, error: "В базе нет активных организаций с ЄДРПОУ/ІПН." };
+  }
+
+  const probe = await fetchOpenDataBotOne(companies[0].tax_id, apiKey);
+  if (!probe.ok) {
+    if (probe.status === 401 || probe.status === 402 || probe.status === 403) {
+      return {
+        ok: false,
+        error: `OpenDataBot отклонил ключ (код ${probe.status}). Проверьте правильность API-ключа и активность тарифа в кабинете OpenDataBot.`
+      };
+    }
+    return { ok: false, error: `Ошибка связи с OpenDataBot (код ${probe.status}): ${probe.raw.slice(0, 180)}` };
+  }
+  if (validateOnlyFirst) return { ok: true };
+
+  const items: Array<Record<string, unknown>> = [];
+  for (let i = 0; i < companies.length; i += 5) {
+    const chunk = companies.slice(i, i + 5);
+    const results = await Promise.all(
+      chunk.map(async (co) => {
+        const r = await fetchOpenDataBotOne(co.tax_id, apiKey);
+        if (!r.ok || !r.data) return null;
+        return parseOpenDataBotCompany(r.data, co);
+      })
+    );
+    for (const item of results) {
+      if (item) items.push(item);
+    }
+  }
+
+  const saved = (await srvRpc("dps_srv_global_sync_save", {
+    p: {
+      provider: "opendatabot",
+      status: "ok",
+      user_id: userId,
+      user_name: userName,
+      items
+    }
+  })) as Record<string, unknown>;
+
+  return {
+    ok: true,
+    provider: "opendatabot",
+    synced: Number(saved?.synced || items.length),
+    debts: Number(saved?.debts || 0)
+  };
+}
+
+// ============================================================================
+// MODE B: PRIVATE E-CABINET PER COMPANY (READ-ONLY GET VIA .p7s)
+// ============================================================================
 
 function validateReadOnlySig(rawInput: string): { ok: true; b64: string } | { ok: false; code: string; error: string } {
   const cleaned = rawInput
@@ -129,7 +476,6 @@ function validateReadOnlySig(rawInput: string): { ok: true; b64: string } | { ok
   } catch {
     return { ok: false, code: "bad_base64", error: "Не удалось прочитать файл подписи." };
   }
-  // Reject JKS private keystore magic (0xFE 0xED 0xFE 0xED)
   if (headBytes.length >= 4 && headBytes[0] === 0xfe && headBytes[1] === 0xed && headBytes[2] === 0xfe && headBytes[3] === 0xed) {
     return {
       ok: false,
@@ -145,7 +491,6 @@ function validateReadOnlySig(rawInput: string): { ok: true; b64: string } | { ok
       error: "Файл обёрнут в транспортный заголовок UA1_SIGN. На czo.gov.ua/sign выберите стандартную CMS-подпись (.p7s, данные и подпись в одном файле)."
     };
   }
-  // CMS / PKCS#7 SignedData MUST start with ASN.1 SEQUENCE tag 0x30 (Base64 starts with 'M')
   if (headBytes[0] !== 0x30) {
     return {
       ok: false,
@@ -177,32 +522,23 @@ function diagnoseDpsError(status: number, rawText: string): string {
 }
 
 async function dpsGet(path: string, sigB64: string, timeoutMs = 15000): Promise<{ ok: boolean; status: number; data?: unknown; raw?: string }> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(`${DPS_BASE}${path}`, {
+  const r = await fetchJsonWithTimeout(
+    `${DPS_PRIVATE_BASE}${path}`,
+    {
       method: "GET",
       headers: {
         Authorization: sigB64,
         Accept: "application/json",
         "Content-Type": "application/json"
-      },
-      signal: ctrl.signal
-    });
-    const raw = await res.text();
-    let data: unknown = null;
-    try { data = JSON.parse(raw); } catch { data = null; }
-    if (!res.ok) return { ok: false, status: res.status, data, raw };
-    // Some DPS errors arrive as HTTP 200 with { error: ... }
-    if (data && typeof data === "object" && !Array.isArray(data) && ("error" in data || "error_description" in data)) {
-      return { ok: false, status: 400, data, raw };
-    }
-    return { ok: true, status: res.status, data };
-  } catch (e) {
-    return { ok: false, status: 0, raw: String(e) };
-  } finally {
-    clearTimeout(timer);
+      }
+    },
+    timeoutMs
+  );
+  if (!r.ok) return r;
+  if (r.data && typeof r.data === "object" && !Array.isArray(r.data) && ("error" in r.data || "error_description" in r.data)) {
+    return { ok: false, status: 400, data: r.data, raw: r.raw };
   }
+  return r;
 }
 
 function summarizePayerCard(blocks: unknown) {
@@ -241,18 +577,12 @@ async function runReadOnlySync(companyId: string, sigB64: string, userId: string
   const prevYear = prevDate.getUTCFullYear();
   const prevMonth = prevDate.getUTCMonth() + 1;
 
-  // 1. Primary probe: Budget accounts ("Стан розрахунків з бюджетом")
   const splatp = await dpsGet(`/ta/splatp?year=${year}`, sigB64);
   if (!splatp.ok) {
-    return {
-      ok: false,
-      status: splatp.status,
-      error: diagnoseDpsError(splatp.status, splatp.raw || "")
-    };
+    return { ok: false, status: splatp.status, error: diagnoseDpsError(splatp.status, splatp.raw || "") };
   }
   const budget = Array.isArray(splatp.data) ? splatp.data : [];
 
-  // 2. Fetch remaining 4 read-only endpoints in parallel (best-effort so one slow endpoint never fails the whole sync)
   const [debtRes, cardRes, repCur, repPrev, incRes] = await Promise.all([
     dpsGet(`/ta/debt`, sigB64, 12000),
     dpsGet(`/payer_card`, sigB64, 12000),
@@ -307,6 +637,10 @@ async function runReadOnlySync(companyId: string, sigB64: string, userId: string
   };
 }
 
+// ============================================================================
+// HTTP ENTRYPOINT
+// ============================================================================
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
   if (req.method !== "POST") return reply(req, { error: "method" }, 405);
@@ -323,7 +657,7 @@ Deno.serve(async (req: Request) => {
   }
 
   if (!auth.canManage) {
-    return reply(req, { error: "Подключать и обновлять ЕК ДПС может только владелец или главный бухгалтер." }, 403);
+    return reply(req, { error: "Подключать и обновлять проверки ДПС может только владелец или главный бухгалтер." }, 403);
   }
 
   const mine = new Set(auth.companies || []);
@@ -332,7 +666,79 @@ Deno.serve(async (req: Request) => {
     return reply(req, { error: "Нет доступа к этой организации." }, 403);
   }
 
-  // --- CONNECT: validate .p7s read-only signature live against DPS, save if accepted, and pull data ---
+  // Общий ключ проверяет сразу все организации, поэтому и доступ к нему нужен по всем
+  if (mode.startsWith("global_") && !auth.allCompanies) {
+    return reply(req, { error: "Общий ключ ДПС доступен тому, кому открыты все организации." }, 403);
+  }
+
+  // --- GLOBAL 1-KEY CONNECT (dps_open OR opendatabot) ---
+  if (mode === "global_connect") {
+    const provider = String(body.provider || "").trim().toLowerCase();
+    const apiKey = String(body.api_key || "").trim();
+    if (provider !== "dps_open" && provider !== "opendatabot") {
+      return reply(req, { ok: false, error: "Неизвестный источник подключения." }, 400);
+    }
+    if (apiKey.length < 8) {
+      return reply(req, { ok: false, error: "Вставьте ключ/токен полностью (слишком короткая строка)." }, 400);
+    }
+
+    const companies = (await srvRpc("dps_srv_companies_list")) as CompanyRow[];
+    // 1. Live probe before saving
+    const check = provider === "dps_open"
+      ? await runGlobalDpsOpenSync(apiKey, companies, auth.userId || "", auth.userName || "", true)
+      : await runGlobalOpenDataBotSync(apiKey, companies, auth.userId || "", auth.userName || "", true);
+    if (!check.ok) {
+      return reply(req, { ok: false, error: check.error }, 200);
+    }
+
+    // 2. Save verified key securely in app_private
+    await srvRpc("dps_srv_global_key_save", {
+      p: { provider, api_key: apiKey, user_id: auth.userId || "", user_name: auth.userName || "" }
+    });
+
+    // 3. Immediately check ALL active companies!
+    const syncRes = provider === "dps_open"
+      ? await runGlobalDpsOpenSync(apiKey, companies, auth.userId || "", auth.userName || "", false)
+      : await runGlobalOpenDataBotSync(apiKey, companies, auth.userId || "", auth.userName || "", false);
+
+    return reply(req, syncRes, 200);
+  }
+
+  // --- GLOBAL 1-KEY SYNC ALL COMPANIES ---
+  if (mode === "global_sync") {
+    const provider = String(body.provider || "").trim().toLowerCase() || null;
+    const keys = (await srvRpc("dps_srv_global_key_get", { p_provider: provider })) as Array<{ provider: string; api_key: string }>;
+    if (!Array.isArray(keys) || !keys.length) {
+      return reply(req, { ok: false, error: "Сначала подключите общий ключ (бесплатный токен ДПС или OpenDataBot)." }, 200);
+    }
+    const companies = (await srvRpc("dps_srv_companies_list")) as CompanyRow[];
+    const chosen = keys[0];
+    const syncRes = chosen.provider === "dps_open"
+      ? await runGlobalDpsOpenSync(chosen.api_key, companies, auth.userId || "", auth.userName || "", false)
+      : await runGlobalOpenDataBotSync(chosen.api_key, companies, auth.userId || "", auth.userName || "", false);
+    if (!syncRes.ok) {
+      await srvRpc("dps_srv_global_sync_save", {
+        p: { provider: chosen.provider, status: "error", error: syncRes.error, user_id: auth.userId || "", user_name: auth.userName || "" }
+      }).catch(() => {});
+    }
+    return reply(req, syncRes, 200);
+  }
+
+  // --- GLOBAL 1-KEY DISCONNECT ---
+  if (mode === "global_disconnect") {
+    const provider = String(body.provider || "").trim().toLowerCase();
+    if (provider !== "dps_open" && provider !== "opendatabot") {
+      return reply(req, { ok: false, error: "Неизвестный источник." }, 400);
+    }
+    await srvRpc("dps_srv_global_key_delete", {
+      p_provider: provider,
+      p_user_id: auth.userId || null,
+      p_user_name: auth.userName || ""
+    });
+    return reply(req, { ok: true });
+  }
+
+  // --- PRIVATE E-CABINET PER-COMPANY CONNECT (.p7s) ---
   if (mode === "connect") {
     const companyId = String(body.company_id || "").trim();
     const sigInput = String(body.sig_b64 || "");
@@ -341,7 +747,6 @@ Deno.serve(async (req: Request) => {
     const check = validateReadOnlySig(sigInput);
     if (!check.ok) return reply(req, { ok: false, code: check.code, error: check.error }, 400);
 
-    // Test LIVE against DPS read-only endpoint before storing!
     const syncRes = await runReadOnlySync(companyId, check.b64, auth.userId || "", auth.userName || "");
     if (!syncRes.ok) {
       return reply(req, { ok: false, error: syncRes.error }, 200);
@@ -359,7 +764,7 @@ Deno.serve(async (req: Request) => {
     return reply(req, { ok: true, summary: syncRes });
   }
 
-  // --- SYNC: pull fresh read-only data for one company or all connected companies ---
+  // --- PRIVATE E-CABINET SYNC ---
   if (mode === "sync") {
     const companyId = String(body.company_id || "").trim() || null;
     const all = (await srvRpc("dps_srv_token_list", { p_company_id: companyId })) as Array<{
@@ -382,7 +787,7 @@ Deno.serve(async (req: Request) => {
     return reply(req, { ok: true, synced: results.filter((x) => x.ok).length, total: results.length, results });
   }
 
-  // --- DISCONNECT: remove stored read-only .p7s token ---
+  // --- PRIVATE E-CABINET DISCONNECT ---
   if (mode === "disconnect") {
     const companyId = String(body.company_id || "").trim();
     if (!companyId) return reply(req, { error: "Не выбрана организация" }, 400);

@@ -2,10 +2,13 @@
 -- Было: любое из прав бухгалтерии, банка или зарплаты открывало суммы, коды и долги всех организаций; записать сверку можно было по чужой;
 --       «Не платник ПДВ» ставило признак плательщика; источник сверки задавал браузер.
 -- Стало: строка, число и проверка считаются по организациям (кассам) человека и по праву именно на эту часть. Чего он не видит, то «не проверено», а не «в норме».
---       Общая оценка, запуск и история — только при полном обзоре. Права людей не меняются. Зависит от 20261227121500, 20261227124000, 20261227124500.
+--       Общая оценка, запуск и история — только при полном обзоре. Права людей не меняются.
+--       Раздел по-прежнему открыт ТОЛЬКО ВЛАДЕЛЬЦУ (временная защита Дота 20261227134505 и 20261227134726): её держит замок app_private.buh_audit_gate().
+--       Открыть людям — отдельно, ops/buh_audit_gate/open.sql, по слову Оли; закрыть — ops/buh_audit_gate/close.sql.
+-- Зависит от 20261227121500, 20261227124000, 20261227124500, 20261227134000 (общий ключ ДПС).
 
 do $$ begin
-  if to_regprocedure('public.dps_ecabinet_data(jsonb)') is null or to_regprocedure('app_private.desk_all()') is null then raise exception 'Сначала 20261227124000_dps_ecabinet.sql'; end if;
+  if to_regprocedure('public.dps_srv_global_sync_save(jsonb)') is null or to_regprocedure('app_private.desk_all()') is null then raise exception 'Сначала 20261227134000_dps_global_key.sql'; end if;
 end $$;
 insert into app_private.fn_snapshot(tag, fn, def)
   select 'buh_audit_scope_20261227', x, pg_get_functiondef(x)
@@ -24,12 +27,18 @@ create or replace function app_private.dps_vat_flag(p text) returns boolean lang
   end from (select btrim(regexp_replace(lower(coalesce(p, '')), '\s+', ' ', 'g')) x) q $$;
 revoke all on function app_private.dps_vat_flag(text) from public, anon, authenticated;
 
--- По каким организациям человек может подключать и обновлять кабинет ДПС (спрашивает функция dps-ecabinet от его имени)
-create or replace function public.dps_ecabinet_can() returns uuid[] language sql stable security definer set search_path to '' as $$
-  select case when (app_private.is_owner() or app_private.acc_edit('acc.rules') or app_private.acc_edit('bank.journal')) and not app_private.is_director()
-    then app_private.my_companies() else '{}'::uuid[] end $$;
-revoke all on function public.dps_ecabinet_can() from public, anon;
-grant execute on function public.dps_ecabinet_can() to authenticated;
+-- Замок раздела. Сейчас: только владелец. Открытый замок пускает дальше, к проверке прав и организаций; сам он никому ничего не даёт.
+create or replace function app_private.buh_audit_gate() returns boolean language sql stable security definer set search_path to '' as $$ select app_private.is_owner() $$;
+revoke all on function app_private.buh_audit_gate() from public, anon, authenticated;
+
+-- Подключать, обновлять и отключать ДПС (спрашивает функция dps-ecabinet от имени человека). Просмотр раздела этого не даёт:
+-- нужна правка «Организаций» (там же, где токены банка). companies — по каким организациям, all — общий ключ сразу на все.
+create or replace function public.dps_ecabinet_access() returns jsonb language sql stable security definer set search_path to '' as $$
+  select jsonb_build_object('companies', to_jsonb(case when ok then app_private.my_companies() else '{}'::uuid[] end), 'all', ok and app_private.co_all())
+  from (select app_private.buh_audit_gate() and not app_private.is_director() and (app_private.is_owner()
+    or app_private.acc_edit('ref.companies') and app_private.acc_view_any(array['acc.ledger','acc.rules','acc.reports','bank.journal'])) ok) q $$;
+revoke all on function public.dps_ecabinet_access() from public, anon;
+grant execute on function public.dps_ecabinet_access() to authenticated;
 
 create or replace function public.buh_audit_overview(p jsonb default '{}'::jsonb)
 returns jsonb
@@ -63,6 +72,9 @@ declare
   v_dps_stale integer := 0;
   v_dps_conn_cnt integer := 0;
   v_dps_unread_cnt integer := 0;
+  v_dps_nodebt integer := 0;
+  v_dps_global jsonb := '[]'::jsonb;
+  v_dps_acc jsonb := public.dps_ecabinet_access();
   v_companies jsonb;
   v_checks jsonb := '[]'::jsonb;
   v_runs jsonb;
@@ -88,6 +100,9 @@ declare
   v_full boolean;
   v_own text := '';
 begin
+  if not app_private.buh_audit_gate() then
+    raise exception using errcode = '42501', message = 'not_allowed';
+  end if;
   if not (app_private.is_owner() or app_private.acc_view_any(array['acc.ledger','acc.rules','acc.reports','bank.journal','salary.sheet'])) then
     raise exception using errcode = '42501', message = 'not_allowed';
   end if;
@@ -115,6 +130,21 @@ begin
 
   if v_bank then v_limits := app_private.app_tax_limits__raw(v_year)::jsonb; end if;
   if v_acc then v_gl := app_private.gl_seq_status(); end if;
+
+  -- общий ключ ДПС проверяет сразу все организации: его состояние видит тот, кому открыты все
+  if v_dps and v_co_all then
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'provider', g.provider,
+      'status', g.status,
+      'last_error', g.last_error,
+      'synced_count', g.synced_count,
+      'connected_at', g.connected_at,
+      'connected_by', g.connected_by_name,
+      'last_sync_at', g.last_sync_at
+    ) order by g.provider), '[]'::jsonb)
+    into v_dps_global
+    from app_private.dps_global_keys g;
+  end if;
 
   select count(*)::int, round(coalesce(sum(abs(diff_kop)) / 100.0, 0), 2)
     into v_recon_cnt, v_recon_sum
@@ -212,7 +242,8 @@ begin
       case when v_bank then coalesce(mt.pdv_sum, 0) end as pdv_sum,
       case when v_bank then coalesce(mt.total_tax, 0) end as total_tax,
       case when v_bank then coalesce(mt.tax_cnt, 0) end as tax_cnt,
-      d.tax_debt_uah as dps_debt,
+      d.source as dps_source,
+      case when d.source = 'dps_open' and coalesce(d.tax_debt_uah, 0) = 0 then null else d.tax_debt_uah end as dps_debt,   -- открытые реестры ДПС о долге не говорят: это «не проверено», а не 0
       d.ep_status as dps_ep_status,
       d.vat_status as dps_vat_status,
       d.rro_status as dps_rro_status,
@@ -244,6 +275,7 @@ begin
       'esv_sum', esv_sum, 'esv_dt', esv_dt,
       'pdfo_sum', pdfo_sum, 'pdv_sum', pdv_sum,
       'total_tax', total_tax, 'tax_cnt', tax_cnt,
+      'dps_source', dps_source,
       'dps_debt', dps_debt, 'dps_ep_status', dps_ep_status, 'dps_vat_status', dps_vat_status,
       'dps_rro_status', dps_rro_status, 'dps_note', dps_note,
       'dps_checked_at', dps_checked_at, 'dps_checked_by', dps_checked_by,
@@ -258,8 +290,9 @@ begin
     round(coalesce(sum(dps_debt) filter (where coalesce(dps_debt, 0) > 0), 0), 2),
     count(*) filter (where active and (dps_checked_at is null or dps_checked_at < now() - interval '30 days'))::int,
     count(*) filter (where dps_connected)::int,
-    coalesce(sum(dps_unread), 0)::int
-  into v_companies, v_fop_over100, v_fop_over85, v_fop_no_ep, v_fop_no_vz, v_dps_debt_cnt, v_dps_debt_sum, v_dps_stale, v_dps_conn_cnt, v_dps_unread_cnt
+    coalesce(sum(dps_unread), 0)::int,
+    count(*) filter (where active and dps_checked_at is not null and dps_debt is null)::int
+  into v_companies, v_fop_over100, v_fop_over85, v_fop_no_ep, v_fop_no_vz, v_dps_debt_cnt, v_dps_debt_sum, v_dps_stale, v_dps_conn_cnt, v_dps_unread_cnt, v_dps_nodebt
   from comp;
 
   if not v_bank then
@@ -334,8 +367,8 @@ begin
     v_checks := v_checks || jsonb_build_object(
       'id', 'dps_debt', 'sev', 'crit', 'cat', 'Налоговая (ДПС)',
       'title', 'Зафиксирован налоговый долг в ДПС (' || v_dps_debt_cnt || ')',
-      'detail', 'По данным Електронного кабінету ДПС числится долг на общую сумму ' || v_dps_debt_sum || ' ₴.',
-      'hint', 'Откройте вкладку «Налоговая (ДПС)», посмотрите точный бюджетный IBAN и погасите задолженность.',
+      'detail', 'По данным проверки ДПС числится долг на общую сумму ' || v_dps_debt_sum || ' ₴.',
+      'hint', 'Откройте вкладку «Налоговая (ДПС)», проверьте компанию с долгом и погасите задолженность.',
       'href', '#/buhaudit/dps', 'count', v_dps_debt_cnt
     );
     v_crit := v_crit + 1;
@@ -351,17 +384,24 @@ begin
   elsif v_dps_stale > 0 then
     v_checks := v_checks || jsonb_build_object(
       'id', 'dps_stale', 'sev', 'warn', 'cat', 'Налоговая (ДПС)',
-      'title', 'Подключено к ЕК ДПС: ' || v_dps_conn_cnt || ' · без сверки: ' || v_dps_stale,
-      'detail', 'У ' || v_dps_stale || ' активных организаций нет свежей сверки с налоговой за последние 30 дней.',
-      'hint', 'Откройте вкладку «Налоговая (ДПС)» и нажмите «Подключить ЕК ДПС» (по безопасному файлу подписи .p7s, без загрузки самого ключа КЭП).',
+      'title', 'Не сверены с реестрами ДПС (' || v_dps_stale || ' компаний)',
+      'detail', 'У ' || v_dps_stale || ' активных организаций нет свежей проверки с налоговой за последние 30 дней.',
+      'hint', case when (v_dps_acc->>'all')::boolean then 'Откройте вкладку «Налоговая (ДПС)» и подключите 1 общий ключ сразу на все компании (бесплатный токен ДПС или OpenDataBot).' else 'Попросите владельца обновить проверку в налоговой.' end,
       'href', '#/buhaudit/dps', 'count', v_dps_stale
     );
     v_warn := v_warn + 1;
+  elsif v_dps_nodebt > 0 then
+    v_checks := v_checks || jsonb_build_object(
+      'id', 'dps_debt_na', 'sev', 'na', 'cat', 'Налоговая (ДПС)',
+      'title', 'Налоговый долг: не проверено (' || v_dps_nodebt || ' компаний)',
+      'detail', 'Регистрация и ПДВ сверены, но бесплатный токен открытых реестров ДПС не сообщает о долге.' || v_own,
+      'hint', '', 'href', '#/buhaudit/dps', 'count', v_dps_nodebt
+    );
   else
     v_checks := v_checks || jsonb_build_object(
       'id', 'dps_ok', 'sev', 'ok', 'cat', 'Налоговая (ДПС)',
       'title', case when v_co_all then 'Все организации сверены с ДПС, долгов нет' else 'Ваши организации сверены с ДПС, долгов нет' end,
-      'detail', 'Подключено к ЕК ДПС: ' || v_dps_conn_cnt || '. Задолженностей перед бюджетом и непрочитанных писем нет.' || v_own,
+      'detail', 'Сверка по ' || case when v_co_all then 'всем активным' else 'вашим' end || ' компаниям актуальна. Налоговых долгов и непрочитанных писем нет.',
       'hint', '', 'href', '#/buhaudit/dps', 'count', 0
     );
     v_ok := v_ok + 1;
@@ -513,12 +553,15 @@ begin
     'today', v_today,
     'can_edit', v_can_edit,
     'can_vat', app_private.can_tax_group(),
+    'can_dps', jsonb_array_length(v_dps_acc->'companies') > 0,
+    'can_dps_all', (v_dps_acc->>'all')::boolean,
     'can_run', v_full and (v_owner or v_acc) and not app_private.is_director(),
     'full', v_full,
     'missing', to_jsonb(v_miss),
     'score', v_score,
     'dps_connected_cnt', v_dps_conn_cnt,
     'dps_unread_cnt', v_dps_unread_cnt,
+    'dps_global_keys', v_dps_global,
     'counts', jsonb_build_object('crit', v_crit, 'warn', v_warn, 'ok', v_ok, 'na', (select count(*) from jsonb_array_elements(v_checks) z where z->>'sev' = 'na')),
     'checks', v_checks,
     'companies', v_companies,
@@ -537,6 +580,9 @@ declare
   v_uname text;
   v_id bigint;
 begin
+  if not app_private.buh_audit_gate() then
+    raise exception using errcode = '42501', message = 'not_allowed';
+  end if;
   if not (app_private.is_owner() or app_private.acc_view_any(array['acc.ledger','acc.rules','acc.reports'])) then
     raise exception using errcode = '42501', message = 'not_allowed';
   end if;
@@ -648,6 +694,9 @@ declare
   v_incoming jsonb;
   v_conn_list jsonb;
 begin
+  if not app_private.buh_audit_gate() then
+    raise exception using errcode = '42501', message = 'not_allowed';
+  end if;
   if not (app_private.is_owner() or app_private.acc_view_any(array['acc.ledger','acc.rules','acc.reports','bank.journal'])) then
     raise exception using errcode = '42501', message = 'not_allowed';
   end if;
