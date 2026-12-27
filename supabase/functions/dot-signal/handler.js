@@ -7,7 +7,7 @@ export async function handle(req,{rpc,pass,mail={},makeSMTP=smtp}){
  if(!c)return [401,{error:"no_access"}];
  let s;
  try{
-   if(!pass||!c.sender||!c.recipient||!c.site)throw Error("not_configured");
+   if(!pass||!c.sender||!c.recipient||!c.site)throw Object.assign(Error("not_configured"),{code:"not_configured"});
    s=makeSMTP({...mail,user:c.sender,pass,site:c.site,name:"Адонай"});
    await s.open();
    await s.send({to:c.recipient,key:"dot-signal-"+b.id,subject:"ADONAI-DOT-WAKE-V1",text:"",html:""});

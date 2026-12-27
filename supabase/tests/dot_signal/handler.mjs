@@ -1,4 +1,4 @@
-import {handle} from '../../functions/dot-signal/handler.js';import assert from 'node:assert/strict';
+import {handle} from '../../functions/dot-signal/handler.js';import {readFileSync} from 'node:fs';import assert from 'node:assert/strict';
 const id='00000000-0000-0000-0000-000000000009',token='c'.repeat(64);
 let n=0;const ok=(name,v)=>{assert.ok(v,name);console.log('PASS',name);n++};
 let calls=[],mail=[],claimed=false;
@@ -14,4 +14,7 @@ ok('fixed receiver and no message content',mail[0].to==='owner@example.test'&&ma
 ok('replayed signal refused',(await run(request('POST',{id,token})))[0]===401&&mail.length===1);
 claimed=false;ok('no SMTP secret fails closed',(await run(request('POST',{id,token}),{pass:''}))[0]===502&&mail.length===1);
 ok('failure saved without sensitive text',calls.at(-1)[0]==='dot_signal_result'&&calls.at(-1)[1].p_ok===false);
+ok('missing credential has a safe distinct code',calls.at(-1)[1].p_code==='not_configured');
+const entry=readFileSync(new URL('../../functions/dot-signal/index.ts',import.meta.url),'utf8');
+ok('signal uses dedicated mail settings only',entry.includes('DOT_SIGNAL_SMTP_PASS')&&entry.includes('DOT_SIGNAL_SMTP_HOST')&&entry.includes('DOT_SIGNAL_SMTP_PORT')&&!entry.includes('DIGEST_SMTP_'));
 console.log(n+'/'+n)
