@@ -6,35 +6,55 @@ window.adonaiWorkContacts = async function(main, {Api, lang, route}) {
   wrap.append(title,el('div','page-sub',tr('Общие почты отделов и телефоны ответственных сотрудников','Спільні пошти відділів та телефони відповідальних працівників','Shared department emails and staff phone numbers')));head.append(wrap);
   const search=el('input','input wc-search');search.type='search';search.placeholder=tr('Имя, отдел, телефон…','Ім’я, відділ, телефон…','Name, department, phone…');search.setAttribute('aria-label',search.placeholder);
   const list=el('div','wc-list');list.setAttribute('aria-live','polite');
-  main.replaceChildren(head,search,list);list.append(el('p','page-sub',tr('Загрузка…','Завантаження…','Loading…')));
+  const bar=el('div','wc-bar'),legend=el('div','wc-legend');bar.append(search,legend);
+  main.replaceChildren(head,bar,list);list.append(el('p','page-sub',tr('Загрузка…','Завантаження…','Loading…')));
   let rows;
   try { rows=await Api.rpc('work_contacts_list_v2');if(!Array.isArray(rows))throw Error('invalid'); }
   catch (_) { if(route()==='contacts'&&list.isConnected)list.replaceChildren(el('div','card empty',tr('Не удалось загрузить контакты. Обновите страницу.','Не вдалося завантажити контакти. Оновіть сторінку.','Unable to load contacts. Refresh the page.')));return; }
   if(route()!=='contacts'||!list.isConnected)return;
+  const icon=d=>{const ns='http://www.w3.org/2000/svg',x=document.createElementNS(ns,'svg'),g=document.createElementNS(ns,'path');x.setAttribute('viewBox','0 0 24 24');x.setAttribute('class','i');x.setAttribute('aria-hidden','true');g.setAttribute('d',d);x.append(g);return x;};
+  /* Короткий значок в строке; что он значит, написано рядом с поиском и в подсказке. */
+  const mark=(cls,sign,full)=>{const x=el('span','wc-mark '+cls);x.append(sign);x.title=full;x.setAttribute('role','img');x.setAttribute('aria-label',full);return x;};
+  const phoneMark=()=>mark('wc-q','?',tr('Телефон (тип не уточнён)','Телефон (тип не уточнено)','Phone (type unconfirmed)'));
+  const mailMark=()=>mark('wc-s',icon('M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 21c0-4 3-6.5 7-6.5s7 2.5 7 6.5M16 3.3a4 4 0 0 1 0 7.4M18.5 15c2.2.9 3.5 2.9 3.5 6'),tr('Общая рабочая почта','Спільна робоча пошта','Shared work email'));
+  const okPhone=v=>/^\+[0-9]{10,15}$/.test(v||''), okMail=v=>/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(v||'');
+  const telLink=v=>{const a=el('a',null,v);a.href='tel:'+v;return a;}, mailLink=v=>{const a=el('a',null,v);a.href='mailto:'+encodeURIComponent(v).replace('%40','@');return a;};
+  const drawLegend=()=>{
+    const a=[];
+    if(rows.some(r=>okPhone(r.phone)&&!r.phone_verified))a.push([phoneMark(),tr('рабочий или личный телефон, не уточнено','робочий чи особистий телефон, не уточнено','work or personal phone, unconfirmed')]);
+    if(rows.some(r=>okMail(r.email)&&r.email_shared))a.push([mailMark(),tr('почта всего отдела','пошта всього відділу','whole department’s email')]);
+    legend.replaceChildren(...a.map(([m,text])=>{m.removeAttribute('role');m.removeAttribute('aria-label');const x=el('span');x.append(m,document.createTextNode(text));return x;}));
+  };
   const draw=()=>{
     const q=search.value.toLocaleLowerCase().trim(), digits=q.replace(/\D/g,'');
     const shown=rows.filter(r=>!q||[r.name,r.department,r.responsibility,r.email,r.phone,r.personal_email,r.personal_phone].some(v=>String(v||'').toLocaleLowerCase().includes(q))||(digits.length>=3&&String(r.phone||'').replace(/\D/g,'').includes(digits)));
     list.replaceChildren();
     if(!shown.length){list.append(el('div','card empty',tr('Контакты не найдены','Контакти не знайдено','No contacts found')));return;}
-    let dept;
+    drawLegend();
+    let dept, box;
     for(const r of shown){
-      if(dept!==r.department){dept=r.department;list.append(el('h3','wc-dept',dept));}
-      const card=el('div','card wc-entry'), info=el('div','wc-name');
-      info.append(el('strong',null,r.name),el('span','page-sub',r.responsibility));card.append(info);
-      const links=el('div','wc-links');
-      if(/^\+[0-9]{10,15}$/.test(r.phone||'')){links.append(el('span','page-sub',r.phone_verified?tr('Рабочий телефон','Робочий телефон','Work phone'):tr('Телефон (тип не уточнён)','Телефон (тип не уточнено)','Phone (type unconfirmed)')));const a=el('a',null,r.phone);a.href='tel:'+r.phone;links.append(a);}
-      if(/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(r.email||'')){links.append(el('span','page-sub',r.email_shared?tr('Общая рабочая почта','Спільна робоча пошта','Shared work email'):tr('Рабочая почта','Робоча пошта','Work email')));const a=el('a',null,r.email);a.href='mailto:'+encodeURIComponent(r.email).replace('%40','@');links.append(a);}
+      if(dept!==r.department){dept=r.department;box=el('div','card wc-box');list.append(el('h3','wc-dept',dept),box);}
+      const card=el('div','wc-entry');
+      card.append(el('strong','wc-name',r.name),el('span','wc-resp',r.responsibility));
+      const phoneCell=el('span','wc-phone'),mailCell=el('span','wc-mail');
+      if(okPhone(r.phone)){phoneCell.append(telLink(r.phone));if(!r.phone_verified)phoneCell.append(phoneMark());}
+      if(okMail(r.email)){mailCell.append(mailLink(r.email));if(r.email_shared)mailCell.append(mailMark());}
+      card.append(phoneCell,mailCell);
       if(Number.isSafeInteger(r.contact_id)){
-        const personal=el('div','wc-private');
-        personal.append(el('span','page-sub',tr('Личная почта (для регистрации)','Особиста пошта (для реєстрації)','Personal email (registration)')),el('span',null,r.personal_email||tr('Не указана','Не вказана','Not specified')),el('span','page-sub',tr('Личный телефон','Особистий телефон','Personal phone')),el('span',null,r.personal_phone||tr('Не указан','Не вказаний','Not specified')));
-        const edit=el('button','btn btn-sm',tr('Уточнить','Уточнити','Edit'));edit.type='button';personal.append(edit);
+        const edit=el('button','btn wc-edit');edit.type='button';edit.append(icon('M4 20h4L19 9l-4-4L4 16v4M13 7l4 4'),el('span',null,tr('Уточнить','Уточнити','Edit')));card.append(edit);
+        const personal=el('div','wc-private');card.append(personal);
+        if(r.personal_email||r.personal_phone){
+          personal.append(el('span','wc-private-t',tr('Личное:','Особисте:','Personal:')));
+          if(r.personal_email)personal.append(el('span',null,r.personal_email));
+          if(r.personal_phone)personal.append(el('span',null,r.personal_phone));
+        }
         edit.onclick=()=>{
           if(personal.querySelector('form'))return;
           const form=el('form','wc-private-form'),email=el('input','input'),phone=el('input','input'),check=el('input'),label=el('label'),save=el('button','btn btn-primary',tr('Сохранить','Зберегти','Save')),cancel=el('button','btn',tr('Отмена','Скасувати','Cancel')),status=el('span','page-sub');
           email.type='email';email.value=r.personal_email||'';email.placeholder=tr('Личная почта','Особиста пошта','Personal email');email.setAttribute('aria-label',email.placeholder);
           phone.type='tel';phone.value=r.personal_phone||'';phone.placeholder='+380…';phone.setAttribute('aria-label',tr('Личный телефон','Особистий телефон','Personal phone'));
-          check.type='checkbox';check.checked=r.phone_verified===true;label.append(check,document.createTextNode(tr('Указанный выше телефон рабочий','Вказаний вище телефон робочий','Phone above is a work phone')));
-          save.type='submit';cancel.type='button';form.append(email,phone,label,save,cancel,status);personal.append(form);edit.disabled=true;
+          check.type='checkbox';check.checked=r.phone_verified===true;label.append(check,document.createTextNode(tr('Телефон в строке рабочий','Телефон у рядку робочий','Phone in this row is a work phone')));
+          save.type='submit';cancel.type='button';form.append(email,phone,label,save,cancel,status);personal.append(form);edit.disabled=true;email.focus();
           cancel.onclick=()=>{form.remove();edit.disabled=false;};
           form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{
             const em=email.value.trim().toLowerCase(), ph=phone.value.replace(/[\s()-]/g,'');
@@ -43,9 +63,8 @@ window.adonaiWorkContacts = async function(main, {Api, lang, route}) {
             r.personal_email=em||null;r.personal_phone=ph||null;r.phone_verified=check.checked;draw();
           }catch(ex){status.textContent=String(ex?.message||ex).includes('shared_mail_not_personal')?tr('Это общая почта отдела, а не личная.','Це спільна пошта відділу, не особиста.','This is a shared department email, not personal.'):tr('Не удалось сохранить. Проверьте почту и телефон.','Не вдалося зберегти. Перевірте пошту й телефон.','Could not save. Check email and phone.');save.disabled=false;}};
         };
-        links.append(personal);
       }
-      card.append(links);list.append(card);
+      box.append(card);
     }
   };
   search.addEventListener('input',draw);draw();
