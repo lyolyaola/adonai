@@ -4,7 +4,7 @@ do $$ begin
 end $$;
 -- расписание и ключ, если их ставили; пароль почты (DIGEST_SMTP_PASS) убирает владелец в секретах, функцию digest — отдельно
 do $$ begin
-  perform cron.unschedule(jobname) from cron.job where jobname in ('adonai-digest-prepare', 'adonai-digest-send');
+  perform cron.unschedule(jobname) from cron.job where jobname in ('adonai-digest-prepare', 'adonai-digest-send', 'adonai-digest-widen');
   delete from vault.secrets where name = 'adonai_digest_key';
 end $$;
 do $$ declare f regprocedure; begin
