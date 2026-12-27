@@ -110,7 +110,8 @@
       cols.forEach((k) => { $(`col[data-k="${k}"]`, box).style.width = w(k) + "px"; }); $(".jg", box).style.width = `max(100%, ${sm}px)`; fit(); $("#djG").scrollLeft = sl; if (!cur()) act = null; mark();
       ctx.cellMenu($("#djG"), "tr[data-id]", (row, td) => {
         const r = rows().find((x) => key(x) === row.dataset.id), k = td ? td.dataset.k : "no"; act = { id: row.dataset.id, k }; mark(); const v = byCell(r, k);
-        return [{ label: t("Открыть"), main: true, run: () => open(r) }, ...(v ? [{ sep: true }, { label: t("Отобрать") + ": " + v.label, val: v.val, run: v.run }] : []), { label: t("Отбор и сортировка"), run: () => win() }, ...(anyFlt() ? [{ label: t("Снять отбор"), run: offAll }] : [])];
+        return [{ label: t("Открыть"), main: true, run: () => open(r) }, ...(v ? [{ sep: true }, { label: t("Отобрать") + ": " + v.label, val: v.val, run: v.run }] : []), { label: t("Отбор и сортировка"), run: () => win() }, ...(anyFlt() ? [{ label: t("Снять отбор"), run: offAll }] : []),
+          ...(ctx.askItem ? ctx.askItem({ kind: st.kind, no: r.no, at: r.at, cp: r.cp }, ["st", "u", "b"].includes(k) || !td ? null : [HEAD[k][0], td.textContent]) : [])];
       });
     }
     function fit() { const w = $("#djG"); if (!w) return; const small = phone(), h = Math.round(innerHeight - w.getBoundingClientRect().top - (window.scrollY || 0) - w.nextElementSibling.offsetHeight - (small ? 12 : 20)); w.style.height = Math.max(small ? Math.round(innerHeight * 0.6) : 300, h) + "px"; }

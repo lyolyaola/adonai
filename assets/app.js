@@ -1723,6 +1723,7 @@
     const ord = () => window.adonaiOrders(document.createElement("div"), { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, askRec, view: "hooks" });
     let cp = null; if (id === "receipts") try { cp = sessionStorage.getItem("adonai.receipts.cp"); sessionStorage.removeItem("adonai.receipts.cp"); } catch (_) { /* private mode */ }
     return { t, esc, money, Api, isoToday, fmtD, errText: (e) => /not_allowed/.test(String((e && e.message) || e)) ? t("Нет доступа к этим документам.") : t("Не получилось. Попробуйте ещё раз."), toast, openDrawer, closeDrawer, cellMenu, menuOpen: cmenuOpen, cp, free: accView("data.free_text"),
+      askItem: (d, c) => Ask ? Ask.item(Ask.R.doc(d), c ? Ask.cellOf(c[0], c[1]) : null) : [],
       openOnec: (kind, did) => window.adonaiReceipts.openDoc(rcCtx(), kind, did), openSite: async (oid, done) => (await ord()).open(oid, done),
       actions: id !== "sales" || !accView("sales.orders") ? null : (el, done) => {
         el.innerHTML = `<a class="btn btn-sm" href="#/sales/agents">${esc(t("Торговые и маршруты"))}</a>${accEdit("sales.orders") && !state.director ? `<button type="button" class="btn btn-sm btn-primary">+ ${esc(t("Новый заказ"))}</button>` : ""}`;
