@@ -431,10 +431,10 @@ window.adonaiCashFast = (ctx) => {
       if (x.dataset.dr && EDIT[k] && (k !== "b" || !phone())) return go(id, k, 1);
       if (x.dataset.dr) { go(id, k); if (phone()) side(row(id)); return; }
       // проведённый ордер: щелчок меняет ячейку или говорит рядом, почему нельзя; сам документ открывают щелчок по номеру или виду документа, «Открыть» или F2
-      if (phone() && (["no", "doc", "u"].includes(k) || !ctx.can())) { go(id, k); return ctx.openOp(Number(x.dataset.op)); }
+      if (phone() && (["no", "doc", "u"].includes(k) || !ctx.can())) return go(id, k);  // сам ордер открывает click: иначе это же касание попадало в фон и закрывало его
       go(id, k, !["no", "doc"].includes(k));
     });
-    g.addEventListener("click", (e) => { if (phone()) return; const x = e.target.closest("tr[data-op]"), td = e.target.closest("td[data-k]"); if (x && td && ["no", "doc"].includes(td.dataset.k)) ctx.openOp(Number(x.dataset.op)); });
+    g.addEventListener("click", (e) => { const x = e.target.closest("tr[data-op]"), td = e.target.closest("td[data-k]"); if (x && td && (["no", "doc"].includes(td.dataset.k) || phone() && (td.dataset.k === "u" || !ctx.can()))) ctx.openOp(Number(x.dataset.op)); });
     if (!ctx.can()) g.addEventListener("dblclick", (e) => { const x = e.target.closest("tr[data-op]"), td = e.target.closest("td[data-k]"); if (x && td && !["no", "doc"].includes(td.dataset.k)) ctx.openOp(Number(x.dataset.op)); });
     g.addEventListener("scroll", () => { untip(); if (ed && pop) show(); }, { passive: true });
     const b = $("#cfBar"); if (b && !b.dataset.w) {

@@ -376,7 +376,7 @@
     let tab = "salary";
     let month = ymNow();
     let selDay = null;
-    let ov = null, md = null, docsData = null, advData = null, qData = null, inboxData = null;
+    let ov = null, md = null, salesMot = null, docsData = null, advData = null, qData = null, inboxData = null;
     let reqSeq = 0;
     // Фото в кружочке (Оля, 27.12.2026). В просмотре чужого кабинета — фото того человека, своё там не показываем.
     let faceId = null;
@@ -419,7 +419,12 @@
     async function loadTabData(seq) {
       try {
         if (tab === "salary" || tab === "timesheet") {
-          md = await Api.rpc("cabinet_month", Object.assign({ p_month: month + "-01" }, asArg()));
+          const [mRes, smRes] = await Promise.all([
+            Api.rpc("cabinet_month", Object.assign({ p_month: month + "-01" }, asArg())),
+            tab === "salary" ? Api.rpc("sales_motivation_my", { p: { month, person_id: asPerson || "" } }).catch(() => null) : Promise.resolve(salesMot)
+          ]);
+          md = mRes;
+          if (tab === "salary") salesMot = smRes;
         } else if (tab === "docs") {
           docsData = await Api.rpc("cabinet_docs", asArg());
           if (!md) md = await Api.rpc("cabinet_month", Object.assign({ p_month: month + "-01" }, asArg()));
@@ -635,6 +640,7 @@
         </div>`;
       }
 
+      const motHtml = window.adonaiCabinetMotivationHtml ? window.adonaiCabinetMotivationHtml(salesMot, { esc, money, lang: ctx.lang || "ru" }) : "";
       const payoutsHtml = renderPayoutsCard(bankP, cashP);
       const actionsHtml = `<div class="cab-acts">
         <button type="button" class="btn btn-sm" id="cabPrintSlip">${esc(T.tr("Печать расчётного листка", "Друк розрахункового листа", "Print payslip"))}</button>
@@ -642,7 +648,7 @@
         <button type="button" class="btn btn-sm" data-go-tab="timesheet">${esc(T.tr("Посмотреть часы по дням", "Переглянути години по днях", "View daily hours"))}</button>
       </div>`;
 
-      return `${renderMonthBar()}${banner}${kpisHtml}${breakdownHtml}${payoutsHtml}${actionsHtml}${renderChart()}`;
+      return `${renderMonthBar()}${banner}${kpisHtml}${breakdownHtml}${motHtml}${payoutsHtml}${actionsHtml}${renderChart()}`;
     }
 
     function renderPayrollCard(s, isLaw, rules, km, act) {
