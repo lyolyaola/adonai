@@ -9,7 +9,7 @@ insert into public.chat_rooms(id,kind,title) values(2,'group','Private'),(3,'gro
 insert into public.chat_members(room_id,user_id) values(2,'${a}'),(2,'${b}'),(2,'${o}'),(2,'${d}'),(3,'${a}'),(3,'${b}');
 insert into public.chat_msgs(room_id,author_id,author_name,text) values(2,'${a}','A','x'),(3,'${a}','A','y');
 insert into public.chat_push_subs(endpoint,user_id,p256dh,auth) values('a','${a}','fake','fake'),('b','${b}','fake','fake'),('o','${o}','fake','fake'),('c','${c}','fake','fake'),('d','${d}','fake','fake');`);
-await x(await read('../../migrations/20261227_chat_mute.sql'));
+await x(await read('../../migrations/20261227003048_chat_notification_sound.sql'));
 const acting=async(role,id)=>x(`reset role;set test.uid='${id??''}';set role ${role}`),get=async room=>(await q(`select public.chat_sound_get(${room}) r`))[0].r,set=async(room,v)=>(await q(`select public.chat_sound_set(${room},${v}) r`))[0].r;
 await acting('authenticated',b);ok('sound enabled by default',await get(2)===false);
 ok('mute own room',await set(2,true)===true&&await get(2)===true);
