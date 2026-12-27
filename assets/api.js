@@ -160,6 +160,23 @@
     }
     return result;
   }
+  // Весь справочник (Оля, 27.12.2026): сервер отдаёт не больше 1000 строк за раз, сколько ни проси. Идём по id, пока строки не кончатся.
+  async function all(view, cols) {
+    const accs = view === "site_counterparties" && /(^|,)(\*|accounts)(,|$)/.test(cols) ? directoryAccounts() : null;
+    if (accs) accs.catch(() => {});
+    const rows = [];
+    for (let last = null; ;) {
+      const query = [["select", cols], ["order", "id.asc"], ["limit", "1000"]];
+      if (last !== null) query.push(["id", "gt." + last]);
+      const { data } = await request(view, { query });
+      if (!Array.isArray(data)) throw Error("incomplete");
+      if (!data.length) break;
+      rows.push(...data); last = data[data.length - 1].id;
+    }
+    if (!accs) return rows;
+    const map = await accs;
+    return rows.map((c) => ({ ...c, accountCount: c.accounts, accounts: map.get(c.id) || [] }));
+  }
   // Код из письма (20.12.2026): Supabase sends the code by the site's mail; signing in with it gives a new session.
   const emailCode = {
     async send(email) { await authCall("otp", { email, create_user: false }); return true; },
@@ -241,6 +258,7 @@
       return true;
     },
     select,
+    all,
     insert: async (table, body) => (await request(table, { method: "POST", body, prefer: "return=representation" })).data,
     addContract: body => request("partner_contracts",{method:"POST",body,prefer:"return=representation"}),
     patch: async (table, query, body) => (await request(table, { method: "PATCH", query, body, prefer: "return=representation" })).data,
