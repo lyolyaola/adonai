@@ -29,23 +29,21 @@ window.adonaiAiAsk = ({ t, sees, about, cellMenu, rec, fmtD }) => {
   // строка меню правой кнопки; нет записи или прав — нет и строки
   const item = (r, cell) => r ? [{ sep: true }, { label: "✦ " + t("Спросить у ИИ"), run: () => start(r, cell) }] : [];
 
-  /* Списки, у которых своего меню нет: контрагенты, документы склада, номенклатура, долги, молоко. */
+  /* Списки, у которых своего меню нет: контрагенты, номенклатура, долги, молоко. */
   const txt = (el) => el ? el.textContent : "";
   const own = (el) => el ? [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join(" ") : "";
   const code = (s) => (String(s).match(/№\s*([^\s·]+)/) || [])[1] || "";
   const ROW = {
     ".cp-row[data-cp]": (el) => { const x = el.querySelector(".op-name").cloneNode(true); x.querySelectorAll("span").forEach((s) => s.remove()); return R.cp({ id: el.dataset.cp, name: x.textContent, no_1c: code(txt(el.querySelector(".op-meta .num[title]"))) }); },
-    "#rcList .od-row": (el) => { const k = document.querySelector('#rcKinds [aria-pressed="true"]'), d = el.querySelector(".od-dt"); return R.doc({ kind: k && k.dataset.kind, no: txt(d.querySelector("small")).trim(), at: own(d).trim(), cp: txt(el.querySelector(".od-cp b")) }); },
     ".so-row[data-gid]": (el) => R.goods({ name: txt(el.querySelector("b")), no: code(txt(el.querySelector("small"))) }),
     ".rd-g": (el) => { const n = el.querySelector(".rd-n"); return document.querySelector("#rdBy .on") && document.querySelector("#rdBy .on").dataset.k === "cp" ? R.cp({ name: own(n), no_1c: txt(n.querySelector(".rd-code")).trim() }) : null; },
     ".mk-row[data-line]": (el) => { const tab = document.getElementById("mk-tab"); return tab && tab.value === "0" ? R.milk({ who: own(el.children[1]), at: own(el.children[0]).trim() }) : null; }
   };
-  const COL = { "od-dt": "Дата и номер", "od-op": "Вид операции", "od-cp": "Контрагент", "od-wh": "Склад", "od-org": "Организация", "od-cm": "Комментарий", "od-amt": "Сумма и оплата" };
   function cell(row, target) {
     let c = target; while (c && c.parentElement !== row) c = c.parentElement; if (!c) return null;
     if (row.matches(".rd-g")) { const i = [...row.children].indexOf(c), h = row.parentElement.querySelector(".rd-hd"); return i > 0 && h && h.children[i] ? cellOf(txt(h.children[i]), txt(c)) : null; }
     if (row.matches(".cp-row")) { const s = target.closest(".op-sum"); return s ? cellOf(s.classList.contains("in") ? t("Получили от них") : t("Заплатили им"), txt(s)) : null; }
-    const k = Object.keys(COL).find((x) => c.classList.contains(x)); return k ? cellOf(t(COL[k]), [own(c), ...[...c.children].map(txt)].join(" ")) : null;
+    return null;
   }
   const rowMenu = (el, _, target) => {
     const sel = Object.keys(ROW).find((s) => el.matches(s)), r = sel && ROW[sel](el); if (!r) return [];
