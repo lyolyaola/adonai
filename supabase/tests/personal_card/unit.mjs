@@ -1,0 +1,25 @@
+// разбор файла без страницы: node unit.mjs <папка кода>
+import fs from 'node:fs'; import vm from 'node:vm'; import { xlsx, ROWS, CSV } from './fixtures.mjs';
+vm.runInThisContext(fs.readFileSync(process.argv[2] + '/assets/pcard.js', 'utf8')); const C = globalThis.adonaiPcard.core; let bad = 0;
+const T = (n, g, w) => { const ok = JSON.stringify(g) === JSON.stringify(w); if (!ok) bad++; console.log(ok ? `PASS | ${n}` : `FAIL | ${n} | ожидали ${JSON.stringify(w)} | получили ${JSON.stringify(g)}`); };
+const ab = (b) => { b = Buffer.from(b); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, run = async (b) => { const rows = await C.readRows('', ab(b)); return C.parse(rows, C.columns(rows)); };
+const code = async (f) => { try { await f(); return 'нет ошибки'; } catch (e) { return e.code || e.message; } };
+const x = await run(xlsx(ROWS));
+T('xlsx: все операции в гривне прочитаны, валютная отложена', [x.ops.length, x.skip, x.noSign], [11, { foreign: 1, bad: 0 }, false]);
+T('xlsx: дата, направление, копейки, хвост карты', x.ops[9], { at: '2026-12-05T09:00:00', dir: 'out', sum: 120050, raw: 'АЗС ПРИКЛАД', tail: '0011' });
+const c = await run(Buffer.from(CSV)); T('csv: кавычки, запятые, пробел в сумме', c.ops.map((o) => [o.at, o.dir, o.sum, o.raw]), [['2026-12-05T09:00:00', 'out', 120050, 'АЗС "ПРИКЛАД", №5'], ['2026-12-04T08:00:00', 'in', 100000, 'Зі своєї картки']]);
+const w1251 = Buffer.concat([Buffer.from([0xc4, 0xe0, 0xf2, 0xe0, 0x3b, 0xce, 0xef, 0xe8, 0xf1, 0x3b, 0xd1, 0xf3, 0xec, 0xe0, 0x0a]), Buffer.from('01.12.2026;TEST;-5,00\n')]); T('csv в старой кодировке windows-1251', (await run(w1251)).ops.map((o) => [o.at, o.sum, o.dir]), [['2026-12-01T00:00:00', 500, 'out']]);
+T('дебет и кредит разными колонками', (await run(Buffer.from('Дата;Опис;Дебет;Кредит\n01.12.2026;А;10,00;\n02.12.2026;Б;;7,00\n'))).ops.map((o) => [o.dir, o.sum]), [['out', 1000], ['in', 700]]);
+T('в файле нет минусов — всё расход, с предупреждением', (({ ops, noSign }) => [ops[0].dir, noSign])(await run(Buffer.from('Дата;Опис;Сума\n01.12.2026;А;10,00\n'))), ['out', true]);
+T('дата числом Excel', C.when('46357.5'), '2026-12-01T12:00:00');
+T('несуществующая дата отклоняется', C.when('31.02.2026'), null);
+T('суммы в разных записях', ['-1 234,56', '1,234.56', '−50.00 грн', '1 000', '1.234', 'abc', ''].map(C.cents), [-123456, 123456, -5000, 100000, 123400, null, null]);
+T('номер карты, телефон и IBAN вырезаны', C.clean('На 4111 1111 1111 1111, 5168****0011, 380501112233, UA213223130000026007233566001 ок 05.12.2026'), 'На …, …, …, … ок 05.12.2026');
+await C.keys(x.ops, 's'); const k1 = x.ops.map((o) => o.key), y = await run(xlsx([ROWS[0], ROWS[1], ...ROWS.slice(2).reverse()])); await C.keys(y.ops, 's');
+T('ключи: одинаковые покупки различны, порядок строк не важен', [new Set(k1).size, y.ops.map((o) => o.key).sort().join() === k1.slice().sort().join()], [11, true]);
+T('знакомые ошибки файлов', [await code(() => run(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 1, 2]))), await code(() => run(Buffer.from('%PDF-1.7 x'))), await code(() => run(Buffer.from('PK\x03\x04 broken')))], ['old_xls', 'pdf', 'bad_file']);
+T('незнакомые колонки не угадываются', C.columns([['A', 'B'], ['1', '2']]), null);
+const d = (day, doc, amt, covered = 0) => ({ day, doc, amt, covered, card: 'К', dir: 'out' }), o = (at, sum) => ({ at, sum, card: 'К', dir: 'out' }), ops = [o('2026-12-05T01:00:00', 100), o('2026-12-05T02:00:00', 100), o('2026-12-09T02:00:00', 100), o('2026-12-15T02:00:00', 100)];
+C.match(ops, [d('2026-12-05', 1, 1), d('2026-12-07', 2, 1), d('2026-12-15', 3, 1, 1)]);
+T('пары один к одному: тот же день точно, рядом — подсказка, занятый документ не берётся', ops.map((z) => [z.hit && z.hit.doc, z.near && z.near.doc]), [[1, null], [null, 2], [null, null], [null, null]]);
+process.exit(bad ? 1 : 0);

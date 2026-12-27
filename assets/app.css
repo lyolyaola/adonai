@@ -2617,3 +2617,9 @@ body.jg-max .main.main-full { padding-top: 14px; }
 .wc-name,.wc-links{display:flex;flex-direction:column;gap:6px;min-width:0;overflow-wrap:anywhere}
 .wc-links{text-align:right}.wc-links a{color:inherit;text-decoration:underline;text-underline-offset:3px}
 @media(max-width:520px){.wc-entry{align-items:flex-start;flex-direction:column;gap:10px}.wc-links{text-align:left}}
+
+/* Private contact details are returned only to the owner. */
+.wc-private{display:flex;flex-direction:column;gap:5px;padding-top:8px;border-top:1px solid var(--line);margin-top:6px}
+.wc-private-form{display:flex;flex-direction:column;gap:8px;max-width:100%;text-align:left}
+.wc-private-form label{font-size:12px;color:var(--text-2)}
+.wc-private-form label input{margin-right:5px}
