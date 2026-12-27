@@ -16,7 +16,7 @@ window.adonaiCashGrid = (ctx) => {
   const CT_KINDS = ["buyer", "supplier", "buyer_refund", "supplier_return", "loan_in", "loan_out", "loan_return"];
   const ERR = { bad_dept: T("Выберите подразделение из списка.", "Виберіть підрозділ зі списку.", "Choose the department from the list."), bad_project: T("Такого проекта в один-эс уже нет.", "Такого проєкту в один-ес уже немає.", "This project is gone."), need_person: T("Такого человека один-эс не знает. Выберите его из списка.", "Такої людини один-ес не знає. Виберіть її зі списку.", "This person is unknown to 1C."), bad_point: T("У точки нет подразделения.", "У точки немає підрозділу.", "This shop has no department.") };
   const errT = (e) => { const m = String((e && e.message) || e || ""), k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : ctx.errText(e && e.message ? e : { message: m }); };
-  let desk = "", day = isoToday(), D = null, R = [], busy = false, seq = 0, pop = null, sug = null, note = null, ask = null;
+  let desk = "", day = isoToday(), D = null, R = [], busy = false, seq = 0, pop = null, sug = null, note = null, ask = null, empty = "";
   const memo = new Map(), cts = new Map();  // недописанное: своё у каждой кассы и дня; договоры контрагентов
   const st = () => { const k = desk + "|" + day; if (!memo.has(k)) memo.set(k, { c: {}, x: [] }); return memo.get(k); };
   const cell = (key) => { const S = st(); return S.c[key] || (S.c[key] = { i: "", o: "", ii: uid(), oi: uid() }); };
@@ -38,15 +38,19 @@ window.adonaiCashGrid = (ctx) => {
   const tpl = (side, key) => D.tpl.find((z) => z.side === side && z.key === key);
   const known = () => { const m = new Map(); D.tpl.forEach((z) => { if (z.side !== "adv" && !m.has(z.key)) m.set(z.key, line(tpl("in", z.key), tpl("out", z.key))); }); D.people.forEach((p) => { const r = person(p); if (!m.has(r.key)) m.set(r.key, r); }); return m; };
   function build() {
-    const S = st(), w = new Date(day + "T12:00:00Z").getUTCDay(), K = known(), L = [], ops = D.ops.filter(live);
+    let plan = false; const left = [], S = st(), w = new Date(day + "T12:00:00Z").getUTCDay(), K = known(), L = [], ops = D.ops.filter(live);
     const did = (side, r) => ops.some((o) => o.direction === side && (r.g === 3 ? adv(o) && nm(o.counterparty) === nm(r.name) : !adv(o) && (o.key || "") === r.key));
     K.forEach((r) => {
       const a = r.g !== 3 && tpl("in", r.key), b = r.g !== 3 && tpl("out", r.key), p = r.g === 3 && D.people.find((q) => nm(q.counterparty) === nm(r.name));
       const on = (z) => !!z && (z.days || []).includes(w), I = on(a) && !did("in", r), O = (on(b) || on(p)) && !did("out", r);
+      r.f = ((a || {}).days || []).length + ((b || p || {}).days || []).length; plan = plan || on(a) || on(b) || on(p); left.push([r, did("in", r) || did("out", r)]);
       if (I || O || keep(S.c[r.key]) || (S.c[r.key] || {}).pin) L.push(r);
     });
+    // в этот день недели обычно никого (воскресенье): таблица всё равно не пустая — весь постоянный набор кассы, сначала точки, потом кто бывает чаще (Оля, 27.12.2026: «там нету таблицы черновиков»)
+    const all = !plan; if (all) left.forEach(([r, d]) => { if (!d && (r.g === 0 || r.f) && !L.includes(r)) L.push(r); });
+    empty = L.length ? "" : plan ? T("На этот день всё внесено.", "На цей день усе внесено.", "Everything for this day is entered.") : T("Постоянных точек у этой кассы нет. Впишите, кто, в строку ниже.", "Постійних точок у цієї каси немає. Впишіть, хто, у рядок нижче.", "No regulars at this desk. Type a name below.");
     S.x.forEach((r) => { if (!K.has(r.key)) L.push(r); });
-    R = L.sort((a, b) => a.g - b.g || (a.n || 0) - (b.n || 0) || String(a.name).localeCompare(String(b.name), "ru", { numeric: true }));
+    R = L.sort((a, b) => (all ? (a.g > 0) - (b.g > 0) || (a.g && b.g ? (b.f || 0) - (a.f || 0) : 0) : 0) || a.g - b.g || (a.n || 0) - (b.n || 0) || String(a.name).localeCompare(String(b.name), "ru", { numeric: true }));
   }
   /* ---------- подразделение, проект, комментарий: одни на строку, идут и в приход, и в расход ---------- */
   const depts = () => (ctx.depts() || []);
@@ -100,12 +104,12 @@ window.adonaiCashGrid = (ctx) => {
   const more = (r, c) => `<td class="d">${inp(r.key, "d", deptOf(r, c).name, r.name + ", " + H.d, { txt: 1, ph: small() ? H.d : "" })}</td><td class="j"><select data-r="${esc(r.key)}" data-k="j" data-native aria-label="${esc(r.name + ", " + H.j)}"><option value="">${small() ? esc(H.j) : ""}</option>${(D.projects || []).map((x) => `<option value="${esc(x.id)}"${x.id === c.j ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></td>${ctx.free() ? `<td class="m">${inp(r.key, "m", c.m, r.name + ", " + H.m, { txt: 1, max: 500, ph: small() ? H.m : r.point && c.k === "point" ? T("За что", "За що", "What for") : "" })}</td>` : ""}`;
   const xHtml = (r, e) => { const h = extra(r); return h || e ? `<div class="cg-x">${h}${e ? `<b class="cg-err">${esc(e)}</b>` : ""}</div>` : ""; };
   const newRow = (n) => `<tr class="cg-r cg-new"><td class="n">${inp("+" + n, "n", "", T("Ещё кто", "Ще хто", "Who else"), { txt: 1, ph: T("Ещё кто", "Ще хто", "Who else") })}</td><td class="s"></td><td class="s"></td><td class="d"></td><td class="j"></td>${ctx.free() ? `<td class="m"></td>` : ""}<td class="x"></td></tr>`;
-  const html = () => ctx.can() ? `<section class="card cg fade-in" id="cgBox"><div class="cg-top"><select id="cgDesk" data-native aria-label="${esc(T("Касса", "Каса", "Desk"))}"></select><input type="date" id="cgDay" value="${day}" max="${isoToday()}" aria-label="${esc(T("Дата", "Дата", "Date"))}"></div>
+  const html = () => ctx.can() ? `<section class="card cg fade-in" id="cgBox"><div class="cg-top"><h2 class="cg-h">${esc(T("Черновики дня: приход и расход", "Чернетки дня: надходження і видаток", "Drafts of the day: in and out"))}</h2><select id="cgDesk" data-native aria-label="${esc(T("Касса", "Каса", "Desk"))}"></select><input type="date" id="cgDay" value="${day}" max="${isoToday()}" aria-label="${esc(T("Дата", "Дата", "Date"))}"></div>
       <div class="cg-scr"><table class="cg-t${ctx.free() ? "" : " cg-nom"}"><thead><tr><th class="n">${esc(T("Кто", "Хто", "Who"))}</th><th class="s">${esc(T("Приход", "Надходження", "In"))}</th><th class="s">${esc(T("Расход", "Видаток", "Out"))}</th><th class="d">${esc(H.d)}</th><th class="j">${esc(H.j)}</th>${ctx.free() ? `<th class="m">${esc(H.m)}</th>` : ""}</tr></thead><tbody id="cgBody"><tr><td class="all"><div class="sk sk-line"></div></td></tr></tbody></table></div>
       <div class="cg-bot"><span id="cgSum" role="status" aria-live="polite"></span><button type="button" class="btn btn-primary" id="cgPost" disabled>${esc(T("Провести", "Провести", "Post"))}</button></div></section>` : "";
   const field = (key, k) => $$("#cgBody [data-k]").find((e) => e.dataset.r === key && e.dataset.k === k);
   const trOf = (key) => $$("#cgBody tr[data-row]").find((e) => e.dataset.row === key);
-  function draw(focus) { const b = $("#cgBody"); if (!b || !D) return; hide(); build(); b.innerHTML = R.map(rowHtml).join("") + newRow(1) + newRow(2); sum(); if (focus) to(field(focus[0], focus[1])); ctx.fit(); }
+  function draw(focus) { const b = $("#cgBody"); if (!b || !D) return; hide(); build(); b.innerHTML = (empty && !R.length ? `<tr><td class="all cg-none">${esc(empty)}</td></tr>` : "") + R.map(rowHtml).join("") + newRow(1) + newRow(2); sum(); if (focus) to(field(focus[0], focus[1])); ctx.fit(); }
   // перерисовать строки, не выбивая человека из ячейки
   function redraw() { const f = document.activeElement, w = f && f.dataset && f.closest("#cgBody") ? [f.dataset.r, f.dataset.k, f.value, f.selectionStart, f.selectionEnd] : null; if (sug) return; $$("#cgBody tr[data-row]").forEach((tr) => { const r = rowOf(tr.dataset.row); if (r && used(st().c[r.key])) side(r, w && w[0] === r.key && !["i", "o"].includes(w[1]) ? w : null); }); }
   // поле под рукой не трогаем: меняется только правая часть строки

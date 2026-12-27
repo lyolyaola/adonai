@@ -1,6 +1,6 @@
 /* Черновики дня в журнале кассы (assets/cash-grid.js): кто, приход, расход. Простая таблица, как в Excel */
 .cg { padding: 0; margin: 0 0 10px; border-radius: 12px; overflow: hidden; }
-.cg-top { display: flex; gap: 6px; padding: 6px 8px; } .cg-top select, .cg-top input { width: auto; height: 30px; margin: 0; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg-elev); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 600; }
+.cg-top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 8px; } .cg-h { margin: 0 8px 0 2px; font-size: 15.5px; font-weight: 700; line-height: 1.25; } .cg-t td.cg-none { color: var(--text-2); } .cg-top select, .cg-top input { width: auto; height: 30px; margin: 0; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg-elev); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 600; }
 .cg-scr { max-height: min(48vh, 560px); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--line-strong); }
 .cg-t { display: block; width: 100%; font-size: 14px; } .cg-t thead, .cg-t tbody { display: block; } .cg-t thead { position: sticky; top: 0; z-index: 2; }
 /* одна сетка на все строки; то, что нужно только при расходе (на что, кому, договор), — второй строчкой под ней */
@@ -16,6 +16,7 @@
 .cg-m { color: var(--text-2); font-size: 12.5px; overflow-wrap: anywhere; } .cg-err { color: var(--out); font-size: 12.5px; }
 .cg-bot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 9px; border-top: 1px solid var(--line-strong); font-size: 13.5px; } #cgSum.ok { color: var(--in); font-weight: 600; } #cgSum.e { color: var(--out); font-weight: 600; } #cgSum.w { color: #7a4b00; font-weight: 600; } .cg-bot #cgPost { width: auto; min-height: 0; height: 34px; min-width: 130px; padding: 0 18px; } .cg-bot .btn-sm { width: auto; height: 28px; min-height: 28px; margin-left: 4px; padding: 0 10px; }
 @media (max-width: 640px) {
+  .cg-h { flex: 1 1 100%; margin: 2px 2px 0; }
   .cg-top select, .cg-top input { flex: 1 1 0; min-width: 0; height: 40px; font-size: 16px; } .cg-scr { max-height: 62vh; }
   /* на телефоне подразделение, проект и комментарий раскрываются у строки, где вписана сумма */
   .cg-t tr, .cg-nom tr { grid-template-columns: repeat(2, minmax(0, 1fr)) 92px 92px; } .cg-t th.n, .cg-t td.n { grid-column: span 2; } .cg-t th.d, .cg-t th.j, .cg-t th.m { display: none; } .cg-t th:nth-child(3) { border-right: 0; }
