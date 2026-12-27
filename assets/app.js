@@ -1246,7 +1246,7 @@
       try { await Api.rpc("set_my_photo", { p_img: null }); } catch (_) { toast(t("Не получилось. Попробуйте ещё раз.")); return false; }
       delete map[Api.user.id]; paint(); return true;
     }
-    return { load, ava, save, remove, has: (uid) => !!map[uid] };
+    return { load, ava, save, remove, square, has: (uid) => !!map[uid] };
   })();
   const pickFile = (accept) => new Promise((resolve) => {
     const inp = document.createElement("input");
@@ -1763,7 +1763,7 @@
     if (id === "reports") return Reports.render(main);
     if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
-    if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, attachPick, pastedImage, pasteKeys, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, myName: () => myFullName, ava: Photos.ava, route: () => state.route, count: chatCount });
+    if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, attachPick, pastedImage, pasteKeys, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, myName: () => myFullName, ava: Photos.ava, square: Photos.square, icons: I, route: () => state.route, count: chatCount });
     if (id === "contacts") return window.adonaiWorkContacts(main, { Api, lang:L.lang, route:()=>state.route });
     if (id === "tasks") return Tasks.render(main);
     if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, route: () => state.route });
@@ -2701,23 +2701,24 @@
 
   /* ================= USERS (owner only) ================= */
   const Users = (() => {
-    let list = [], resets = [], tab = "", touched = 0, points = [], uDesks = [], pmap = {}, psug = {};
+    let list = [], resets = [], tab = "", touched = 0, points = [], uDesks = [], pmap = {}, psug = {}, helpers = new Set();
     const openedAcc = new Set();
     const meOwner = () => state.role === "owner";
     const TABS = [["pending", t("Заявки")], ["active", t("Активные")], ["off", t("Отключённые")]];
     const inTab = (u, tb) => tb === "off" ? (u.status === "rejected" || u.status === "disabled") : u.status === tb;
-    const signupLink = () => location.origin + location.pathname + "#/register";
     const myId = () => Api.user && Api.user.id;
     const badge = (n) => $$("[data-users-badge]").forEach((b) => { b.textContent = n; b.classList.toggle("hidden", !n); });
 
     async function load() {
       const since = new Date(Date.now() - 3 * 24 * 3600e3).toISOString();
-      const [u, r] = await Promise.all([
+      const [u, r, ha] = await Promise.all([
         Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,is_director,journal_all,is_accountant,point_id,cash_desks,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
-        Api.select("password_reset_requests", [["select", "id,email,user_id,user_name,code,device,created_at"], ["status", "eq.pending"], ["created_at", "gte." + since], ["order", "created_at.desc"]]).catch(() => ({ data: [] }))
+        Api.select("password_reset_requests", [["select", "id,email,user_id,user_name,code,device,created_at"], ["status", "eq.pending"], ["created_at", "gte." + since], ["order", "created_at.desc"]]).catch(() => ({ data: [] })),
+        Api.select("user_access", [["select", "user_id"], ["area", "eq.sys.users"], ["can_edit", "eq.true"]]).catch(() => ({ data: [] }))
       ]);
       list = u.data || [];
       resets = (r.data || []).filter((x) => x.user_id);
+      helpers = new Set((ha.data || []).map((x) => x.user_id));
       if (isBoss()) { try { const pr = await Api.rpc("cash_points_list"); points = (pr && pr.points) || []; uDesks = (pr && pr.desks) || []; } catch (_) { points = []; uDesks = []; } }
       if (isBoss()) { try { pmap = (await Api.rpc("person_users")) || {}; } catch (_) { pmap = {}; } }
       if (isBoss()) { try { psug = (await Api.rpc("person_suggest_users")) || {}; } catch (_) { psug = {}; } }
@@ -2732,6 +2733,7 @@
 
     // Прозрачные шаблоны: просто расставляют галочки на экране — владелец сразу видит каждую галочку и правит вручную.
     const ACC_PRESETS = [
+      { id: "helper", name: t("★ Администратор"), ownerOnly: true, allAreas: true, except: ["spend.bank"], allScopes: true },
       { id: "clear", name: t("Снять все"), v: [], e: [] },
       { id: "acct", name: t("Бухгалтерия"),
         v: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "salary.bank", "doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.companies", "ref.cps", "ref.persons", "ref.desks", "ref.staff", "acc.ledger", "acc.reports"],
@@ -2783,9 +2785,11 @@
             ${listS.map((x) => `<label><input type="checkbox" data-sk="${k}" value="${esc(String(x.id))}"${have.includes(String(x.id)) ? " checked" : ""}${!can || all ? " disabled" : ""}>${esc(x.name)}</label>`).join("")}
             ${other.map((x) => `<label class="muted"><input type="checkbox" data-sk="${k}" value="${esc(x)}" checked disabled>${t("другая, выдал владелец")}</label>`).join("")}</span></div>`;
         };
+        const visiblePresets = ACC_PRESETS.filter((pr) => !pr.ownerOnly || own);
         const presetsBar = can ? `<div class="acc-presets">
           <span class="acc-presets-lbl">${t("Быстрый набор (просто расставит галочки ниже):")}</span>
-          ${ACC_PRESETS.map((pr) => `<button type="button" class="acc-pbtn" data-preset="${pr.id}">${esc(pr.name)}</button>`).join("")}
+          ${visiblePresets.map((pr) => `<button type="button" class="acc-pbtn" data-preset="${pr.id}">${esc(pr.name)}</button>`).join("")}
+          <div class="acc-preset-note hidden" data-preset-note></div>
         </div>` : "";
         return `${cur.director ? `<div class="u-self">${t("Директор: только «смотрит», «меняет» не действует.")}</div>` : ""}
           ${presetsBar}
@@ -2810,13 +2814,16 @@
         return { areas, scopes };
       }
       function wire(panel, cur) {
-        const save = $("[data-acc-save]", panel), cntEl = $("[data-acc-cnt]", panel);
+        const save = $("[data-acc-save]", panel), cntEl = $("[data-acc-cnt]", panel), noteEl = $("[data-preset-note]", panel);
         const was = JSON.stringify(collect(panel));
         const syncDirty = () => {
           const curObj = collect(panel);
           if (cntEl) cntEl.textContent = summary(curObj.areas);
           if (save) save.disabled = JSON.stringify(curObj) === was;
+          const hb = $('[data-preset="helper"]', panel);
+          if (hb) hb.classList.toggle("on", !!(curObj.areas["sys.users"] && curObj.areas["sys.users"].edit));
         };
+        syncDirty();
         panel.onchange = (e) => {
           touched = Date.now();
           const v = e.target.closest("[data-av]"), ed = e.target.closest("[data-ae]"), sk = e.target.closest("[data-sk]");
@@ -2831,12 +2838,45 @@
             touched = Date.now();
             const pr = ACC_PRESETS.find((x) => x.id === pb.dataset.preset);
             if (!pr) return;
+            if (pr.id === "helper" && pb.classList.contains("on")) {
+              const uv = $('[data-av="sys.users"]', panel), ue = $('[data-ae="sys.users"]', panel);
+              if (ue && !ue.disabled) ue.checked = false;
+              if (uv && !uv.disabled) uv.checked = false;
+              if (noteEl) {
+                noteEl.textContent = t("Права администратора сняты (галочка «Пользователи» выключена). Нажмите «Сохранить права».");
+                noteEl.classList.remove("hidden");
+              }
+              syncDirty();
+              return;
+            }
             if (pr.viewOnly) {
               $$("[data-ae]", panel).forEach((c) => { if (!c.disabled) c.checked = false; });
+            } else if (pr.allAreas) {
+              const ex = new Set(pr.except || []);
+              $$("[data-av]", panel).forEach((c) => { if (!c.disabled) c.checked = !ex.has(c.dataset.av); });
+              $$("[data-ae]", panel).forEach((c) => { if (!c.disabled) c.checked = !ex.has(c.dataset.ae); });
             } else {
               const vs = new Set(pr.v || []), es = new Set(pr.e || []);
               $$("[data-av]", panel).forEach((c) => { if (!c.disabled) c.checked = vs.has(c.dataset.av); });
               $$("[data-ae]", panel).forEach((c) => { if (!c.disabled) c.checked = es.has(c.dataset.ae); });
+            }
+            if (pr.allScopes) {
+              SCOPES.forEach(([k]) => {
+                const allBox = $(`[data-sk="${k}"][value="*"]`, panel);
+                if (allBox && !allBox.disabled) {
+                  allBox.checked = true;
+                  $$(`[data-sk="${k}"]`, panel).forEach((c) => { if (c.value !== "*" && !c.closest(".muted")) c.disabled = true; });
+                }
+              });
+            }
+            if (noteEl) {
+              if (pr.id === "helper") {
+                noteEl.textContent = t("Администратор сможет одобрять новых пользователей, настраивать права сотрудникам и помогать по всему сайту. Отправку платежей в Приват при желании отметьте вручную ниже — и нажмите «Сохранить права».");
+                noteEl.classList.remove("hidden");
+              } else {
+                noteEl.textContent = "";
+                noteEl.classList.add("hidden");
+              }
             }
             syncDirty();
             return;
@@ -2859,6 +2899,15 @@
           save.disabled = true;
           try {
             const res = await Api.rpc("access_set", { p: Object.assign({ user: cur.user }, collect(panel)) });
+            const isHelper = !!(res && res.areas && res.areas["sys.users"] && res.areas["sys.users"].edit);
+            if (isHelper) helpers.add(cur.user); else helpers.delete(cur.user);
+            const cardEl = $(`[data-card="${CSS.escape(cur.user)}"]`);
+            const nmEl = cardEl && $(".u-name", cardEl);
+            if (nmEl) {
+              const oldTag = $("[data-helper-tag]", nmEl);
+              if (isHelper && !oldTag) nmEl.insertAdjacentHTML("beforeend", ` <span class="ptag adm" data-helper-tag>${t("Администратор")}</span>`);
+              else if (!isHelper && oldTag) oldTag.remove();
+            }
             toast(t("Права сохранены: {who}", { who: cur.name || "" }));
             show(panel, res);
           } catch (e) { toast(accErr(e)); save.disabled = false; }
@@ -2996,11 +3045,12 @@
           <div class="u-actions">${btns}</div>`;
       }
 
+      const isHelper = !owner && helpers.has(u.user_id);
       return `<div class="card u-card" data-card="${uid}">
         <div class="u-top">
           ${Photos.ava(u.user_id, u.full_name || u.email, "u-ava")}
           <div class="u-id">
-            <div class="u-name">${esc(u.full_name || t("Без имени"))}${owner ? ` <span class="ptag adm">${t("Владелец")}</span>` : u.is_director ? ` <span class="ptag adm">${t("Директор")}</span>` : ""}</div>
+            <div class="u-name">${esc(u.full_name || t("Без имени"))}${owner ? ` <span class="ptag adm">${t("Владелец")}</span>` : ""}${isHelper ? ` <span class="ptag adm" data-helper-tag>${t("Администратор")}</span>` : ""}${!owner && u.is_director ? ` <span class="ptag adm">${t("Директор")}</span>` : ""}</div>
             <div class="u-mail"><span>${plainEmail(u.email)}</span>${u.phone ? `<span class="num">· ${esc(u.phone)}</span>` : ""}<span>· ${esc(when(u.created_at))}</span></div>
           </div>
           <div class="u-top-right">
@@ -3100,12 +3150,10 @@
       main.innerHTML = `
         <div class="page-head fade-in">
           <div><h1 class="page-title">${t("Пользователи")}</h1><div class="page-sub">${t("Доступ к каждому журналу, документу, организации и кассе")}</div></div>
-          <div class="u-head-acts"><button type="button" class="btn btn-sm" id="copyLink" title="${esc(t("Скопировать ссылку для регистрации нового сотрудника"))}">${I.copy}${t("Ссылка приглашения")}</button></div>
         </div>
         <div id="uResets"></div>
         <div class="seg u-tabs fade-in" id="uTabs" role="tablist"></div>
         <div class="u-list stagger" id="uList"><div class="card sk sk-line"></div><div class="card sk sk-line"></div></div>`;
-      $("#copyLink").onclick = () => copyText(signupLink());
       $("#uTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; draw(); } };
       $("#uList").onclick = (e) => {
         touched = Date.now();
@@ -6154,14 +6202,15 @@
         html += row("g:" + g, t(g), "rc-g") + its.map((i) => row(String(i.id), t(i.name), "rc-i")).join("");
       });
       if (val.none) html += row("none", t("Без статьи"), "rc-g rc-none");
-      const grid = `grid-template-columns: minmax(150px, 1.6fr) repeat(${mons.length + 1}, minmax(64px, 1fr))`;
-      box.innerHTML = `<div class="card rc fade-in"><div class="rc-scroll"><div class="rc-tab" style="${grid}">
+      const grid = `minmax(150px, 1.6fr) repeat(${mons.length + 1}, minmax(64px, 1fr))`;
+      box.innerHTML = `<div class="card rc fade-in"><div class="rc-scroll"><div class="rc-tab">
           <div class="rc-row rc-hd"><span class="rc-n">${t("Статья затрат")}</span>${mons.map((m) => `<span class="num">${esc(monName(m))}</span>`).join("")}<span class="num">${t("Итого")}</span></div>
           ${html || `<div class="rc-row"><span class="rc-n muted">${esc(t("За этот период затрат нет."))}</span></div>`}
           ${row("all", t("Всего затрат"), "rc-tot")}
           ${val.noncost ? row("noncost", t("Не затраты: товары, сырьё, возвраты"), "rc-nc") : ""}
         </div></div>
         <p class="muted rc-note">${esc(t("Банк: исходящие платежи, без переводов между своими счетами и снятия наличных. Касса: РКО поставщику, зарплата, прочий расход. Подотчёт: строки авансовых отчётов. Товары попадут в затраты как себестоимость, когда появится склад."))}</p></div>`;
+      box.querySelector(".rc-tab").style.gridTemplateColumns = grid; // правила сайта не пускают style="" в разметке
       box.onclick = (e) => { const b = e.target.closest("[data-k]"); if (b && !b.disabled) openCell(b.dataset.k, b.dataset.m); };
     }
     const SRC = { bank: t("Банк"), cash: t("Касса"), adv: t("Подотчёт") };
@@ -6235,14 +6284,15 @@
       };
       let html = "";
       tops.forEach((r) => { html += line(r); if (glOpen.has(r.code)) all.filter((x) => !x.is_top && x.top === r.code && nz(x)).forEach((x) => { html += line(x); }); });
-      const grid = `grid-template-columns: minmax(200px, 2.4fr) repeat(6, minmax(84px, 1fr))`;
-      box.innerHTML = seqBar() + `<div class="card rc fade-in"><div class="rc-scroll"><div class="rc-tab" style="${grid}">
+      const grid = `minmax(200px, 2.4fr) repeat(6, minmax(84px, 1fr))`;
+      box.innerHTML = seqBar() + `<div class="card rc fade-in"><div class="rc-scroll"><div class="rc-tab">
           <div class="rc-row rc-hd gl-hd2"><span class="rc-n"></span><span class="gl-span">${t("Сальдо на начало")}</span><span class="gl-span">${t("Обороты за период")}</span><span class="gl-span">${t("Сальдо на конец")}</span></div>
           <div class="rc-row rc-hd"><span class="rc-n">${t("Счёт")}</span>${K.map((k, i) => `<span class="num">${i % 2 ? t("Кт") : t("Дт")}</span>`).join("")}</div>
           ${html}
           <div class="rc-row rc-tot"><span class="rc-n">${t("Итого")}</span>${cells(tot)}</div>
         </div></div>
         <p class="muted rc-note">${esc(t("Только документы с учётом «Бух и Упр». Нажмите на счёт или сумму, чтобы увидеть документы."))}</p></div>`;
+      box.querySelector(".rc-tab").style.gridTemplateColumns = grid; // правила сайта не пускают style="" в разметке
       bindSeq();
       box.onclick = (e) => {
         const tg = e.target.closest("[data-tg]"); if (tg) { const c = tg.dataset.tg; glOpen.has(c) ? glOpen.delete(c) : glOpen.add(c); drawGl(); return; }
