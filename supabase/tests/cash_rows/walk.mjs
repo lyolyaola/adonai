@@ -30,8 +30,8 @@ await openOp(p, 5303); await until(async () => /нет отчёта/.test(await 
 if (real) await p.click('#opPrint'); if (real) { await until(async () => ((await paper(p)) || {}).n); { const x = await paper(p) || {}; T('печать ордера: лист с номером, окно печати открывается', x.n === 1 && /ЦБ-303/.test(x.txt || ''), x); T('лист оформлен: рамки и шрифт', x.bd === '1px' && x.font === '12px', x); } }
 await p.evaluate(() => window.__pw && window.__pw.close()); await p.bringToFront(); await close(p);
 // «провалиться» в карточки
-await openOp(p, 5001); await p.click('[data-kvgo^="desk:"]'); T('из ордера открывается касса', !!(await until(async () => /Каса один-ес/.test(await body(p)) && !(await p.$('#opPrint')))), (await body(p)).slice(0, 200)); await close(p);
-await openOp(p, 5202); await p.click('[data-kvgo^="cp:"]'); T('из ордера открывается контрагент', !!(await until(async () => /АЗС Синя/.test(await body(p)) && !(await p.$('#opPrint')))), [(await body(p)).slice(0, 200), S.log.filter((x) => x.s > 299).slice(-3), await text(p, '#toast')]); await shot('3 контрагент из ордера', p); await close(p);
+await openOp(p, 5001); await wait(600); await p.click('[data-kvgo^="desk:"]'); T('из ордера открывается касса', !!(await until(async () => /Каса один-ес/.test(await body(p)) && !(await p.$('#opPrint')))), (await body(p)).slice(0, 200)); await close(p);
+await openOp(p, 5202); await wait(600); await p.click('[data-kvgo^="cp:"]'); T('из ордера открывается контрагент', !!(await until(async () => /АЗС Синя/.test(await body(p)) && !(await p.$('#opPrint')))), [(await body(p)).slice(0, 200), S.log.filter((x) => x.s > 299).slice(-3), await text(p, '#toast')]); await shot('3 контрагент из ордера', p); await close(p);
 // подпись и фото
 await openOp(p, 5203); if (real) {
   await p.$eval('[data-sign="party"]', (e) => e.scrollIntoView({ block: 'center' })); await wait(200); await p.click('[data-sign="party"]'); await p.waitForSelector('.sig-pad canvas'); const c = await p.$eval('.sig-pad canvas', (e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; });
