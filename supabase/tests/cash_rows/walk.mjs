@@ -40,17 +40,13 @@ await openOp(p, 5203); if (real) {
   const [fc] = await Promise.all([p.waitForFileChooser(), p.click('#opPhotos [data-pa]:not([data-pa="shot"])')]); await fc.accept([PNG]); T('фото добавлено и видно', !!(await until(async () => (await one('select count(*) from public.cash_op_photos where op_id=5203')) === '1' && await p.$('#opPhotos img'))), await text(p, '#opPhotos'));
   await shot('5 фото', p); await p.click('#opPhotos [data-pd]'); T('фото удаляется после вопроса', !!(await until(async () => !(await p.$('#opPhotos img')))) && dlg.some((x) => /Удалить это фото/.test(x)), dlg);
 }
-// правка ордера сайта через окно
-await p.click('#opEdit'); await p.waitForSelector('#drawerBody form'); await wait(400); await shot('6 правка ордера', p);
-{ const sel = await p.evaluate(() => { const L = [...document.querySelectorAll('#drawerBody form input')].filter((e) => /2.?750/.test(e.value)); if (L[0]) L[0].id = L[0].id || 'wAmt'; return L[0] ? '#' + L[0].id : ''; });
-  if (sel) { await p.click(sel, { clickCount: 3 }); await p.evaluate((s) => { document.querySelector(s).value = ''; }, sel); await p.keyboard.type('2760'); } await p.click('#drawerBody form button[type="submit"]');
-  T('правка суммы через окно записана', !!(await until(async () => (await one('select amount from public.cash_ops where id=5203')) === '2760.00')), [sel, dlg, (await body(p)).slice(0, 300), await text(p, '#toast')]); }
-await wait(900); if (await shown(p)) await close(p);  // после записи открывается сам ордер
+// записанный ордер не меняют (Оля, 27.12.2026)
+T('у ордера сайта кнопки «Изменить» нет, есть «Копировать» и «Удалить»', !(await p.$('#opEdit')) && !!(await p.$('#opCopy')) && !!(await p.$('#opCancel')), 0); await close(p);
 // отмена из карточки
-await openOp(p, 5204); if (!real) p.once('dialog', (d) => d.accept('проверка отмены')); await p.click('#opCancel'); T('отмена из карточки: спросили причину, ордер зачёркнут', !!(await until(async () => (await one("select cancelled_at is not null and cancel_reason='проверка отмены' from public.cash_ops where id=5204")) === 't')), [dlg, S.log.filter((x) => x.f === 'cash_op_cancel'), await one('select cancelled_at, cancel_reason, op_at from public.cash_ops where id=5204')]); await wait(500); if (await shown(p)) await close(p);
+await openOp(p, 5204); if (!real) p.once('dialog', (d) => d.accept()); await p.click('#opCancel'); T('удаление из карточки: один вопрос, ордер зачёркнут, видно кто', !!(await until(async () => (await one("select cancelled_at is not null and cancelled_by_name <> '' from public.cash_ops where id=5204")) === 't')), [dlg, S.log.filter((x) => x.f === 'cash_op_cancel')]); await wait(500); if (await shown(p)) await close(p);
 // копия и перемещение
 await openOp(p, 5202); await p.click('#opCopy'); T('«Копировать» заполняет новый ордер', !!(await until(async () => await p.$('#cfBody tr.cf-on, #cfBody tr[data-dr]') && /АЗС|1.?300/.test(await text(p, '#cfBody') + await body(p)))), [await text(p, '#cfBody')]); if (await shown(p)) await close(p);
-await openOp(p, 5103); T('перемещение: видна вторая касса', /Каса Північ/.test(await body(p)), (await body(p)).slice(0, 300)); await p.click('#opEdit'); await p.waitForSelector('#drawerBody form'); await wait(300); await shot('7 перемещение', p); await close(p);
+await openOp(p, 5103); T('перемещение: видна вторая касса', /Каса Північ/.test(await body(p)), (await body(p)).slice(0, 300)); await shot('7 перемещение', p); await close(p);
 // кассовая книга
 await go(p, '#/cashbook'); await p.waitForSelector('#bPrint'); await p.evaluate(() => { const s = document.querySelector('#cPer'); s.value = 'month'; s.dispatchEvent(new Event('change', { bubbles: true })); }); await wait(700); await shot('8 книга', p);
 T('кассовая книга открылась', /Остаток на начало/.test(await text(p, '#bList')), (await text(p, '#bList')).slice(0, 200));
@@ -69,7 +65,7 @@ await go(p, '#/reports'); await wait(400); await p.click('#rTab [data-k="gl"]').
 for (const [h, s] of [['#/desks', /Каса Центр/], ['#/handover', /./], ['#/spend', /./], ['#/cash', /Журнал/]]) { await go(p, h); T(`раздел ${h} открывается`, !!(await until(async () => s.test(await text(p, 'main')) && !/Не получилось/.test(await text(p, 'main')))), (await text(p, 'main')).slice(0, 200)); }
 T('ошибок на странице нет', !p.errs.length, p.errs);
 // кассир и просмотр
-{ const q = await S.open('a3', { w: 1280, h: 640 }); say(q); await q.waitForSelector('#cfBody', { timeout: 20000 }); await all(q); await openOp(q, 5202); T('кассир: у ордера сайта есть «Изменить» и «Отменить»', !!(await q.$('#opEdit')) && !!(await q.$('#opCancel')), 0); await close(q); T('кассир: ошибок нет', !q.errs.length, q.errs);
+{ const q = await S.open('a3', { w: 1280, h: 640 }); say(q); await q.waitForSelector('#cfBody', { timeout: 20000 }); await all(q); await openOp(q, 5202); T('кассир: ордер сайта можно удалить, менять нельзя', !(await q.$('#opEdit')) && !!(await q.$('#opCancel')), 0); await close(q); T('кассир: ошибок нет', !q.errs.length, q.errs);
   const v = await S.open('a5', { w: 1280, h: 640 }); await v.waitForSelector('#cGrid', { timeout: 20000 }); await all(v); await openOp(v, 5202); T('просмотр: кнопок правки и отмены нет', !!(await shown(v)) && !(await v.$('#opEdit')) && !(await v.$('#opCancel')) && !(await v.$('[data-sign]')), 0); T('просмотр: карточек без права нет', !(await v.$('[data-kvgo]')), 0); }
 // телефон и большой экран
 if (real) for (const [w, h, m] of [[390, 780, true], [2560, 1300, false]]) { const q = await S.open('a1', { w, h, mobile: m }); await q.waitForSelector('#cfBody', { timeout: 20000 }); await all(q); await until(() => q.$('#cGrid tr[data-op="5301"]')); await q.$eval('#cGrid tr[data-op="5301"] td[data-k="no"]', (e) => e.scrollIntoView({ block: 'center' })); await wait(900); if (m) await q.emulateCPUThrottling(6);  // медленный телефон: касание не должно закрыть то, что само открыло

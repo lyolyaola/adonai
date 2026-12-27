@@ -2548,7 +2548,8 @@ body.jg-max .main.main-full { padding-top: 14px; }
 #cGrid .jg-row td[data-k="no"] span { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
 #cGrid .jg-row td[data-k="no"]:hover span { text-decoration-color: currentColor; }
 .jg .jg-row.jg-x td { color: var(--text-3); }
-.jg .jg-row.jg-x td.jg-sum b { text-decoration: line-through; color: var(--text-3); }
+.jg .jg-row.jg-x td { text-decoration: line-through; } .jg .jg-row.jg-x td.jg-note, .jg .jg-row.jg-x td.jg-src { text-decoration: none; }
+.jg .jg-row.jg-x td b, .jg .jg-row.jg-x td.jg-no span { color: var(--text-3); }
 .jg .jg-day td { height: 24px; background: var(--bg-soft); font-size: 11.5px; font-weight: 700; color: var(--text-2); }
 .jg .jg-day td span { margin-right: 14px; }
 .jg .cj-chk { padding: 0 6px; line-height: 16px; }
@@ -2584,8 +2585,6 @@ body.jg-max .main.main-full { padding-top: 14px; }
 .cf-bar .btn:disabled { opacity: .5; }
 .cf-bar kbd { font: 600 10.5px/1 inherit; font-family: inherit; color: var(--text-3); border: 1px solid var(--line-strong); border-radius: 4px; padding: 2px 4px; }
 .cf-bar [data-cf-b="off"]:disabled { display: none; }
-.cf-tip { position: fixed; z-index: 90; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: min(400px, 94vw); padding: 7px 8px 7px 11px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg-elev); box-shadow: var(--shadow-lg); font-size: 13px; line-height: 1.35; }
-.cf-tip span { flex: 1 1 200px; } .cf-tip .btn { width: auto; flex: none; height: 28px; min-height: 28px; padding: 0 11px; border-radius: 8px; font-size: 12.5px; box-shadow: none; }
 .cf-sep { width: 1px; height: 20px; background: var(--line-strong); margin: 0 3px; }
 .cf-msg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 30px; padding: 4px 10px; margin: 0 0 6px; border-radius: 8px; background: var(--bg-soft); color: var(--text-2); font-size: 12.5px; }
 .cf-msg:empty { display: none; }
@@ -2600,11 +2599,6 @@ body.jg-max .main.main-full { padding-top: 14px; }
 .jg .cf-r td.jg-note { color: var(--out); }
 /* ячейка готового ордера, которую можно поменять щелчком: чуть подсвечена, как поле ввода */
 .jg .jg-row { cursor: default; }
-.jg .jg-row td.cf-can { background: #fff6d3; cursor: cell; }
-.jg .jg-row:hover td.cf-can { background: #ffefb5; }
-.jg .jg-row td.cf-can:hover { box-shadow: inset 0 0 0 1px var(--accent); }
-.jg .jg-row.jg-sel td.cf-can { background: #ffefb5; }
-[data-theme="dark"] .jg .jg-row td.cf-can, [data-theme="dark"] .jg .jg-row:hover td.cf-can, [data-theme="dark"] .jg .jg-row.jg-sel td.cf-can { background: rgba(255, 236, 170, .07); }
 .jg .jg-row td.jg-no { cursor: pointer; }
 .jg .jg-row td.jg-ct, .jg .jg-row td.jg-pays, .jg .jg-row td.jg-pers { color: var(--text-2); }
 .jg td.cf-act { box-shadow: inset 0 0 0 2px var(--accent); }

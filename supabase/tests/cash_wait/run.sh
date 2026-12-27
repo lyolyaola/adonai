@@ -3,7 +3,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root="$here/../.."; db=${1:?имя новой базы}; export PGOPTIONS='-c client_min_messages=warning'
 pg() { su postgres -c "psql -X -q -v ON_ERROR_STOP=1 $*"; }
-mig="$root/migrations/20261228_cash_wait.sql"; back="$root/ops/cash_wait/rollback.sql"
+mig="$root/migrations/20261228_cash_wait.sql -f $root/migrations/20261228_cash_x_keep_1c.sql"; back="$root/ops/cash_keep_1c/rollback.sql -f $root/ops/cash_wait/rollback.sql"
 sig="select md5(string_agg(x, '|' order by x)) from (select n.nspname||p.proname||pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private') and p.prokind='f') z"
 pg "-d postgres -c 'create database ${db}_rb template ${TPL:-cashtpl}'"
 for m in $(cat "$here/../cash_all/order.txt") 20261227_cash_rows 20261227_cash_rows_own 20261228_cash_advances_1c; do pg "-d ${db}_rb -f $root/migrations/$m.sql" >/dev/null 2>&1 || true; done

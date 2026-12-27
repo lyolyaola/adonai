@@ -4835,7 +4835,7 @@
     let x1 = null;
     let csX = null; const csp = () => csX || (csX = window.adonaiCashSplit({ t, esc, money, Api, toast, fmtD, errText, decimal: L.decimal }));  // расшифровка платежа (assets/cash-split.js)
     const x1c = () => x1 || (x1 = window.adonaiCash1c({ t, esc, money, Api, toast, isoToday, stamp, errText, goDoc, refresh, openDrawer, closeDrawer, desks: () => desks }));
-    Object.assign(ERR, { wait_paired: t("Этот ордер уже слит с ордером из один-эс. Сначала разъедините их."), wait_not_same: t("Этот ордер из один-эс уже занят или изменился. Обновите страницу."), wait_move: t("Перемещения и операции с банком в этой кассе вносят в один-эс."), desk_adonai: t("Эта касса уже ведётся в Адонае: внесите обычный ордер.") });
+    Object.assign(ERR, { del_1c: t("Этот ордер внесён в один-эс, удаляют его там."), wait_paired: t("Этот ордер уже слит с ордером из один-эс. Сначала разъедините их."), wait_not_same: t("Этот ордер из один-эс уже занят или изменился. Обновите страницу."), wait_move: t("Перемещения и операции с банком в этой кассе вносят в один-эс."), desk_adonai: t("Эта касса уже ведётся в Адонае: внесите обычный ордер.") });
     Object.assign(ERR, { desk_1c: t("Эта касса пока ведётся в один-эс: ордер вносят там, сюда он придёт сам."), salary_1c: t("Зарплату выдают ведомостью в один-эс, на сайт она придёт сама."),
       split_sum: t("Сумма строк расшифровки не равна сумме ордера."), split_dup: t("Одна накладная записана в расшифровке дважды."), split_doc: t("Эту накладную сейчас выбрать нельзя: она изменилась или закрыта для вас. Откройте расшифровку заново."), bad_split: t("Проверьте строки расшифровки."),
       split_stale: t("У ордера есть расшифровка по накладным. Откройте его форму и поправьте строки."), split_cur: t("Расшифровка работает только для гривневой кассы."), split_over: t("Накладная уже оплачена."),
@@ -5212,7 +5212,7 @@
         case "note": {
           const out = [];  // [html, text]
           if (o.edited_at) { const s = editedTxt(o); out.push([`<span class="cf-chg-t">${esc(s)}</span>`, s]); }
-          if (x) out.push([`<span class="out-text">${esc(t("отменена"))}</span>`, t("отменена")]);
+          if (x) { const s = t("удалена {at}, {who}", { at: stamp(o.cancelled_at), who: o.cancelled_by_name || "—" }) + (o.cancel_reason ? ": " + o.cancel_reason : ""); out.push([`<span class="out-text">${esc(s)}</span>`, s]); }
           if (o.cp_del) out.push([`<span class="cj-del">${esc(t("контрагент помечен на удаление в один-эс"))}</span>`, t("контрагент помечен на удаление в один-эс")]);
           { const m = x1c().chip(o); if (m) out.push(m); }
           if (handedDiff(o)) { const s = t("сдано точками {a}, расхождение {d}", { a: money(o.handed), d: (Number(o.amount) > Number(o.handed) ? "+" : "−") + money(Math.abs(Number(o.amount) - Number(o.handed))) }); out.push([`<span class="out-text">${esc(s)}</span>`, s]); }
@@ -5229,12 +5229,12 @@
       return ["", ""];
     }
     function jgRow(o, cols) {
-      const x = !!o.cancelled_at, unchk = o.auto && !o.checked_at && !x, F = fast();
+      const x = !!o.cancelled_at, unchk = o.auto && !o.checked_at && !x;
       const cls = ["jg-row", o.direction === "in" ? "jg-in" : "jg-out", x ? "jg-x" : "", o.auto ? "jg-auto" : "", unchk ? "jg-new" : "", o.cp_del ? "jg-cpdel" : ""].filter(Boolean).join(" ");
       return `<tr class="${cls}" data-op="${o.id}" tabindex="-1">${cols.map((c) => {
         let [h, txt] = jgCell(o, c.k); const own = o.own && c.k in o.own;
         if (own) txt = (txt || "—") + " · " + t("в один-эс: {x}", { x: ownTxt(o, c.k) });
-        return `<td class="jg-${c.k}${c.al ? " jg-" + c.al : ""}${own ? " cf-own" : ""}${F && F.can(o, c.k) ? " cf-can" : ""}"${c.cf ? ` data-cf="${c.cf}"` : ""} data-k="${c.k}"${txt ? ` title="${esc(txt)}"` : ""}>${h}</td>`;
+        return `<td class="jg-${c.k}${c.al ? " jg-" + c.al : ""}${own ? " cf-own" : ""}"${c.cf ? ` data-cf="${c.cf}"` : ""} data-k="${c.k}"${txt ? ` title="${esc(txt)}"` : ""}>${h}</td>`;
       }).join("")}<td class="jg-fill"></td></tr>`;
     }
     function drawList() {
@@ -5562,7 +5562,7 @@
           ${o.purpose ? `<div class="d-purpose">${esc(o.purpose)}</div>` : ""}
         </div>
         ${kv(t("Комментарий"), o.comment)}
-        ${o.cancelled_at ? `<div class="cj-cbox">${esc(t("Отменена {at}, {who}", { at: stamp(o.cancelled_at), who: o.cancelled_by_name || "—" }))}${o.cancel_reason ? ": " + esc(o.cancel_reason) : ""}</div>` : ""}
+        ${o.cancelled_at ? `<div class="cj-cbox">${esc(t("Удалена {at}, {who}", { at: stamp(o.cancelled_at), who: o.cancelled_by_name || "—" }))}${o.cancel_reason ? ": " + esc(o.cancel_reason) : ""}</div>` : ""}
         ${diff ? `<div class="cj-cbox">${esc(t("Точки сдали {a}, в ордере {b}. Расхождение {d}.", { a: money(o.handed) + " " + c, b: money(o.amount) + " " + c, d: (Number(o.amount) > Number(o.handed) ? "+" : "−") + money(Math.abs(Number(o.amount) - Number(o.handed))) + " " + c }))}</div>` : ""}
         ${kvGo(t("Касса"), o.desk_name || od.name, "desk:" + o.desk_id, "ref.desks")}
         ${move ? kv(inc ? t("Из кассы") : t("В кассу"), (o.peer_desk || "") + (o.peer_doc_no ? " · " + docNo(inc ? "cash_out" : "cash_in", o.peer_doc_no) : "")) : o.counterparty_id ? kvGo(inc ? t("От кого") : t("Кому"), o.counterparty, "cp:" + o.counterparty_id, "ref.cps") : kv(inc ? t("От кого") : t("Кому"), o.counterparty)}
@@ -5584,7 +5584,7 @@
         ${o.edited_at ? `<div id="opHist" class="op-hist"><b>${esc(editedTxt(o))}</b></div>` : ""}
         <div id="opGl"></div>
         ${o.cancelled_at ? "" : `<div class="sig-box" id="opSigns">${signSlots(o, null)}</div><div class="ph-box" id="opPhotos"></div>`}
-        ${ok ? `<div class="d-actions d-acts"><button class="btn" id="opPrint">${t("Печать")}</button>${copyable(o) ? `<button class="btn" id="opCopy" title="${esc(t("Новый ордер с теми же данными, дата сегодня"))}">${t("Копировать")}</button>` : ""}${fromBank(o) ? "" : o.onec_no ? "" : `<button class="btn btn-primary" id="opEdit">${t("Изменить")}</button>`}${o.spend_request_id ? "" : `<button class="btn btn-danger" id="opCancel">${move ? t("Отменить перемещение") : fromBank(o) ? t("Убрать из кассы") : t("Отменить запись")}</button>`}</div>`
+        ${ok ? `<div class="d-actions d-acts"><button class="btn" id="opPrint">${t("Печать")}</button>${copyable(o) ? `<button class="btn" id="opCopy" title="${esc(t("Новый ордер с теми же данными, дата сегодня"))}">${t("Копировать")}</button>` : ""}${o.spend_request_id || o.onec_no ? "" : `<button class="btn btn-danger" id="opCancel">${fromBank(o) ? t("Убрать из кассы") : t("Удалить")}</button>`}</div>`
           : copyable(o) ? `<div class="d-actions"><button class="btn" id="opCopy">${t("Копировать")}</button></div>` : ""}`);
       $$("[data-rcno]", $("#drawerBody")).forEach((b) => b.onclick = () => window.adonaiReceipts && window.adonaiReceipts.openDoc(rcCtx(), b.dataset.rck, null, { push: true, no: b.dataset.rcno, at: b.dataset.rcat || null }));
       $$("[data-kvgo]", $("#drawerBody")).forEach((b) => b.onclick = () => { const [w, v] = b.dataset.kvgo.split(/:(.*)/); if (w === "cp") Cps.peek(Number(v)); else peekDesk(v); });
@@ -5604,15 +5604,14 @@
       if (!o.cancelled_at) { wireSigns(o); wirePhotos(o); }
       const pr = $("#opPrint"); if (pr) pr.onclick = async () => { let sg = []; try { sg = (await Api.rpc("cash_op_signs", { p: { ops: [o.id] } })) || []; } catch (_) { /* print without them */ } printDocs(orderHtml(o, sg)); };
       if (o.kind === "accountable" && o.onec_no) loadAdv1c(o, c);
-      const ed = $("#opEdit"); if (ed) ed.onclick = () => move ? openForm(o.direction === "in" ? { ...o, desk_id: o.peer_desk_id, peer_desk_id: o.desk_id, direction: "out", kind: "to_desk" } : o, "out") : openForm(o, o.direction);
       const cn = $("#opCancel");
       if (cn) cn.onclick = () => cancelOp(o, cn);
     }
+    // записанный ордер не меняют, а удаляют: строка остаётся зачёркнутой, видно кто и когда (Оля, 27.12.2026)
     async function cancelOp(o, btn) {
-      const why = prompt(["to_desk", "from_desk"].includes(o.kind) ? t("Почему отменяете перемещение? Оба ордера останутся в журналах зачёркнутыми.") : t("Почему отменяете {no}? Запись останется в журнале зачёркнутой.", { no: noOf(o) }), "");
-      if (why === null) return;
+      if (!confirm(["to_desk", "from_desk"].includes(o.kind) ? t("Удалить перемещение? Оба ордера останутся в журналах зачёркнутыми.") : t("Удалить {no}? Строка останется в журнале зачёркнутой.", { no: noOf(o) }))) return;
       if (btn) btn.disabled = true;
-      try { await Api.rpc("cash_op_cancel", { p_id: o.id, p_reason: why }); if (btn) closeDrawer(); toast(t("Запись отменена")); await refresh(); }
+      try { await Api.rpc("cash_op_cancel", { p_id: o.id, p_reason: "" }); if (btn) closeDrawer(); toast(t("Строка удалена")); await refresh(); }
       catch (e) { if (btn) btn.disabled = false; toast(errText(e)); }
     }
 

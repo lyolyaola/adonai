@@ -125,6 +125,10 @@ r = post(draft(desk=4, out=5, cp=9001, kind='supplier'), u='a1'); T('касса 
 one("insert into public.onec_raw(meta,id,kind,data,doc_at) values ('Документ.ВнутреннееПеремещениеНаличныхДенежныхСредств','Т1','doc','{\"Касса\":\"Справочник.Кассы:k2\",\"КассаПолучатель\":\"Справочник.Кассы:k5\",\"СуммаДокумента\":90,\"Номер\":\"Т1\"}', now() - interval '1 day')")
 w = site(out=90, cp=9001, kind='supplier'); sync(); T('перемещение один-эс с ордером сайта не сливается', (pair(w), row(w)['near']), ('', 0))
 
+# ---- ордер один-эс с сайта не удаляется, ордер сайта удаляется и остаётся в базе
+h = opid('А2'); T('ордер из один-эс удалить с сайта нельзя', (err(sql(f"select public.cash_op_cancel({h}, '')", 'a1')), one(f"select cancelled_at is null from public.cash_ops where id={h}")), ('del_1c', 't'))
+one(f"insert into public.cash_ops(id, desk_id, op_at, direction, kind, amount, purpose) overriding system value values (99001,'{D[4]}', now(), 'in', 'other_in', 15, 'x')"); q0 = float(one(f"select app_private.cash_balance('{D[4]}')")); sql("select public.cash_op_cancel(99001, '')", 'a3')
+T('ордер сайта: удалён, строка в базе с именем, в остатке его нет', (one("select cancelled_by_name from public.cash_ops where id=99001"), q0 - float(one(f"select app_private.cash_balance('{D[4]}')"))), ('Касирка', 15.0))
 # ---- права
 w = site(out=900, cp=9001, kind='supplier', purp='секрет')
 T('смотрит: видит, менять не может', (row(w, 'a5') is not None, err(W('cancel', 'a5', id=w)), err(W('split', 'a5', id=a)), err(W('pick', 'a5', id=w, op=1))), (True, 'not_allowed', 'not_allowed', 'not_allowed'))
