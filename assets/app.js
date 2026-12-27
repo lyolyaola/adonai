@@ -945,7 +945,7 @@
       const typing = busy ? (live && live.text ? `<div class="ai-msg live">${fmt(live.text)}${live.st ? `<div>${think(live.st)}</div>` : ""}</div>`
         : `<div class="ai-msg typing">${think(live && live.st ? live.st : t("Думаю…"))}</div>`) : "";
       log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())}</div>` + (msgs.length || busy ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${m.about ? `<small class="ai-re">${esc(m.about)}</small>` : ""}${fmt(m.text)}</div>`).join("") + typing
-        : `<div class="ai-intro">${t("Спрашивайте про деньги, операции, заявки и кассы: отвечу цифрами. Попросите график, и я поставлю его на главную. Ничего не плачу и не отправляю.")}</div>
+        : about ? "" : `<div class="ai-intro">${t("Спрашивайте про деньги, операции, заявки и кассы: отвечу цифрами. Попросите график, и я поставлю его на главную. Ничего не плачу и не отправляю.")}</div>
            <div class="ai-hints">${[t("Сколько денег на счетах?"), t("Топ-10 получателей платежей за месяц"), t("Приход по каждому ФОП по неделям за 3 месяца"), t("Расходы по контрагентам за прошлый месяц, круговая"), t("Заявки на согласовании")].map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>
 `);
       if (stick || !busy) log.scrollTop = log.scrollHeight;
@@ -1108,7 +1108,7 @@
         if (!speak) speechSynthesis.cancel();
       }
       if (a === "mic") { if (rec) rec.stop(); else if (!SR) typeInstead(t("Этот браузер не распознаёт голос.")); else listen(b); }
-      if (a === "noabout") { about = null; drawAbout(); $("#aiIn").focus(); }
+      if (a === "noabout") { about = null; draw(); $("#aiIn").focus(); }
       if (a === "fb") { stopMic(); status(""); if (fb) { fb = null; draw(); } else openFb(); }
       if (a === "fbcancel") { stopMic(); status(""); fb = null; draw(); }
       if (a === "fbatt") addPhoto(attachPick(b));
