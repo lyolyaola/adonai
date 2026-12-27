@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# BR=<модуль запуска браузера> bash browser.sh <новое имя базы> <папка снимков>
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd); db=${1:?имя}; out=${2:?папка}; m="$root/supabase/migrations"
+pg() { su postgres -c "psql -X -q -v ON_ERROR_STOP=1 $*"; }
+pg "-d postgres -c 'create database $db template ${TPL:-cashtpl}'"
+for x in $(cat "$here/../cash_all/order.txt") 20261227_cash_rows 20261227_cash_rows_own 20261228_cash_advances_1c; do pg "-d $db -f $m/$x.sql" >/dev/null 2>&1; done
+pg "-d $db -f $m/20261228_cash_wait.sql -f $m/20261228_cash_x_keep_1c.sql -f $m/20261229_cash_day.sql -f $here/../cash_to_1c/seed.sql" >/dev/null 2>&1
+timeout 280 node "$here/browser.mjs" "$root" "$db" "$out"

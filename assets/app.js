@@ -1819,7 +1819,7 @@
     const driverFirst = !isBoss() && !state.director && state.sections.includes("fleet") && !state.sections.some((x) => ["bank", "cash", "payments", "sales"].includes(x)) && canSee(state.role, "trips") && allSections.find((s) => s.id === "trips");
     const first = agentFirst || driverFirst || (seller && allSections.find((s) => s.id === "handover")) || allSections.find((s) => canSee(state.role, s.id) && s.ready) || allSections.find((s) => canSee(state.role, s.id));
     if (!first) { renderNothing($("#main")); return; }
-    const sid = id === "cashbook" ? "cash" : id === "paysheet" || id === "privpay" ? "payroll" : id;
+    const sid = id === "cashbook" || id === "cashday" ? "cash" : id === "paysheet" || id === "privpay" ? "payroll" : id;
     if (id === "profile") { history.replaceState(null, "", "#/" + first.id); route(); openProfile(); return; }   // «Отключить письма» из сводки
     if (!id || !allSections.some((s) => s.id === sid) || !canSee(state.role, sid)) { location.replace("#/" + first.id); return; }
     if (id === "feedback" && state.route !== "feedback") state.fromRoute = state.route;
@@ -1829,8 +1829,8 @@
     const main = $("#main");
     main.scrollTop = 0; window.scrollTo(0, 0);
     // журнал кассы — на всю ширину окна, как в один-эс (Оля, 23.12.2026)
-    main.classList.toggle("main-full", ["cash", "receipts", "transfers"].includes(id) || id === "sales" && !state.agent);
-    if (id !== "cash") document.body.classList.remove("jg-max");
+    main.classList.toggle("main-full", ["cash", "cashday", "receipts", "transfers"].includes(id) || id === "sales" && !state.agent);
+    if (id !== "cash" && id !== "cashday") document.body.classList.remove("jg-max");
     if (id === "bank") return Bank.render(main);
     if (id === "reconcile") return window.adonaiReconcile(main, { Api, esc, money, isoToday, lang: L.lang, companies: state.companies, companiesReady: state.companiesReady, toast });
     if (id === "companies") return Companies.render(main);
@@ -1855,6 +1855,7 @@
     if (id === "desks") return Cash.renderDesks(main);
     if (id === "terminals") return Terms.render(main);
     if (id === "cashbook") return Cash.renderBook(main);
+    if (id === "cashday") return Cash.renderDay(main);
     if (id === "ledger") return window.renderLedger(main,{Api,esc,money,isoToday,fmtD,lang:L.lang});
     if (id === "buhaudit") return window.adonaiBuhAudit(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast, askAi: (txt) => Ai.ask(txt) });
     if (id === "reports") return Reports.render(main);
@@ -5174,8 +5175,16 @@
     // ввод строками (assets/cash-fast.js): что ему нужно от журнала
     let fastX = null, waitX = null;
     // ордера сайта, которые ждут такие же из один-эс (assets/cash-wait.js)
-    function wx() { return waitX || !window.adonaiCashWait ? waitX : (waitX = window.adonaiCashWait({ t, esc, money, Api, KIND_NAME: CASH_KIND, toast, errText, can, noOf, stamp, refresh, openDrawer, closeDrawer, cell: jgCell,
+    function wx() { return waitX || !window.adonaiCashWait ? waitX : (waitX = window.adonaiCashWait({ t, esc, money, Api, KIND_NAME: CASH_KIND, toast, errText, can, noOf, stamp, refresh, openDrawer, closeDrawer, cell: jgCell, signPad, SIGN_ROLE,
       curOf: (id) => cur((deskOf(id) || {}).currency || "UAH"), copy: (o) => { const F = fast(); if (F) F.copyOp(o); } })); }
+    // «Касса на день» (assets/cash-day.js): постоянные строки, расход точки, водители и отчёт по ним
+    let dayX = null, dayW = null, dayRe = null;
+    const dayWait = () => dayW || (dayW = window.adonaiCashWait({ t, esc, money, Api, KIND_NAME: CASH_KIND, toast, errText, can, noOf, stamp, refresh: () => (dayRe ? dayRe() : null), openDrawer, closeDrawer, cell: jgCell, signPad, SIGN_ROLE,
+      curOf: (id) => cur((deskOf(id) || {}).currency || "UAH"), copy: (o) => { location.hash = "#/cash"; setTimeout(() => { const F = fast(); if (F) F.copyOp(o); }, 900); } }));
+    const renderDay = (main) => (dayX || (dayX = window.adonaiCashDay({ esc, money, Api, toast, errText, can, isoToday, stamp, lang: L.lang, decimal: L.decimal, KIND_NAME: CASH_KIND, desks: () => desks, loadDesks, oneDesk: () => desk, goDoc, openDrawer, closeDrawer, signPad, showPhoto,
+      kinds: (d) => CASH_KINDS[d].filter(([k]) => !["from_bank", "to_bank", "from_desk", "to_desk", "accountable", "accountable_return"].includes(k)), maxBtn: jgMaxBtn, maxWire: jgMaxWire,
+      photo: async () => { const f = await pickFile("image/*"); return f ? smallPhoto(f) : null; }, openWait: (id, re) => { dayRe = re; dayWait().open(id); },
+      findCp: async (q) => { const [N, C] = await Promise.all([dayWait().who(q), Api.rpc("spend_recipients", { q })]); return [...N, ...(C || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; } }))).render(main);
     const fast = () => isBook() || !window.adonaiCashFast ? null : fastX || (fastX = window.adonaiCashFast({
       t, esc, money, Api, KINDS: CASH_KINDS, KIND_NAME: CASH_KIND, isoToday, fmtD, decimal: L.decimal, errText, can, noOf, refresh, miniSug, openForm, openOp, copyOp, cancelOp, anyFlt, valFilter, linkFilter,
       day: (x) => kyiv(x).d, ctName, desks: () => desks, companies: () => companies, items: () => items || [], itemName, oneDesk: () => desk, ops: () => (data && data.rows) || [], copyable,
@@ -5507,7 +5516,7 @@
       main.innerHTML = `
         <div class="page-head fade-in cash-head">
           <div><h1 class="page-title" id="cTitle">${t("Касса")}</h1><div class="page-sub" id="cSub"></div></div>
-          <div class="cash-acts">${c ? `<button class="btn jb jb-in" id="cAddIn"><b>+</b>${t("Приход")}</button><button class="btn jb jb-out" id="cAddOut"><b>−</b>${t("Расход")}</button><button class="btn jb" id="cCount" title="${esc(t("Пересчитать деньги в кассе"))}">${I.cash}${t("Внести факт")}</button>` : ""}<a class="btn jb jb-wide" href="#/cashbook" aria-pressed="false" title="${esc(t("Собрать эти документы в кассовую книгу"))}">${I.clipboard}${t("Кассовая книга")}</a>${jgMaxBtn()}</div>
+          <div class="cash-acts">${c ? `<button class="btn jb jb-in" id="cAddIn"><b>+</b>${t("Приход")}</button><button class="btn jb jb-out" id="cAddOut"><b>−</b>${t("Расход")}</button><button class="btn jb" id="cCount" title="${esc(t("Пересчитать деньги в кассе"))}">${I.cash}${t("Внести факт")}</button>` : ""}<a class="btn jb jb-wide" href="#/cashday" title="${esc(t("Постоянные приходы и расходы этого дня: остаётся вписать суммы"))}">${I.cash}${t("Касса на день")}</a><a class="btn jb jb-wide" href="#/cashbook" aria-pressed="false" title="${esc(t("Собрать эти документы в кассовую книгу"))}">${I.clipboard}${t("Кассовая книга")}</a>${jgMaxBtn()}</div>
         </div>
         <div id="cPend"></div>
         <div id="cBank"></div>
@@ -6152,7 +6161,7 @@
             if (o || ex.message !== "desk_1c" || !wx()) throw ex;
             const lost = [p.handovers.length ? t("сдачи точек") : "", p.advance && p.advance.length ? t("авансовый отчёт") : "", p.split && p.split.length ? t("накладные") : "", Object.keys(p.bills || {}).length ? t("купюры") : ""].filter(Boolean);
             if (lost.length && !confirm(t("Эту кассу ведёт один-эс. Ордер будет ждать такой же оттуда, а {x} в нём не сохранятся. Записать?", { x: lost.join(", ") }))) { b.disabled = false; return; }
-            const w = await Api.rpc("cash_wait", { p: { action: "add", key: p.key || "", desk_id: p.desk_id, direction: p.direction, kind: p.kind, amount: p.amount, op_at: p.op_at, counterparty_id: p.counterparty_id, counterparty_name: p.counterparty_name, company_id: p.company_id, purpose: p.purpose, item: p.item } });
+            const w = await Api.rpc("cash_wait", { p: { action: "add", key: p.key || "", desk_id: p.desk_id, direction: p.direction, kind: p.kind, amount: p.amount, op_at: p.op_at, counterparty_id: p.counterparty_id, counterparty_name: p.counterparty_name, company_id: p.company_id, purpose: p.purpose, item: p.item, ...("contract_1c" in p ? { contract_1c: p.contract_1c } : {}), ...("item_1c" in p ? { item_1c: p.item_1c } : {}) } });
             closeDrawer(); toast(w.op ? t("Такой ордер уже есть в один-эс: слит в одну строку") : t("Записано, ждёт такой же ордер из один-эс")); await refresh(); return;
           }
           if (res === null) { b.disabled = false; return; }
@@ -6481,7 +6490,7 @@
       printDocs(pages || `<p>${esc(t("За этот период документов нет"))}</p>`, t("Кассовая книга"));
     }
 
-    return { render, renderDesks, renderBook, goDoc, peekDesk };
+    return { render, renderDesks, renderBook, renderDay, goDoc, peekDesk };
   })();
 
   /* ================= HANDOVER («Сдача выручки»): the seller enters what went to the collector ================= */
@@ -7290,7 +7299,7 @@
           <select class="select" id="fbWho" aria-label="${esc(t("Автор"))}"><option value="">${t("Все авторы")}</option></select></div>
         <div id="fbList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
       $("#fbAdd").onclick = () => {
-        if (!nf) { const from = state.fromRoute === "cashbook" ? "cash" : state.fromRoute === "paysheet" || state.fromRoute === "privpay" ? "payroll" : state.fromRoute; nf = { text: "", photos: [], section: allSections.some((s) => s.id === from && s.id !== "feedback") ? from : "" }; }
+        if (!nf) { const from = state.fromRoute === "cashbook" || state.fromRoute === "cashday" ? "cash" : state.fromRoute === "paysheet" || state.fromRoute === "privpay" ? "payroll" : state.fromRoute; nf = { text: "", photos: [], section: allSections.some((s) => s.id === from && s.id !== "feedback") ? from : "" }; }
         drawNew(); const i = $("#fbNewText"); if (i) i.focus();
       };
       $("#fbNew").onclick = (e) => {
