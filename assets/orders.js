@@ -1,7 +1,7 @@
 /* Заказы торговых (Оля, 19.12.2026). Торговый входит на Адонай и делает заказ для клиента своего маршрута:
    ищет товар по части названия, видит цену, ставит количество. Менеджер и владелец видят все заказы,
    принимают и отгружают их, ведут торговых, маршруты и товары. Журнал открывается за сегодня. */
-window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, openDrawer, closeDrawer, toast, view = "orders" }) {
+window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, openDrawer, closeDrawer, toast, view = "orders", journal = "" }) {
   const t = (r, u, e) => lang === "uk" ? u : lang === "en" ? e : r;
   const ST = { new: t("Новый", "Новий", "New"), accepted: t("Принят", "Прийнято", "Accepted"), shipped: t("Отгружен", "Відвантажено", "Shipped"), cancelled: t("Отменён", "Скасовано", "Cancelled") };
   const ERR = {
@@ -32,7 +32,7 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
   /* ---------------- журнал заказов ---------------- */
   const today = isoToday();
   const f = { from: today, to: today, status: "", q: "" };
-  let mode = location.hash.includes("/agents") ? "agents" : "list", data = { rows: [] }, seq = 0;
+  let onSaved = null, mode = location.hash.includes("/agents") ? "agents" : "list", data = { rows: [] }, seq = 0;
   main.innerHTML = `<section class="so"><div class="page-head"><h1 class="page-title">${t("Заказы", "Замовлення", "Orders")}</h1>
     <div class="so-head"><span class="seg seg-sm so-mode hidden"><button data-mode="list">${t("Заказы", "Замовлення", "Orders")}</button><button data-mode="agents">${t("Торговые и маршруты", "Торгові й маршрути", "Agents and routes")}</button></span>
     <button class="btn btn-primary so-new" data-new>+ ${t("Новый заказ", "Нове замовлення", "New order")}</button></div></div>
@@ -65,6 +65,7 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
   }
   root.onclick = (e) => {
     const b = e.target.closest("button"); if (!b || !root.contains(b)) return;
+    if (b.dataset.mode === "list" && journal) { location.hash = journal; return; }  // заказы живут в общем журнале
     if (b.dataset.mode) return setMode(b.dataset.mode);
     if (b.hasAttribute("data-new")) return orderForm(null);
     if (b.dataset.id && b.classList.contains("so-row")) return orderForm(+b.dataset.id);
@@ -135,7 +136,7 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
     acts.onclick = async (e) => {
       const b = e.target.closest("[data-to]"); if (!b || b.disabled) return; b.disabled = true;
       try { await Api.rpc("sales_order_status", { p_id: o.id, p_status: b.dataset.to }); } catch (ex) { msg.textContent = errText(ex); b.disabled = false; return; }
-      closeDrawer(); toast(ST[b.dataset.to]); if (root.isConnected && mode === "list") load();
+      closeDrawer(); toast(ST[b.dataset.to]); if (root.isConnected && mode === "list") load(); if (onSaved) onSaved();
     };
     form.onsubmit = async (e) => {
       e.preventDefault(); const save = form.querySelector("[type=submit]"); if (!save || save.disabled) return;
@@ -147,7 +148,7 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
         lines: [...qty].map(([goods_id, q]) => ({ goods_id, qty: q })) };
       try { const r = await Api.rpc("sales_order_save", { p }); closeDrawer(); toast(`${t("Заказ", "Замовлення", "Order")} ${r.no} · ${money(r.total)} ₴`); }
       catch (ex) { msg.textContent = errText(ex); save.disabled = false; return; }
-      if (root.isConnected && mode === "list") load();
+      if (root.isConnected && mode === "list") load(); if (onSaved) onSaved();
     };
   }
 
@@ -314,5 +315,8 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
     if (pt && x.owner) pt.onchange = async () => { try { await Api.rpc("exchange_1c_set", { p: { price_type_id: pt.value } }); catalog = null; toast(t("Цена для торговых изменена", "Ціну для торгових змінено", "Price changed")); } catch (ex) { toast(errText(ex)); } };
   }
 
+  // общий журнал документов открывает карточку заказа отсюда (assets/docs-journal.js)
+  if (view === "hooks") return { open: async (id, done) => { onSaved = done; try { data = (await Api.rpc("sales_orders_list", { p: f })) || data; } catch (_) { /* без прав менеджера карточка откроется для просмотра */ } return orderForm(id); } };
+  if (journal) root.querySelector(".so-mode").classList.remove("hidden");
   setMode(mode);
 };
