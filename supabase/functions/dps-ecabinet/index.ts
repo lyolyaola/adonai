@@ -52,11 +52,10 @@ async function verifyAccess(req: Request): Promise<AuthResult> {
   if (!accRes.ok) return { ok: false, status: 403, error: "not_allowed" };
   const rawAcc = await accRes.json().catch(() => null);
   const acc = Array.isArray(rawAcc) ? rawAcc[0] : rawAcc;
-  const areas = acc && acc.areas && typeof acc.areas === "object" ? acc.areas : {};
+  // Temporary restriction approved by the owner while company-level access is reviewed.
   const isOwner = acc && acc.role === "owner";
-  const isDir = Boolean(acc && acc.director);
-  const canView = Boolean(isOwner || areas["acc.ledger"] || areas["acc.rules"] || areas["acc.reports"] || areas["bank.journal"]);
-  const canManage = Boolean(!isDir && (isOwner || areas["acc.rules"] === "e" || areas["bank.journal"] === "e"));
+  const canView = Boolean(isOwner);
+  const canManage = Boolean(isOwner && !acc.director);
   if (!canView) return { ok: false, status: 403, error: "not_allowed" };
 
   return {
