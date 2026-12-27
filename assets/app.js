@@ -920,8 +920,11 @@
     not_allowed: t("Нет доступа к этому разделу."),
     file_size: t("Файл слишком большой, ИИ читает до 5 МБ."),
     file_type: t("Этот файл ИИ не читает. Нужен PDF или фото."),
-    unreadable: t("ИИ не смог прочитать счёт.")
+    unreadable: t("ИИ не смог прочитать счёт."),
+    no_pics: t("Снимок не дошёл до помощника. Попробуйте ещё раз.")
   })[code] || t("ИИ не смог ответить. Попробуйте ещё раз.");
+  // Куда уходят голос и снимок: то же место, где написано про внешний ИИ
+  const aiInp = () => t("Снимки к вопросу уходят туда же, на сайте они не хранятся. Голос в текст переводит браузер: Chrome через Google, Safari через Apple.");
   const speechLang = () => ({ uk: "uk-UA", en: "en-US" })[L.lang] || "ru-RU";
   async function aiCall(body) {
     try { return (await Api.fn("ai", body)) || { error: "failed" }; } catch (_) { return { error: "net" }; }
@@ -931,7 +934,8 @@
   const aiPause = () => L.lang === "uk" ? "Для захисту даних ШІ тимчасово вимкнено. Ви можете залишити зауваження." : L.lang === "en" ? "AI is paused to protect your data. You can still leave feedback." : "Для защиты данных ИИ временно отключён. Вы можете оставить замечание.";
   const Ai = (() => {
     const KEY = "adonai.ai.chat", SPK = "adonai.ai.voice";
-    let msgs = [], busy = false, rec = null, big = false, fb = null, about = null;
+    let msgs = [], busy = false, big = false, fb = null, about = null;
+    const seen = new WeakMap(); // снимки к вопросам живут только в этой вкладке
     const mq = (q) => !!(window.matchMedia && window.matchMedia(q).matches);
     const phone = () => mq("(max-width: 640px)");
     const touch = () => mq("(pointer: coarse)");
@@ -944,7 +948,6 @@
     }
     const store = () => { try { localStorage.setItem(owner || keyFor(), JSON.stringify(msgs.slice(-40))); } catch (_) {} };
     const externalAiEnabled = true; // paused 16.12 «для защиты данных», switched back on 20.12 (Оля: «Да, включаем»)
-    const SR = externalAiEnabled && (window.SpeechRecognition || window.webkitSpeechRecognition);
     const canSay = false;
     let speak = false; // reading answers aloud was taken out (Dec 12): she found it confusing
     const fmt = (s) => esc(s).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
@@ -952,6 +955,7 @@
     function draw() {
       const log = $("#aiLog"); if (!log) return;
       const f = $("#aiForm"); if (f) f.classList.toggle("hidden", !!fb);
+      if (fb) $("#aiPics").classList.add("hidden"); else pics.paint();
       drawAbout();
       const fbBtn = $('[data-ai="fb"]'); if (fbBtn) fbBtn.classList.toggle("on", !!fb);
       if (fb) { drawFb(log); return; }
@@ -959,7 +963,7 @@
       const think = (st) => `<span class="ai-think"><i></i><i></i><i></i>${st ? `<em>${esc(st)}</em>` : ""}</span>`;
       const typing = busy ? (live && live.text ? `<div class="ai-msg live">${fmt(live.text)}${live.st ? `<div>${think(live.st)}</div>` : ""}</div>`
         : `<div class="ai-msg typing">${think(live && live.st ? live.st : t("Думаю…"))}</div>`) : "";
-      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())}</div>` + (msgs.length || busy ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${m.about ? `<small class="ai-re">${esc(m.about)}</small>` : ""}${fmt(m.text)}</div>`).join("") + typing
+      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())} ${esc(aiInp())}</div>` + (msgs.length || busy ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${m.about ? `<small class="ai-re">${esc(m.about)}</small>` : ""}${m.pics ? seen.get(m) ? `<span class="ai-pics-in">${seen.get(m).map((p) => `<img src="${p.url}" alt="">`).join("")}</span>` : `<small class="ai-re">${esc(t("Снимков: {n}", { n: m.pics }))}</small>` : ""}${fmt(m.text)}</div>`).join("") + typing
         : about ? "" : `<div class="ai-intro">${t("Спрашивайте про деньги, операции, заявки и кассы: отвечу цифрами. Попросите график, и я поставлю его на главную. Ничего не плачу и не отправляю.")}</div>
            <div class="ai-hints">${[t("Сколько денег на счетах?"), t("Топ-10 получателей платежей за месяц"), t("Приход по каждому ФОП по неделям за 3 месяца"), t("Расходы по контрагентам за прошлый месяц, круговая"), t("Заявки на согласовании")].map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>
 `);
@@ -995,18 +999,15 @@
         <div class="ai-log" id="aiLog" aria-live="polite"></div>
         <div class="ai-about hidden" id="aiAbout"></div>
         <div class="ai-st hidden" id="aiSt" role="status"></div>
-        <form class="ai-form" id="aiForm"><textarea class="input" id="aiIn" rows="2" maxlength="2000" enterkeyhint="send" placeholder="${esc(t("Спросите или попросите график…"))}" aria-label="${esc(t("Вопрос"))}"></textarea>
+        <div class="ai-mic hidden" id="aiMic"></div>
+        <div class="ai-pics hidden" id="aiPics"></div>
+        <form class="ai-form" id="aiForm"><button type="button" class="icon-btn ai-tool" data-ai="pic" title="${esc(t("Фото, файл или скриншот ({k})", { k: pasteKeys() }))}" aria-label="${esc(t("Прикрепить снимок"))}">${I.clip}</button><textarea class="input" id="aiIn" rows="2" maxlength="3500" enterkeyhint="send" placeholder="${esc(t("Спросите или попросите график…"))}" aria-label="${esc(t("Вопрос"))}"></textarea>
+          <button type="button" class="icon-btn ai-tool" data-ai="mic" aria-pressed="false" title="${esc(t("Сказать голосом"))}" aria-label="${esc(t("Сказать голосом"))}">${I.mic}</button>
           <button type="submit" class="icon-btn ai-send" aria-label="${t("Отправить")}">${I.send}</button></form>`;
       document.body.appendChild(el);
       document.body.classList.add("ai-open");
       el.addEventListener("click", onClick);
-      // Скриншот из буфера: в замечание. Вставили в вопрос — открываем замечание с этим скриншотом и текстом.
-      el.addEventListener("paste", (e) => {
-        if (!e.target.matches("#fbText, #aiIn")) return;
-        const f = pastedImage(e); if (!f) return;
-        if (!fb) { const q = $("#aiIn"); stopMic(); openFb(); if (q && q.value.trim()) { fb.text = q.value.trim(); q.value = ""; drawFb($("#aiLog")); } }
-        addPhoto(Promise.resolve(f));
-      });
+      document.addEventListener("paste", onPaste); pics.wire(el);
       // Swipe the top edge: up opens it taller, down makes it smaller or closes it.
       let y0 = null;
       const head = $(".ai-head", el), grab = $(".ai-grab", el);
@@ -1021,7 +1022,7 @@
       fit();
       $("#aiForm").onsubmit = (e) => { e.preventDefault(); send(); };
       $("#aiIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
-      $("#aiIn").addEventListener("input", sizeIn);
+      $("#aiIn").addEventListener("input", () => { voice.drop(); sizeIn(); }); // правит руками: микрофон выключаем
       draw(); sizeIn();
       // The field is ready to type in at once, on a phone too (the panel keeps above the keyboard).
       const fi = $("#aiIn"); if (fi) { try { fi.focus({ preventScroll: true }); } catch (_) { fi.focus(); } }
@@ -1051,7 +1052,14 @@
       const i = input(); if (i) i.focus();
     }
     const input = () => fb ? $("#fbText") : $("#aiIn");
-    function stopMic() { if (rec) { rec.onend = null; try { rec.abort(); } catch (_) {} rec = null; } $$('[data-ai="mic"]').forEach((m) => m.classList.remove("on")); }
+    // Скриншот из буфера попадает туда, где человек пишет: в вопрос, а при открытом замечании в замечание.
+    function onPaste(e) {
+      const b = box(), el = e.target; if (!b || (!b.contains(el) && el.closest && el.closest("input, textarea, [contenteditable]"))) return;
+      const f = pastedImage(e); if (!f) return;
+      if (fb) addPhoto(Promise.resolve(f)); else pics.add([f]);
+    }
+    const voice = window.adonaiAiVoice({ t, $, esc, lang: () => L.lang, touch, field: () => $("#aiIn"), grew: sizeIn, note: status, fallback: typeInstead });
+    const pics = window.adonaiAiPics({ t, $, esc, I, shrink, b64: (x) => b64(x), note: status });
     /* Feedback from testers: text or voice, a photo or a screenshot; the site adds who, where and when. */
     const here = () => { const id = state.route || ""; const s = allSections.find((x) => x.id === id); return { section: id, name: s ? s.name : "" }; };
     function openFb() {
@@ -1083,7 +1091,7 @@
       if (!fb || fb.busy) return;
       const i = $("#fbText"); const text = (i ? i.value : fb.text).trim(); fb.text = text;
       if (!text) { status(t("Напишите, что не так."), true); if (i) i.focus(); return; }
-      stopMic(); fb.busy = true; status(""); drawFb($("#aiLog"));
+      voice.drop(); fb.busy = true; status(""); drawFb($("#aiLog"));
       let path = null;
       if (fb.photo) {
         path = Api.user.id + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + ".jpg";
@@ -1102,7 +1110,7 @@
     }
     function close() {
       const b = box(); if (!b) return;
-      if (rec) { rec.onend = null; try { rec.abort(); } catch (_) {} rec = null; }
+      voice.drop(); pics.clear(); document.removeEventListener("paste", onPaste);
       if (canSay) speechSynthesis.cancel();
       fb = null; about = null;
       if (window.visualViewport) { visualViewport.removeEventListener("resize", fit); visualViewport.removeEventListener("scroll", fit); }
@@ -1112,6 +1120,8 @@
     function onClick(e) {
       const h = e.target.closest("[data-ai-hint]");
       if (h) { $("#aiIn").value = h.textContent; send(); return; }
+      const lg = e.target.closest("[data-ai-lang]"); if (lg) { voice.setLang(lg.dataset.aiLang); return; }
+      const np = e.target.closest("[data-ai-nopic]"); if (np) { pics.drop(Number(np.dataset.aiNopic)); return; }
       const b = e.target.closest("[data-ai]"); if (!b) return;
       const a = b.dataset.ai;
       if (a === "close") close();
@@ -1122,10 +1132,11 @@
         b.classList.toggle("on", speak); b.setAttribute("aria-pressed", String(speak));
         if (!speak) speechSynthesis.cancel();
       }
-      if (a === "mic") { if (rec) rec.stop(); else if (!SR) typeInstead(t("Этот браузер не распознаёт голос.")); else listen(b); }
+      if (a === "mic") voice.toggle();
+      if (a === "pic") attachPick(b).then((f) => { if (f) pics.add([f]); });
       if (a === "noabout") { about = null; draw(); $("#aiIn").focus(); }
-      if (a === "fb") { stopMic(); status(""); if (fb) { fb = null; draw(); } else openFb(); }
-      if (a === "fbcancel") { stopMic(); status(""); fb = null; draw(); }
+      if (a === "fb") { voice.drop(); status(""); if (fb) { fb = null; draw(); } else openFb(); }
+      if (a === "fbcancel") { voice.drop(); status(""); fb = null; draw(); }
       if (a === "fbatt") addPhoto(attachPick(b));
       if (a === "fbnophoto") { fb.photo = null; fb.preview = ""; drawFb($("#aiLog")); }
       if (a === "fbsend") sendFb();
@@ -1133,11 +1144,16 @@
     async function send() {
       if (!externalAiEnabled) return status(aiPause(), true);
       const i = $("#aiIn"); if (!i || busy) return;
-      const q = i.value.trim(); if (!q) return;
-      if (rec) { rec.onend = null; try { rec.abort(); } catch (_) {} rec = null; const mb = $('[data-ai="mic"]'); if (mb) mb.classList.remove("on"); }
-      status("");
-      i.value = ""; sizeIn(); msgs.push({ role: "user", text: q, ...(about ? { about: about.kind + " · " + about.name + (about.cell ? " · " + about.cell : ""), lead: about.lead } : {}) }); about = null; busy = true; live = { text: "", st: "" }; store(); draw();
-      const hist = msgs.filter((m) => !m.err).slice(-20).map((m) => ({ role: m.role, text: (m.lead ? m.lead + "\n" : "") + m.text }));
+      if (pics.busy()) return status(t("Снимок ещё готовится…"));
+      const q = i.value.trim() || (pics.count() ? t("Что на снимке?") : ""); if (!q) return;
+      voice.drop(); status("");
+      const shots = pics.take();
+      i.value = ""; sizeIn(); msgs.push({ role: "user", text: q, ...(about ? { about: about.kind + " · " + about.name + (about.cell ? " · " + about.cell : ""), lead: about.lead } : {}), ...(shots.length ? { pics: shots.length } : {}) }); if (shots.length) seen.set(msgs[msgs.length - 1], shots); about = null; busy = true; live = { text: "", st: "" }; store(); draw();
+      // последние снимки разговора уходят снова, чтобы можно было переспросить; не больше четырёх
+      let room = 4; const keep = new Map(); const turns = msgs.filter((m) => !m.err).slice(-20);
+      [...turns].reverse().forEach((m) => { const l = seen.get(m); if (l && l.length <= room) { keep.set(m, l); room -= l.length; } });
+      const hist = turns.map((m) => ({ role: m.role, text: (m.lead ? m.lead + "\n" : "") + (m.pics && !keep.has(m) ? "[К этому вопросу был снимок, сейчас его уже не видно.]\n" : "") + m.text, ...(keep.has(m) ? { images: keep.get(m).map((p) => p.data) } : {}) }));
+      const sentPics = 4 - room;
       const h = here();
       const setCharts = (list) => { if (!Array.isArray(list)) return; state.charts = list; state.chartsDefault = false; if (state.route === "home") Home.render($("#main")); };
       let paint = 0;
@@ -1151,6 +1167,8 @@
         });
       } catch (_) { r = { error: "net" }; }
       busy = false; live = null;
+      if (sentPics && r && !r.error && r.pics !== sentPics) r = { error: "no_pics" }; // ответ без снимка хуже, чем честная ошибка
+      if (shots.length && r && r.error) pics.back(shots);
       if (r && typeof r.text === "string" && r.text.trim()) { msgs.push({ role: "assistant", text: r.text.trim() }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
       else msgs.push({ role: "assistant", text: aiErr(r && r.error), err: true });
       store(); draw();
@@ -1158,44 +1176,18 @@
     function say(text) {
       try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(String(text).replace(/\*\*/g, "")); u.lang = speechLang(); speechSynthesis.speak(u); } catch (_) {}
     }
-    function listen(btn) {
-      try { rec = new SR(); } catch (_) { rec = null; typeInstead(t("Голосовой ввод здесь не работает.")); return; }
-      const r = rec, i = input(), before = i.value.trim() ? i.value.trim() + " " : "";
-      let heard = "", now = "", failed = "", started = false;
-      r.lang = speechLang(); r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
-      r.onstart = () => { started = true; status(t("Слушаю… говорите")); };
-      r.onresult = (e) => {
-        now = "";
-        for (let k = e.resultIndex; k < e.results.length; k++) { const x = e.results[k]; if (x.isFinal) heard += x[0].transcript; else now += x[0].transcript; }
-        i.value = before + heard + now;
-      };
-      r.onerror = (e) => { failed = e.error || "error"; };
-      r.onend = () => {
-        if (rec === r) rec = null;
-        btn.classList.remove("on");
-        const got = (heard + now).trim();
-        if (got) { i.value = before + got; if (fb) fb.text = i.value; status(t("Проверьте текст и нажмите «Отправить».")); i.focus(); return; }
-        if (failed === "not-allowed") typeInstead(t("Сайту не разрешён микрофон. Разрешите его в настройках браузера."));
-        else if (failed === "service-not-allowed") typeInstead(t("Голосовой ввод на этом устройстве выключен."));
-        else if (failed === "aborted") status("");
-        else typeInstead(started ? t("Не расслышал.") : t("Микрофон не включился."));
-      };
-      btn.classList.add("on");
-      status(t("Включаю микрофон…"));
-      try { r.start(); } catch (_) { rec = null; btn.classList.remove("on"); typeInstead(t("Микрофон не включился.")); }
-    }
     // Reads an invoice or a receipt (PDF or photo) and returns the fields of a payment request.
     const b64 = (blob) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1] || ""); fr.onerror = rej; fr.readAsDataURL(blob); });
-    function shrink(file) {
+    function shrink(file, side = 1600, q = 0.8) {
       return new Promise((res, rej) => {
         const url = URL.createObjectURL(file), img = new Image();
         img.onload = () => {
-          const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+          const k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
           const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
           const g = c.getContext("2d"); URL.revokeObjectURL(url);
           if (!g) { rej(new Error("canvas")); return; }
           g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
-          c.toBlob((b) => b ? res(b) : rej(new Error("blob")), "image/jpeg", 0.8);
+          c.toBlob((b) => b ? res(b) : rej(new Error("blob")), "image/jpeg", q);
         };
         img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("img")); };
         img.src = url;

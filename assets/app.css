@@ -2240,6 +2240,28 @@ html, body { max-width: 100%; overscroll-behavior-x: none; }
 .ai-ab-c { font-size: 12.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-about .ai-hints .chip { padding: 4px 9px; font-size: 12px; background: var(--bg-elev); }
 .ai-msg.me { display: block; }
+/* голос и снимки в вопросе */
+.ai-form .ai-tool { width: 34px; height: 42px; border: 0; border-radius: 10px; background: transparent; color: var(--text-2); }
+.ai-form .ai-tool:hover { background: var(--accent-soft); color: var(--accent-text); }
+.ai-form .ai-tool.on { background: var(--accent-soft); color: var(--out, #d14343); }
+.ai-form .ai-tool svg.i { width: 20px; height: 20px; }
+.ai-form { gap: 4px; }
+.ai-mic, .ai-pics { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--line); font-size: 12.5px; }
+.ai-mic { background: var(--accent-soft); color: var(--accent-text); }
+.ai-mic.hidden, .ai-pics.hidden { display: none; }
+.ai-mic > i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--text-3); }
+.ai-mic > i.live { background: var(--out, #d14343); animation: aiDot 1.2s infinite; }
+.ai-mic > span[role="status"] { flex: 1; min-width: 0; }
+.ai-mic-l { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+.ai-mic-l button { border: 0; padding: 5px 9px; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.ai-mic-l button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.ai-mic-ok { border: 0; border-radius: 8px; padding: 6px 10px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.ai-pics .fb-thumb { flex: none; }
+.ai-pics small { flex: 1; min-width: 0; font-size: 11.5px; line-height: 1.3; color: var(--text-2); }
+.ai-wait { background: var(--bg-soft); animation: aiDot 1.2s infinite; }
+.ai.drop { outline: 2px dashed var(--accent); outline-offset: -4px; }
+.ai-pics-in { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.ai-pics-in img { width: 72px; height: 54px; object-fit: cover; border-radius: 7px; background: #fff; }
 .ai-re { display: block; font-size: 11.5px; line-height: 1.3; opacity: .8; margin-bottom: 2px; }
 /* карточка открыта справа — помощник встаёт слева и её не закрывает */
 @media (min-width: 981px) { body:has(#drawer.show) .ai { right: auto; left: 20px; }
