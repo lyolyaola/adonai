@@ -50,6 +50,12 @@ await pg.screenshot({ path: out + '/одна поставка.png' });
 t = await press(pg, 'undo'); T('«Вернуть»: снова вопрос', /Одна поставка или две: 1/.test(t), t);
 t = await press(pg, 'other'); T('«Разные»: вопроса нет, решение в списке', !/Одна поставка или две/.test(t) && /Уже решено: 1/.test(t), t);
 await pg.$$eval('details', (L) => L.forEach((x) => { x.open = true; })); t = await press(pg, 'undo'); T('и его можно вернуть', /Одна поставка или две: 1/.test(t), t);
+// Дот 27.12: отметили «одна», в таблице исправили цену. Старая отметка видна как недействующая, новую можно поставить
+await press(pg, 'same'); psql("update app_private.milk_source m set cells = jsonb_set(jsonb_set(m.cells, '{14}', '99'), '{15}', '99000') from app_private.milk_overlap o where o.tab = m.tab and o.rn = m.rn; select app_private.milk_overlap_refresh()");
+await pg.reload(); await ready(pg); await pg.$$eval('details', (L) => L.forEach((x) => { x.open = true; })); t = await txt(pg, '#mk-view');
+T('цену исправили: вопрос снова, старая отметка не действует', /Одна поставка или две: 1/.test(t) && /строка изменилась, отметка не действует/.test(t) && /Строку исправили/.test(t), t); await pg.screenshot({ path: out + '/отметка устарела.png' });
+t = await press(pg, 'same'); T('отметка ставится заново', /Одна поставка, цифры разные: 1/.test(t) && !/отметка не действует/.test(t) && !/Одна поставка или две/.test(t), t);
+t = await press(pg, 'undo'); T('и возвращается', /Одна поставка или две: 1/.test(t), t);
 const dayBox = async (p, d) => { await p.select('#mk-tab', '-1'); await wait(700); await p.$eval('#mk-day', (e, v) => { e.value = v; e.dispatchEvent(new Event('change')); }, d); await wait(900); return txt(p, '#mk-view'); };
 const D1 = psql("select max(s.day) from app_private.milk_overlap o join app_private.milk_source s on s.tab=o.tab and s.rn=o.rn").ok;
 t = await dayBox(pg, D1); T('баланс дня: итог не окончательный', /Итог не окончательный: возможен повтор, поставок 1, до [\d\s.,]+ кг/.test(t), t); await pg.screenshot({ path: out + '/день.png' });

@@ -1,6 +1,6 @@
 // MILK-SYNC-001 целиком: настоящий текст скрипта Google (assets/milk-sheet.js) -> настоящая функция milk-sheet -> копия базы.
 // Google подменён таблицей в памяти, данные выдуманные. node --experimental-strip-types run.mjs <база> <корень репозитория>. FAIL -> код 1.
-import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'; import crypto from 'node:crypto'; import { spawnSync } from 'node:child_process';
+import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'; import crypto from 'node:crypto'; import { spawnSync, spawn } from 'node:child_process';
 const [DB, root] = process.argv.slice(2), here = path.join(root, 'supabase/tests/milk_sync'); let bad = 0;
 const T = (n, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); bad += !ok; console.log((ok ? 'PASS' : 'FAIL') + ' | ' + n + (ok ? '' : `: ${JSON.stringify(got)}, ждали ${JSON.stringify(want)}`)); };
 const sql = (q, u, role = u ? 'authenticated' : '') => {
@@ -135,7 +135,40 @@ entry(12, D, 'Ферма', 1090, 10900); T('исправленная накла�
 pair(may()[0], 'same'); T('та же поставка, вес разный: считаем сайт, расхождение видно', [inKg(-1) - d0, con().map((x) => [x.kind, x.skip]), has(/по-разному: 1/)], [9, [['diff', true]], true]);
 T('накладная уже связана: второй строке не отдать', (() => { live.push(line(-1, 'Ферма', 555)); run(); const k5 = sql("select app_private.milk_pair_key(tab, day, cells) from app_private.milk_source where tab = 0 and cells->>5 = '555'"); return [String(pair({ entry: 12, k: k5 }, 'same')).includes('pair_taken'), inKg(-1) - d0, may().length]; })(), [true, 9 + 555, 0]); live.pop(); run();
 live.find((x) => x[2] === 'Ферма' && x[5] === 1081)[5] = 1088; run(); T('строку таблицы исправили: решение снято, спросим снова', [may().length, inKg(-1) - d0], [1, 7 + 1090]); live.find((x) => x[2] === 'Ферма' && x[5] === 1088)[5] = 1081; run();
-sql('update app_private.milk_entry set void_at = now() where id = 12');
+// Дот 27.12, второе письмо: отметили «одна», потом в таблице исправили цену или белок. Отметить заново можно, старую цену возвращать не нужно.
+const fix = (to) => { Object.assign(live.find((x) => x[2] === 'Ферма' && x[5] === 1081 && x[1] >= day(-1)), to); run(); }, past = () => sql("select coalesce(string_agg(verdict || ':' || why, ',' order by id), '') from app_private.milk_pair_past where entry_id = 12");
+const act = () => n("select count(*) from app_private.milk_pair where entry_id = 12 and verdict = 'same'"), oldK = con()[0].k, skips = () => n('select count(*) from app_private.milk_overlap where skip'), says = () => n("select count(*) from public.audit_log where section = 'milk' and note like 'Одна поставка%вместо отметки до правки строки'");
+const undoAll = () => { for (const x of st().decided) if ([12, 15].includes(x.entry)) pair(x, 'undo'); };
+fix({ 14: 11, 15: 11891 });
+T('цену исправили: снова вопрос, посчитаны обе, старая отметка видна как недействующая', [inKg(-1) - d0, may().map((x) => [x.entry, x.t_sum]), st().decided.map((x) => [x.verdict, x.off, x.rn, x.partner])], [1090, [[12, 11891]], [['same', true, null, 'Ферма']]]);
+const p2 = may()[0]; T('старый экран: пару с прежней ценой уже не отметить', String(pair({ entry: 12, k: oldK }, 'same')).includes('pair_gone'), true);
+pair(p2, 'same'); T('после правки цены «одна поставка» ставится снова', [inKg(-1) - d0, may().length, act(), past(), st().decided.map((x) => [x.verdict, x.off])], [9, 0, 1, 'same:stale', [['same', false]]]);
+T('в журнале регистрации сказано, что отметка новая', says(), 1);
+T('второе нажатие ничего не меняет', [pair(p2, 'same').ok, past(), says()], [true, 'same:stale', 1]);
+pair(p2, 'undo'); T('и возвращается на разбор', [inKg(-1) - d0, may().length, act(), past()], [1090, 1, 0, 'same:stale,same:undo']);
+pair(p2, 'other'); re(); T('и отмечается «разные»', [inKg(-1) - d0, may().length, chk()], [1090, 0, ['вес']]);
+pair(p2, 'undo'); pair(p2, 'same'); fix({ 7: 3.3 }); T('белок исправили: снова вопрос', [may().length, act()], [1, 1]);
+pair(may()[0], 'other'); T('ответ «разные» после правки: старая «одна» ушла в историю', [act(), may().length, inKg(-1) - d0, past().endsWith('same:stale')], [0, 0, 1090, true]);
+fix({ 7: 3 }); T('белок вернули: молча не склеили, спросили снова', [may().length, inKg(-1) - d0], [1, 1090]);
+pair(may()[0], 'same'); fix({ 14: 12, 15: 12972 }); const o1 = st().decided.find((x) => x.off); pair(o1, 'undo');
+T('недействующую отметку можно просто убрать', [st().decided.some((x) => x.verdict === 'same'), act(), may().length, String(pair(o1, 'undo')).includes('pair_gone')], [false, 0, 1, true]);
+const p3 = may()[0]; pair(p3, 'other', 'a1'); T('пока экран был открыт, ответил другой человек: его ответ не затёрт', [String(pair(p3, 'same')).includes('pair_gone'), act(), st().decided[0].verdict], [true, 0, 'other']); pair(p3, 'undo');
+// две одинаковые строки и две накладные; потом одна строка изменилась
+live.push(Object.assign(line(-1, 'Ферма', 1081), { 14: 12, 15: 12972 })); entry(15, D, 'Ферма', 1081, 12972); run();
+for (const e of [15, 12]) pair(may().find((x) => x.entry === e), 'same'); T('две одинаковые строки: каждой накладной своя', [may().length, skips()], [0, 2]);
+Object.assign(live.at(-1), { 14: 13, 15: 14053 }); run(); T('одну из двух исправили: одна отметка держится, вторая спрашивает', [skips(), may().length, st().decided.filter((x) => x.off).length], [1, 1, 1]);
+pair(may()[0], 'same'); T('вторую отметили заново: два рейса, две пары', [skips(), may().length, n("select count(*) from app_private.milk_pair where verdict = 'same' and entry_id in (12, 15)")], [2, 0, 2]);
+T('действующую отметку новой не вытеснить', (() => { live.push(line(-1, 'Ферма', 444)); run(); const k4 = sql("select app_private.milk_pair_key(tab, day, cells) from app_private.milk_source where tab = 0 and cells->>5 = '444'"); const r = String(pair({ entry: 12, k: k4 }, 'same')); live.pop(); run(); return [r.includes('pair_taken'), skips()]; })(), [true, 2]);
+// одновременно: два человека, одна накладная, две разные строки
+undoAll(); sql('update app_private.milk_entry set void_at = now() where id = 15'); sql('select app_private.milk_overlap_refresh()');
+const keys = sql("select string_agg(app_private.milk_pair_key(tab, day, cells), ',') from app_private.milk_source where tab = 0 and day = '" + D + "' and cells->>5 = '1081' and cells->>2 = 'Ферма'").split(',');
+const par = (u, key) => new Promise((ok) => { const c = spawn('su', ['postgres', '-c', 'psql -X -q -At -v ON_ERROR_STOP=1 -d ' + DB], { cwd: '/' }); let o = ''; for (const s of [c.stdout, c.stderr]) s.on('data', (x) => o += x); c.on('close', () => ok(o));
+  c.stdin.end(`begin; set local role authenticated; select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000${u}","role":"authenticated"}',true), set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000${u}',true); select public.milk_sync($j$${JSON.stringify({ action: 'pair', entry: 12, k: key, verdict: 'same' })}$j$::jsonb); select pg_sleep(0.7); commit;`); });
+const two = await Promise.all([par('b1', keys[0]), par('a1', keys[1])]);
+T('две отметки в один миг: прошла одна, второй отказано', [new Set(keys).size, two.filter((x) => /"ok": true/.test(x)).length, two.filter((x) => /pair_taken/.test(x)).length, act()], [2, 1, 1, 1]);
+sql('update app_private.milk_entry set void_at = now() where id = 12'); sql('select app_private.milk_overlap_refresh()'); T('накладную аннулировали: отметка никого не держит', [skips(), st().decided.length], [0, 0]);
+T('история закрыта для сайта', /permission denied/.test(sql('select * from app_private.milk_pair_past', 'a1')), true);
+live.pop(); fix({ 14: 10, 15: 10810 });
 // Дот: 800 только в таблице и 1000 только на сайте
 live.push(line(-1, 'Нова ферма', 800)); run(); const d8 = inKg(-1); entry(13, D, 'Нова ферма', 1000, 10000); re();
 T('Дот: 800 в таблице и 1000 на сайте — 1800 и вопрос, а не 1000', [inKg(-1) - d8 + 800, may().map((x) => [x.t_kg, x.s_kg]), chk().includes('возможный повтор')], [1800, [[800, 1000]], true]);
@@ -146,7 +179,7 @@ T('всё убрали: как было', [inKg(-1) - d0, month() - m0, health()
 entry(2, iso(0), 'Маршрут', 1082, 10820); T('тот же вес соседним днём: показываем, но не склеиваем', [con().map((x) => [x.kind, x.skip, x.day, x.site_day]), inKg(0)], [[['date', false, iso(-1), iso(0)]], 1082]);
 live = live.filter((x) => !(x[1] instanceof Date && x[2] === 'Маршрут' && x[5] === 1082)); live.push(line(-2, 'Маршрут', 3333)); sql("update app_private.milk_entry set void_at = now() where id = 2"); entry(3, D, 'Маршрут', 3333, 33330); run();
 T('разная дата одной поставки', st().conflicts.map((x) => [x.kind, x.day, x.site_day, x.t_kg]), [['date', iso(-2), D, 3333]]);
-T('загрузка таблицы не меняет записи сайта', sql("select string_agg(id || ':' || (cells->>5) || ':' || (void_at is null), ',' order by id) from app_private.milk_entry"), '1:1081:false,2:1082:false,3:3333:true,11:1081:false,12:1090:false,13:1000:false,14:800:false');
+T('загрузка таблицы не меняет записи сайта', sql("select string_agg(id || ':' || (cells->>5) || ':' || (void_at is null), ',' order by id) from app_private.milk_entry"), '1:1081:false,2:1082:false,3:3333:true,11:1081:false,12:1090:false,13:1000:false,14:800:false,15:1081:false');
 sql("update app_private.milk_entry set void_at = now() where id = 3"); live = keep; run();
 // ---- 8. защита от порчи
 const good = n('select count(*) from app_private.milk_source where tab = 0'), hold = () => st().tabs[0].hold; live = keep.slice(0, 30); run();

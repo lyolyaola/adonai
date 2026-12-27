@@ -12,18 +12,25 @@ before=$(echo "$sig" | pg "-At -d $db")
 pg "-d $db -f $mig" 2>/dev/null >&2
 pg "-d $db -f $mig" 2>/dev/null >&2   # повтор миграции ничего не ломает
 pair="$root/migrations/20261227100000_milk_pair.sql"; pback="$root/ops/milk_pair/rollback.sql"
+stale="$root/migrations/20261227130000_milk_pair_stale.sql"; sback="$root/ops/milk_pair_stale/rollback.sql"
 mid=$(echo "$sig" | pg "-At -d $db")
 pg "-d $db -f $pair" 2>/dev/null >&2
 pg "-d $db -f $pair" 2>/dev/null >&2
+mid2=$(echo "$sig" | pg "-At -d $db")
+pg "-d $db -f $stale" 2>/dev/null >&2
+pg "-d $db -f $stale" 2>/dev/null >&2
 pg "-d $db -f $here/seed.sql" >/dev/null
 rc=0
 node --no-warnings --experimental-strip-types "$here/run.mjs" "$db" "$(cd "$root/.." && pwd)" || rc=1
 pg "-d ${db}_rb -f $mig" 2>/dev/null >&2
 pg "-d ${db}_rb -f $pair" 2>/dev/null >&2
+pg "-d ${db}_rb -f $stale" 2>/dev/null >&2
+pg "-d ${db}_rb -f $sback" 2>/dev/null >&2
+if [ "$(echo "$sig" | pg "-At -d ${db}_rb")" = "$mid2" ]; then echo 'PASS | откат milk_pair_stale: ровно как до него'; else echo 'FAIL | откат milk_pair_stale'; rc=1; fi
 pg "-d ${db}_rb -f $pback" 2>/dev/null >&2
 if [ "$(echo "$sig" | pg "-At -d ${db}_rb")" = "$mid" ]; then echo 'PASS | откат milk_pair: ровно как до него'; else echo 'FAIL | откат milk_pair'; rc=1; fi
 pg "-d ${db}_rb -f $back" 2>/dev/null
 if [ "$(echo "$sig" | pg "-At -d ${db}_rb")" = "$before" ]; then echo 'PASS | откат: функции, таблицы и права ровно как до миграции'; else echo 'FAIL | откат'; rc=1; fi
-a=$(echo 'select count(*) from app_private.milk_source' | pg "-At -d $db"); pg "-d $db -f $pback" 2>/dev/null >&2; pg "-d $db -f $back" 2>/dev/null
+a=$(echo 'select count(*) from app_private.milk_source' | pg "-At -d $db"); pg "-d $db -f $sback" 2>/dev/null >&2; pg "-d $db -f $pback" 2>/dev/null >&2; pg "-d $db -f $back" 2>/dev/null
 if [ "$(echo 'select count(*) from app_private.milk_source' | pg "-At -d $db")" = "$a" ] && [ "$(echo 'select count(*) > 0 from app_private.milk_sync_run' | pg "-At -d $db")" = t ]; then echo 'PASS | откат не теряет принятые строки и журнал загрузок'; else echo 'FAIL | откат данных'; rc=1; fi
 exit $rc
