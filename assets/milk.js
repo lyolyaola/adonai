@@ -1,7 +1,7 @@
 // Ответа о сверке нет (сбой связи, пустой ответ) — говорим об этом, а не молчим. Нет права на сверку — ничего не показываем.
 const noRight=e=>/forbidden/.test(String(e?.message||''));
 const noChk=(open,tag)=>`<${open} class="mk-alarm"><b>Сверка молока с один-эс</b>: ответа нет<small>Неизвестно, сходится ли. Обновите страницу</small></${tag}>`;
-window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,openOnec})=>{
+window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,openOnec,check})=>{
  const call=(action,data={})=>Api.rpc('milk_register',{p:{...data,action}});
  const date=d=>d?d.split('-').reverse().join('.'):'—',num=x=>Number(String(x??'').replace(',','.'))||0;
  const fmt=(x,n=2)=>x==null?'—':Number(x).toLocaleString('ru-RU',{maximumFractionDigits:n});
@@ -65,7 +65,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
  async function fetchView(){
  const target=$('#mk-view'),s=++seq;target.textContent='Загрузка…';
  try{if(tab===-4){const r=await Api.rpc('milk_check',{p:{action:'list',all:flags}});if(s!==seq||!root.isConnected)return;checks=r?.rows||[];
- target.innerHTML='<div id="mk-sheet"></div>'+chkList(checks,r?.checked_at,Array.isArray(r?.rows)?r.health:null);sheetBox(s);return}
+ target.innerHTML='<div id="mk-sheet"></div>'+chkList(checks,r?.checked_at,Array.isArray(r?.rows)?r.health:null);if(check!==false)sheetBox(s);return}
  if(tab===-2){let r;try{r=await Api.rpc('milk_docs',{p:{action:'journal',a:from,b:to,q:term,...jf,lim:100,off:offset}})}
  catch(ex){if(s!==seq||!root.isConnected)return;if(!/bad_period/.test(ex.message))throw ex;target.innerHTML='<p>Проверьте даты: «С» раньше «По», и не больше года за раз.</p>';return}
  if(s!==seq||!root.isConnected)return;docs=r.rows;drawFacets(r.facets);target.innerHTML=docJournal(r);return}
@@ -280,7 +280,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
   <p>${r.health.mode==='closed'?'':btn('mclose','Таблицу больше не ведём')}${r.health.mode==='auto'?btn('mstop','Остановить загрузку'):''}</p>`);
   const say=t=>body.querySelector('[role=alert]').textContent=t,txt=[];
   body.querySelector('[data-do=mkey]').onclick=async e=>{const b=e.target;b.disabled=true;
-   try{if(!window.milkSheetCode)await new Promise((ok,no)=>{const x=document.createElement('script');x.src='assets/milk-sheet.js?v=181';x.onload=ok;x.onerror=no;document.head.append(x)});const [gs,man]=window.milkSheetCode;
+   try{if(!window.milkSheetCode)await new Promise((ok,no)=>{const x=document.createElement('script');x.src='assets/milk-sheet.js?v=186';x.onload=ok;x.onerror=no;document.head.append(x)});const [gs,man]=window.milkSheetCode;
     const k=await Api.rpc('milk_sync',{p:{action:'key'}});txt[0]=gs.replace('__URL__',()=>window.ADONAI_CONFIG.supabaseUrl+'/functions/v1/milk-sheet').replace('__KEY__',()=>k.key).replace('__FILE__',()=>k.file).replace('__TABS__',()=>JSON.stringify(k.tabs));txt[1]=man;
     body.querySelectorAll('[data-copy]').forEach(x=>x.disabled=false);say('Код готов. Он показывается один раз: скопируйте его сейчас и никому не пересылайте.')}
    catch{b.disabled=false;say('Не получилось, попробуйте ещё раз')}};
