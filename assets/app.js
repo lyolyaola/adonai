@@ -5189,7 +5189,7 @@
       findCp: async (q) => { const [N, C] = await Promise.all([dayWait().who(q), Api.rpc("spend_recipients", { q })]); return [...N, ...(C || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; } }))).render(main, inside);
     // черновики дня в журнале (assets/cash-grid.js): кто, приход, расход
     let gridX = null;
-    const grid = () => isBook() || !window.adonaiCashGrid ? null : gridX || (gridX = window.adonaiCashGrid({ esc, money, Api, errText, can, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => desk, fit: () => jgFit(), refresh,
+    const grid = () => isBook() || !window.adonaiCashGrid ? null : gridX || (gridX = window.adonaiCashGrid({ esc, money, Api, errText, can, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => desk, fit: () => jgFit(), refresh, free: () => accView("data.free_text"), depts: () => fast() ? fast().depts() : [],
       kinds: (d) => CASH_KINDS[d].filter(([k]) => !["from_bank", "to_bank", "from_desk", "to_desk"].includes(k)),
       findCp: async (q) => { const [N, C] = await Promise.all([wx() ? wx().who(q) : [], Api.rpc("spend_recipients", { q })]); return [...N, ...(C || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; } }));
     const fast = () => isBook() || !window.adonaiCashFast ? null : fastX || (fastX = window.adonaiCashFast({
@@ -5218,7 +5218,7 @@
     const dropAll = () => Object.assign(flt, { dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [], c: [] });
     const sortTxt = () => flt.sort.map((x) => fldOf(x.f).n + (x.d === "d" ? " ↓" : " ↑")).join(", ");
     const jgCols = (c) => c.order.filter((k) => !c.hide.includes(k)).map((k) => JG.find((x) => x.k === k));
-    const jgW = (c, col) => Math.max(24, Math.min(900, Number(c.w[col.k]) || (jgPhone() && { tm: 74, who: 190 }[col.k]) || col.w));
+    const jgW = (c, col) => Math.max(24, Math.min(900, Number(c.w[col.k]) || (jgPhone() && { tm: 74, who: Math.max(110, Math.min(190, innerWidth - 238)) }[col.k]) || col.w));
     const editedTxt = (o) => t("изменён {at}, {who}", { at: stamp(o.edited_at), who: o.edited_by_name || "—" });
     // что стоит в один-эс там, где на сайте поменяли своё
     const ownTxt = (o, k) => { const v = (o.own || {})[k]; return v === false ? t("закрыто правами") : k === "co" && v === "none" ? t("МК") : v || "—"; };
@@ -5329,7 +5329,7 @@
       const bar = w.nextElementSibling, top = w.getBoundingClientRect().top + (window.scrollY || 0);
       const small = innerWidth <= 640;
       const h = Math.round(innerHeight - top - (bar ? bar.offsetHeight : 0) - (small ? 12 : 20));
-      w.style.height = Math.max(small ? Math.round(innerHeight * 0.72) : $("#cgBox") ? 340 : 200, h) + "px";
+      w.style.height = Math.max(small ? Math.round(innerHeight * 0.72) : $("#cgBox") && h < 220 ? 340 : 200, h) + "px";  // черновики дня заняли экран: журнал ниже, целиком виден после прокрутки страницы
     }
     function jgWire(box, cfg) {
       const tbl = $(".jg", box), wrap = $("#cGrid");
@@ -5617,7 +5617,7 @@
         ${o.bank_account ? `<dl class="kv"><dt>${esc(t("Счёт"))}</dt><dd><span>${accLink(o.bank_account)}</span></dd></dl>` : ""}
         ${o.bank_tx_id ? kv(t("Выписка"), t("строка банка {no}", { no: o.bank_doc || "" })) : ["from_bank", "to_bank"].includes(o.kind) && !o.cancelled_at ? kv(t("Выписка"), t("в выписке такой строки пока нет")) : ""}
         ${kv(t("Заявка"), o.spend_request_id ? docNo("spend", o.spend_request_id) : "")}
-        ${o.onec_no ? "" : kv(t("Статья"), o.item_name)}
+        ${o.onec_no ? "" : kv(t("Статья"), o.item_name) + kv(t("Подразделение"), o.onec_dept)}${kv(t("Проект"), o.project)}
         ${wx() ? wx().box(o) : ""}${onecBox(o, c)}<div id="opSplit"></div>${x1c().box(o)}
         ${o.kind === "accountable" ? `<div id="opAdvBox">${o.onec_no ? `<div class="adv-box"><div class="adv-h"><b>${esc(t("Авансовый отчёт"))}</b></div><div class="sk sk-line"></div></div>` : advView(o, c)}</div>` : ""}
         ${o.auto ? autoBox(o) : ""}
