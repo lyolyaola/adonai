@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# bash run.sh <имя> [шаблон]  -> базы <имя> и <имя>_rb из шаблона adcopy (копия устройства рабочей базы, как собрать: ../access_areas/README.md).
+# Имя каждый раз новое, старые базы скрипт не трогает. Рабочая база и Google не используются, данные выдуманные.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd); root="$here/../.."; db=${1:?имя новой базы}; tpl=${2:-adcopy}
+pg() { su postgres -c "psql -X -q -v ON_ERROR_STOP=1 $*"; }
+mig="$root/migrations/20261224_milk_sync.sql"; back="$root/ops/milk_sync/rollback.sql"
+sig="select md5(string_agg(x, '|' order by x)) from (select n.nspname||p.proname||pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private') and p.prokind='f' union all select c.relname||coalesce(c.relacl::text,'') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private')) z"
+pg "-d postgres -c 'create database $db template $tpl'"
+pg "-d postgres -c 'create database ${db}_rb template $tpl'"
+before=$(echo "$sig" | pg "-At -d $db")
+pg "-d $db -f $mig" 2>/dev/null >&2
+pg "-d $db -f $mig" 2>/dev/null >&2   # повтор миграции ничего не ломает
+pg "-d $db -f $here/seed.sql" >/dev/null
+rc=0
+node --no-warnings --experimental-strip-types "$here/run.mjs" "$db" "$(cd "$root/.." && pwd)" || rc=1
+pg "-d ${db}_rb -f $mig" 2>/dev/null >&2
+pg "-d ${db}_rb -f $back" 2>/dev/null
+if [ "$(echo "$sig" | pg "-At -d ${db}_rb")" = "$before" ]; then echo 'PASS | откат: функции, таблицы и права ровно как до миграции'; else echo 'FAIL | откат'; rc=1; fi
+a=$(echo 'select count(*) from app_private.milk_source' | pg "-At -d $db"); pg "-d $db -f $back" 2>/dev/null
+if [ "$(echo 'select count(*) from app_private.milk_source' | pg "-At -d $db")" = "$a" ] && [ "$(echo 'select count(*) > 0 from app_private.milk_sync_run' | pg "-At -d $db")" = t ]; then echo 'PASS | откат не теряет принятые строки и журнал загрузок'; else echo 'FAIL | откат данных'; rc=1; fi
+exit $rc
