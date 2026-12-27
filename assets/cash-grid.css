@@ -1,0 +1,22 @@
+/* Черновики дня в журнале кассы (assets/cash-grid.js): кто, приход, расход. Простая таблица, как в Excel */
+.cg { padding: 0; margin: 0 0 10px; border-radius: 12px; overflow: hidden; }
+.cg-top { display: flex; gap: 6px; padding: 6px 8px; } .cg-top select, .cg-top input { width: auto; height: 30px; margin: 0; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg-elev); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 600; }
+.cg-scr { max-height: min(48vh, 560px); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--line-strong); }
+.cg-t { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 14px; }
+.cg-t th, .cg-t td { height: 30px; padding: 0 9px; border: 0 solid var(--line-strong); border-width: 0 1px 1px 0; text-align: left; } .cg-t th:last-child, .cg-t td:last-child { border-right: 0; }
+.cg-t th { position: sticky; top: 0; z-index: 2; background: var(--bg-soft); color: var(--text-2); font-size: 12.5px; font-weight: 600; }
+.cg-t .n { width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cg-t .s { width: 130px; text-align: right; } .cg-t td.x { padding: 0 6px; }
+.cg-t td:has(> input) { padding: 0; } .cg-t td > input { display: block; width: 100%; height: 29px; margin: 0; padding: 0 9px; border: 0; border-radius: 0; background: transparent; color: var(--text); font: inherit; outline: 0; } .cg-t td.s > input { text-align: right; font-variant-numeric: tabular-nums; }
+.cg-t td > input:focus { box-shadow: inset 0 0 0 2px var(--accent); background: var(--bg-elev); } .cg-t td > input::placeholder { color: var(--text-3); }
+.cg-t .cg-on > .n { font-weight: 600; } .cg-t .cg-bad td { background: var(--out-soft); }
+.cg-x { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 2px 0; min-width: 0; } .cg-x .cd-seg button { height: 24px; padding: 0 8px; font-size: 12.5px; } .cg-x select, .cg-x input { flex: 0 1 190px; width: 190px; min-width: 90px; height: 25px; margin: 0; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--bg-elev); color: var(--text); font: inherit; font-size: 13px; }
+.cg-m { color: var(--text-2); font-size: 12.5px; overflow-wrap: anywhere; } .cg-err { color: var(--out); font-size: 12.5px; }
+.cg-bot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 9px; border-top: 1px solid var(--line-strong); font-size: 13.5px; } #cgSum.ok { color: var(--in); font-weight: 600; } #cgSum.e { color: var(--out); font-weight: 600; } #cgSum.w { color: #7a4b00; font-weight: 600; } .cg-bot #cgPost { width: auto; min-height: 0; height: 34px; min-width: 130px; padding: 0 18px; } .cg-bot .btn-sm { width: auto; height: 28px; min-height: 28px; margin-left: 4px; padding: 0 10px; }
+@media (max-width: 1100px) { .cg-t .n { width: 230px; } .cg-t .s { width: 110px; } }
+@media (max-width: 640px) {
+  .cg-top select, .cg-top input { flex: 1 1 0; min-width: 0; height: 40px; font-size: 16px; }
+  .cg-scr { max-height: 62vh; } .cg-t { display: block; } .cg-t thead, .cg-t tbody { display: block; } .cg-t thead { position: sticky; top: 0; z-index: 2; }
+  .cg-t tr { display: grid; grid-template-columns: minmax(0, 1fr) 92px 92px; } .cg-t th, .cg-t td { width: auto; height: auto; min-height: 42px; } .cg-t .n, .cg-t .s { width: auto; } .cg-t th { min-height: 30px; line-height: 30px; } .cg-t td.n { line-height: 1.25; padding: 6px 9px; white-space: normal; overflow-wrap: anywhere; display: flex; align-items: center; } .cg-t td.n:has(> input) { padding: 0; }
+  .cg-t .s { border-right: 0; } .cg-t th.x { display: none; } .cg-t td.x { grid-column: 1 / -1; min-height: 0; padding: 0 9px; } .cg-t td.x:empty { display: none; } .cg-t td > input { height: 41px; font-size: 16px; }
+  .cg-x { padding: 6px 0; } .cg-x .cd-seg { width: 100%; } .cg-x .cd-seg button { flex: 1; height: 38px; } .cg-x select, .cg-x input { flex: 1 1 100%; width: 100%; height: 40px; font-size: 16px; } .cg-bot #cgPost { height: 42px; }
+}

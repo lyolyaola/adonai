@@ -4,6 +4,8 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd); T="$root/supabase/tests"; db=${1:?имя}; out=${2:?папка}; tpl=${3:-cashtpl}; export PGOPTIONS='-c client_min_messages=warning'
 pg() { psql -X -q -v ON_ERROR_STOP=1 "$@"; }; rc=0
 pg -d postgres -c "create database ${db}_full template $tpl"; while read -r m; do pg -d "${db}_full" -f "$root/supabase/migrations/$m.sql" >/dev/null || exit 1; done < "$here/order.txt"
+# журнал сайта берёт черновики дня с сервера: браузеру нужна вся касса рабочей базы, а не только слои этого набора
+for m in 20261227_cash_rows 20261227_cash_rows_own 20261228_cash_advances_1c 20261228_cash_wait 20261228_cash_x_keep_1c 20261229_cash_day 20261230_cash_table; do pg -d "${db}_full" -f "$root/supabase/migrations/$m.sql" >/dev/null || exit 1; done
 base() { local b="${db}_$1"; shift; pg -d postgres -c "create database $b template ${db}_full"; for s in "$@"; do pg -d "$b" -f "$T/$s" >/dev/null; done; pg -At -d "$b" -c 'select app_private.settle_run()' >/dev/null 2>&1; }
 base fa cash_fast/seed.sql; base fb cash_fast/seed.sql cash_fast/seed_ui.sql; base f cash_fast/seed.sql journal_filters/seed.sql; base c cash_to_1c/seed.sql; base s cash_to_1c/seed.sql cash_split/seed.sql
 B() { # B <подпись> <база-образец> <набор> [часть]
