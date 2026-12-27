@@ -1,5 +1,5 @@
 /* Чат сотрудников (Оля, 20.12.2026): вместо Вайбера. Общий чат, группы и личные переписки; фото, файлы, голосовые;
-   уведомления на телефон. Все переписки, и личные тоже, видят руководитель и помощник Claude — это написано в чате.
+   уведомления на телефон. Переписку видят только участники; встроенный помощник не получает историю чата.
    Сообщения идут только через функции базы chat_*; файлы лежат в закрытом хранилище chat-files/<чат>/<автор>/. */
 (function () {
   const BUCKET = "chat-files", MAX_FILE = 10 * 1024 * 1024, MAX_VOICE = 120;
@@ -90,7 +90,7 @@
     box.innerHTML = list.length ? list.map((r) => {
       const t = r.last_at ? when(r.last_at) : null;
       const name = r.kind === "all" ? tr("Общий чат", "Загальний чат", "Everyone") : r.title || "—";
-      const sub = r.kind === "direct" && !r.mine ? tr("чужая личка", "чуже листування", "others' private chat") : "";
+      const sub = "";
       return `<button class="ch-row${cur === r.id ? " on" : ""}" data-room="${r.id}">
         <span class="ch-av ch-c${color(name)}">${ctx.esc(ini(name))}</span>
         <span class="ch-rt"><b>${ctx.esc(name)}${sub ? ` <i>${sub}</i>` : ""}</b><span>${ctx.esc(lastLine(r))}</span></span>
@@ -153,7 +153,6 @@
         <span class="ch-av ch-c${color(name)}">${ctx.esc(ini(name))}</span>
         <div class="ch-ht"><b>${ctx.esc(name)}</b><span>${ctx.esc(sub)}</span></div>${dotLink()}</div>
       ${thread.kind === "group" && thread.can_write ? `<div id="chPresence" class="ch-presence" title="${tr("Статус в Адонае. Обновляется автоматически, без отключения; не означает рабочее время.", "Статус в Адонаї. Оновлюється автоматично, без вимкнення; не означає робочий час.", "Adonai presence. Updates automatically; not working hours.")}">${tr("Уточняем статус…", "Уточнюємо статус…", "Checking presence…")}</div>` : ""}
-      <div class="ch-note">${IC.eye}<span>${tr("Все переписки, и личные тоже, видят руководитель и помощник Claude", "Усі листування, і особисті теж, бачать керівник і помічник Claude", "All chats, private ones too, are seen by the manager and the Claude assistant")}</span></div>
       ${ctx.ai && thread.can_write ? `<div class="ch-note ch-ainote">${IC.spark}<span>${ctx.esc(tr("Чтобы спросить ИИ-помощника, начните сообщение с «ИИ,» или нажмите звёздочку. Его ответ видят все в этой переписке.", "Щоб запитати ШІ-помічника, почніть повідомлення з «ШІ,» або натисніть зірочку. Його відповідь бачать усі в цьому листуванні.", "To ask the AI assistant, start with «AI,» or tap the star. Everyone in this chat sees its answer.") + " " + ctx.aiExt())}</span></div>` : ""}
       <div class="ch-msgs" id="chMsgs"></div>
       ${thread.can_write ? `<div class="ch-bar" id="chBar">
@@ -422,7 +421,7 @@
 
   /* ---------- entry ---------- */
   window.adonaiChat = async function (main, opts) {
-    ctx = { main, ...opts };
+    ctx = { main, ...opts, ai: null }; // No calls to Claude from a conversation; standalone assistant unaffected.
     clearInterval(timer); clearInterval(listTimer); stopRec(true);
     cur = null; thread = null; q = "";
     shell();
