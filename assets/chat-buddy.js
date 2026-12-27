@@ -37,15 +37,69 @@
    control.onclick=async()=>{
      if(!alive())return;
      panel.hidden=!panel.hidden;control.setAttribute("aria-expanded",String(!panel.hidden));
-     if(!panel.hidden)await refreshStatus();else{++op;clear()}
+     if(!panel.hidden){await refreshStatus();await loadReport()}else{++op;++reportToken;clear();reportInput.value="";reportState=null;drawReport()}
    };
    consent.onclick=async()=>{
      if(!alive()||busy)return;
      const allow=status?.consented!==true;
      if(allow&&!confirm(tr("Подтверждаете, что владелец учётной записи разрешил подключить личного Дружка к этой группе?","Підтверджуєте, що власник облікового запису дозволив підключити особистого Дружка до цієї групи?","Confirm that the account owner authorizes connecting personal Buddy to this group.")))return;
      busy=true;draw();clear();
-     try{await rpc("buddy_consent",{p_confirm:allow});await refreshStatus()}catch(_){if(alive())ctx.toast(tr("Не удалось изменить подключение","Не вдалося змінити підключення","Could not change connection"))}
+     try{await rpc("buddy_consent",{p_confirm:allow});await refreshStatus();await loadReport()}catch(_){if(alive())ctx.toast(tr("Не удалось изменить подключение","Не вдалося змінити підключення","Could not change connection"))}
      finally{busy=false;if(alive())draw()}
+   };
+   // Separate, opt-in Sunday report; server determines the week and rejects duplicates.
+   const report=el("section","ch-buddy-request");report.hidden=true;
+   const reportTitle=el("strong","",tr("Прогноз на неделю","Прогноз на тиждень","Weekly forecast"));
+   const reportNote=el("p","ch-buddy-note");reportNote.setAttribute("role","status");
+   const reportConsent=el("button","btn ghost");reportConsent.type="button";
+   const reportInput=el("textarea","ch-in");reportInput.rows=5;reportInput.maxLength=10000;
+   reportInput.setAttribute("aria-label",tr("Текст прогноза поступлений","Текст прогнозу надходжень","Receipt forecast text"));
+   const reportSend=el("button","btn",tr("Опубликовать прогноз от Дружка","Опублікувати прогноз від Дружка","Publish forecast as Buddy"));reportSend.type="button";
+   report.append(reportTitle,reportNote,reportConsent,reportInput,reportSend);panel.append(report);
+   let reportState=null,reportBusy=false,reportToken=0;
+   const drawReport=()=>{
+     report.hidden=reportState?.eligible!==true;
+     if(report.hidden)return;
+     const ready=reportState.enabled===true&&reportState.consented===true;
+     reportConsent.textContent=reportState.consented?tr("Отключить еженедельный прогноз","Вимкнути щотижневий прогноз","Disable weekly forecast"):tr("Разрешить еженедельный прогноз","Дозволити щотижневий прогноз","Authorize weekly forecast");
+     reportConsent.disabled=reportBusy;
+     reportInput.hidden=reportSend.hidden=!(ready&&reportState.can_publish===true);
+     reportInput.disabled=reportBusy;reportSend.disabled=reportBusy||!reportInput.value.trim();
+     if(!reportState.enabled)reportNote.textContent=tr("Ожидает включения владельцем.","Очікує ввімкнення власником.","Waiting for owner activation.");
+     else if(!reportState.consented)reportNote.textContent=tr("Только с разрешения Андрея. Доступна одна публикация прогноза поступлений в воскресенье в этом закрытом Штабе.","Лише з дозволу Андрія. Доступна одна публікація прогнозу надходжень у неділю в цьому закритому Штабі.","With Andrey’s authorization, one receipt forecast can be published on Sundays in this private headquarters.");
+     else if(reportState.posted)reportNote.textContent=tr("Прогноз этой недели уже опубликован.","Прогноз цього тижня вже опубліковано.","This week's forecast is already published.");
+     else if(reportState.can_publish)reportNote.textContent=tr("Неделя с ","Тиждень з ","Week of ")+reportState.week_start+". "+tr("Укажите источники, даты и ограничения прогноза.","Вкажіть джерела, дати та обмеження прогнозу.","Include sources, dates, and limitations.");
+     else reportNote.textContent=tr("Следующая отправка доступна в воскресенье (Киев).","Наступне надсилання доступне в неділю (Київ).","Next publication is available on Sunday (Kyiv).");
+   };
+   const loadReport=async()=>{
+     const t=++reportToken;
+     let next;try{next=await rpc("buddy_report_status",{p_room:id})}catch(_){next=null}
+     if(!alive()||panel.hidden||t!==reportToken)return false;
+     reportState=next;drawReport();return next?.eligible===true;
+   };
+   reportInput.oninput=drawReport;
+   reportConsent.onclick=async()=>{
+     if(!alive()||panel.hidden||reportBusy||!reportState?.eligible)return;
+     const allow=reportState.consented!==true;
+     if(allow&&!confirm(tr("Андрей разрешил Дружку публиковать один прогноз поступлений каждое воскресенье только в этом закрытом Штабе?","Андрій дозволив Дружку публікувати один прогноз надходжень щонеділі лише в цьому закритому Штабі?","Has Andrey authorized Buddy to publish one receipt forecast every Sunday in this private headquarters?")))return;
+     reportBusy=true;drawReport();
+     try{await rpc("buddy_report_consent",{p_room:id,p_confirm:allow});await loadReport()}
+     catch(_){if(alive()&&!panel.hidden)ctx.toast(tr("Не удалось изменить разрешение прогноза","Не вдалося змінити дозвіл прогнозу","Could not update forecast authorization"))}
+     finally{reportBusy=false;if(alive())drawReport()}
+   };
+   reportSend.onclick=async()=>{
+     if(!alive()||panel.hidden||reportBusy||reportState?.can_publish!==true||!reportInput.value.trim())return;
+     reportBusy=true;drawReport();
+     try{
+       const w=reportState.week_start;
+       if(typeof w!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(w))throw Error("bad_week");
+       const mid=await rpc("buddy_report_publish",{p_room:id,p_week:w,p_text:reportInput.value});
+       if(!/^\d+$/.test(String(mid)))throw Error("no_confirmation");
+       if(!alive()||panel.hidden)return;
+       reportInput.value="";reportState={...reportState,posted:true,can_publish:false};
+       drawReport();await loadReport();
+     }catch(_){if(alive()&&!panel.hidden){ctx.toast(tr("Отправка не подтверждена. Повтор не создаст дубль.","Надсилання не підтверджено. Повтор не створить дубль.","Publication not confirmed. Retrying cannot create a duplicate."));await loadReport()}}
+     finally{reportBusy=false;if(alive())drawReport()}
    };
    const get=async()=>{
      if(!alive()||busy)return;
