@@ -6890,6 +6890,7 @@
       drawShift();
       try { const r = await Api.rpc("cash_points_list"); info = { points: (r && r.points) || [], desks: (r && r.desks) || [], mine: r && r.mine, all: !!(r && r.all) }; }
       catch (_) { info = { points: [], desks: [], mine: null, all: false }; }
+      if (!$("#hForm")) return;   // человек уже ушёл со страницы, пока сервер отвечал
       drawForm(); drawFilters();
       if (!info.points.length && !info.all) { $("#hList").innerHTML = ""; $("#hTot").classList.add("hidden"); return; }
       await reload();
