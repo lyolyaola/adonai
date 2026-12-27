@@ -1463,12 +1463,12 @@ a.hm-card:hover { background: var(--bg-hover); }
 /* ---------- assistant v7: bigger field, live answer ---------- */
 .ai-form .input { font-size: 15px; line-height: 1.4; min-height: 50px; max-height: none; padding: 10px 12px; border-radius: 14px; }
 .ai-form .ai-send { width: 42px; height: 42px; border-radius: 12px; }
-.ai-msg.live { white-space: normal; }
+.ai-msg.ai-live { white-space: normal; }
 .ai-think { display: inline-flex; align-items: center; gap: 4px; color: var(--text-3); font-size: 12.5px; }
 .ai-think i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); animation: aiDot 1s infinite ease-in-out; }
 .ai-think i:nth-child(2) { animation-delay: .15s; } .ai-think i:nth-child(3) { animation-delay: .3s; }
 .ai-think em { font-style: normal; margin-left: 4px; }
-.ai-msg.live .ai-think { margin-top: 6px; }
+.ai-msg.ai-live .ai-think { margin-top: 6px; }
 @media (max-width: 640px) { .ai-form .input { font-size: 16px; min-height: 48px; } #aiBox { height: 56vh; height: 56dvh; } }
 @media (prefers-reduced-motion: reduce) { .ai-think i { animation: none; } }
 /* ---------- home charts from a query ---------- */
