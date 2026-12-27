@@ -40,6 +40,23 @@
   const ini = (s) => (String(s || "?").trim()[0] || "?").toUpperCase();
   const COLORS = [0, 1, 2, 3, 4, 5, 6]; // classes ch-c0…ch-c6 in chat.css: the site allows no inline styles
   const color = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % COLORS.length; };
+  // Кружочек человека: его фото, а без фото — буква (Оля, 27.12.2026: «и в переписке, везде»).
+  const face = (uid, name, cls = "") => {
+    const c = `ch-av ch-c${color(name)}${cls ? " " + cls : ""}`;
+    return ctx.ava ? ctx.ava(uid, name, c, ini(name)) : `<span class="${c}">${ctx.esc(ini(name))}</span>`;
+  };
+  // База даёт имена без id: берём человека, только если имя совпало ровно с одним, иначе остаётся буква.
+  const idByName = (name) => {
+    const ids = (people || []).filter((p) => p.name === name).map((p) => p.id);
+    if (ctx.myName && ctx.myName() === name) ids.push(ctx.me());
+    return ids.length === 1 ? ids[0] : null;
+  };
+  const peerOf = (r) => {
+    if (!r || r.kind !== "direct") return null;
+    if (r.last && r.last.author_id && r.last.author_id !== ctx.me()) return r.last.author_id;
+    const m = (r.msgs || []).find((x) => !x.ai && x.author_id !== ctx.me());
+    return m ? m.author_id : idByName(r.title);
+  };
   const rnd = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
   const fmt = (s) => ctx.esc(s).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>').replace(/\n/g, "<br>");
   const fail = (ex) => {
@@ -93,7 +110,7 @@
       const name = r.kind === "all" ? tr("Общий чат", "Загальний чат", "Everyone") : r.title || "—";
       const sub = "";
       return `<button class="ch-row${cur === r.id ? " on" : ""}" data-room="${r.id}">
-        <span class="ch-av ch-c${color(name)}">${ctx.esc(ini(name))}</span>
+        ${face(peerOf(r), name)}
         <span class="ch-rt"><b>${ctx.esc(name)}${sub ? ` <i>${sub}</i>` : ""}</b><span>${ctx.esc(lastLine(r))}</span></span>
         <span class="ch-rm">${t ? (t.day === today() ? t.time : t.day) : ""}${r.unread && r.mine ? `<span class="badge-count">${r.unread}</span>` : ""}</span></button>`;
     }).join("") : `<div class="ch-none">${tr("Ничего не нашлось", "Нічого не знайшлося", "Nothing found")}</div>`;
@@ -129,7 +146,7 @@
       const people = await ctx.Api.rpc("chat_presence", {p:{room:roomId}});
       if (cur !== roomId || thread?.id !== roomId || $("#chPresence") !== box) return;
       if (!Array.isArray(people)) throw new Error("bad_presence");
-      box.innerHTML = people.map(p => `<span class="ch-pr-person"><i class="ch-pr-dot${p.online === true ? ' online' : ''}" aria-hidden="true"></i><b>${ctx.esc(p.name || "—")}</b><span>${ctx.esc(presenceText(p))}</span></span>`).join("");
+      box.innerHTML = people.map(p => `<span class="ch-pr-person"><span class="ch-pr-av">${face(idByName(p.name), p.name || "—", "ch-av-xs")}<i class="ch-pr-dot${p.online === true ? ' online' : ''}" aria-hidden="true"></i></span><b>${ctx.esc(p.name || "—")}</b><span>${ctx.esc(presenceText(p))}</span></span>`).join("");
     } catch (_) {
       if (cur === roomId && $("#chPresence") === box) box.textContent = tr("Статус недоступен", "Статус недоступний", "Status unavailable");
     }
@@ -151,7 +168,7 @@
       : (thread.members || []).join(", ");
     room.innerHTML = `
       <div class="ch-head"><button class="ch-back" id="chBack" aria-label="${tr("Назад", "Назад", "Back")}">${IC.back}</button>
-        <span class="ch-av ch-c${color(name)}">${ctx.esc(ini(name))}</span>
+        <span class="ch-hav" id="chHav">${face(peerOf(thread), name)}</span>
         <div class="ch-ht"><b>${ctx.esc(name)}</b><span>${ctx.esc(sub)}</span></div>${dotLink()}<button type="button" class="ch-sound" id="chSound" disabled aria-label="${tr("Настройка звука","Налаштування звуку","Sound setting")}">${IC.bell}</button></div>
       ${thread.kind === "group" && thread.can_write ? `<div id="chPresence" class="ch-presence" title="${tr("Статус в Адонае. Обновляется автоматически, без отключения; не означает рабочее время.", "Статус в Адонаї. Оновлюється автоматично, без вимкнення; не означає робочий час.", "Adonai presence. Updates automatically; not working hours.")}">${tr("Уточняем статус…", "Уточнюємо статус…", "Checking presence…")}</div>` : ""}
       ${ctx.ai && thread.can_write ? `<div class="ch-note ch-ainote">${IC.spark}<span>${ctx.esc(tr("Чтобы спросить ИИ-помощника, начните сообщение с «ИИ,» или нажмите звёздочку. Его ответ видят все в этой переписке.", "Щоб запитати ШІ-помічника, почніть повідомлення з «ШІ,» або натисніть зірочку. Його відповідь бачать усі в цьому листуванні.", "To ask the AI assistant, start with «AI,» or tap the star. Everyone in this chat sees its answer.") + " " + ctx.aiExt())}</span></div>` : ""}
@@ -208,9 +225,11 @@
   }
   function grow() { const i = $("#chIn"); if (!i) return; i.style.height = "auto"; i.style.height = Math.min(i.scrollHeight, 140) + "px"; }
 
-  function msgHtml(m, prevDay) {
+  function msgHtml(m, prev) { // prev — предыдущее сообщение: фото автора стоит у первого из идущих подряд
     const t = when(m.created_at), ai = !!m.ai, me = !ai && m.author_id === ctx.me();
-    const day = t.day !== prevDay ? `<div class="ch-day">${t.day === today() ? tr("Сегодня", "Сьогодні", "Today") : t.day}</div>` : "";
+    const newDay = !prev || when(prev.created_at).day !== t.day;
+    const ava = ai || (!newDay && !prev.ai && prev.author_id === m.author_id) ? "" : face(m.author_id, m.author_name, "ch-mav");
+    const day = newDay ? `<div class="ch-day">${t.day === today() ? tr("Сегодня", "Сьогодні", "Today") : t.day}</div>` : "";
     let body = "";
     if (m.kind === "photo") body = `<button class="ch-ph" data-img="${ctx.esc(m.file_path)}"><img alt="" data-src="${ctx.esc(m.file_path)}"></button>`;
     if (m.kind === "file") body = `<a class="ch-file" href="#" data-file="${ctx.esc(m.file_path)}" data-name="${ctx.esc(m.file_name)}">${IC.file}<span>${ctx.esc(m.file_name)}<i>${m.file_size ? size(m.file_size) : ""}</i></span></a>`;
@@ -220,13 +239,13 @@
       : !me && thread.kind !== "direct" ? `<div class="ch-who ch-k${color(m.author_name)}">${ctx.esc(m.author_name || "")}</div>` : "";
     const fmtd = ai ? ctx.esc(m.text || "").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>") : null;
     const text2 = ai ? (m.text ? `<div class="ch-tx">${fmtd}</div>` : "") : text;
-    return `${day}<div class="ch-m${me ? " me" : ""}${ai ? " ch-ai-message" : ""}" data-id="${m.id}">${who}${body}${text2}<div class="ch-t">${t.time}${me ? ` <span class="ch-receipt" aria-label="${tr("Отправлено","Надіслано","Sent")}">✓</span>` : ""}</div></div>`;
+    return `${day}<div class="ch-m${me ? " me" : ""}${ai ? " ch-ai-message" : ""}" data-id="${m.id}">${ava}${who}${body}${text2}<div class="ch-t">${t.time}${me ? ` <span class="ch-receipt" aria-label="${tr("Отправлено","Надіслано","Sent")}">✓</span>` : ""}</div></div>`;
   }
   function drawMsgs(toEnd) {
     const box = $("#chMsgs"); if (!box || !thread) return;
     const near = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
-    let prev = "";
-    box.innerHTML = (thread.msgs.length ? thread.msgs.map((m) => { const h = msgHtml(m, prev); prev = when(m.created_at).day; return h; }).join("")
+    let prev = null;
+    box.innerHTML = (thread.msgs.length ? thread.msgs.map((m) => { const h = msgHtml(m, prev); prev = m; return h; }).join("")
       : `<div class="ch-empty">${tr("Напишите первое сообщение", "Напишіть перше повідомлення", "Write the first message")}</div>`)
       + (aiBusy ? `<div class="ch-m ch-ai-message"><div class="ch-who ch-aiw">${IC.spark}${ctx.esc(tr("ИИ-помощник", "ШІ-помічник", "AI assistant"))}</div><div class="ch-tx"><i>${ctx.esc(tr("пишет…", "пише…", "typing…"))}</i></div></div>` : "");
     loadMedia(box);
@@ -275,8 +294,8 @@
   function appendMsgs(add,toEnd){
     const box=$("#chMsgs");if(!box||!thread||!add.length)return;
     if(!thread.msgs.length||aiBusy){thread.msgs.push(...add);drawMsgs(toEnd);return;}
-    const near=box.scrollHeight-box.scrollTop-box.clientHeight<120;let prev=when(thread.msgs[thread.msgs.length-1].created_at).day;
-    for(const m of add){box.insertAdjacentHTML("beforeend",msgHtml(m,prev));prev=when(m.created_at).day;}
+    const near=box.scrollHeight-box.scrollTop-box.clientHeight<120;let prev=thread.msgs[thread.msgs.length-1];
+    for(const m of add){box.insertAdjacentHTML("beforeend",msgHtml(m,prev));prev=m;}
     thread.msgs.push(...add);loadMedia(box);refreshReceipts();if(toEnd||near)box.scrollTop=box.scrollHeight;
   }
   async function openFile(path, name) {
@@ -423,8 +442,8 @@
         ${mode === "group" ? `<input class="input" id="chGName" maxlength="60" placeholder="${tr("Название группы", "Назва групи", "Group name")}">` : ""}
         <input class="input" id="chPFind" type="search" autocomplete="off" placeholder="${tr("Начните вводить имя", "Почніть вводити ім'я", "Start typing a name")}" value="${ctx.esc(qq)}">
         <div class="ch-people">${list.map((p) => mode === "direct"
-          ? `<button class="ch-row" data-p="${ctx.esc(p.id)}"><span class="ch-av ch-c${color(p.name)}">${ctx.esc(ini(p.name))}</span><span class="ch-rt"><b>${ctx.esc(p.name)}</b></span></button>`
-          : `<label class="ch-row"><input type="checkbox" data-g="${ctx.esc(p.id)}"${pick.has(p.id) ? " checked" : ""}><span class="ch-av ch-c${color(p.name)}">${ctx.esc(ini(p.name))}</span><span class="ch-rt"><b>${ctx.esc(p.name)}</b></span></label>`).join("") || `<div class="ch-none">${tr("Никого не нашлось", "Нікого не знайшлося", "No one found")}</div>`}</div>
+          ? `<button class="ch-row" data-p="${ctx.esc(p.id)}">${face(p.id, p.name)}<span class="ch-rt"><b>${ctx.esc(p.name)}</b></span></button>`
+          : `<label class="ch-row"><input type="checkbox" data-g="${ctx.esc(p.id)}"${pick.has(p.id) ? " checked" : ""}>${face(p.id, p.name)}<span class="ch-rt"><b>${ctx.esc(p.name)}</b></span></label>`).join("") || `<div class="ch-none">${tr("Никого не нашлось", "Нікого не знайшлося", "No one found")}</div>`}</div>
         ${mode === "group" ? `<button class="btn btn-primary" id="chGMake">${tr("Создать группу", "Створити групу", "Create group")}</button>` : ""}
       </div>`);
       const body = document.querySelector(".ch-new");
@@ -488,6 +507,11 @@
     cur = null; thread = null; q = "";
     shell();
     try { await loadList(); } catch (_) { $("#chRows").innerHTML = `<div class="ch-none">${tr("Не получилось загрузить", "Не вдалося завантажити", "Couldn't load")}</div>`; return; }
+    ctx.Api.rpc("chat_people", { p: {} }).then((d) => { // чтобы узнать собеседника по имени
+      people = d || []; drawList();
+      const h = $("#chHav"); if (h && thread && thread.kind === "direct") h.innerHTML = face(peerOf(thread), thread.title || "—");
+      refreshPresence(true);
+    }).catch(() => {});
     const want = Number((location.hash.match(/^#\/chat\/(\d+)/) || [])[1]);
     const wide = matchMedia("(min-width: 721px)").matches;
     if (want && rooms.some((r) => r.id === want)) open(want);

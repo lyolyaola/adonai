@@ -378,6 +378,16 @@
     let selDay = null;
     let ov = null, md = null, docsData = null, advData = null, qData = null, inboxData = null;
     let reqSeq = 0;
+    // Фото в кружочке (Оля, 27.12.2026). В просмотре чужого кабинета — фото того человека, своё там не показываем.
+    let faceId = null;
+    async function findFace() {
+      if (!ov.preview) return (ov.user && ov.user.id) || null;
+      try {
+        const { data } = await Api.select("app_users", [["select", "user_id"], ["person_id", "eq." + asPerson], ["status", "eq.active"]]);
+        return data && data.length === 1 ? data[0].user_id : null;
+      } catch (_) { return null; }
+    }
+    const face = (name) => ctx.ava ? ctx.ava(faceId, name, "cab-ava", initials(name)) : `<div class="cab-ava">${esc(initials(name))}</div>`;
 
     const asArg = () => (asPerson ? { p_as_person: asPerson } : {});
 
@@ -392,6 +402,8 @@
       renderSkeleton();
       try {
         ov = await Api.rpc("cabinet_overview", asArg());
+        if (seq !== reqSeq) return;
+        faceId = ov ? await findFace() : null;
         if (seq !== reqSeq) return;
       } catch (e) {
         main.innerHTML = `<div class="cab-wrap"><div class="card empty"><p>${esc(T.tr("Не удалось открыть личный кабинет", "Не вдалося відкрити особистий кабінет", "Could not open personal cabinet"))}</p><p class="muted">${esc((e && e.message) || "")}</p></div></div>`;
@@ -433,7 +445,7 @@
       main.innerHTML = `<div class="cab-wrap fade-in">
         <div class="cab-hero">
           <div class="cab-hero-main">
-            <div class="cab-ava">${esc(initials(name))}</div>
+            ${face(name)}
             <div class="cab-hero-info">
               <h1 class="cab-hero-name">${esc(name)}</h1>
               <div class="cab-hero-sub">${esc(u.email || "")}</div>
@@ -486,7 +498,7 @@
         ${previewBar}
         <div class="cab-hero">
           <div class="cab-hero-main">
-            <div class="cab-ava" id="cabHeroAva">${esc(initials(p.full_name || (ov.user && ov.user.full_name)))}</div>
+            ${face(p.full_name || (!ov.preview && ov.user && ov.user.full_name) || "")}
             <div class="cab-hero-info">
               <h1 class="cab-hero-name">${esc(p.full_name || "")}</h1>
               <div class="cab-hero-sub">
