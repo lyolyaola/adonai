@@ -89,7 +89,7 @@
 .ch-pr-dot.online { background:#16a34a; }
 
 /* Movable chat launcher: below drawers and overlays, above page content. */
-.ch-float { position:fixed; right:12px; top:42%; z-index:51; width:52px;height:52px;display:grid;place-items:center;border:0;border-radius:50%;background:var(--accent,#5b4cf0);color:#fff;box-shadow:0 6px 22px #0003;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;padding:0; }
+.ch-float { position:fixed; right:12px; top:42%; z-index:51; width:52px;height:52px;display:grid;place-items:center;border:0;border-radius:50%;background:#087e92;color:#fff;box-shadow:0 6px 22px #0003;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;padding:0; }
 .ch-float[hidden], body:has(#scrim.show) .ch-float {display:none;}
 .ch-float:focus-visible {outline:3px solid var(--accent,#5b4cf0);outline-offset:3px;}
 .ch-float.dragging {cursor:grabbing;}
@@ -137,3 +137,14 @@
 .ch-faces button { aspect-ratio: 1; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg-soft); color: var(--text); cursor: pointer; }
 .ch-faces button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
 .ch-faces svg { width: 22px; height: 22px; }
+
+/* Chat list: user's sound setting and unread count independently visible. */
+.ch-list-indicators { display:flex; align-items:center; gap:6px; justify-content:flex-end; min-height:20px; }
+.ch-list-time:empty { display:none; }
+.ch-list-sound { display:inline-grid; place-items:center; position:relative; width:20px; height:20px; flex:none; color:var(--text-3); }
+.ch-list-sound .i { width:16px; height:16px; }
+.ch-list-sound.audible { color:var(--text-2); }
+.ch-list-sound.muted { color:var(--text-3); }
+.ch-list-slash { position:absolute; width:18px; height:2px; transform:rotate(-45deg); background:currentColor; border:1px solid var(--bg-elev); border-radius:2px; box-sizing:content-box; }
+.ch-list-question { position:absolute; right:-2px; bottom:-1px; font-size:10px; font-weight:700; background:var(--bg-elev); }
+.ch-list-unread { min-width:20px; text-align:center; }

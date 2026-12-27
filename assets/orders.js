@@ -1,7 +1,7 @@
 /* Заказы торговых (Оля, 19.12.2026). Торговый входит на Адонай и делает заказ для клиента своего маршрута:
    ищет товар по части названия, видит цену, ставит количество. Менеджер и владелец видят все заказы,
    принимают и отгружают их, ведут торговых, маршруты и товары. Журнал открывается за сегодня. */
-window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, openDrawer, closeDrawer, toast, view = "orders" }) {
+window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, openDrawer, closeDrawer, toast, askRec, view = "orders" }) {
   const t = (r, u, e) => lang === "uk" ? u : lang === "en" ? e : r;
   const ST = { new: t("Новый", "Новий", "New"), accepted: t("Принят", "Прийнято", "Accepted"), shipped: t("Отгружен", "Відвантажено", "Shipped"), cancelled: t("Отменён", "Скасовано", "Cancelled") };
   const ERR = {
@@ -239,6 +239,7 @@ window.adonaiOrders = async function (main, { Api, esc, money, isoToday, lang, o
       const box = document.querySelector("#drawerBody .so-gc");
       let c; try { c = await Api.rpc("goods_card", { p: { id } }); } catch (e) { box.textContent = t("Не удалось открыть", "Не вдалося відкрити", "Could not open"); return; }
       if (!box.isConnected || !c) return;
+      if (askRec) askRec("goods", { name: c.name, no: c.no });
       const VAT = { НДС20: "20 %", НДС7: "7 %", НДС14: "14 %", НДС0: "0 %", БезНДС: t("Без НДС", "Без ПДВ", "No VAT"), НеНДС: t("Не НДС", "Не ПДВ", "Not VAT") };
       const kv = (k, v) => v ? `<span>${k}</span><b>${esc(v)}</b>` : "";
       const flags = [c.weighed ? t("весовой", "ваговий", "weighed") : "", c.service ? t("услуга", "послуга", "service") : "", c.active ? "" : t("помечен на удаление", "позначено на вилучення", "marked for deletion")].filter(Boolean).join(", ");
