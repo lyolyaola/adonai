@@ -65,10 +65,11 @@ create or replace function app_private.pcard_docs(p_from date, p_to date) return
          coalesce(r.data->>'ВидОперации', '') like '%ПереводНаДругойСчет', regexp_replace(coalesce(r.data->>'ВидОперации', ''), '^.*[:.]', ''),
          coalesce((select sum(o.amount) from app_private.pcard_ops o where o.doc = r.meta || ':' || r.id), 0)
   from app_private.pcard_cards() c
-  join public.onec_raw r on r.kind = 'doc' and r.meta in ('Документ.ПлатежноеПоручениеИсходящее', 'Документ.ПлатежноеПоручениеВходящее', 'Документ.ПлатежныйОрдерСписаниеДенежныхСредств')
-    and r.data->>'СчетОрганизации' = c.ref
-    and r.doc_at >= (p_from - 1)::timestamp at time zone 'Europe/Kyiv' and r.doc_at < (p_to + 2)::timestamp at time zone 'Europe/Kyiv'
-  where app_private.pcard_live(r) and left(r.data->>'Дата', 10) between p_from::text and p_to::text and app_private.pcard_num(r.data->>'СуммаДокумента') > 0 $$;
+  -- по одному счёту за раз и с offset 0: иначе база перебирает все платёжки года (7,7 с вместо 0,1 с)
+  cross join lateral (select x.* from public.onec_raw x where x.kind = 'doc' and x.meta in ('Документ.ПлатежноеПоручениеИсходящее', 'Документ.ПлатежноеПоручениеВходящее', 'Документ.ПлатежныйОрдерСписаниеДенежныхСредств')
+    and x.data->>'СчетОрганизации' = c.ref
+    and x.doc_at >= (p_from - 1)::timestamp at time zone 'Europe/Kyiv' and x.doc_at < (p_to + 2)::timestamp at time zone 'Europe/Kyiv' and app_private.pcard_live(x) offset 0) r
+  where left(r.data->>'Дата', 10) between p_from::text and p_to::text and app_private.pcard_num(r.data->>'СуммаДокумента') > 0 $$;
 
 -- документ один-эс пришёл позже операции: точное совпадение карты, дня, направления и суммы связывается само (один к одному)
 create or replace function app_private.pcard_relink(p_from date, p_to date) returns void language sql security definer set search_path to '' as $$
