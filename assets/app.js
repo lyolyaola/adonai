@@ -220,6 +220,7 @@
   // 8 независимых модулей-блоков (одинаковые в меню слева, в правах и в будущей продаже как конструктор)
   const ALL_MODS = ["finance", "hr", "wholesale", "retail", "warehouse", "fleet", "production", "accounting"];
   const enabledMods = new Set(Array.isArray(window.ADONAI_CONFIG && window.ADONAI_CONFIG.modules) ? window.ADONAI_CONFIG.modules : ALL_MODS);
+  const setEnabledMods = (arr) => { if (!Array.isArray(arr)) return; enabledMods.clear(); arr.forEach((m) => { if (ALL_MODS.includes(m)) enabledMods.add(m); }); };
   const modOn = (m) => !m || enabledMods.has(m);
 
   const NAV = [
@@ -241,7 +242,9 @@
       { id: "staff", name: t("Сотрудники"), icon: "users", ready: true, perm: ["salary"] }
     ]},
     { title: t("Оптовая торговля"), mod: "wholesale", items: [
-      { id: "sales", name: L.lang==="uk"?"Замовлення та реалізації":L.lang==="en"?"Orders and sales":"Заказы и реализации", icon: "receipt", ready: true, perm: ["sales"] }
+      { id: "sales", name: L.lang==="uk"?"Замовлення та реалізації":L.lang==="en"?"Orders and sales":"Заказы и реализации", icon: "receipt", ready: true, perm: ["sales"] },
+      { id: "prices", name: L.lang==="uk"?"Прайси й залишки":L.lang==="en"?"Prices & stock":"Прайсы и остатки", icon: "box", ready: true, perm: ["sales"] },
+      { id: "saleskpi", name: L.lang==="uk"?"Мотивація продажів":L.lang==="en"?"Sales motivation":"Мотивация продаж", icon: "chart", ready: true, perm: ["sales", "salary"] }
     ]},
     { title: t("Розничная сеть"), mod: "retail", items: [
       { id: "handover", name: t("Сдача выручки"), icon: "cash", ready: true, perm: ["shops", "cash"] }
@@ -249,7 +252,7 @@
     { title: t("Склад"), mod: "warehouse", items: [
       { id: "receipts", name: L.lang==="uk"?"Надходження товарів і послуг":L.lang==="en"?"Goods & services receipts":"Поступление товаров и услуг", icon: "box", ready: true, perm: ["stock", "cash", "bank", "payments", "reports", "production"] },
       { id: "transfers", name: t("Перемещения"), icon: "swap", ready: true, perm: [] },
-      { id: "stock", name: t("Остатки товаров"), icon: "warehouse", perm: ["stock"] }
+      { id: "stock", name: L.lang==="uk"?"Залишки й ціни":L.lang==="en"?"Stock & prices":"Остатки и цены", icon: "warehouse", ready: true, perm: ["stock"] }
     ]},
     { title: t("Автопарк и логистика"), mod: "fleet", items: [
       { id: "fleet", name: t("Автопарк"), icon: "truck", ready: true, perm: ["fleet"] },
@@ -272,6 +275,7 @@
     ]},
     { title: t("Администрирование"), items: [
       { id: "users", name: t("Пользователи"), icon: "users", ready: true },
+      { id: "modules", name: L.lang === "uk" ? "Модулі компанії" : L.lang === "en" ? "Modules" : "Модули компании", icon: "layers", ready: true },
       { id: "audit", name: t("Журнал регистрации"), icon: "clock", ready: true, perm: "any" },
       { id: "feedback", name: t("Замечания"), icon: "clipboard", ready: true, perm: "any" },
       { id: "security", name: L.lang === "uk" ? "Безпека" : L.lang === "en" ? "Security" : "Безопасность", icon: "lock", ready: true }
@@ -329,15 +333,18 @@
   const allSections = NAV.flatMap((g) => g.items);
   const canSee = (role, id) => {
     if (sectionMod[id] && !modOn(sectionMod[id])) return false;
-    // A sales agent (торговый) sees only his orders (Оля, 19.12.2026: «вход только для торговых»).
-    if (state.agent && role !== "owner" && !state.director) return ["sales", "cabinet", "tasks", "feedback", "chat", "contacts"].includes(id);
-    if (id === "security") return role === "owner";
+    // A sales agent (торговый) sees only his orders, prices/stock, and his own motivation.
+    if (state.agent && role !== "owner" && !state.director) return ["sales", "prices", "saleskpi", "cabinet", "tasks", "feedback", "chat", "contacts"].includes(id);
+    if (id === "security" || id === "modules") return role === "owner";
     if (id === "lab") return role==="owner" || accView("milk.lab") || !!state.milkLab;
     if (id === "users") return role === "owner" || accView("sys.users");
     // Поступления — по строкам документов один-эс (doc.*), а не по старым разделам
     if (id === "receipts") return role === "owner" || ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.retsup", "doc.retntt"].some(accView);
     // Заказы, реализации и возвраты покупателей — в одном журнале «Продаж»; перемещения — своей строкой прав (JOURNALS-001)
     if (id === "sales") return role === "owner" || ["sales.orders", "doc.sale", "doc.ret"].some(accView);
+    if (id === "prices") return role === "owner" || ["sales.orders", "doc.sale", "ref.goods"].some(accView);
+    if (id === "saleskpi") return role === "owner" || ["sales.orders", "doc.sale", "salary.sheet"].some(accView);
+    if (id === "stock") return role === "owner" || ["doc.receipt", "doc.move", "doc.count", "ref.goods", "sales.orders"].some(accView);
     if (id === "transfers") return role === "owner" || ["doc.move", "doc.writeoff", "doc.gain", "doc.count", "doc.prod"].some(accView);
     // Молочное сырьё: Оля 21.12.2026 «чтобы девочки смогли не с таблицей работать, а уже тут» — всем с «Производство».
     if (id === "milk") return role === "owner" || (state.view || []).includes("production");
@@ -522,6 +529,7 @@
     if (!state.role) { await renderWaiting(); hideSplash(); return; }
     state.milkLab=false;
     if(state.role!=="owner"&&!state.director){try{state.milkLab=(await Api.rpc("milk_camera",{p:{action:"access"}}))===true}catch{}}
+    try { const cm = await Api.rpc("company_modules_get"); if (cm && Array.isArray(cm.modules)) setEnabledMods(cm.modules); } catch (_) {}
     try { if (!sessionStorage.getItem("adonai.login")) { sessionStorage.setItem("adonai.login", "1"); Api.rpc("app_log_login").catch(() => {}); } } catch (_) {}
     try { if (!sessionStorage.getItem("adonai.hello")) { sessionStorage.setItem("adonai.hello", "1"); Api.rpc("security_hello", { p: {} }).catch(() => {}); } } catch (_) {}
     pushBind();
@@ -1358,14 +1366,23 @@
   }
 
   /* ---------------- shell ---------------- */
-  function renderShell() {
-    const email = (Api.user && Api.user.email) || "";
-    const nav = NAV.map((g) => {
+  function buildNavHtml() {
+    return NAV.map((g) => {
       const items = g.items.filter((it) => it.ready && canSee(state.role, it.id));
       if (!items.length) return "";
       return `<div class="nav-group">${g.title ? `<div class="nav-title">${esc(g.title)}</div>` : ""}${items.map((it) => `
         <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : it.id === "feedback" ? '<span class="badge-count hidden" data-fb-badge></span>' : it.id === "chat" ? '<span class="badge-count hidden" data-chat-badge></span>' : it.id === "tasks" ? '<span class="badge-count hidden" data-tasks-badge></span>' : it.id === "security" ? '<span class="badge-count sec-badge hidden" data-sec-badge></span>' : ""}</a>`).join("")}</div>`;
     }).join("");
+  }
+  function refreshNav() {
+    const el = $("#sidebar .nav");
+    if (!el) return;
+    el.innerHTML = buildNavHtml();
+    $$(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.nav === state.route));
+  }
+  function renderShell() {
+    const email = (Api.user && Api.user.email) || "";
+    const nav = buildNavHtml();
     root.innerHTML = `
       <div class="app">
         <aside class="sidebar" id="sidebar">
@@ -1816,6 +1833,10 @@
     if (id === "reconcile") return window.adonaiReconcile(main, { Api, esc, money, isoToday, lang: L.lang, companies: state.companies, companiesReady: state.companiesReady, toast });
     if (id === "companies") return Companies.render(main);
     if (id === "users") return Users.render(main);
+    if (id === "modules") return window.adonaiModules(main, { Api, esc, lang: L.lang, toast, onModulesChanged: (mods) => { setEnabledMods(mods); refreshNav(); } });
+    if (id === "prices") return window.adonaiWholesalePrices(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast, mode: "wholesale" });
+    if (id === "stock") return window.adonaiWholesalePrices(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast, mode: "stock" });
+    if (id === "saleskpi") return window.adonaiSalesKpi(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast });
     if (id === "spend") return Spend.render(main);
     if (id === "lab") return window.milkCamera(main,{Api,esc,owner:state.role==="owner",viewer:state.role==="owner"||state.director,toast});
     if (id === "milk") return window.milkPage(main,{check:accView("milk.check"),owner:isOwnerRole(),Api,esc,isoToday,edit:accEdit("milk.docs")&&!state.director,openDrawer,closeDrawer,toast,openOnec:(id,push)=>window.adonaiReceipts.openDoc(rcCtx(),"main",id,{push,tab:"milk"})});
