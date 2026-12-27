@@ -1315,6 +1315,9 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
             <div>
               <div class="ba-acc-name">👩‍💻 ${esc(a.full_name)} <span class="muted">· ${esc(a.scope_label || "")}</span></div>
               <div class="ba-acc-mail">${esc(a.email)} · ${t("организаций:", "організацій:", "entities:")} <b>${a.companies_cnt}</b></div>
+              <div class="ba-acc-mail">${a.access_preset === "full_view"
+                ? t("👁️ Права: видит весь сайт и все организации · бухгалтер", "👁️ Права: бачить весь сайт і всі організації · бухгалтер", "👁️ Access: full-site view & all entities · accountant")
+                : t("📒 Права: бухгалтер · видит все организации", "📒 Права: бухгалтер · бачить всі організації", "📒 Access: accountant · all entities")}</div>
             </div>
             ${accStatusBadge(a)}
           </div>
