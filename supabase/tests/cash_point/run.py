@@ -116,6 +116,31 @@ cancel(g2); sync(); T('на сайте лишнюю удалили: ведомо
 b1 = bal(1); VED('vd2', 803); sync(); g3 = pay(803, 'd1', 'Невідома Особа'); T('сначала пришла ведомость, потом то же внесли на сайте: сайт говорит, что ордер лишний, и не отправляет', (why(g3), len(X.run())), ('pay_dup', 0)); cancel(g3); T('лишний удалили: касса уменьшилась один раз', bal(1) - b1, -803.0)
 T('и в ожидающие она не попала', one("select count(*) from app_private.cash_wait where kind = 'salary' and cancelled_at is null and op_id is null") if one("select to_regclass('app_private.cash_wait') is not null") == 't' else '0', '0')
 
+# ---------- признаки, которые сайт называет сам (20261231_cash_1c_flags) ----------
+if one("select to_regprocedure('app_private.cash_1c_bux(uuid,text,text,jsonb)') is not null") == 't':
+    B = lambda i: doc(i)['f'].get('bux'); bx = lambda r, v: one(f"update public.onec_raw set data = data || jsonb_build_object('ОтражатьВБухгалтерскомУчете', {str(v).lower()}) where id = '{r}'")
+    smp = lambda i: doc(i)['f']['sample'].split(':')[1]
+    q = save(amount=61); s1 = smp(q); bx(s1, False); T('УЧЁТ: как в прошлом ордере этого договора в этой кассе', B(q), '0'); bx(s1, True); T('УЧЁТ: поменялся образец, поменялся признак', B(q), '1'); cancel(q)
+    hist = [f'bx{i}' for i in range(32)]
+    for i, h in enumerate(hist): one(f"select public.t_cash(false, '{h}', now() - interval '15 days {i + 1} hours', 'ОплатаПоставщику', 'k1', 'Справочник.Контрагенты:pf', 'cf', {900 + i})"); bx(h, False)
+    one(f"update public.onec_raw set data = data || '{{\"ОтражатьВБухгалтерскомУчете\":false}}' where kind = 'doc' and meta like '%РасходныйКассовыйОрдер'"); sync(); q = save(amount=62); one(f"update public.cash_ops set op_at = op_at - interval '100 days' where contract_1c = 'c1' and kind = 'supplier' and id <> {q}"); own = smp(q); bx(own, True); T('УЧЁТ: касса давно проводит только в Упр, а у договора образец старый: признак кассы главнее', (B(q), smp(q).startswith('bx')), ('0', False)); bx('bx3', True); T('УЧЁТ: в кассе бывает по-разному: решает образец договора', B(q), '1'); bx('bx3', False); bx(smp(q), False)
+    T('УЧЁТ: доходит до один-эс в очереди', 'bux=0' in one("select public.exchange_cash_queue('КОПИЯ')"), True); X.run(); sync()
+    e = cost(63, 'd1', 'хоз нужды'); bx(doc(e)['f']['vn_sample'].split(':')[1], True); f = doc(e)['f']; T('УЧЁТ у расхода точки: у РКО и у документа услуг признаки свои', (f.get('bux'), f.get('vn_bux')), ('0', '1')); cancel(e)
+    T('у зарплаты и перемещения признака нет', 'bux' in doc(pay(20, 'd1', 'Козак Т.В.')).get('f', {}), False)
+    # подотчётный без соответствия: имя уже встречалось
+    one("insert into public.counterparties(id, code, name, kind) overriding system value values (9030,'30000030','Водій Новий','external'),(9031,'30000031','Водій Невідомий','external')")
+    one("select public.t_cash(false, 'acc7', now() - interval '15 days', 'ВыдачаДенежныхСредствПодотчетнику', 'k1', 'Справочник.ФизическиеЛица:s2', null, 70, '{\"Выдать\":\"Водій Новий\"}')"); sync()
+    one("update public.cash_ops set counterparty_name = 'Водій Новий' where onec_id = 'acc7'"); q = save(kind='accountable', counterparty_id=9030, amount=71, purpose='На маршрут'); f = doc(q)
+    T('ПОДОТЧЁТНЫЙ: на это имя всегда выдавали одному человеку: узнан сам', f.get('f', f).get('cp'), 'Справочник.ФизическиеЛица:s2')
+    q2 = save(kind='accountable', counterparty_id=9031, amount=72, purpose=''); T('ПОДОТЧЁТНЫЙ: имя новое: спрашивает', why(q2), 'person'); cancel(q2)
+    one("select public.t_cash(false, 'acc8', now(), 'ВыдачаДенежныхСредствПодотчетнику', 'k1', 'Справочник.ФизическиеЛица:s2', null, 73, '{}')"); q3 = save(kind='accountable', counterparty_id=9030, amount=73, purpose=''); T('ПОДОТЧЁТНЫЙ: такая же выдача уже набрана в один-эс: спрашивает, а не шлёт вторую', why(q3), 'twin'); cancel(q3); cancel(q)
+    # подразделение: у договора бывает разное
+    q = save(amount=64); T('ПОДРАЗДЕЛЕНИЕ: у договора всегда одно: берётся само', st(q), 'wait')
+    ids = one("select string_agg(r.id, ',') from (select r.id from public.cash_ops o join app_private.cash_1c z on z.op_id = o.id and z.acked > 0 join public.onec_raw r on r.id = z.uid where o.contract_1c = 'c1' and o.kind = 'supplier' and o.cancelled_at is null order by o.op_at desc limit 1) r"); keep = one(f"select data->>'Подразделение' from public.onec_raw where id = '{ids}'")
+    one(f"update public.onec_raw set data = data || '{{\"Подразделение\":\"Справочник.Подразделения:d2\"}}' where id = '{ids}'"); T('ПОДРАЗДЕЛЕНИЕ: в прошлых ордерах договора разные: не угадывает, просит выбрать', doc(q).get('err'), 'dept')
+    dept(q, 'd1'); T('выбрали: уходит с выбранным', (st(q), doc(q)['f']['dept'][-2:]), ('wait', 'd1')); cancel(q); one(f"update public.onec_raw set data = data || jsonb_build_object('Подразделение', nullif('{keep}', '')) where id = '{ids}'")
+    T('новые функции снаружи закрыты', [sql(f'select app_private.{f}', 'a1')[:3] for f in (f"cash_1c_bux('{D[1]}', '', '', '{{}}')", f"cash_1c_vn_bux('{D[1]}', '')", 'cash_1c_dept_mixed(null)', 'cash_1c_person(null)')], ['ERR'] * 4)
+
 # ---------- касса, которую ведёт один-эс ----------
 sql0 = one("select count(*) from app_private.cash_1c"); T('касса ведётся в один-эс: зарплату и расходы точек там и вносят', (save(desk_id=D[5], kind='salary', counterparty_id=None, counterparty_name='Козак Т.В.'), save(desk_id=D[5], kind='other_out', counterparty_id=None, purpose='хоз')), ('ERR desk_1c', 'ERR desk_1c'))
 one("select public.t_doc('ВыплатаЗарплатыВРознице', 'z5', now(), '{\"Номер\":\"З-5\",\"БанковскийСчетКасса\":\"Справочник.Кассы:k5\",\"Организация\":\"Справочник.Организации:org-1\",\"СуммаДокумента\":70}')"); sync(); T('и зарплата оттуда приходит сама, как раньше', (one("select kind from public.cash_ops where onec_id = 'z5'"), one("select count(*) from app_private.cash_1c") == sql0), ('salary', True))

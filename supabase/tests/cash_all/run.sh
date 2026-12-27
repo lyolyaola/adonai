@@ -18,6 +18,11 @@ new="$root/migrations/20261230_cash_z_point_1c.sql"; pg -d "${db}_full" -f "$new
 [ "$two" = "$(pg -At -d "${db}_full" -c "$sig")" ] && echo 'PASS | расходы точек и зарплата: миграция повторяется без изменений' || { echo 'FAIL | повтор cash_point_1c'; rc=1; }
 pg -d postgres -c "create database ${db}_pt template ${db}_full"; for k in 1 2; do pg -d "${db}_pt" -f "$root/ops/cash_point_1c/rollback.sql" >/dev/null; done
 [ "$one" = "$(pg -At -d "${db}_pt" -c "$sig")" ] && echo 'PASS | расходы точек и зарплата: откат возвращает ровно прежние функции, повторять можно' || { echo 'FAIL | откат cash_point_1c'; rc=1; }
+# признаки, которые сайт называет сам: учёт, подразделение, подотчётный
+three="$root/migrations/20261231_cash_1c_flags.sql"; pg -d "${db}_full" -f "$three" >/dev/null; f3=$(pg -At -d "${db}_full" -c "$sig"); pg -d "${db}_full" -f "$three" >/dev/null
+[ "$f3" = "$(pg -At -d "${db}_full" -c "$sig")" ] && echo 'PASS | признаки для один-эс: миграция повторяется без изменений' || { echo 'FAIL | повтор cash_1c_flags'; rc=1; }
+pg -d postgres -c "create database ${db}_fl template ${db}_full"; for k in 1 2; do pg -d "${db}_fl" -f "$root/ops/cash_1c_flags/rollback.sql" >/dev/null; done
+[ "$two" = "$(pg -At -d "${db}_fl" -c "$sig")" ] && echo 'PASS | признаки для один-эс: откат возвращает ровно прежние функции, повторять можно' || { echo 'FAIL | откат cash_1c_flags'; rc=1; }
 S() { # S <название> <скрипт> <сиды...>
   local n=$1 p=$2 b="${db}_$1" s; shift 2; pg -d postgres -c "create database $b template ${db}_full"
   for s in "$@"; do pg -d "$b" -f "$T/$s" >/dev/null; done
