@@ -29,6 +29,8 @@ const evil = []; for (const to of ["a@b.invalid>\r\nRCPT TO:<c@d.invalid", "a@b.
 T("второй получатель или команда в адресе не проходят", evil, Array(5).fill("perm,bad_address,false"));
 r = await once({}, { letter: L("e1@test.invalid", { subject: "Тема\r\nBcc: c@d.invalid" }) }); m = parse(r.f.box[0].raw); T("перенос строки в теме не добавляет скрытую копию", [m.h.bcc, m.h.subject], [undefined, "Тема Bcc: c@d.invalid"]);
 
+{ const f = await fakemail(), g = await fakemail({ hello: "drop" }), P = (x) => smtp({ ...x.mail, user: "", pass: "", site }).probe(); T("видна ли почта: здоровается без адреса и пароля", [await P(f), await P(g), f.log.filter((l) => /AUTH|MAIL/.test(l)), f.logins()], ["ok", "connect", [], 0]); f.close(); g.close(); }
+
 // очередь: одно соединение на все письма, после обрыва новый вход
 const data = { day: "2026-12-23", y: [{ k: "tasks_new", n: 2 }], a: [], n: [] };
 const queue = async (plan, tos, o = {}) => { const f = await fakemail(plan), c = smtp({ ...f.mail, user: USER, pass: PASS, site }), res = []; let i = 0; const out = await run({ next: async () => { if (o.cut === i) { f.cut(); await new Promise((z) => setTimeout(z, 30)); } return i < tos.length ? { id: ++i, key: "digest-" + i, to: tos[i - 1], lang: "ru", data } : null; }, result: async (id, how, pid, code) => { res.push([id, how, code]); return { sent: "sent", temp: "queued", wait: "queued", unknown: "unknown" }[how] || "failed"; }, open: c.open, send: c.send, site }); c.close(); f.close(); return { out, res, f, left: tos.length - i }; };
@@ -41,6 +43,6 @@ z = await queue({ done: (to) => to[0] === "b" ? "drop" : null }, five); T("об�
 // один вызов отправителя
 const key = "a".repeat(64), call = async (o = {}, q = {}) => { const f = await fakemail(), calls = []; const a = await handle({ method: q.method || "POST", key: "key" in q ? q.key : key }, { pass: PASS, mail: f.mail, rpc: async (n, p) => { calls.push(n); return n === "digest_send_open" ? (p.p_key === key ? { enabled: true, user: USER, site, ...o.open } : null) : null; }, ...o.d }); f.close(); return [a[0], a[1], calls.map((c) => c.replace("digest_send_", "")).join(), f.logins()]; };
 T("чужой, пустой ключ и чтение по ссылке: закрыто, почта не тронута", [await call({}, { key: "b".repeat(64) }), await call({}, { key: null }), await call({}, { method: "GET" })], [[401, { error: "no_access" }, "open", 0], [401, { error: "no_access" }, "", 0], [405, { error: "method" }, "", 0]]);
-T("рассылка выключена или пароля нет: очередь не тронута", [await call({ open: { enabled: false } }), await call({ d: { pass: "" } }), await call({ open: { user: null } })], [[200, { stop: "off" }, "open", 0], [200, { stop: "not_configured" }, "open,done", 0], [200, { stop: "not_configured" }, "open,done", 0]]);
+T("рассылка выключена или пароля нет: очередь не тронута", [await call({ open: { enabled: false } }), await call({ d: { pass: "" } }), await call({ open: { user: null } })], [[200, { stop: "off", mail: "ok" }, "open", 0], [200, { stop: "not_configured" }, "open,done", 0], [200, { stop: "not_configured" }, "open,done", 0]]);
 T("писем нет: в ответе только числа", await call(), [200, { sent: 0, retry: 0, failed: 0, unknown: 0, stop: null }, "open,next,done", 1]);
 done();

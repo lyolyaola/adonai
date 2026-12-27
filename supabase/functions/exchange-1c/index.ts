@@ -1,6 +1,7 @@
 // Адонай — приём обмена из один-эс (Оля, 19.12.2026).
 // Один-эс («Обмен с WEB-сайтом», CommerceML 2, протокол 1С-Битрикс) сам присылает сюда товары, цены и остатки.
-// Обратно в один-эс ничего не отдаём: на запрос заказов отвечаем пустым списком.
+// Обратно в один-эс заказы не отдаём (отвечаем пустым списком). Кассовые ордера кассы, которая ведётся в Адонае, отдаём отдельной
+// обработке «АдонайОрдера» (type=cash, 24.12.2026) — только если владелец включил отправку и имя базы один-эс совпало.
 // Логин и пароль задаёт владелец на сайте (хранится только хеш). Адрес для один-эс:
 //   https://vfsjrwdxrcvdwgfvktla.supabase.co/functions/v1/exchange-1c
 // Любой путь после exchange-1c тоже работает (например .../bitrix/admin/1c_exchange.php).
@@ -112,6 +113,27 @@ Deno.serve(async (req) => {
     const { data: cfg, error } = await db.rpc("exchange_1c_config");
     if (error) { await log(kind, mode, null, null, false, "Не отдалась настройка: " + error.message.slice(0, 200)); return text("failure\nНет настройки"); }
     return text(String(cfg || ""));
+  }
+
+  // Кассовые ордера сайта -> один-эс. query: в теле имя базы один-эс, в ответ очередь простым текстом. ack: по строке на документ.
+  if (type === "cash") {
+    const body = new TextDecoder("utf-8").decode(new Uint8Array(await req.arrayBuffer())).replace(/^\uFEFF/, "");
+    if (body.length > 1_000_000) return text("failure\nСлишком длинный запрос");
+    if (mode === "query") {
+      const { data: q, error } = await db.rpc("exchange_cash_queue", { p_base: body.trim(), p_limit: 50 });
+      if (error) { await log("cash", mode, null, null, false, "Очередь ордеров не отдалась: " + error.message.slice(0, 200)); return text("failure\nНет очереди ордеров"); }
+      const n = Number((String(q).match(/done=(\d+)$/) || [])[1] || 0);
+      if (n || q === "base=no") await log("cash", mode, null, null, q !== "base=no", n ? `Кассовые ордера отданы в один-эс: ${n}` : "Ордера запросила другая база один-эс, не отданы");
+      return text("success\n" + String(q));
+    }
+    if (mode === "ack") {
+      const { data: n, error } = await db.rpc("exchange_cash_ack", { p_text: body });
+      if (error) { await log("cash", mode, null, body.length, false, "Ответ по ордерам не записался: " + error.message.slice(0, 200)); return text("failure\nОтвет не записан"); }
+      const lines = body.split("\n").filter((x) => x.includes("|")), bad = lines.filter((x) => x.split("|")[2] === "err").length;
+      await log("cash", mode, null, body.length, !bad, `Один-эс ответила по ордерам: ${lines.length}, записано ${n}${bad ? `, отказов ${bad}` : ""}`);
+      return text("success");
+    }
+    return text("failure\nНеизвестный режим " + mode);
   }
 
   if (kind === "sale") {

@@ -2,32 +2,32 @@
 // В письме только то, что пришло в data: счётчики, статусы, названия юрлиц и короткий текст выпусков.
 const L = {
   ru: { loc: "ru-RU", subj: "Адонай: сводка за {d}", hi: "Сводка за {d}", a: "Требует внимания", y: "Вчера", n: "Что нового", none: "Новых событий нет.", calm: "Срочных дел нет.",
-    part: "данные неполные", nodata: "нет данных: источник ещё не обновился", foot: "Подробности открываются на сайте после входа.", off: "Отключить письма", open: "Открыть Адонай",
+    fix: "нужно восстановить", part: "данные неполные", nodata: "нет данных: источник ещё не обновился", foot: "Письмо собрал и отправил автоматически агент (программа) сайта Адонай. Подробности видны после входа.", off: "Отключить письма", open: "Открыть Адонай",
     warn: "Часть данных за вчера ещё не дошла, такие строки помечены.", fop: "все ФОП", late: "просрочено {n}", cash: "приход {in}, расход {out}, перемещения {move}" },
   uk: { loc: "uk-UA", subj: "Адонай: зведення за {d}", hi: "Зведення за {d}", a: "Потребує уваги", y: "Учора", n: "Що нового", none: "Нових подій немає.", calm: "Термінових справ немає.",
-    part: "дані неповні", nodata: "немає даних: джерело ще не оновилося", foot: "Подробиці відкриваються на сайті після входу.", off: "Вимкнути листи", open: "Відкрити Адонай",
+    fix: "потрібно відновити", part: "дані неповні", nodata: "немає даних: джерело ще не оновилося", foot: "Лист зібрав і надіслав автоматично агент (програма) сайту Адонай. Подробиці видно після входу.", off: "Вимкнути листи", open: "Відкрити Адонай",
     warn: "Частина даних за вчора ще не надійшла, такі рядки позначено.", fop: "усі ФОП", late: "прострочено {n}", cash: "прихід {in}, витрата {out}, переміщення {move}" },
   en: { loc: "en-GB", subj: "Adonai: summary for {d}", hi: "Summary for {d}", a: "Needs attention", y: "Yesterday", n: "What's new", none: "No new events.", calm: "Nothing urgent.",
-    part: "data incomplete", nodata: "no data: the source has not updated yet", foot: "Details open on the site after you sign in.", off: "Turn off these emails", open: "Open Adonai",
+    fix: "needs restoring", part: "data incomplete", nodata: "no data: the source has not updated yet", foot: "This email was put together and sent automatically by the Adonai site agent (a program). Details open after sign-in.", off: "Turn off these emails", open: "Open Adonai",
     warn: "Some of yesterday's data has not arrived yet; those lines are marked.", fop: "all FOPs", late: "{n} overdue", cash: "in {in}, out {out}, transfers {move}" }
 };
 // строка: [раздел сайта (null — журнала на сайте нет, строка без ссылки), есть ли там отбор за день, ru, uk, en]
 const K = {
   bank: ["bank/all", 1, "Банк, операций", "Банк, операцій", "Bank operations"], cash: ["cash", 1, "Касса", "Каса", "Cash desk"], handover: ["handover", 0, "Сдачи выручки", "Здачі виручки", "Cash handovers"],
-  "doc.receipt": ["receipts", 1, "Поступление товаров и услуг", "Надходження товарів і послуг", "Goods receipts"], "doc.receipt_ntt": ["receipts", 1, "Поступление в НТТ", "Надходження в НТТ", "Receipts at shops", "ntt"],
-  "doc.receipt_proc": ["receipts", 1, "Поступление из переработки", "Надходження з переробки", "Receipts from processing", "proc"], "doc.sale": [null, 0, "Реализация", "Реалізація", "Sales documents"],
-  "doc.ret": [null, 0, "Возврат от покупателя", "Повернення від покупця", "Customer returns"], "doc.retsup": [null, 0, "Возврат поставщику", "Повернення постачальнику", "Returns to suppliers"],
-  "doc.retntt": [null, 0, "Возврат поставщику из НТТ", "Повернення постачальнику з НТТ", "Shop returns to suppliers"], milk: ["milk", 0, "Накладные на молоко", "Накладні на молоко", "Milk waybills"],
+  "doc.receipt": ["receipts", 1, "Поступление товаров и услуг", "Надходження товарів і послуг", "Goods receipts", "main"], "doc.receipt_ntt": ["receipts", 1, "Поступление в НТТ", "Надходження в НТТ", "Receipts at shops", "ntt"],
+  "doc.receipt_proc": ["receipts", 1, "Поступление из переработки", "Надходження з переробки", "Receipts from processing", "proc"], "doc.sale": ["sales", 1, "Реализация", "Реалізація", "Sales documents", "sale"],
+  "doc.ret": ["sales", 1, "Возврат от покупателя", "Повернення від покупця", "Customer returns", "ret"], "doc.retsup": ["receipts", 1, "Возврат поставщику", "Повернення постачальнику", "Returns to suppliers", "retsup"],
+  "doc.retntt": ["receipts", 1, "Возврат поставщику из НТТ", "Повернення постачальнику з НТТ", "Shop returns to suppliers", "retntt"], milk: ["milk", 0, "Накладные на молоко", "Накладні на молоко", "Milk waybills"],
   doc_wait: [null, 0, "Ещё не пришли из один-эс, видов документов", "Ще не надійшли з один-ес, видів документів", "Not yet received from 1C, document types"],
-  trips: ["trips", 1, "Путевые листы", "Шляхові листи", "Trip sheets"], trips_my: ["trips", 0, "Мои рейсы", "Мої рейси", "My trips"], orders: ["sales", 1, "Заказы", "Замовлення", "Orders"],
+  trips: ["trips", 1, "Путевые листы", "Шляхові листи", "Trip sheets"], trips_my: ["trips", 0, "Мои рейсы", "Мої рейси", "My trips"], orders: ["sales", 1, "Заказы", "Замовлення", "Orders", "order"],
   spend_new: ["spend", 0, "Новые заявки на расходы", "Нові заявки на витрати", "New spend requests"], spend_my_ok: ["spend", 0, "Моих заявок одобрено", "Моїх заявок схвалено", "My requests approved"],
   spend_my_no: ["spend", 0, "Моих заявок отклонено", "Моїх заявок відхилено", "My requests declined"], tasks_new: ["tasks", 0, "Новые задания мне", "Нові завдання мені", "New tasks for me"],
   bank_stale: ["bank", 0, "Выписки не обновились, организаций", "Виписки не оновилися, організацій", "Statements not updated, companies"], token: ["bank", 0, "Нужен токен банка", "Потрібен токен банку", "Bank token needed"],
   limit: ["bank", 0, "ФОП у лимита (95% и выше)", "ФОП біля ліміту (95% і вище)", "FOPs near the limit (95%+)"], recon: ["reconcile", 0, "Несогласованные акты сверок", "Непогоджені акти звірок", "Unagreed reconciliation acts"],
-  ledger: ["ledger", 0, "Расхождения утренней сверки", "Розбіжності ранкової звірки", "Morning ledger discrepancies"], cash_auto: ["cash", 0, "Непроверенные автооперации кассы", "Неперевірені автооперації каси", "Unchecked automatic cash entries"],
+  ledger: ["ledger", 0, "Расхождения утренней сверки, организаций", "Розбіжності ранкової звірки, організацій", "Morning check: companies with discrepancies"], seq: ["ledger", 0, "Проводки: порядок нарушен", "Проводки: порядок порушено", "Ledger entries: out of sequence"], cash_auto: ["cash", 0, "Непроверенные автооперации кассы", "Неперевірені автооперації каси", "Unchecked automatic cash entries"],
   handover_wait: ["handover", 0, "Непринятые сдачи выручки", "Неприйняті здачі виручки", "Handovers not received yet"], milk_check: ["milk", 0, "Молоко: расхождения с один-эс", "Молоко: розбіжності з один-ес", "Milk: mismatches with 1C"],
   trips_open: ["trips", 0, "Незакрытые путевые листы", "Незакриті шляхові листи", "Trip sheets still open"], trips_wait: ["trips", 0, "Путевые листы ждут приёмки", "Шляхові листи чекають приймання", "Trip sheets to accept"],
-  advance_my: ["trips", 0, "Мой подотчёт: открытых выдач", "Мій підзвіт: відкритих видач", "My open cash advances"], crm: ["crm", 0, "Клиенты: пора связаться", "Клієнти: час зв'язатися", "Clients due for a call"],
+  advance_my: ["trips", 0, "Мой подотчёт: открытых выдач", "Мій підзвіт: відкритих видач", "My open cash advances"],
   spend_wait: ["spend", 0, "Заявки ждут решения", "Заявки чекають рішення", "Requests awaiting a decision"], spend_pay: ["spend", 0, "Одобренные заявки к оплате", "Схвалені заявки до оплати", "Approved requests to pay"],
   tasks: ["tasks", 0, "Мои открытые задания", "Мої відкриті завдання", "My open tasks"], feedback: ["feedback", 0, "Непрочитанные «Замечания»", "Непрочитані «Зауваження»", "Unread feedback"], users: ["users", 0, "Запросы доступа и паролей", "Запити доступу й паролів", "Access and password requests"]
 };
@@ -42,6 +42,7 @@ export function render(data, lang, site) {
   const base = String(site).replace(/\/+$/, "") + "/";
   const href = (k) => base + "#/" + K[k][0] + (K[k][1] ? "?d=" + data.day + (K[k][5] ? "&k=" + K[k][5] : "") : "");
   const val = (x) => {
+    if (x.k === "seq") return [w.fix, true];
     if (x.k === "doc_wait") return [String(x.n), true];
     if (x.stale && !x.n) return [w.nodata, true];
     let v = String(x.n);

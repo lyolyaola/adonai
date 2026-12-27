@@ -23,10 +23,10 @@ const box = await a.locator('.dg-box').innerText(); T('владелец види
 T('почта работает: строки о сбое нет', await a.locator('.dg-box > .dg-bad').count(), 0);
 q(`update app_private.digest_settings set last_stop = 'login'`); await open(a, '#/users'); await a.waitForSelector('.dg-box > .dg-bad'); await a.screenshot({ path: `${OUT}/digest-stop.png` });
 T('пароль почты не подошёл: владелец видит причину сразу, без нажатий', [await a.locator('.dg-box > .dg-bad').isVisible(), await a.locator('.dg-box > .dg-bad').innerText()], [true, 'почта не пустила: нужен новый пароль приложения']); q('update app_private.digest_settings set last_stop = null');
-await open(a, '#/receipts?d=2026-12-20&k=ntt'); await a.waitForSelector('#rcFlt');
-T('ссылка на документы: вид и день', [await a.locator('#rcFlt [name=from]').inputValue(), await a.locator('#rcFlt [name=to]').inputValue(), await a.locator('[data-kind=ntt]').getAttribute('aria-pressed')], ['2026-12-20', '2026-12-20', 'true']);
+for (const [h, name] of [['#/receipts?d=2026-12-20&k=ntt', 'Поступление в НТТ'], ['#/sales?d=2026-12-20&k=sale', 'Реализация']]) { await open(a, h); await a.waitForSelector('#djA');
+  T(`ссылка на документы: ${name}, нужный день`, [await a.locator('#djA').inputValue(), await a.locator('#djB').inputValue(), await a.locator('.dj-kinds [aria-selected=true]').innerText()], ['2026-12-20', '2026-12-20', name]); }
 await open(a, '#/trips?d=2026-12-20'); await a.waitForSelector('.fl-bar input[type=date]'); T('ссылка на путевые листы: день', await a.locator('.fl-bar input[type=date]').inputValue(), '2026-12-20');
-await open(a, '#/cash'); await a.waitForSelector('#cPer'); T('без дня в ссылке касса, как прежде, за сегодня', await a.locator('#cPer').inputValue(), 'today');
+await open(a, '#/cash'); await a.waitForSelector('#cPer'); T('без дня в ссылке касса открывается как обычно', await a.locator('#cPer').inputValue(), 'month');
 T('у владельца ошибок страницы нет', a.errs, []);
 const m = await login('c2', '#/profile', devices['iPhone 13']); await m.waitForSelector('[data-dg]'); await m.screenshot({ path: `${OUT}/digest-profile-phone.png` });
 T('телефон: переключатель виден, страница не ездит вбок', [await m.locator('[data-dg="1"]').isVisible(), await m.evaluate(() => document.documentElement.scrollWidth - innerWidth <= 1)], [true, true]);

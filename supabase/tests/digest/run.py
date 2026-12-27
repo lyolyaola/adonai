@@ -2,8 +2,8 @@
 """DIGEST-001: права каждого, очередь, отписка, языки, доставка. Люди и документы выдуманы, отправитель — заглушка в памяти."""
 import os, re; from qalib import *
 H = os.path.dirname(os.path.abspath(__file__)); R = H + '/../..'; D = 'digest'; NOW = '2026-12-24 08:05+02'; DAY = '2026-12-23'
-clone(D, 'cashtpl')
-if psql(D, "select to_regclass('app_private.digest_outbox') is null") == 't': load(D, R + '/migrations/20261224_morning_digest.sql')
+clone(D, 'tpl')
+if psql(D, "select to_regclass('app_private.digest_outbox') is null") == 't': [load(D, R + '/migrations/' + m) for m in ('20261227060000_morning_digest.sql', '20261227061000_digest_ledger.sql')]
 T('после миграции рассылка выключена, пробный круг пуст', psql(D, "select enabled, only_users, mail_user, send_url, (select count(*) from cron.job where command ilike '%digest%'), (select count(*) from vault.secrets where name ilike '%digest%') from app_private.digest_settings"), 'f|{}|||0|0')
 load(D, '/qa/tests/seed_stand.sql'); load(D, H + '/seed.sql')
 q = lambda s: psql(D, s); J = lambda s: json.loads(q(s) or 'null'); uid = lambda u: f"'{U(u)}'"
@@ -36,6 +36,9 @@ for u in ('a1', 'e1', 'e3'):
     r, js = rows(u), json.dumps(jr(u, 'cash_journal', {'from': DAY, 'to': DAY}), ensure_ascii=False)
     ids = {int(x) for x in re.findall(r'"id": (80\d\d)', js)}; mv = ids & {8006, 8007}; plain = ids - {8006, 8007, 8008}
     T(f'{u}: касса в сводке = журнал кассы, перемещение один раз, отменённых нет', r['cash']['in'] + r['cash']['out'] + r['cash']['move'], len(plain) + (1 if mv else 0))
+q("insert into app_private.ledger_checks(run_at, day, company, accounts, diffs, pending, missing, gaps, duplicates, unposted, sync_issue, seq_issue) select '2026-12-24 07:05+02', d, '00000000-0000-0000-0000-00000000c001', 1, 1, 0, 0, 0, 0, 0, false, true from unnest(array['2026-12-20', '2026-12-21', '2026-12-22']::date[]) d")
+T('утренняя сверка: одна организация, а не три дня; порядок проводок отдельной строкой', [rows('a1')['ledger']['n'], rows('a1')['seq']['n']], [1, 1]); q("delete from app_private.ledger_checks where day in ('2026-12-20', '2026-12-21', '2026-12-22')")
+T('порядок проводок в норме: строки нет', 'seq' in rows('a1'), False)
 for u, kinds in (('a1', ('main', 'ntt', 'proc')), ('e2', ('main', 'ntt')), ('e3', ('main',))):
     r = rows(u); T(f'{u}: документы склада = журнал поступлений', [r.get(k, {}).get('n', 0) for k in ('doc.receipt', 'doc.receipt_ntt', 'doc.receipt_proc')][:len(kinds)], [jr(u, 'receipt_journal', {'kind': k, 'from': DAY, 'to': DAY})['total']['n'] for k in kinds])
 T('автопарк: водитель видит 1 свой рейс, директор 2, как в журнале', [rows('e4')['trips_my']['n'], rows('e3')['trips']['n'], len(jr('e4', 'fleet_shifts_list', {'from': DAY, 'to': DAY})), len(jr('e3', 'fleet_shifts_list', {'from': DAY, 'to': DAY}))], [1, 2, 1, 2])
@@ -104,8 +107,11 @@ def drain(now=NOW):   # будильник зовёт отправителя р�
 # 6а. Настоящий отправитель против выдуманного почтового сервера (tests/digest/fakemail.mjs)
 CONNECT = ('-v', 'mail_user=firma@test.invalid', '-v', 'site=https://site.invalid/adonai/', '-v', 'send_url=http://127.0.0.1:9/digest', '-f', R + '/ops/digest/connect.sql')
 q('update app_private.digest_settings set enabled = false'); psql(D, '', *CONNECT); psql(D, '', *CONNECT)
-T('подключение почты рассылку не включает; повторный запуск ничего не удваивает', q("select enabled, (select count(*) from vault.secrets where name = 'adonai_digest_key'), (select count(*) from cron.job where jobname like 'adonai-digest-%') from app_private.digest_settings"), 'f|1|2')
-T('пока выключена, отправитель очередь не трогает', send(mode='mail:ok')['out'], {'stop': 'off'})
+T('подключение почты рассылку не включает; повторный запуск ничего не удваивает', q("select enabled, (select count(*) from vault.secrets where name = 'adonai_digest_key'), (select count(*) from cron.job where jobname like 'adonai-digest-%') from app_private.digest_settings"), 'f|1|0')
+EN = lambda who: psql(D, '', '-v', 'only_users=' + who, '-f', R + '/ops/digest/enable.sql')
+q('truncate app_private.digest_outbox cascade'); EN('{' + U('a1') + '}'); EN('{' + U('a1') + '}'); T('включение: только названному человеку, два задания по расписанию', [q("select enabled, only_users from app_private.digest_settings"), q("select count(*) from cron.job where jobname like 'adonai-digest-%'"), prep(), q("select count(*) from app_private.digest_outbox")], ['t|{' + U('a1') + '}', '2', '1', '1'])
+EN('all'); T('включение всем', q("select enabled, only_users is null from app_private.digest_settings"), 't|t'); q("truncate app_private.digest_outbox cascade; update app_private.digest_settings set enabled = false")
+T('пока выключена, отправитель очередь не трогает', send(mode='mail:ok')['out'], {'stop': 'off', 'mail': 'ok'})
 clean(); prep(); s = send(mode='mail:ok'); T('за один вызов не больше 10 писем', [s['out']['sent'], len(s['box']), s['out']['stop']], [10, 10, None]); s['box'] += drain()
 T('письма ушли через почту фирмы, каждому одно', [len({m['to'] for m in s['box']}) == len(s['box']), {m['from'] for m in s['box']}], [True, {'Адонай <firma@test.invalid>'}])
 T('номер письма сохранён; пропущены только пустые сводки', [q("select count(*) from app_private.digest_outbox where status = 'sent' and provider_id = '<digest-' || id || '@site.invalid>'"), q("select count(*) from app_private.digest_outbox where status not in ('sent') and reason is distinct from 'empty'")], [str(len(s['box'])), '0'])
@@ -139,5 +145,5 @@ T('выпуски: разделы и короткий текст перенос�
 # 8. Откат
 T('откат не идёт при включённой рассылке', 'выключить' in psql(D, '', '-f', R + '/ops/digest/rollback.sql'), True); q('update app_private.digest_settings set enabled = false'); load(D, R + '/ops/digest/rollback.sql')
 T('откат убирает всё своё', [q("select count(*) from pg_proc where proname like 'digest\\_%' or proname like 'dg\\_%'"), q("select count(*) from pg_class where relname like 'digest%'"), q("select pg_get_functiondef('app_private.site_releases_sync()'::regprocedure) ~ 'areas'"), q("select (select count(*) from cron.job where jobname like 'adonai-digest-%') + (select count(*) from vault.secrets where name = 'adonai_digest_key')")], ['0', '0', 'f', '0'])
-load(D, R + '/migrations/20261224_morning_digest.sql'); T('после отката миграция ставится снова', q('select enabled from app_private.digest_settings'), 'f')
+[load(D, R + '/migrations/' + m) for m in ('20261227060000_morning_digest.sql', '20261227061000_digest_ledger.sql')]; T('после отката миграция ставится снова', q('select enabled from app_private.digest_settings'), 'f')
 done()

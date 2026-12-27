@@ -2,6 +2,7 @@
 // Виды отказа: Perm — этому адресу писать нельзя; Wait — почта сама не может (пароль, лимит, занята): остановить всех, попытку не тратить;
 // Unknown — письмо отдано, ответа нет: второй раз не слать; обычная ошибка — повторить позже. Текст ответа почты наружу не отдаётся: в нём бывает адрес.
 import tls from "node:tls";
+import { Buffer } from "node:buffer";
 import { Perm, Wait, Unknown } from "./run.js";
 const ADDR = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9.-]{1,253}$/;
 const mk = (C, code) => Object.assign(new C(code), { code });
@@ -26,15 +27,21 @@ export function smtp({ host = "smtp.gmail.com", port = 465, user, pass, name = "
   // отказ самой почты, а не адреса: лимит (5.4.5), правила и блокировка (x.7.x), «закрываюсь» (421)
   const ours = (r) => r.n === 421 || r.x === "5.4.5" || /^\d\.7\./.test(r.x);
 
+  const hello = async () => {
+    buf = ""; got = [];
+    const hi = answer(); dead = false;
+    s = tls.connect({ host, port, servername: host, ...(ca ? { ca } : {}) }); s.setEncoding("utf8");
+    const mine = s; s.on("data", (d) => { if (s === mine) feed(d); }); for (const e of ["error", "close"]) s.on(e, () => { if (s === mine) drop("connect"); });
+    let r = await hi; if (r.n !== 220) throw mk(Error, code(r));
+    r = await say("EHLO adonai"); if (r.n !== 250) throw mk(Error, code(r));
+  };
+  // видна ли почта отсюда: только поздороваться, без адреса и пароля
+  const probe = async () => { try { await hello(); quit(); return "ok"; } catch (e) { const c = e.code || "connect"; drop(c); return c; } };
   async function open() {   // вход проверяется до того, как из очереди взято письмо
     if (!dead) { try { if ((await say("RSET")).n === 250) return; } catch (_) { /* соединение закрылось: входим заново */ } drop("closed"); }
-    buf = ""; got = []; let r;
+    let r;
     try {
-      const hi = answer(); dead = false;
-      s = tls.connect({ host, port, servername: host, ...(ca ? { ca } : {}) }); s.setEncoding("utf8");
-      const mine = s; s.on("data", (d) => { if (s === mine) feed(d); }); for (const e of ["error", "close"]) s.on(e, () => { if (s === mine) drop("connect"); });
-      r = await hi; if (r.n !== 220) throw mk(Error, code(r));
-      r = await say("EHLO adonai"); if (r.n !== 250) throw mk(Error, code(r));
+      await hello();
       r = await say("AUTH PLAIN " + b64(`\0${user}\0${pass}`));
     } catch (e) { const c = e.code || "connect"; drop(c); throw mk(Wait, c === "timeout" ? "timeout" : /^\d/.test(c) ? "busy" : "connect"); }
     if (r.n !== 235) { quit(); throw mk(Wait, r.n >= 500 ? "login" : "busy"); }   // неверный или отозванный пароль
@@ -51,5 +58,5 @@ export function smtp({ host = "smtp.gmail.com", port = 465, user, pass, name = "
     if (r.n !== 250) bad(r, r.n >= 500 ? Perm : Error);
     return { id };
   }
-  return { open, send, close: quit };
+  return { open, send, probe, close: quit };
 }

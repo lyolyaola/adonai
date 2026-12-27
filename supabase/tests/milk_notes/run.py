@@ -10,9 +10,9 @@ def sql(q, db=DB, f=None):
 sig = "select md5(string_agg(p.oid::regprocedure || pg_get_functiondef(p.oid) || coalesce(p.proacl::text, ''), '' order by p.oid::regprocedure::text collate \"C\")) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'app_private') and p.prokind = 'f'"
 T('новая база', sql(f'create database {DB} template {TPL}', 'postgres'), '')
 have = lambda x: sql(f"select to_regclass('app_private.{x}') is not null") == 't'
-for t, f in (('milk_sync', '20261224_milk_sync'), ('digest_outbox', '20261224_morning_digest')):
+for t, f in (('milk_sync', '20261224_milk_sync'), ('digest_outbox', '20261227060000_morning_digest'), ('digest_ledger', '20261227061000_digest_ledger')):
     if not have(t): T('установлена ' + f, sql('', f=f'{R}/migrations/{f}.sql'), '')
-was = sql(sig); M = f'{R}/migrations/20261225_milk_notes.sql'; T('миграция дважды', [sql('', f=M), sql('', f=M)], ['', ''])
+was = sql(sig); M = f'{R}/migrations/20261227070000_milk_notes.sql'; T('миграция дважды', [sql('', f=M), sql('', f=M)], ['', ''])
 T('после установки выключено, адреса нет', sql('select enabled, mail_to from app_private.milk_note_settings'), 'f|')
 O, W = '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000b1'; TO = 'zavod@test.invalid'
 D0, NOW = sql("select (now() at time zone 'Europe/Kyiv')::date"), None

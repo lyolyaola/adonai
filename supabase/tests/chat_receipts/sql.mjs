@@ -1,0 +1,20 @@
+import {PGlite} from '@electric-sql/pglite';import {readFile} from 'node:fs/promises';import assert from 'node:assert/strict';
+const db=new PGlite(),uid=i=>'00000000-0000-0000-0000-'+String(i).padStart(12,'0'),[o,a,b,c,d]=[10,20,30,40,50].map(uid);
+const x=s=>db.exec(s),q=async s=>(await db.query(s)).rows,read=p=>readFile(new URL(p,import.meta.url),'utf8');
+let n=0;const ok=(name,v)=>{assert.ok(v,name);console.log('PASS',name);n++};async function denied(name,f){await assert.rejects(f,e=>e.code==='42501');ok(name,true)}
+await x(await read('../chat_privacy/fixture.sql'));await x(await read('../../ops/chat_privacy/rollback.sql'));await x(await read('../../migrations/20261227001330_chat_participant_privacy.sql'));await x(await read('../../migrations/20261227001757_dot_inbox_private_bridge.sql'));
+await x(`insert into public.app_users values ('${o}','active','owner','Owner','o@example.test'),('${a}','active','member','A','a@example.test'),('${b}','active','member','B','b@example.test'),('${c}','active','member','C','c@example.test'),('${d}','blocked','member','D','d@example.test');
+insert into public.chat_rooms(id,kind,title) values(2,'group','Private'),(3,'direct','Other'),(4,'group','Personal Dot');
+insert into public.chat_members(room_id,user_id) values(2,'${a}'),(2,'${b}'),(2,'${c}'),(2,'${d}'),(3,'${a}'),(3,'${b}'),(4,'${o}');
+insert into public.chat_msgs(id,room_id,author_id,author_name,text) values(1,2,'${a}','A','x'),(2,2,'${a}','A','y'),(3,2,'${b}','B','z'),(4,3,'${a}','A','direct'),(5,4,'${o}','Owner','dot'),(6,4,'${o}','Owner','dot2'),(7,4,'${o}','Owner','reply');
+insert into app_private.dot_inbox(room_id,user_id) values(4,'${o}');
+insert into app_private.dot_inbox_replies values(5,7);
+insert into public.chat_reads values(2,'${a}',3),(2,'${b}',1),(2,'${c}',0),(2,'${d}',99),(3,'${b}',4);`);
+await x(await read('../../migrations/20261227004025_chat_read_receipts.sql'));
+const acting=async(role,id)=>x(`reset role;set test.uid='${id??''}';set role ${role}`),get=async(room,ids)=>(await q(`select public.chat_read_receipts(${room},array[${ids.join(',')}]::bigint[]) r`))[0].r;
+await acting('authenticated',a);let r=await get(2,[1,2,3,4,5]);ok('own room and own messages only',r.length===2);ok('partial group read',r[0].read_count===1&&r[0].total===2);ok('unread excludes own read and blocked member',r[1].read_count===0&&r[1].total===2);ok('direct true read', (await get(3,[4]))[0].read_count===1);
+await denied('other room denied',()=>get(4,[5]));await denied('direct table denied',()=>q('select * from public.chat_reads'));
+await acting('authenticated',o);await denied('owner outside group denied',()=>get(2,[1]));r=await get(4,[5,6]);ok('Dot replied read',r[0].read_count===1&&r[0].total===1);ok('Dot pending unread',r[1].read_count===0&&r[1].total===1);
+await acting('authenticated',d);await denied('blocked denied',()=>get(2,[1]));await acting('anon',null);await denied('anon denied',()=>get(2,[1]));
+await x('reset role');await x(`update public.chat_reads set last_id=2 where room_id=2 and user_id='${c}'`);await acting('authenticated',a);ok('updates without another message',(await get(2,[1,2]))[0].read_count===2);
+await x('reset role');await x(await read('../../ops/chat_receipts/rollback.sql'));ok('rollback only removes RPC',(await q('select count(*)::int n from public.chat_reads'))[0].n===5);await db.close();console.log(n+'/'+n+' PASS');

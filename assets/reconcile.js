@@ -2269,16 +2269,20 @@
       const [coRes, balRes, cpRes] = await Promise.all([
         st.companies.length ? Promise.resolve({ data: st.companies }) : Api.select("site_companies", [["select", "code,name"], ["order", "name.asc"]]),
         Api.select("site_balances", [["select", "account,company_code,company,account_name,currency"], ["order", "company_code.asc,balance.desc.nullslast"]]),
-        Api.select("site_counterparties", [["select", "id,name,code"], ["order", "last_op.desc.nullslast"]], { range: [0, 2999] })
+        Api.all("site_counterparties", "id,name,code,last_op")
       ]);
       if (!main.isConnected) return;
       st.companies = Array.isArray(coRes?.data) ? coRes.data : [];
       st.balances = Array.isArray(balRes?.data) ? balRes.data : [];
-      st.counterparties = (Array.isArray(cpRes?.data) ? cpRes.data : []).map((c) => ({
+      st.counterparties = (Array.isArray(cpRes) ? cpRes : []).sort((a, b) => String(b.last_op || "").localeCompare(String(a.last_op || ""))).map((c) => ({
         id: c.id, name: c.name || "", code: c.code || "",
         label: c.code ? `${c.name} (${c.code})` : (c.name || "")
       }));
     } catch (_) {}
     await loadJournal();
+    const rcMatch = location.hash.match(/^#\/reconcile\/([^?#]+)/);
+    if (rcMatch && main.isConnected) {
+      await openActById(decodeURIComponent(rcMatch[1]));
+    }
   };
 })(typeof window !== "undefined" ? window : globalThis);
