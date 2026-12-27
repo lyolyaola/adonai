@@ -14,7 +14,7 @@ do $$ begin if to_regprocedure('app_private.cash_1c_ready(bigint)') is null then
 
 alter table public.cash_ops add column if not exists dept_1c text;
 -- признаки ордера из таблицы черновиков; заводит и пишет её касса (20261230_cash_day_site), здесь только читаем
-create table if not exists app_private.cash_op_day (op_id bigint primary key references public.cash_ops(id), point boolean not null default false, via_name text);
+create table if not exists app_private.cash_op_day (op_id bigint primary key references public.cash_ops(id), point boolean not null default false, via_name text, project_1c text);
 revoke all on app_private.cash_op_day from public, anon, authenticated;
 
 alter table app_private.cash_1c add column if not exists uid2 text,  -- второй документ один-эс: поступление услуг у расхода точки
