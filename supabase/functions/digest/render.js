@@ -14,12 +14,12 @@ const L = {
 // строка: [раздел сайта (null — журнала на сайте нет, строка без ссылки), есть ли там отбор за день, ru, uk, en]
 const K = {
   bank: ["bank/all", 1, "Банк, операций", "Банк, операцій", "Bank operations"], cash: ["cash", 1, "Касса", "Каса", "Cash desk"], handover: ["handover", 0, "Сдачи выручки", "Здачі виручки", "Cash handovers"],
-  "doc.receipt": ["receipts", 1, "Поступление товаров и услуг", "Надходження товарів і послуг", "Goods receipts"], "doc.receipt_ntt": ["receipts", 1, "Поступление в НТТ", "Надходження в НТТ", "Receipts at shops", "ntt"],
-  "doc.receipt_proc": ["receipts", 1, "Поступление из переработки", "Надходження з переробки", "Receipts from processing", "proc"], "doc.sale": [null, 0, "Реализация", "Реалізація", "Sales documents"],
-  "doc.ret": [null, 0, "Возврат от покупателя", "Повернення від покупця", "Customer returns"], "doc.retsup": [null, 0, "Возврат поставщику", "Повернення постачальнику", "Returns to suppliers"],
-  "doc.retntt": [null, 0, "Возврат поставщику из НТТ", "Повернення постачальнику з НТТ", "Shop returns to suppliers"], milk: ["milk", 0, "Накладные на молоко", "Накладні на молоко", "Milk waybills"],
+  "doc.receipt": ["receipts", 1, "Поступление товаров и услуг", "Надходження товарів і послуг", "Goods receipts", "main"], "doc.receipt_ntt": ["receipts", 1, "Поступление в НТТ", "Надходження в НТТ", "Receipts at shops", "ntt"],
+  "doc.receipt_proc": ["receipts", 1, "Поступление из переработки", "Надходження з переробки", "Receipts from processing", "proc"], "doc.sale": ["sales", 1, "Реализация", "Реалізація", "Sales documents", "sale"],
+  "doc.ret": ["sales", 1, "Возврат от покупателя", "Повернення від покупця", "Customer returns", "ret"], "doc.retsup": ["receipts", 1, "Возврат поставщику", "Повернення постачальнику", "Returns to suppliers", "retsup"],
+  "doc.retntt": ["receipts", 1, "Возврат поставщику из НТТ", "Повернення постачальнику з НТТ", "Shop returns to suppliers", "retntt"], milk: ["milk", 0, "Накладные на молоко", "Накладні на молоко", "Milk waybills"],
   doc_wait: [null, 0, "Ещё не пришли из один-эс, видов документов", "Ще не надійшли з один-ес, видів документів", "Not yet received from 1C, document types"],
-  trips: ["trips", 1, "Путевые листы", "Шляхові листи", "Trip sheets"], trips_my: ["trips", 0, "Мои рейсы", "Мої рейси", "My trips"], orders: ["sales", 1, "Заказы", "Замовлення", "Orders"],
+  trips: ["trips", 1, "Путевые листы", "Шляхові листи", "Trip sheets"], trips_my: ["trips", 0, "Мои рейсы", "Мої рейси", "My trips"], orders: ["sales", 1, "Заказы", "Замовлення", "Orders", "order"],
   spend_new: ["spend", 0, "Новые заявки на расходы", "Нові заявки на витрати", "New spend requests"], spend_my_ok: ["spend", 0, "Моих заявок одобрено", "Моїх заявок схвалено", "My requests approved"],
   spend_my_no: ["spend", 0, "Моих заявок отклонено", "Моїх заявок відхилено", "My requests declined"], tasks_new: ["tasks", 0, "Новые задания мне", "Нові завдання мені", "New tasks for me"],
   bank_stale: ["bank", 0, "Выписки не обновились, организаций", "Виписки не оновилися, організацій", "Statements not updated, companies"], token: ["bank", 0, "Нужен токен банка", "Потрібен токен банку", "Bank token needed"],
