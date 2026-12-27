@@ -2104,7 +2104,14 @@ table.ts { border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-
 .co-ab-tok { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; padding: 4px 6px; border: 1px solid var(--line, #ddd); border-radius: 6px; font-size: 12px; }
 
 /* ---------- Phone, narrower than 768px: companies in one row, AI helper floating, top bar fits ---------- */
-.ai-float { display: none; }
+.ai-float { display: grid; place-items: center; position: fixed; right: 12px; bottom: 12px; z-index: 52; width: 54px; height: 54px; padding: 0; border: 0; border-radius: 50%;
+  color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 8px 24px rgba(91, 76, 240, .4); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.ai-float { grid-auto-flow: row; align-content: center; gap: 0; }
+.ai-float svg.i { width: 20px; height: 20px; pointer-events: none; }
+.ai-float b { font-size: 12px; line-height: 13px; font-weight: 800; letter-spacing: .02em; pointer-events: none; }
+.ai-float:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.ai-float.dragging { cursor: grabbing; }
+body.ai-open .ai-float, body:has(#scrim.show) .ai-float { display: none; }
 @media (max-width: 767px) {
   /* «Организации»: one narrow row each — icon, name, code and marks on the left, bank status and accounts on the right */
   .companies { grid-template-columns: 1fr; gap: 6px; }
@@ -2132,13 +2139,8 @@ table.ts { border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-
   .co .hint { grid-area: hint; margin-top: 5px; padding: 8px 10px; font-size: 12px; }
   .kv { grid-template-columns: 38% 62%; padding: 9px 0; font-size: 13.5px; }
 
-  /* AI helper: out of the top bar, a round button in the bottom right corner over everything */
+  /* AI helper: out of the top bar, only the floating button */
   .top-actions { display: none; }
-  .ai-float { display: grid; place-items: center; position: fixed; right: 20px; bottom: 20px; z-index: 9999; width: 54px; height: 54px; padding: 0; border: 0; border-radius: 50%;
-    color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 8px 24px rgba(91, 76, 240, .4); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .15s; }
-  .ai-float:active { transform: scale(.94); }
-  .ai-float svg.i { width: 24px; height: 24px; }
-  body.ai-open .ai-float, body:has(#scrim.show) .ai-float { display: none; }
   /* the page's own floating button and the last buttons of a form stay above it */
   .fab { right: 16px; bottom: 86px; }
   .main { padding-bottom: 92px; }

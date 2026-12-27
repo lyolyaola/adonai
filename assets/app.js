@@ -1331,11 +1331,12 @@
           </header>
           <main class="main" id="main"></main>
         </div>
-        <button type="button" class="ai-float" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")}">${I.sparkle}</button>
+        <button type="button" class="ai-float" id="aiFloat" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")} · ${t("Кнопку можно перетащить")}">${I.sparkle}<b>${t("ИИ")}</b></button>
       </div>
       <div class="scrim" id="scrim"></div>
       <aside class="drawer" id="drawer" aria-hidden="true"><div class="drawer-head"><div></div><button class="icon-btn" data-act="close" title="${t("Закрыть")}" aria-label="${t("Закрыть")}">${I.x}</button></div><div class="drawer-body" id="drawerBody"></div></aside>`;
     setTabTitle();
+    if (window.adonaiAiFloat) window.adonaiAiFloat($("#aiFloat"), Api.user && Api.user.id, () => { closeMenu(); Ai.open(); });
     Photos.load();
     root.addEventListener("click", onShellClick);
     const markDirty = (e) => { if (e.isTrusted && e.target.closest && e.target.closest("#drawerBody") && !e.target.closest("#jfWin") && e.target.matches("input, textarea, select")) drawerDirty = true; };
