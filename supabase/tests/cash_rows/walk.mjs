@@ -21,9 +21,9 @@ const real = await p.evaluate(() => document.body.offsetWidth > 0);
 // карточка ордера из один-эс
 await openOp(p, 5301); await until(async () => /АО-1/.test(await body(p))); await shot('1 ордер один-эс, отчёт закрыт', p); { const b = await body(p);
   T('подотчёт один-эс закрыт отчётом один-эс', /АО-1/.test(b) && /Запчасти к машинам/.test(b) && /закрыт/.test(b) && !/не закрыто|долг/.test(b), b.slice(0, 600)); T('второй отчёт вносить не предлагаем', !(await p.$('#opAdv')), 0); }
-T('у ордера один-эс нет кнопки «Изменить», которая ведёт в тупик', !(await p.$('#opEdit')) && !!(await p.$('#opCells')), 0);
+T('у ордера один-эс нет кнопки «Изменить», которая ведёт в тупик', !(await p.$('#opEdit')) && !!(await p.$('#opPrint')), 0);
 if (real) { const h = await p.$eval('.d-acts', (e) => e.getBoundingClientRect().height); T('кнопки карточки занимают мало места', h < 130, h); }
-await p.click('#opCells'); T('«Изменить в таблице»: карточка закрыта, ячейка открыта', !!(await until(async () => !(await shown(p)) && await p.$('#cGrid tr[data-op="5301"] td.cf-ed input'))), 0); await shot('2 изменить в таблице', p); await p.keyboard.press('Escape'); await wait(300);
+await close(p);
 await openOp(p, 5302); await until(async () => /АО-2/.test(await body(p))); T('отчёт закрывает часть: видно, сколько осталось', /не закрыто 200/.test((await body(p)).replace(/\s/g, ' ')), (await body(p)).slice(0, 600)); await close(p);
 await openOp(p, 5303); await until(async () => /нет отчёта/.test(await body(p))); T('отчёта нет: сказано, где общий долг', /Подотчётные лица/.test(await body(p)), 0);
 // печать ордера
@@ -70,7 +70,7 @@ for (const [h, s] of [['#/desks', /Каса Центр/], ['#/handover', /./], [
 T('ошибок на странице нет', !p.errs.length, p.errs);
 // кассир и просмотр
 { const q = await S.open('a3', { w: 1280, h: 640 }); say(q); await q.waitForSelector('#cfBody', { timeout: 20000 }); await all(q); await openOp(q, 5202); T('кассир: у ордера сайта есть «Изменить» и «Отменить»', !!(await q.$('#opEdit')) && !!(await q.$('#opCancel')), 0); await close(q); T('кассир: ошибок нет', !q.errs.length, q.errs);
-  const v = await S.open('a5', { w: 1280, h: 640 }); await v.waitForSelector('#cGrid', { timeout: 20000 }); await all(v); await openOp(v, 5202); T('просмотр: кнопок правки и отмены нет', !!(await shown(v)) && !(await v.$('#opEdit')) && !(await v.$('#opCells')) && !(await v.$('#opCancel')) && !(await v.$('[data-sign]')), 0); T('просмотр: карточек без права нет', !(await v.$('[data-kvgo]')), 0); }
+  const v = await S.open('a5', { w: 1280, h: 640 }); await v.waitForSelector('#cGrid', { timeout: 20000 }); await all(v); await openOp(v, 5202); T('просмотр: кнопок правки и отмены нет', !!(await shown(v)) && !(await v.$('#opEdit')) && !(await v.$('#opCancel')) && !(await v.$('[data-sign]')), 0); T('просмотр: карточек без права нет', !(await v.$('[data-kvgo]')), 0); }
 // телефон и большой экран
 if (real) for (const [w, h, m] of [[390, 780, true], [2560, 1300, false]]) { const q = await S.open('a1', { w, h, mobile: m }); await q.waitForSelector('#cfBody', { timeout: 20000 }); await all(q); await until(() => q.$('#cGrid tr[data-op="5301"]')); await q.$eval('#cGrid tr[data-op="5301"] td[data-k="no"]', (e) => e.scrollIntoView({ block: 'center' })); await wait(300);
   const c = await q.$('#cGrid tr[data-op="5301"] td[data-k="no"]'); if (m) await c.tap(); else await c.click(); T(`${w}: ордер открывается`, !!(await until(() => shown(q))), 0); await until(async () => /АО-1/.test(await body(q))); await wait(400); await shot(`12 ордер ${w}`, q);

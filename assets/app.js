@@ -5578,7 +5578,7 @@
         ${o.edited_at ? `<div id="opHist" class="op-hist"><b>${esc(editedTxt(o))}</b></div>` : ""}
         <div id="opGl"></div>
         ${o.cancelled_at ? "" : `<div class="sig-box" id="opSigns">${signSlots(o, null)}</div><div class="ph-box" id="opPhotos"></div>`}
-        ${ok ? `<div class="d-actions d-acts"><button class="btn" id="opPrint">${t("Печать")}</button>${copyable(o) ? `<button class="btn" id="opCopy" title="${esc(t("Новый ордер с теми же данными, дата сегодня"))}">${t("Копировать")}</button>` : ""}${fromBank(o) ? "" : o.onec_no ? (fast() && fast().canEdit(o) ? `<button class="btn btn-primary" id="opCells">${t("Изменить в таблице")}</button>` : "") : `<button class="btn btn-primary" id="opEdit">${t("Изменить")}</button>`}${o.spend_request_id ? "" : `<button class="btn btn-danger" id="opCancel">${move ? t("Отменить перемещение") : fromBank(o) ? t("Убрать из кассы") : t("Отменить запись")}</button>`}</div>`
+        ${ok ? `<div class="d-actions d-acts"><button class="btn" id="opPrint">${t("Печать")}</button>${copyable(o) ? `<button class="btn" id="opCopy" title="${esc(t("Новый ордер с теми же данными, дата сегодня"))}">${t("Копировать")}</button>` : ""}${fromBank(o) ? "" : o.onec_no ? "" : `<button class="btn btn-primary" id="opEdit">${t("Изменить")}</button>`}${o.spend_request_id ? "" : `<button class="btn btn-danger" id="opCancel">${move ? t("Отменить перемещение") : fromBank(o) ? t("Убрать из кассы") : t("Отменить запись")}</button>`}</div>`
           : copyable(o) ? `<div class="d-actions"><button class="btn" id="opCopy">${t("Копировать")}</button></div>` : ""}`);
       $$("[data-rcno]", $("#drawerBody")).forEach((b) => b.onclick = () => window.adonaiReceipts && window.adonaiReceipts.openDoc(rcCtx(), b.dataset.rck, null, { push: true, no: b.dataset.rcno, at: b.dataset.rcat || null }));
       $$("[data-kvgo]", $("#drawerBody")).forEach((b) => b.onclick = () => { const [w, v] = b.dataset.kvgo.split(/:(.*)/); if (w === "cp") Cps.peek(Number(v)); else peekDesk(v); });
@@ -5596,7 +5596,6 @@
       x1c().wire($("#drawerBody")); if (o.kind === "buyer" && !o.onec_no) csp().box($("#opSplit"), o.id);
       if (!o.cancelled_at) { wireSigns(o); wirePhotos(o); }
       const pr = $("#opPrint"); if (pr) pr.onclick = async () => { let sg = []; try { sg = (await Api.rpc("cash_op_signs", { p: { ops: [o.id] } })) || []; } catch (_) { /* print without them */ } printDocs(orderHtml(o, sg)); };
-      const cl = $("#opCells"); if (cl) cl.onclick = () => { closeDrawer(); fast().edit(o); };
       if (o.kind === "accountable" && o.onec_no) loadAdv1c(o, c);
       const ed = $("#opEdit"); if (ed) ed.onclick = () => move ? openForm(o.direction === "in" ? { ...o, desk_id: o.peer_desk_id, peer_desk_id: o.desk_id, direction: "out", kind: "to_desk" } : o, "out") : openForm(o, o.direction);
       const cn = $("#opCancel");
@@ -5685,7 +5684,7 @@
         const w = Math.min(560, window.innerWidth - 32), h = Math.round(Math.min(220, w * 0.42));
         const ov = document.createElement("div"); ov.className = "sig-pad";
         ov.innerHTML = `<div class="sig-card" role="dialog" aria-label="${esc(title)}"><div class="sig-t">${esc(title)}</div>
-          <canvas width="${w}" height="${h}" style="width:${w}px;height:${h}px"></canvas><div class="sig-hint">${esc(t("Распишитесь пальцем или мышкой"))}</div>
+          <canvas width="${w}" height="${h}"></canvas><div class="sig-hint">${esc(t("Распишитесь пальцем или мышкой"))}</div>
           <div class="d-actions"><button type="button" class="btn btn-primary" data-k="ok">${esc(t("Сохранить"))}</button><button type="button" class="btn" data-k="clear">${esc(t("Очистить"))}</button><button type="button" class="btn" data-k="no">${esc(t("Отмена"))}</button></div></div>`;
         document.body.appendChild(ov);
         const cv = $("canvas", ov), g = cv.getContext && cv.getContext("2d");
