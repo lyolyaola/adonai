@@ -97,11 +97,10 @@
 .ch-float-badge {position:absolute;right:-5px;top:-5px;display:grid;place-items:center;min-width:23px;height:23px;padding:0 4px;border-radius:999px;border:2px solid var(--bg-elev,#fff);background:#db3441;color:#fff;font-weight:800;font-size:11px;line-height:1;box-sizing:border-box;}
 .ch-float-badge[hidden]{display:none;}
 
-/* External personal assistant shortcut, distinct from the built-in Claude assistant. */
-.ch-dotrow { padding: 0 12px 8px; }
-.ch-dotlink { color:var(--accent-text,var(--accent)); font-size:12px; font-weight:600; text-decoration:none; white-space:nowrap; }
-.ch-dotlink:hover { text-decoration:underline; }
-.ch-head .ch-dotlink { margin-left:auto; flex:none; }
+/* A short status only when typing a group agent mention. */
+.ch-mention-hint { position:absolute; bottom:100%; left:8px; right:8px; z-index:2; padding:8px 12px; border:1px solid var(--line); border-radius:10px; background:var(--bg-elev); color:var(--text-2); font-size:13px; box-shadow:var(--shadow-sm); }
+.ch-mention-hint[hidden], .ch-bar.recording .ch-mention-hint { display:none; }
+.ch-head .ch-sound { margin-left:auto; }
 
 .ch-sound{position:relative;flex:none;display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--line);border-radius:10px;background:var(--bg-elev);color:var(--text);cursor:pointer}
 .ch-sound:disabled{opacity:.45;cursor:default}.ch-sound svg{width:19px;height:19px}

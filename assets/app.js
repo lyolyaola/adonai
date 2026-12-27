@@ -232,9 +232,11 @@
       { id: "spend", name: t("Заявки на расходы"), icon: "clipboard", ready: true, perm: ["requests", "payments"] },
       { id: "payroll", name: t("Зарплата"), icon: "wallet", ready: true, perm: ["salary"] }
     ]},
-    { title: t("Продажи"), items: [
-      { id: "handover", name: t("Сдача выручки"), icon: "cash", ready: true, perm: ["shops", "cash"] },
-      { id: "sales", name: L.lang==="uk"?"Замовлення":L.lang==="en"?"Orders":"Заказы", icon: "receipt", ready: true, perm: ["sales"] },
+    { title: t("Оптовая торговля"), items: [
+      { id: "sales", name: L.lang==="uk"?"Замовлення":L.lang==="en"?"Orders":"Заказы", icon: "receipt", ready: true, perm: ["sales"] }
+    ]},
+    { title: t("Розничная сеть"), items: [
+      { id: "handover", name: t("Сдача выручки"), icon: "cash", ready: true, perm: ["shops", "cash"] }
     ]},
     { title: t("Склад"), items: [
       { id: "receipts", name: L.lang==="uk"?"Надходження товарів і послуг":L.lang==="en"?"Goods & services receipts":"Поступление товаров и услуг", icon: "box", ready: true, perm: ["stock", "cash", "bank", "payments", "reports", "production"] },
@@ -1837,6 +1839,8 @@
 
     function render(main) {
       const sub = subPath();
+      // «Личная карта» — только владелец; остальных возвращает в «Банк», сервер проверяет ещё раз
+      if (sub === "card") { if (isOwnerRole() && window.adonaiPcard) return window.adonaiPcard(main, Object.assign(rcCtx(), { dateRange, wireRange })); location.replace("#/bank"); return; }
       listCo = sub.startsWith("co/") ? sub.slice(3) : "";
       mode = !sub || listCo ? "list" : sub === "all" ? "all" : "acc";
       if (mode === "list") return renderList(main);
@@ -1848,7 +1852,7 @@
       main.innerHTML = `
         <div class="page-head fade-in">
           <div>${listCo ? `<a class="back-link" href="#/bank">${I.back}${t("Банк")}</a>` : ""}<h1 class="page-title" id="listTitle">${listCo ? esc(companyOf(listCo).name || t("Организация")) : t("Банк")}</h1><div class="page-sub"><span class="live"></span><span id="updated">${t("Загружаем…")}</span><button type="button" class="sync-btn" data-sync title="${t("Загрузить выписки из банка прямо сейчас")}">${I.sync}<span>${t("Обновить")}</span></button></div></div>
-          <a class="btn" href="#/bank/all" id="bAllOps" aria-pressed="false" title="${esc(t("Все платёжки всех счетов по времени"))}">${I.layers}${listCo ? t("Выписка по организации") : t("Журнал банковских документов")}</a>
+          <div class="pc-acts"><a class="btn" href="#/bank/all" id="bAllOps" aria-pressed="false" title="${esc(t("Все платёжки всех счетов по времени"))}">${I.layers}${listCo ? t("Выписка по организации") : t("Журнал банковских документов")}</a>${isOwnerRole() && !listCo && window.adonaiPcard ? `<a class="btn" href="#/bank/card" id="bCard" title="${esc(t("Рабочие расходы с личной карты. Видишь только ты"))}">${I.lock}${t("Личная карта")}</a>` : ""}</div>
         </div>
         ${listCo ? `<div id="coReport"></div>` : ""}
         <div class="card totals-bar fade-in" id="curTotals"><div class="sk sk-line"></div></div>
@@ -2685,7 +2689,7 @@
 
   /* ================= USERS (owner only) ================= */
   const Users = (() => {
-    let list = [], resets = [], tab = "", touched = 0, points = [], uDesks = [], pmap = {}, psug = {}, helpers = new Set();
+    let list = [], resets = [], tab = "", touched = 0, points = [], uDesks = [], pmap = {}, psug = {}, helpers = new Set(), uAcc = {};
     const openedAcc = new Set();
     const meOwner = () => state.role === "owner";
     const TABS = [["pending", t("Заявки")], ["active", t("Активные")], ["off", t("Отключённые")]];
@@ -2695,14 +2699,20 @@
 
     async function load() {
       const since = new Date(Date.now() - 3 * 24 * 3600e3).toISOString();
-      const [u, r, ha] = await Promise.all([
+      const [u, r, ua] = await Promise.all([
         Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,is_director,journal_all,is_accountant,point_id,cash_desks,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
         Api.select("password_reset_requests", [["select", "id,email,user_id,user_name,code,device,created_at"], ["status", "eq.pending"], ["created_at", "gte." + since], ["order", "created_at.desc"]]).catch(() => ({ data: [] })),
-        Api.select("user_access", [["select", "user_id"], ["area", "eq.sys.users"], ["can_edit", "eq.true"]]).catch(() => ({ data: [] }))
+        Api.select("user_access", [["select", "user_id,area,can_view,can_edit"]]).catch(() => ({ data: [] }))
       ]);
       list = u.data || [];
       resets = (r.data || []).filter((x) => x.user_id);
-      helpers = new Set((ha.data || []).map((x) => x.user_id));
+      uAcc = {}; helpers = new Set();
+      (ua.data || []).forEach((x) => {
+        if (!x.can_view && !x.can_edit) return;
+        const m = uAcc[x.user_id] || (uAcc[x.user_id] = {});
+        m[x.area] = { view: !!x.can_view, edit: !!x.can_edit };
+        if (x.area === "sys.users" && x.can_edit) helpers.add(x.user_id);
+      });
       if (isBoss()) { try { const pr = await Api.rpc("cash_points_list"); points = (pr && pr.points) || []; uDesks = (pr && pr.desks) || []; } catch (_) { points = []; uDesks = []; } }
       if (isBoss()) { try { pmap = (await Api.rpc("person_users")) || {}; } catch (_) { pmap = {}; } }
       if (isBoss()) { try { psug = (await Api.rpc("person_suggest_users")) || {}; } catch (_) { psug = {}; } }
@@ -2715,30 +2725,142 @@
     const when = (ts) => ts ? new Date(ts).toLocaleString(L.locale, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: KYIV }) : "";
     const tags = (arr) => permList(arr).map((n) => `<span class="ptag">${esc(n)}</span>`).join("") || `<span class="muted">${t("ничего")}</span>`;
 
-    // Прозрачные шаблоны: просто расставляют галочки на экране — владелец сразу видит каждую галочку и правит вручную.
-    const ACC_PRESETS = [
-      { id: "helper", name: t("★ Администратор"), ownerOnly: true, allAreas: true, except: ["spend.bank"], allScopes: true },
-      { id: "clear", name: t("Снять все"), v: [], e: [] },
-      { id: "acct", name: t("Бухгалтерия"),
-        v: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "salary.bank", "doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.companies", "ref.cps", "ref.persons", "ref.desks", "ref.staff", "acc.ledger", "acc.reports"],
-        e: ["bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "ref.cps", "ref.persons", "ref.desks", "ref.staff"] },
-      { id: "sales", name: t("Продажи"),
-        v: ["sales.handover", "sales.orders", "doc.sale", "doc.ret", "ref.cps", "ref.goods", "spend.own"],
-        e: ["sales.handover", "sales.orders", "spend.own"] },
-      { id: "shop", name: t("Точка / кассир"),
-        v: ["sales.handover", "cash.journal", "cash.book", "spend.own"],
-        e: ["sales.handover", "cash.journal", "cash.book", "spend.own"] },
-      { id: "stock", name: t("Склад"),
-        v: ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.goods", "spend.own"],
-        e: ["spend.own"] },
-      { id: "prod", name: t("Производство"),
-        v: ["milk.docs", "milk.check", "milk.report", "milk.lab", "doc.receipt", "doc.receipt_proc", "ref.goods", "spend.own"],
-        e: ["milk.docs", "milk.check", "milk.lab", "spend.own"] },
-      { id: "fleet", name: t("Водитель / автопарк"),
-        v: ["fleet", "spend.own"],
-        e: ["fleet", "spend.own"] },
-      { id: "viewonly", name: t("Только просмотр (убрать «меняет»)"), viewOnly: true }
+    // Должности по подразделениям (утверждённая структура Оли 27.12.2026):
+    // каждая должность прозрачно расставляет галочки; ниже — границы «только своё», особые замки и тонкая настройка.
+    const ROLE_BLOCKS = [
+      { grp: t("Оптовая торговля"), roles: [
+        { id: "sales_mgr", name: t("Менеджер по продажам"), sub: t("Заказы, покупатели, отгрузки, сверки, номенклатура"),
+          closed: t("розница, банк, зарплаты, автопарк, себестоимость"),
+          v: ["sales.orders", "doc.sale", "doc.ret", "ref.cps", "ref.goods", "bank.recon", "spend.own"],
+          e: ["sales.orders", "spend.own"] },
+        { id: "agent", name: t("Торговый агент"), sub: t("Только свои заказы, номенклатура, свои заявки"),
+          closed: t("чужие клиенты, розница, финансы, зарплаты, склад"),
+          v: ["sales.orders", "ref.goods", "spend.own"],
+          e: ["sales.orders", "spend.own"] }
+      ]},
+      { grp: t("Розничная сеть"), roles: [
+        { id: "seller", name: t("Продавец"), sub: t("Только сдача выручки своей торговой точки"),
+          closed: t("чужие точки, опт, водители, банк, общая касса, зарплаты"),
+          v: ["sales.handover", "spend.own"],
+          e: ["sales.handover", "spend.own"] },
+        { id: "retail_mgr", name: t("Управляющий розницей"), sub: t("Сдача выручки всех точек, касса и терминалы"),
+          closed: t("опт, банк всех ФОП, зарплаты, производство"),
+          v: ["sales.handover", "cash.journal", "cash.book", "ref.desks", "spend.own"],
+          e: ["sales.handover", "cash.journal", "cash.book", "spend.own"] }
+      ]},
+      { grp: t("Логистика и автопарк"), roles: [
+        { id: "driver", name: t("Водитель"), sub: t("Только свой путевой лист и точки маршрута на сегодня"),
+          closed: t("другие водители, розница, опт, банк, касса"),
+          v: ["fleet", "spend.own"],
+          e: ["fleet", "spend.own"] },
+        { id: "logist", name: t("Логист / автопарк"), sub: t("Все машины, ремонты, путевые листы водителей"),
+          closed: t("банк, касса, розница, зарплаты, себестоимость"),
+          v: ["fleet", "ref.cps", "spend.own"],
+          e: ["fleet", "spend.own"] }
+      ]},
+      { grp: t("Производство и склад"), roles: [
+        { id: "lab", name: t("Лаборант"), sub: t("Только экран «Замер жирности» — ничего лишнего"),
+          closed: t("накладные, цены, документы 1С, финансы, все остальные отделы"),
+          v: ["milk.lab"],
+          e: ["milk.lab"] },
+        { id: "milk_op", name: t("Приёмка молока"), sub: t("Накладные молочного сырья и сверка с 1С"),
+          closed: t("банк, касса, зарплаты, продажи, себестоимость"),
+          v: ["milk.docs", "milk.check", "spend.own"],
+          e: ["milk.docs", "milk.check", "spend.own"] },
+        { id: "prod_mgr", name: t("Начальник производства"), sub: t("Всё молочное сырьё, замеры, анализ, поступление сырья"),
+          closed: t("банк, касса, розница, опт, зарплаты"),
+          v: ["milk.docs", "milk.check", "milk.report", "milk.lab", "doc.receipt", "doc.receipt_proc", "ref.goods", "spend.own"],
+          e: ["milk.docs", "milk.check", "milk.lab", "spend.own"] },
+        { id: "stock", name: t("Кладовщик"), sub: t("Документы 1С по своим складам и номенклатура"),
+          closed: t("банк, касса, зарплаты, себестоимость"),
+          v: ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.goods", "spend.own"],
+          e: ["spend.own"] }
+      ]},
+      { grp: t("Финансы и кадры"), roles: [
+        { id: "cashier", name: t("Кассир"), sub: t("ПКО/РКО, кассовая книга, приём сдачи выручки"),
+          closed: t("банк всех ФОП, отправка в Приват, зарплаты, себестоимость"),
+          v: ["cash.journal", "cash.book", "cash.transfer", "sales.handover", "ref.desks", "spend.own"],
+          e: ["cash.journal", "cash.book", "cash.transfer", "sales.handover", "spend.own"] },
+        { id: "acct", name: t("Бухгалтер"), sub: t("Банк, сверки, касса, заявки, 1С, справочники, ОСВ"),
+          closed: t("отправка в Приват, чужие ФОП, настройки пользователей"),
+          v: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.companies", "ref.cps", "ref.persons", "ref.desks", "acc.ledger", "acc.reports"],
+          e: ["bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "ref.cps", "ref.persons", "ref.desks"] },
+        { id: "chief_acct", name: t("Главный бухгалтер"), sub: t("Все финансы, зарплата, ОСВ, отчёты, правила проводок"),
+          closed: t("отправка в Приват и права пользователей (включаются отдельно)"),
+          v: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "salary.bank", "doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.companies", "ref.cps", "ref.persons", "ref.desks", "ref.staff", "acc.ledger", "acc.rules", "acc.reports"],
+          e: ["bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "ref.cps", "ref.persons", "ref.desks", "ref.staff", "acc.rules"] },
+        { id: "hr", name: t("Кадровик / зарплата"), sub: t("Табель, ведомость зарплаты, сотрудники, физлица"),
+          closed: t("банк, касса, продажи, склад, производство"),
+          v: ["salary.sheet", "salary.bank", "ref.staff", "ref.persons", "spend.own"],
+          e: ["salary.sheet", "ref.staff", "ref.persons", "spend.own"] }
+      ]},
+      { grp: t("Управление"), roles: [
+        { id: "helper", name: t("★ Администратор"), sub: t("Одобряет пользователей, настраивает права и помогает по сайту"),
+          closed: t("права владельца и отправка платежей в Приват"),
+          ownerOnly: true, allAreas: true, except: ["spend.bank", "sales.crm"], allScopes: true }
+      ]}
     ];
+    const ALL_ROLES = ROLE_BLOCKS.flatMap((b) => b.roles);
+    const LOCK_DEFS = [
+      { code: "spend.bank", mode: "edit", name: t("Отправка в Приват"), danger: true },
+      { code: "spend.approve", mode: "edit", name: t("Одобрение заявок"), danger: true },
+      { code: "data.cost", mode: "view", name: t("Себестоимость"), danger: true },
+      { code: "data.iban_full", mode: "view", name: t("Полные счета / карты"), danger: true },
+      { code: "data.free_text", mode: "view", name: t("Комментарии платежей"), danger: false },
+      { code: "sys.tasks", mode: "edit", name: t("Давать задания другим"), danger: false },
+      { code: "sys.users", mode: "edit", name: t("Администратор (пользователи)"), danger: true }
+    ];
+    const BLOCK_SUMS = [
+      [t("Опт"), ["sales.orders"]],
+      [t("Розница"), ["sales.handover"]],
+      [t("Автопарк"), ["fleet"]],
+      [t("Производство"), ["milk.docs", "milk.check", "milk.report", "milk.lab"]],
+      [t("Склад 1С"), ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt"]],
+      [t("Банк и касса"), ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.all"]],
+      [t("Зарплата и кадры"), ["salary.sheet", "salary.bank", "ref.staff"]],
+      [t("Учёт и отчёты"), ["acc.ledger", "acc.rules", "acc.reports"]],
+      [t("Управление"), ["sys.users", "sys.journal", "sys.exchange"]]
+    ];
+
+    function matchRole(areasObj) {
+      const keys = Object.keys(areasObj || {}).filter((k) => areasObj[k] && (areasObj[k].view || areasObj[k].edit));
+      if (!keys.length) return null;
+      if (areasObj["sys.users"] && areasObj["sys.users"].edit) return ALL_ROLES.find((r) => r.id === "helper") || null;
+      const ks = new Set(keys);
+      for (const r of ALL_ROLES) {
+        if (r.allAreas || !r.v) continue;
+        if (r.v.length === ks.size && r.v.every((c) => ks.has(c))) return r;
+      }
+      return null;
+    }
+
+    function blocksOf(areasObj) {
+      const a = areasObj || {};
+      const open = [], closed = [];
+      BLOCK_SUMS.forEach(([name, codes]) => {
+        if (codes.some((c) => a[c] && a[c].view)) open.push(name);
+        else closed.push(name);
+      });
+      return { open, closed };
+    }
+
+    function cardSummaryHtml(u) {
+      if (u.role === "owner" || u.status !== "active") return "";
+      const areas = uAcc[u.user_id] || {};
+      const entries = Object.values(areas).filter((x) => x && x.view);
+      const v = entries.length, e = entries.filter((x) => x.edit).length;
+      if (!v) return `<div class="u-acc-sum empty" data-acc-sum="${esc(u.user_id)}">${t("Доступ: прав пока нет — нажмите «Настроить права»")}</div>`;
+      const matched = matchRole(areas);
+      const { open } = blocksOf(areas);
+      const pt = u.point_id && points.find((x) => x.id === u.point_id);
+      const locks = LOCK_DEFS.filter((l) => areas[l.code] && (l.mode === "edit" ? areas[l.code].edit : areas[l.code].view) && l.danger).map((l) => l.name);
+      const label = matched ? matched.name.replace(/^★\s*/, "") : (open.slice(0, 4).join(" · ") || t("Свой набор"));
+      return `<div class="u-acc-sum" data-acc-sum="${esc(u.user_id)}">
+        <b>${esc(label)}${pt ? " · " + esc(pt.name) : ""}</b>
+        <span class="u-acc-sum-cnt">${t("{v} разд. · {e} меняет", { v, e })}</span>
+        ${locks.length ? `<span class="u-acc-sum-locks">${locks.map((x) => `<i>${esc(x)}</i>`).join("")}</span>` : ""}
+      </div>`;
+    }
 
     const ACC_ERR = { owner_only_area: t("Эту строку отмечает только владелец"), more_than_mine: t("Нельзя дать больше, чем есть у вас"),
       owner_only_all: t("«Все» отмечает только владелец"), not_allowed: t("Права этого человека меняет только владелец"),
@@ -2751,9 +2873,20 @@
         const a = Object.values(areasObj || {}), v = a.length, e = a.filter((x) => x.edit).length;
         return v ? t("Отмечено: {v} смотрит · {e} меняет", { v, e }) : t("Прав нет (ни одна галочка не отмечена)");
       };
+      function explainHtml(areasObj, chosenRole) {
+        const v = Object.keys(areasObj || {}).length;
+        if (!v) return `<div class="acc-exp-row"><b>${t("Сейчас:")}</b> ${t("все разделы закрыты (человек видит только свой личный кабинет и чат).")}</div>`;
+        const { open, closed } = blocksOf(areasObj);
+        const rolePart = chosenRole ? `<b>${esc(chosenRole.name.replace(/^★\s*/, ""))}:</b> ${esc(chosenRole.sub)}` : `<b>${t("Открыты разделы:")}</b> ${esc(open.join(", ") || t("личные заявки"))}`;
+        const closedPart = chosenRole && chosenRole.closed ? chosenRole.closed : (closed.length ? closed.join(", ") : t("всё открыто"));
+        return `<div class="acc-exp-row acc-exp-ok">✓ ${rolePart}</div>
+          <div class="acc-exp-row acc-exp-no">✕ <b>${t("Закрыто:")}</b> ${esc(closedPart)}</div>`;
+      }
       function html(cur) {
         const can = !!cur.can_change, own = !!cat.owner, groups = [];
-        (cat.areas || []).forEach((a) => { let g = groups.find((x) => x.name === a.grp); if (!g) groups.push(g = { name: a.grp, rows: [] }); g.rows.push(a); });
+        const visibleAreas = (cat.areas || []).filter((a) => a.code !== "sales.crm" || (cur.areas && cur.areas["sales.crm"]));
+        visibleAreas.forEach((a) => { let g = groups.find((x) => x.name === a.grp); if (!g) groups.push(g = { name: a.grp, rows: [] }); g.rows.push(a); });
+        const areaMeta = Object.fromEntries((cat.areas || []).map((a) => [a.code, a]));
         const row = (a) => {
           const c = (cur.areas || {})[a.code] || {}, lock = !can || (a.critical && !own);
           return `<div class="acc-r${a.critical ? " crit" : ""}"><span class="acc-n">${esc(a.name)}${a.critical ? `<i>${t("владелец")}</i>` : ""}</span>
@@ -2769,22 +2902,52 @@
             ${listS.map((x) => `<label><input type="checkbox" data-sk="${k}" value="${esc(String(x.id))}"${have.includes(String(x.id)) ? " checked" : ""}${!can || all ? " disabled" : ""}>${esc(x.name)}</label>`).join("")}
             ${other.map((x) => `<label class="muted"><input type="checkbox" data-sk="${k}" value="${esc(x)}" checked disabled>${t("другая, выдал владелец")}</label>`).join("")}</span></div>`;
         };
-        const visiblePresets = ACC_PRESETS.filter((pr) => !pr.ownerOnly || own);
-        const presetsBar = can ? `<div class="acc-presets">
-          <span class="acc-presets-lbl">${t("Быстрый набор (просто расставит галочки ниже):")}</span>
-          ${visiblePresets.map((pr) => `<button type="button" class="acc-pbtn" data-preset="${pr.id}">${esc(pr.name)}</button>`).join("")}
-          <div class="acc-preset-note hidden" data-preset-note></div>
-        </div>` : "";
-        return `${cur.director ? `<div class="u-self">${t("Директор: только «смотрит», «меняет» не действует.")}</div>` : ""}
-          ${presetsBar}
-          <div class="acc-grid">${groups.map((g, gi) => `<div class="acc-g" data-acc-g="${gi}">
-            <div class="acc-gh-row"><div class="acc-gh">${esc(g.name)}</div>${can ? `<button type="button" class="acc-g-all" data-gall="${gi}">${t("Отметить все")}</button>` : ""}</div>
-            ${g.rows.map(row).join("")}
-          </div>`).join("")}</div>
-          <div class="acc-scopes">
-            <div class="acc-gh">${t("Где именно (организации, кассы, склады)")}</div>
-            ${SCOPES.map(scope).join("")}
+        const roleGroupsHtml = can ? `<div class="acc-step">
+          <div class="acc-step-h"><span>1</span><b>${t("Выберите должность по подразделению")}</b><small>${t("расставит нужные права и закроет чужие отделы")}</small></div>
+          <div class="acc-rblocks">${ROLE_BLOCKS.map((b) => {
+            const rs = b.roles.filter((r) => !r.ownerOnly || own);
+            if (!rs.length) return "";
+            return `<div class="acc-rb"><div class="acc-rb-h">${esc(b.grp)}</div><div class="acc-rb-list">${rs.map((r) =>
+              `<button type="button" class="acc-pbtn" data-preset="${r.id}" title="${esc(r.sub)}">${esc(r.name)}</button>`
+            ).join("")}</div></div>`;
+          }).join("")}</div>
+          <div class="acc-rutils">
+            <button type="button" class="acc-pbtn acc-pbtn-util" data-preset="viewonly">${t("Только просмотр (убрать «меняет»)")}</button>
+            <button type="button" class="acc-pbtn acc-pbtn-util" data-preset="clear">${t("Снять все права")}</button>
           </div>
+          <div class="acc-explain" data-acc-explain>${explainHtml(cur.areas, matchRole(cur.areas))}</div>
+        </div>` : `<div class="acc-explain" data-acc-explain>${explainHtml(cur.areas, matchRole(cur.areas))}</div>`;
+
+        const locksHtml = `<div class="acc-step">
+          <div class="acc-step-h"><span>3</span><b>${t("Особые «замки» безопасности")}</b><small>${t("чувствительные права вынесены отдельно, чтобы всегда были на виду")}</small></div>
+          <div class="acc-locks">${LOCK_DEFS.map((l) => {
+            const meta = areaMeta[l.code];
+            if (!meta) return "";
+            const c = (cur.areas || {})[l.code] || {};
+            const on = l.mode === "edit" ? !!c.edit : !!c.view;
+            const dis = !can || (meta.critical && !own) || (l.mode === "edit" && cur.director);
+            return `<label class="acc-lock${on ? " on" : ""}${l.danger ? " danger" : ""}${dis ? " dis" : ""}">
+              <input type="checkbox" data-lock-code="${esc(l.code)}" data-lock-mode="${l.mode}"${on ? " checked" : ""}${dis ? " disabled" : ""}>
+              <span>${esc(l.name)}</span>
+            </label>`;
+          }).join("")}</div>
+        </div>`;
+
+        const vCount = Object.keys(cur.areas || {}).length;
+        return `${cur.director ? `<div class="u-self">${t("Директор: только «смотрит», «меняет» не действует.")}</div>` : ""}
+          ${roleGroupsHtml}
+          <div class="acc-step">
+            <div class="acc-step-h"><span>2</span><b>${t("Граница «Только своё» (организации, кассы, склады)")}</b><small>${t("продавец привязывается к точке ниже; водитель — к своей карточке в «Автопарке»")}</small></div>
+            <div class="acc-scopes">${SCOPES.map(scope).join("")}</div>
+          </div>
+          ${locksHtml}
+          <details class="acc-adv">
+            <summary><span class="acc-adv-t">${t("Тонкая настройка по каждому документу и журналу")}</span><span class="acc-adv-c" data-adv-cnt>${t("отмечено {v} из {n}", { v: vCount, n: visibleAreas.length })}</span></summary>
+            <div class="acc-grid">${groups.map((g, gi) => `<div class="acc-g" data-acc-g="${gi}">
+              <div class="acc-gh-row"><div class="acc-gh">${esc(g.name)}</div>${can ? `<button type="button" class="acc-g-all" data-gall="${gi}">${t("Отметить все")}</button>` : ""}</div>
+              ${g.rows.map(row).join("")}
+            </div>`).join("")}</div>
+          </details>
           <div class="acc-foot">
             <span class="acc-foot-cnt" data-acc-cnt>${esc(summary(cur.areas))}</span>
             ${can ? `<button type="button" class="btn btn-primary" data-acc-save disabled>${t("Сохранить права")}</button>`
@@ -2798,19 +2961,54 @@
         return { areas, scopes };
       }
       function wire(panel, cur) {
-        const save = $("[data-acc-save]", panel), cntEl = $("[data-acc-cnt]", panel), noteEl = $("[data-preset-note]", panel);
+        const save = $("[data-acc-save]", panel), cntEl = $("[data-acc-cnt]", panel), expEl = $("[data-acc-explain]", panel), advCnt = $("[data-adv-cnt]", panel);
+        const totalAreas = $$("[data-av]", panel).length;
         const was = JSON.stringify(collect(panel));
+        let lastRole = matchRole(cur.areas);
         const syncDirty = () => {
           const curObj = collect(panel);
           if (cntEl) cntEl.textContent = summary(curObj.areas);
+          if (advCnt) advCnt.textContent = t("отмечено {v} из {n}", { v: Object.keys(curObj.areas).length, n: totalAreas });
           if (save) save.disabled = JSON.stringify(curObj) === was;
-          const hb = $('[data-preset="helper"]', panel);
-          if (hb) hb.classList.toggle("on", !!(curObj.areas["sys.users"] && curObj.areas["sys.users"].edit));
+          // Синхронизировать особые «замки» Шага 3 с таблицей Шага 4
+          $$("[data-lock-code]", panel).forEach((lc) => {
+            const a = curObj.areas[lc.dataset.lockCode];
+            const on = !!(a && (lc.dataset.lockMode === "edit" ? a.edit : a.view));
+            lc.checked = on;
+            const lbl = lc.closest(".acc-lock");
+            if (lbl) lbl.classList.toggle("on", on);
+          });
+          // Подсветка активной роли (только если реально совпадает!)
+          const matched = matchRole(curObj.areas);
+          $$("[data-preset]", panel).forEach((b) => {
+            const id = b.dataset.preset;
+            if (id === "helper") b.classList.toggle("on", !!(curObj.areas["sys.users"] && curObj.areas["sys.users"].edit));
+            else if (id === "clear" || id === "viewonly") b.classList.remove("on");
+            else b.classList.toggle("on", !!(matched && matched.id === id));
+          });
+          if (expEl) expEl.innerHTML = explainHtml(curObj.areas, matched || lastRole);
         };
         syncDirty();
         panel.onchange = (e) => {
           touched = Date.now();
+          const lc = e.target.closest("[data-lock-code]");
+          if (lc) {
+            lastRole = null;
+            const code = lc.dataset.lockCode, mode = lc.dataset.lockMode, on = lc.checked;
+            const av = $(`[data-av="${CSS.escape(code)}"]`, panel), ae = $(`[data-ae="${CSS.escape(code)}"]`, panel);
+            if (mode === "edit") {
+              if (ae && !ae.disabled) ae.checked = on;
+              if (on && av && !av.disabled) av.checked = true;
+              if (!on && code === "sys.users" && av && !av.disabled) av.checked = false;
+            } else {
+              if (av && !av.disabled) av.checked = on;
+              if (!on && ae && !ae.disabled) ae.checked = false;
+            }
+            syncDirty();
+            return;
+          }
           const v = e.target.closest("[data-av]"), ed = e.target.closest("[data-ae]"), sk = e.target.closest("[data-sk]");
+          if (v || ed) lastRole = null;
           if (v && !v.checked) { const x = $(`[data-ae="${CSS.escape(v.dataset.av)}"]`, panel); if (x) x.checked = false; }
           if (ed && ed.checked) { const x = $(`[data-av="${CSS.escape(ed.dataset.ae)}"]`, panel); if (x) x.checked = true; }
           if (sk && sk.value === "*") $$(`[data-sk="${sk.dataset.sk}"]`, panel).forEach((c) => { if (c.value !== "*" && !c.closest(".muted")) c.disabled = sk.checked; });
@@ -2820,22 +3018,32 @@
           const pb = e.target.closest("[data-preset]");
           if (pb) {
             touched = Date.now();
-            const pr = ACC_PRESETS.find((x) => x.id === pb.dataset.preset);
-            if (!pr) return;
-            if (pr.id === "helper" && pb.classList.contains("on")) {
-              const uv = $('[data-av="sys.users"]', panel), ue = $('[data-ae="sys.users"]', panel);
-              if (ue && !ue.disabled) ue.checked = false;
-              if (uv && !uv.disabled) uv.checked = false;
-              if (noteEl) {
-                noteEl.textContent = t("Права администратора сняты (галочка «Пользователи» выключена). Нажмите «Сохранить права».");
-                noteEl.classList.remove("hidden");
-              }
+            const id = pb.dataset.preset;
+            if (id === "clear") {
+              lastRole = null;
+              $$("[data-av]", panel).forEach((c) => { if (!c.disabled) c.checked = false; });
+              $$("[data-ae]", panel).forEach((c) => { if (!c.disabled) c.checked = false; });
               syncDirty();
               return;
             }
-            if (pr.viewOnly) {
+            if (id === "viewonly") {
+              lastRole = null;
               $$("[data-ae]", panel).forEach((c) => { if (!c.disabled) c.checked = false; });
-            } else if (pr.allAreas) {
+              syncDirty();
+              return;
+            }
+            const pr = ALL_ROLES.find((x) => x.id === id);
+            if (!pr) return;
+            if (pr.id === "helper" && pb.classList.contains("on")) {
+              lastRole = null;
+              const uv = $('[data-av="sys.users"]', panel), ue = $('[data-ae="sys.users"]', panel);
+              if (ue && !ue.disabled) ue.checked = false;
+              if (uv && !uv.disabled) uv.checked = false;
+              syncDirty();
+              return;
+            }
+            lastRole = pr;
+            if (pr.allAreas) {
               const ex = new Set(pr.except || []);
               $$("[data-av]", panel).forEach((c) => { if (!c.disabled) c.checked = !ex.has(c.dataset.av); });
               $$("[data-ae]", panel).forEach((c) => { if (!c.disabled) c.checked = !ex.has(c.dataset.ae); });
@@ -2853,21 +3061,13 @@
                 }
               });
             }
-            if (noteEl) {
-              if (pr.id === "helper") {
-                noteEl.textContent = t("Администратор сможет одобрять новых пользователей, настраивать права сотрудникам и помогать по всему сайту. Отправку платежей в Приват при желании отметьте вручную ниже — и нажмите «Сохранить права».");
-                noteEl.classList.remove("hidden");
-              } else {
-                noteEl.textContent = "";
-                noteEl.classList.add("hidden");
-              }
-            }
             syncDirty();
             return;
           }
           const ga = e.target.closest("[data-gall]");
           if (ga) {
             touched = Date.now();
+            lastRole = null;
             const grpEl = $(`[data-acc-g="${ga.dataset.gall}"]`, panel);
             if (!grpEl) return;
             const boxes = $$("[data-av]", grpEl).filter((c) => !c.disabled);
@@ -2883,7 +3083,8 @@
           save.disabled = true;
           try {
             const res = await Api.rpc("access_set", { p: Object.assign({ user: cur.user }, collect(panel)) });
-            const isHelper = !!(res && res.areas && res.areas["sys.users"] && res.areas["sys.users"].edit);
+            uAcc[cur.user] = (res && res.areas) || {};
+            const isHelper = !!(uAcc[cur.user]["sys.users"] && uAcc[cur.user]["sys.users"].edit);
             if (isHelper) helpers.add(cur.user); else helpers.delete(cur.user);
             const cardEl = $(`[data-card="${CSS.escape(cur.user)}"]`);
             const nmEl = cardEl && $(".u-name", cardEl);
@@ -2892,6 +3093,9 @@
               if (isHelper && !oldTag) nmEl.insertAdjacentHTML("beforeend", ` <span class="ptag adm" data-helper-tag>${t("Администратор")}</span>`);
               else if (!isHelper && oldTag) oldTag.remove();
             }
+            const sumEl = cardEl && $(`[data-acc-sum="${CSS.escape(cur.user)}"]`, cardEl);
+            const uObj = list.find((x) => x.user_id === cur.user);
+            if (sumEl && uObj) sumEl.outerHTML = cardSummaryHtml(uObj);
             toast(t("Права сохранены: {who}", { who: cur.name || "" }));
             show(panel, res);
           } catch (e) { toast(accErr(e)); save.disabled = false; }
@@ -3042,6 +3246,7 @@
             ${accBtn}${cabBtn}
           </div>
         </div>
+        ${cardSummaryHtml(u)}
         ${personRow(u)}
         ${u.comment ? `<div class="u-comment"><b>${t("Комментарий из заявки:")}</b>${esc(u.comment)}</div>` : ""}
         ${body}
@@ -6203,7 +6408,7 @@
         html += row("g:" + g, t(g), "rc-g") + its.map((i) => row(String(i.id), t(i.name), "rc-i")).join("");
       });
       if (val.none) html += row("none", t("Без статьи"), "rc-g rc-none");
-      const grid = `minmax(150px, 1.6fr) repeat(${mons.length + 1}, minmax(64px, 1fr))`;
+      const grid = `fit-content(260px) repeat(${mons.length + 1}, minmax(64px, 1fr))`;
       box.innerHTML = `<div class="card rc fade-in"><div class="rc-scroll"><div class="rc-tab">
           <div class="rc-row rc-hd"><span class="rc-n">${t("Статья затрат")}</span>${mons.map((m) => `<span class="num">${esc(monName(m))}</span>`).join("")}<span class="num">${t("Итого")}</span></div>
           ${html || `<div class="rc-row"><span class="rc-n muted">${esc(t("За этот период затрат нет."))}</span></div>`}
@@ -6285,7 +6490,7 @@
       };
       let html = "";
       tops.forEach((r) => { html += line(r); if (glOpen.has(r.code)) all.filter((x) => !x.is_top && x.top === r.code && nz(x)).forEach((x) => { html += line(x); }); });
-      const grid = `minmax(200px, 2.4fr) repeat(6, minmax(84px, 1fr))`;
+      const grid = `260px repeat(6, minmax(84px, 1fr))`;
       box.innerHTML = seqBar() + `<div class="card rc fade-in"><div class="rc-scroll"><div class="rc-tab">
           <div class="rc-row rc-hd gl-hd2"><span class="rc-n"></span><span class="gl-span">${t("Сальдо на начало")}</span><span class="gl-span">${t("Обороты за период")}</span><span class="gl-span">${t("Сальдо на конец")}</span></div>
           <div class="rc-row rc-hd"><span class="rc-n">${t("Счёт")}</span>${K.map((k, i) => `<span class="num">${i % 2 ? t("Кт") : t("Дт")}</span>`).join("")}</div>
