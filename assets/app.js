@@ -532,6 +532,7 @@
     state.milkLab=false;
     if(state.role!=="owner"&&!state.director){try{state.milkLab=(await Api.rpc("milk_camera",{p:{action:"access"}}))===true}catch{}}
     try { const cm = await Api.rpc("company_modules_get"); if (cm && Array.isArray(cm.modules)) setEnabledMods(cm.modules); } catch (_) {}
+    if (old()) return;   // нажали «Выйти», пока сайт открывался: страница входа остаётся
     try { if (!sessionStorage.getItem("adonai.login")) { sessionStorage.setItem("adonai.login", "1"); Api.rpc("app_log_login").catch(() => {}); } } catch (_) {}
     try { if (!sessionStorage.getItem("adonai.hello")) { sessionStorage.setItem("adonai.hello", "1"); Api.rpc("security_hello", { p: {} }).catch(() => {}); } } catch (_) {}
     pushBind();
