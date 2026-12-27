@@ -7,6 +7,7 @@ pg -d postgres -c "create database ${db}_full template $tpl"; while read -r m; d
 # журнал сайта берёт черновики дня с сервера: браузеру нужна вся касса рабочей базы, а не только слои этого набора
 for m in 20261227_cash_rows 20261227_cash_rows_own 20261228_cash_advances_1c 20261228_cash_wait 20261228_cash_x_keep_1c 20261229_cash_day 20261230_cash_table; do pg -d "${db}_full" -f "$root/supabase/migrations/$m.sql" >/dev/null || exit 1; done
 pg -d "${db}_full" -f "$root/supabase/migrations/20261230_cash_z_point_1c.sql" >/dev/null || exit 1  # ставится последней, после черновиков в журнале
+pg -d "${db}_full" -f "$root/supabase/migrations/20261231_cash_expect.sql" >/dev/null || exit 1
 base() { local b="${db}_$1"; shift; pg -d postgres -c "create database $b template ${db}_full"; for s in "$@"; do pg -d "$b" -f "$T/$s" >/dev/null; done; pg -At -d "$b" -c 'select app_private.settle_run()' >/dev/null 2>&1; }
 base fa cash_fast/seed.sql; base fb cash_fast/seed.sql cash_fast/seed_ui.sql; base f cash_fast/seed.sql journal_filters/seed.sql; base c cash_to_1c/seed.sql; base s cash_to_1c/seed.sql cash_split/seed.sql; base p cash_to_1c/seed.sql cash_point/seed.sql
 B() { # B <подпись> <база-образец> <набор> [часть]

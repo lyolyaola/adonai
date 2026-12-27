@@ -24,6 +24,7 @@ window.AdonaiRefresh = (() => {
     });
   }
 
+  // Связь видно по ответу сайта, а не по navigator.onLine: Safari иногда говорит «нет сети», когда она есть.
   // Какие файлы у сайта сейчас и какие открыты. "new" — вышла новая версия, "off" — нет связи, "" — всё то же или ответа не дождались.
   async function version() {
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 4000);
@@ -32,7 +33,7 @@ window.AdonaiRefresh = (() => {
       const now = new Map([...(await r.text()).matchAll(/(?:src|href)="(assets\/[^"?]+)\?v=(\d+)"/g)].map((m) => [m[1], m[2]])); if (!now.has("assets/app.js")) return "";
       const mine = new Map([...document.querySelectorAll('script[src*="?v="], link[href*="?v="]')].map((x) => (x.getAttribute("src") || x.getAttribute("href")).split("?v=")));
       return [...now].some(([f, v]) => mine.get(f) !== v) ? "new" : "";
-    } catch (e) { return e && e.name === "AbortError" ? "" : "off"; } finally { clearTimeout(timer); }
+    } catch (e) { return e && e.name === "AbortError" && navigator.onLine !== false ? "" : "off"; } finally { clearTimeout(timer); }
   }
   const T = (lang) => (ru, uk, en) => (lang === "uk" ? uk : lang === "en" ? en : ru);
   const later = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -43,7 +44,7 @@ window.AdonaiRefresh = (() => {
     btn.classList.add("busy"); btn.setAttribute("aria-busy", "true");
     try {
       const a = document.activeElement; if (a && ctx.main.contains(a)) a.blur();   // поле, которое пишется само, записывается сейчас
-      const [v] = await Promise.all([navigator.onLine === false ? "off" : version(), ctx.idle(5000)]);
+      const [v] = await Promise.all([version(), ctx.idle(5000)]);
       if (v === "off") { ctx.toast(t("Нет связи. На экране прежние данные.", "Немає зв'язку. На екрані попередні дані.", "No connection. Showing earlier data."), 3500); return; }
       const F = ctx.main.adFresh || {}, lost = F.dirty ? !!F.dirty() : typed(ctx.main), mem = kept.some((f) => f()), old = v === "new" || DAY() !== openedOn;
       if (lost && (!F.safe) && !confirm(t("Вы вписали и ещё не записали. Обновить? Вписанное пропадёт.", "Ви вписали й ще не записали. Оновити? Вписане зникне.", "You have unsaved entries. Refresh and lose them?"))) return;
