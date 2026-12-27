@@ -46,10 +46,13 @@ T('то же значение: ничего не записано', (S(5105, 'pu
 # чего нельзя
 E = lambda n, want, *a, **k: T(n, err(S(*a, **k)), want)
 E('ордер из один-эс', 'from_1c', 5001, 'purpose', 'x', 'Оплата по накладной 777', u='a1'); T('ордер из один-эс не изменился', R(5001)['purpose'], 'Оплата по накладной 777')
-E('комментарий к ордеру из один-эс', 'from_1c', 5001, 'comment', 'x', '', u='a1')
+for k, v, w in (('who', 9004, 9003), ('co', C[1], 'none'), ('tm', '2026-12-19', '2026-12-20'), ('sum', 5, 300), ('kind', 'other_out', 'supplier'), ('b', 'both', 'mgmt'), ('ct', 'x', ''), ('item', 5, ''), ('dept', 'G1', '')):
+    E(f'один-эс: «{k}» закрыта (статья и подразделение у этого документа заданы там)', 'from_1c', 5001, k, v, w)
+b0 = R(5001); T('один-эс: комментарий записан, больше ничего не изменилось', (S(5001, 'comment', 'проверить', ''), {k for k in b0 if b0[k] != R(5001)[k]} - SKIP), ({'ok': True}, {'comment'}))
 E('ордер, привязанный к выписке', 'cell_bank', 5106, 'purpose', 'x', 'Из банка')
-E('перемещение: контрагента нет', 'use_form', 5103, 'who', 9003, '')
-E('сумма в ячейке не меняется', 'bad_field', 5101, 'sum', 5, 5)
+E('перемещение: контрагента нет', 'cell_form', 5103, 'who', 9003, '')
+E('остаток в ячейке не меняется', 'bad_field', 5101, 'bal', 5, 5)
+E('сумма: посчитана по купюрам', 'cell_bills', 5101, 'sum', 200, 150.55)
 E('бухгалтерский: другая организация', 'cell_bux', 5105, 'co', 'none', C[1])
 E('статья у прихода', 'cell_no_item', 5105, 'item', 5, '')
 E('пустой контрагент', 'need_cp', 5102, 'who', '', 9006)
@@ -81,6 +84,27 @@ p = dict(id=5107, desk_id=D[1], direction='out', kind='other_out', amount=12, op
 r = sql(f"select public.cash_op_save('{json.dumps(p)}')", 'a3'); x = R(5107); T('правка в окне тоже даёт пометку, комментарий окно не стирает', (r, x['edited_by_name'], ch(hist(5107)[0]).get('amount')), ('5107', 'Касирка', ('10.00', '12.00')))
 S(5107, 'comment', 'держать', ''); sql(f"select public.cash_op_save('{json.dumps(p)}')", 'a3'); T('комментарий цел после окна', R(5107)['comment'], 'держать')
 e = R(5107)['edited_at']; sql(f"select public.cash_op_save('{json.dumps(p)}')", 'a3'); T('сохранили окно без изменений: пометка прежняя', R(5107)['edited_at'], e)
+# дата, сумма, вид, учёт, договор
+one("update public.cash_ops set bills=null where id=5101 returning id"); one(f"insert into public.user_scope(user_id, kind, ref) values ('{U('a3')}','desk','{D[2]}') on conflict do nothing returning ref")
+E('сумма меньше отчёта подотчётника', 'cell_adv', 5101, 'sum', 50, 150.55); E('вид при отчёте', 'cell_adv', 5101, 'kind', 'other_out', 'accountable'); E('сумма нулём', 'bad_amount', 5107, 'sum', 0, 12); E('сумма буквами', 'bad_amount', 5107, 'sum', 'abc', 12)
+b1 = float(one(f"select app_private.cash_balance('{D[1]}')")); only('сумма: только она', 5107, 'sum', '20.50', '12', {'amount': 20.5}); T('остаток кассы сдвинулся на разницу', round(float(one(f"select app_private.cash_balance('{D[1]}')")) - b1, 2), -8.5)
+t0 = R(5107)['op_at']; r = S(5107, 'tm', '2026-12-20', '2026-12-21'); T('дата: время прежнее', (r, one("select to_char(op_at at time zone 'Europe/Kyiv','YYYY-MM-DD HH24:MI:SS.US') from public.cash_ops where id=5107")), ({'ok': True}, '2026-12-20 16:00:00.000000'))
+E('дата в будущем', 'bad_time', 5107, 'tm', '2027-12-20', '2026-12-20'); only('вид операции: статья оплаты осталась', 5107, 'kind', 'supplier', 'other_out', {'kind': 'supplier'})
+E('вид другого направления', 'bad_kind', 5107, 'kind', 'buyer', 'supplier'); E('вид «перемещение»', 'cell_form', 5107, 'kind', 'to_desk', 'supplier')
+E('касса проведённого ордера не меняется', 'bad_field', 5107, 'desk', D[2], D[1])
+E('бухучёт: в ордере нет организации', 'need_company', 5107, 'b', 'both', 'mgmt')
+only('учёт: снять бухгалтерский', 5105, 'b', 'mgmt', 'both', {'acc': 'mgmt'}); only('учёт: вернуть', 5105, 'b', 'both', 'mgmt', {'acc': 'both'})
+r = S(5103, 'sum', 75, 70); T('перемещение: сумма в обеих кассах', (r, R(5103)['amount'], R(5104)['amount']), ({'ok': True}, 75, 75)); r = S(5104, 'tm', '2026-12-20', '2026-12-21'); T('перемещение: дата в обеих', (r, R(5103)['op_at'] == R(5104)['op_at'], R(5103)['op_at'][:10]), ({'ok': True}, True, '2026-12-20'))
+one("insert into public.onec_partners(code_1c, name, counterparty_id, deleted) values ('PA','Кафе Мята',9004,false) returning 1"); one("insert into public.onec_contracts(code_1c, partner_1c, org_1c, code, name, kind, deleted) values ('CT1','PA',null,'К-1','Договор 1','С покупателем',false),('CT2','PA',null,'К-2','Договор 2','С покупателем',false),('CTX','PZ',null,'К-9','Чужой','С покупателем',false) returning 1")
+o = rpc('cash_cell', 'a3', action='opts', id=5105, field='ct'); T('договоры: только этого контрагента', [x[0] for x in o['list']] if isinstance(o, dict) else o, ['CT1', 'CT2'])
+only('договор', 5105, 'ct', 'CT2', '', {'contract_1c': 'CT2'}); E('чужой договор', 'bad_contract', 5105, 'ct', 'CTX', 'CT2'); E('договор у прочего расхода', 'cell_no_ct', 5101, 'ct', 'CT1', '')
+T('история: договор словами', ch(hist(5105)[0]).get('contract_1c'), (None, 'К-2 · Договор 2')); E('список смотрящему', 'not_allowed', 5105, 'ct', 'CT1', 'CT2', u='a5')
+# документ один-эс без статьи и подразделения: их можно поставить, и обмен их не сотрёт
+one("insert into public.cash_ops(id, desk_id, op_at, direction, kind, amount, counterparty_id, purpose, onec_id, onec_no, onec, onec_at, entered_by_name) overriding system value values (5301,'%s','2026-12-21 09:00+02','out','supplier',88,9003,'Старое','X301','ЦБ-301','{\"who\":\"х\"}','2026-12-21 09:00+02','Один-эс') returning id" % D[3])
+only('один-эс: пустая статья ставится', 5301, 'item', 5, '', {'item_id': 5}); only('один-эс: пустое подразделение ставится', 5301, 'dept', 'G1', '', {'dept_1c': 'G1'}); only('один-эс: комментарий', 5301, 'comment', 'сверить', '', {'comment': 'сверить'}); E('один-эс: сумма закрыта', 'from_1c', 5301, 'sum', 1, 88)
+m = R(5301); one("insert into public.onec_raw(meta, id, kind, doc_at, at, data, removed) values ('Документ.РасходныйКассовыйОрдер','X301','doc','2026-12-21 09:00+02', now(), '{\"Касса\":\"KS3\",\"СуммаДокумента\":\"99\",\"Номер\":\"ЦБ-301\",\"ВидОперации\":\"Перечисление:ОплатаПоставщику\",\"Основание\":\"Новое из один-эс\"}', false) returning 1")
+one("update app_private.onec_cash_desks set from_date='2026-01-01' where kassa_1c='KS3' returning 1"); y = one("select app_private.onec_cash_sync(100)"); n = R(5301); T('обмен принёс новую сумму и назначение, а комментарий, статья, подразделение и пометка целы', (n['amount'], n['purpose'], n['comment'], n['item_id'], n['dept_1c'], n['edited_at'] == m['edited_at']), (99, 'Новое из один-эс', 'сверить', 5, 'G1', True))
+j = {x['id']: x for x in rpc('cash_journal', 'a3', **{'from': '2026-12-20', 'to': '2026-12-21'})['rows']}; T('журнал говорит, что задано в один-эс', (j[5001]['fix_item'], j[5001]['fix_dept'], j[5301]['fix_item'], j[5301]['fix_dept']), (True, True, False, False))
 # новая строка
 TD = one("select (now() at time zone 'Europe/Kyiv')::date"); I = lambda n: f'10000000-0000-0000-0000-{n:012d}'
 row = {'id': I(1), 'data': dict(dt=TD, desk=D[1], cp=9001, kind='retail', co=C[1], purp='Выручка', cmt='  мелочь отдельно ', **{'in': 100})}
@@ -89,5 +113,6 @@ i = rpc('cash_fast', 'a3', action='post', rows=[row])['rows'][0]['op']; x = R(i)
 T('в журнале регистрации пометка не дублируется', one("select count(*) from public.audit_log where tbl='cash_ops' and (new_data ? 'edited_at' and action='update')"), '0')
 sql(f"select public.cash_op_cancel({i}, 'тест')", 'a3'); T('отмена: не «изменён», отменённый не правится', (R(i)['edited_at'], err(S(i, 'purpose', 'x', 'Выручка'))), (None, 'cancelled'))
 # обмен с один-эс пометку не ставит
-one("begin; select set_config('request.jwt.claims', '{\"sub\":\"" + U('a1') + "\"}', true), set_config('app.no_audit','on',true); update public.cash_ops set purpose='из обмена' where id=5001; commit; select 1"); T('обмен с один-эс не ставит «изменён»', (R(5001)['purpose'], R(5001)['edited_at']), ('из обмена', None))
+e = R(5001)['edited_at']
+one("begin; select set_config('request.jwt.claims', '{\"sub\":\"" + U('a1') + "\"}', true), set_config('app.no_audit','on',true); update public.cash_ops set purpose='из обмена' where id=5001; commit; select 1"); T('обмен с один-эс не ставит «изменён»', (R(5001)['purpose'], R(5001)['edited_at']), ('из обмена', e))
 print('ИТОГ:', 'все проверки прошли' if not bad else f'FAIL {bad}'); sys.exit(bool(bad))

@@ -6,8 +6,8 @@ here=$(cd "$(dirname "$0")" && pwd); root="$here/../.."; db=${1:?имя ново
 pg() { su postgres -c "psql -X -q -v ON_ERROR_STOP=1 $*"; }
 mig="$root/migrations/20261224_cash_fast.sql"; back="$root/ops/cash_fast/rollback.sql"
 sig="select md5(string_agg(x, '|' order by x)) from (select n.nspname||p.proname||pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private') and p.prokind='f' union all select c.relname||coalesce(c.relacl::text,'') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private')) z"
-pg "-d postgres -c 'create database $db template cashtpl'"
-pg "-d postgres -c 'create database ${db}_rb template cashtpl'"
+pg "-d postgres -c 'create database $db template ${TPL:-cashtpl}'"
+pg "-d postgres -c 'create database ${db}_rb template ${TPL:-cashtpl}'"
 before=$(echo "$sig" | pg "-At -d $db")
 pg "-d $db -f $mig"
 pg "-d $db -f $mig"   # повтор миграции ничего не ломает

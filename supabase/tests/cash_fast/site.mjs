@@ -41,7 +41,7 @@ export async function site({ root, db, br }) {
   const net = { down: false, dropReply: '' };
   async function open(u, { w = 1440, h = 860, mobile = false, hash = '#/cash', keep = null, lang = 'ru' } = {}) {
     const cx = keep ? keep.cx : await br.createBrowserContext(), pg = await cx.newPage(); pg.cx = cx; pg.errs = [];
-    pg.on('pageerror', (e) => pg.errs.push(e.message)); pg.on('console', (m) => { if (m.type() === 'error' && /Content Security|Refused/.test(m.text())) pg.errs.push(m.text()); });
+    pg.on('pageerror', (e) => pg.errs.push(e.message + ' ' + String(e.stack || '').split('\n').slice(1, 4).join(' '))); pg.on('console', (m) => { if (m.type() === 'error' && /Content Security|Refused/.test(m.text())) pg.errs.push(m.text()); });
     await pg.setViewport({ width: w, height: h, isMobile: mobile, hasTouch: mobile }); await pg.setRequestInterception(true);
     pg.on('request', async (q) => {
       const x = new URL(q.url()); if (x.origin === base) return q.continue(); if (x.origin !== API) return q.abort();

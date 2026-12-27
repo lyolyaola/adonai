@@ -1,0 +1,177 @@
+/* Главная: компактный центр нерешённых вопросов + вызываемые по кнопке живые показатели */
+.hi-wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 10px; padding-bottom: 24px; }
+
+/* Шапка главной */
+.hi-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.hi-head-left { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.hi-head-left h1 { margin: 0; font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1.2; }
+.hi-sub { font-size: 12.5px; color: var(--text-2); }
+.hi-head-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hi-head-acts .btn { height: 34px; padding: 0 12px; font-size: 13px; width: auto; border-radius: 10px; }
+.hi-head-acts .icon-btn { width: 34px; height: 34px; }
+.hi-metrics-btn.active {
+  background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text);
+}
+
+/* Вызываемая панель «Живые показатели и графики» */
+.hi-metrics-panel {
+  border-radius: var(--radius-md); background: var(--bg-elev);
+  border: 1px solid var(--line-strong); box-shadow: var(--shadow-md);
+  padding: 12px 14px; display: grid; gap: 12px;
+}
+.hi-metrics-panel[hidden] { display: none !important; }
+.hi-mp-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding-bottom: 8px; border-bottom: 1px solid var(--line);
+}
+.hi-mp-tabs { display: flex; gap: 5px; flex-wrap: wrap; }
+.hi-mp-tab {
+  height: 31px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg-soft); color: var(--text-2); font-size: 12.5px; font-weight: 600;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.hi-mp-tab:hover { color: var(--text); }
+.hi-mp-tab.active { background: var(--accent); color: #fff; border-color: transparent; }
+.hi-mp-pane[hidden] { display: none !important; }
+
+/* Фильтры вопросов */
+.hi-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.hi-filters { display: flex; flex-wrap: wrap; gap: 5px; }
+.hi-flt {
+  height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line-strong);
+  background: var(--bg-elev); color: var(--text-2); font-size: 12px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 6px;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.hi-flt:hover { background: var(--bg-hover); color: var(--text); }
+.hi-flt.active { background: var(--accent); border-color: transparent; color: #fff; }
+.hi-flt .hi-cnt {
+  padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 700;
+  background: var(--bg-soft); color: var(--text);
+}
+.hi-flt.active .hi-cnt { background: rgba(255, 255, 255, .22); color: #fff; }
+.hi-flt.warn-pill:not(.active) .hi-cnt { background: var(--warn-soft); color: var(--warn); }
+.hi-flt.bad-pill:not(.active) .hi-cnt { background: var(--out-soft); color: var(--out); }
+
+/* Компактный список вопросов (overflow: visible — списки никогда не обрезаются!) */
+.hi-list { display: grid; gap: 6px; }
+.hi-card {
+  position: relative; overflow: visible;
+  border-radius: 11px; background: var(--bg-elev);
+  border: 1px solid var(--line); border-left: 3px solid var(--accent);
+  box-shadow: var(--shadow-sm);
+  transition: border-color .15s, box-shadow .15s;
+}
+.hi-card:focus-within { z-index: 30; }
+.hi-card.sev-bad { border-left-color: var(--out); }
+.hi-card.sev-warn { border-left-color: var(--warn); }
+.hi-card.sev-info { border-left-color: var(--accent); }
+.hi-card.assigned { border-left-color: var(--in); }
+
+/* Компактная основная строка вопроса */
+.hi-row {
+  padding: 8px 11px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.hi-row-main { min-width: 0; flex: 1; display: grid; gap: 2px; }
+.hi-row-line { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; }
+.hi-area {
+  padding: 1px 6px; border-radius: 5px; font-weight: 700; font-size: 11px;
+  background: var(--bg-soft); color: var(--text-2); white-space: nowrap;
+}
+.hi-sev {
+  padding: 1px 6px; border-radius: 5px; font-weight: 700; font-size: 11px; white-space: nowrap;
+}
+.hi-sev.bad { background: var(--out-soft); color: var(--out); }
+.hi-sev.warn { background: var(--warn-soft); color: var(--warn); }
+.hi-meta {
+  padding: 1px 6px; border-radius: 5px; font-weight: 700; font-size: 11px;
+  background: var(--accent-soft); color: var(--accent-text); white-space: nowrap;
+}
+.hi-title { font-size: 13.5px; font-weight: 700; line-height: 1.3; color: var(--text); word-break: break-word; }
+.hi-desc { font-size: 12px; color: var(--text-2); line-height: 1.3; }
+
+.hi-row-right { display: flex; align-items: center; gap: 5px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+.hi-btn {
+  height: 29px; padding: 0 9px; border-radius: 8px;
+  border: 1px solid var(--line-strong); background: var(--bg-soft);
+  color: var(--text); font-size: 12px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.hi-btn:hover { background: var(--bg-hover); border-color: var(--accent); color: var(--accent-text); }
+.hi-btn.primary {
+  background: var(--accent-soft); border-color: rgba(91, 76, 240, .35); color: var(--accent-text);
+}
+.hi-btn.primary:hover { background: var(--accent); color: #fff; border-color: transparent; }
+.hi-btn.ok { background: var(--in-soft); border-color: rgba(15, 159, 110, .35); color: var(--in); }
+.hi-btn.ok:hover { background: var(--in); color: #fff; border-color: transparent; }
+
+/* Уже назначенный ответственный прямо в строке */
+.hi-who-pill {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px;
+  background: var(--in-soft); color: var(--in); font-weight: 700; font-size: 11.5px; white-space: nowrap;
+}
+.hi-who-pill.late { background: var(--out-soft); color: var(--out); }
+.hi-who-note { font-size: 11.5px; color: var(--text-2); }
+
+/* Раскрывающаяся компактная полоса назначения ответственного прямо под вопросом */
+.hi-assign {
+  padding: 8px 11px; background: var(--bg-soft); border-top: 1px solid var(--line);
+  border-radius: 0 0 11px 11px; display: grid; gap: 7px;
+}
+.hi-people { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.hi-people-lbl { font-size: 11.5px; font-weight: 700; color: var(--text-2); margin-right: 2px; }
+.hi-pchip {
+  height: 28px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: var(--bg-elev);
+  color: var(--text); font-size: 12px; font-weight: 600;
+  transition: background .12s, border-color .12s, color .12s;
+}
+.hi-pchip:hover { border-color: var(--accent); color: var(--accent-text); }
+.hi-pchip.on { background: var(--accent); border-color: transparent; color: #fff; }
+
+.hi-assign-controls {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+}
+.hi-sel {
+  flex: 1 1 170px; height: 32px; padding: 0 8px;
+  border-radius: 8px; border: 1px solid var(--line-strong); background: var(--bg-elev);
+  font-size: 12.5px; font-weight: 600;
+}
+.hi-due {
+  width: 132px; height: 32px; padding: 0 7px;
+  border-radius: 8px; border: 1px solid var(--line-strong); background: var(--bg-elev);
+  font-size: 12px;
+}
+.hi-note {
+  flex: 1 1 180px; min-width: 140px; height: 32px; padding: 0 9px;
+  border-radius: 8px; border: 1px solid var(--line-strong); background: var(--bg-elev);
+  font-size: 12.5px;
+}
+.hi-go-btn {
+  height: 32px !important; padding: 0 13px !important; width: auto !important;
+  font-size: 12.5px !important; border-radius: 8px !important; flex: none;
+}
+
+/* Пустое состояние */
+.hi-clear {
+  padding: 22px 16px; border-radius: var(--radius-md); background: var(--bg-elev);
+  border: 1px solid var(--line); text-align: center; display: grid; gap: 6px; place-items: center;
+}
+.hi-clear-ico {
+  width: 38px; height: 38px; border-radius: 50%; background: var(--in-soft); color: var(--in);
+  display: grid; place-items: center;
+}
+.hi-clear b { font-size: 15px; }
+.hi-clear p { margin: 0; color: var(--text-2); font-size: 13px; }
+
+@media (max-width: 720px) {
+  .hi-head-left h1 { font-size: 18px; }
+  .hi-row { flex-direction: column; align-items: stretch; gap: 7px; padding: 9px 10px; }
+  .hi-row-right { justify-content: flex-start; }
+  .hi-due { width: 100%; }
+  .hi-go-btn { width: 100% !important; }
+  .hi-metrics-panel { padding: 11px; }
+}

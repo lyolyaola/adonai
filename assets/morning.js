@@ -317,6 +317,20 @@
       const digest = buildDigest(d, items, lims);
       const cntCls = !totalAttention ? "ok" : hasBad ? "bad" : hasWarn ? "warn" : "";
 
+      const mOnly = !!ctx.metricsOnly;
+      const kpiBlock = (kpi1 || kpi2) ? `<div class="am-kpis">${kpi1}${kpi2}${mOnly ? "" : kpi3}</div>` : "";
+      const inboxBlock = mOnly
+        ? (limRow ? `<div class="am-inbox"><div class="am-in-list">${limRow}</div></div>` : "")
+        : `<div class="am-inbox" id="amInbox">
+          <div class="am-in-head">
+            <b>${tr("Требует решения", "Потребує рішення", "Needs attention")}</b>
+            <span class="am-in-cnt ${cntCls}">${totalAttention === 0 ? tr("Всё чисто", "Усе чисто", "Clear") : totalAttention}</span>
+          </div>
+          <div class="am-in-list">
+            ${totalAttention ? rowsHtml : `<div class="am-clear"><span class="am-clear-ico">${I.check}</span><span>${tr("Срочных дел нет — банк, кассы, заявки и сверки в порядке.", "Термінових справ немає — банк, каси, заявки й звірки в порядку.", "No urgent items — bank, cash, requests, and ledger are clear.")}</span></div>`}
+          </div>
+        </div>`;
+
       host.innerHTML = `<section class="am-wrap fade-in" aria-label="${esc(tr("Утренний экран", "Ранковий екран", "Morning screen"))}">
         <div class="am-top">
           <span class="am-greet">${esc(greeting(tr))} · ${esc(formatDate(d.day, lang))}</span>
@@ -325,17 +339,9 @@
             <button type="button" class="am-ref" title="${esc(tr("Обновить сводку", "Оновити зведення", "Refresh brief"))}" aria-label="${esc(tr("Обновить", "Оновити", "Refresh"))}">${I.sync}</button>
           </div>
         </div>
-        ${(kpi1 || kpi2) ? `<div class="am-kpis">${kpi1}${kpi2}${kpi3}</div>` : ""}
+        ${kpiBlock}
         ${digest ? `<div class="am-digest">${I.sparkle}<div>${digest}</div></div>` : ""}
-        <div class="am-inbox" id="amInbox">
-          <div class="am-in-head">
-            <b>${tr("Требует решения", "Потребує рішення", "Needs attention")}</b>
-            <span class="am-in-cnt ${cntCls}">${totalAttention === 0 ? tr("Всё чисто", "Усе чисто", "Clear") : totalAttention}</span>
-          </div>
-          <div class="am-in-list">
-            ${totalAttention ? rowsHtml : `<div class="am-clear"><span class="am-clear-ico">${I.check}</span><span>${tr("Срочных дел нет — банк, кассы, заявки и сверки в порядке.", "Термінових справ немає — банк, каси, заявки й звірки в порядку.", "No urgent items — bank, cash, requests, and ledger are clear.")}</span></div>`}
-          </div>
-        </div>
+        ${inboxBlock}
       </section>`;
 
       // Apply bar widths via DOM (strict CSP compliance — zero inline style attributes)
