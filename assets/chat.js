@@ -190,7 +190,7 @@
     if (m.kind === "file") body = `<a class="ch-file" href="#" data-file="${ctx.esc(m.file_path)}" data-name="${ctx.esc(m.file_name)}">${IC.file}<span>${ctx.esc(m.file_name)}<i>${m.file_size ? size(m.file_size) : ""}</i></span></a>`;
     if (m.kind === "voice") body = `<div class="ch-voice"><audio controls preload="none" data-src="${ctx.esc(m.file_path)}"></audio><i>${secs(m.duration || 0)}</i></div>`;
     const text = m.text ? `<div class="ch-tx">${fmt(m.text)}</div>` : "";
-    const who = ai ? `<div class="ch-who ch-aiw">${IC.spark}${ctx.esc(tr("ИИ-помощник", "ШІ-помічник", "AI assistant"))}</div>`
+    const who = ai ? `<div class="ch-who ch-aiw">${IC.spark}${ctx.esc(m.author_name === "Дот Оли" ? tr("Дот Оли", "Дот Олі", "Olha’s Dot") : tr("ИИ-помощник", "ШІ-помічник", "AI assistant"))}</div>`
       : !me && thread.kind !== "direct" ? `<div class="ch-who ch-k${color(m.author_name)}">${ctx.esc(m.author_name || "")}</div>` : "";
     const fmtd = ai ? ctx.esc(m.text || "").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>") : null;
     const text2 = ai ? (m.text ? `<div class="ch-tx">${fmtd}</div>` : "") : text;
