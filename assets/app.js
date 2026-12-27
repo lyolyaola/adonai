@@ -6807,7 +6807,7 @@
       const box = $("#hShift"); if (!box) return;
       let st = null;
       try { st = await Api.rpc("shop_shift_state"); } catch (_) { st = null; }
-      if (!$("#hShift")) return;
+      if (!box.isConnected) return;   // страницу успели открыть заново: рисует уже новая
       if (!st || !st.point) { box.innerHTML = ""; return; }
       const o = st.open, age = o ? (Date.now() - new Date(o.started_at)) / 36e5 : 0, old = o && age > 16, run = o && !old;
       const lost = old ? o : st.lost;
@@ -6914,6 +6914,7 @@
       drawShift();
       try { const r = await Api.rpc("cash_points_list"); info = { points: (r && r.points) || [], desks: (r && r.desks) || [], mine: r && r.mine, all: !!(r && r.all) }; }
       catch (_) { info = { points: [], desks: [], mine: null, all: false }; }
+      if (!$("#hForm")) return;   // человек уже ушёл со страницы, пока сервер отвечал
       drawForm(); drawFilters();
       if (!info.points.length && !info.all) { $("#hList").innerHTML = ""; $("#hTot").classList.add("hidden"); return; }
       await reload();

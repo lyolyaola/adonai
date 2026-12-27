@@ -135,6 +135,27 @@
 .ba-faq { border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; background: var(--surf); margin-bottom: 8px; font-size: 12.5px; line-height: 1.5; }
 .ba-faq summary { font-weight: 700; color: var(--ink); cursor: pointer; }
 .ba-faq p { margin: 6px 0 0; color: var(--ink2, var(--ink)); }
+.ba-team-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+@media (max-width: 820px) { .ba-team-grid { grid-template-columns: 1fr; } }
+.ba-acc-card { background: var(--surf); border: 1px solid var(--line); border-radius: 16px; padding: 15px 16px; display: flex; flex-direction: column; gap: 10px; }
+.ba-acc-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.ba-acc-name { font-size: 15.5px; font-weight: 800; color: var(--ink); }
+.ba-acc-mail { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.ba-acc-stats { display: flex; flex-wrap: wrap; gap: 6px; }
+.ba-acc-stat { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); color: var(--ink); font-weight: 600; }
+.ba-acc-stat.crit { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+.ba-acc-stat.warn { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+.ba-acc-stat.ok { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.ba-ans-box { background: var(--bg); border: 1px solid var(--line); border-radius: 11px; padding: 9px 11px; font-size: 13px; line-height: 1.45; }
+.ba-ans-box.miss { border-style: dashed; color: var(--muted); }
+.ba-ans-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 5px; font-size: 12px; color: var(--muted); }
+.ba-due { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: #eff6ff; color: #1d4ed8; }
+.ba-due.over { background: #fef2f2; color: #b91c1c; }
+.ba-mail-pre { white-space: pre-wrap; font-family: inherit; font-size: 12.8px; line-height: 1.5; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 10px 0; max-height: 50vh; overflow-y: auto; }
+.ba-assign-sel { width: auto; min-width: 170px; padding: 5px 8px; font-size: 12.5px; }
+.ba-details-box { background: var(--surf); border: 1px solid var(--line); border-radius: 16px; padding: 13px 16px; margin-top: 14px; }
+.ba-details-box summary { font-size: 14.5px; font-weight: 700; color: var(--ink); cursor: pointer; }
+.ba-details-body { margin-top: 12px; }
 @media (max-width: 680px) {
   .ba-tbl th:nth-child(5), .ba-tbl td:nth-child(5),
   .ba-tbl th:nth-child(6), .ba-tbl td:nth-child(6) { display: none; }
