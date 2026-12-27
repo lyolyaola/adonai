@@ -148,3 +148,6 @@
 .ch-list-slash { position:absolute; width:18px; height:2px; transform:rotate(-45deg); background:currentColor; border:1px solid var(--bg-elev); border-radius:2px; box-sizing:content-box; }
 .ch-list-question { position:absolute; right:-2px; bottom:-1px; font-size:10px; font-weight:700; background:var(--bg-elev); }
 .ch-list-unread { min-width:20px; text-align:center; }
+
+/* Separate controls for the linked pilot member; hidden for every other account. */
+.ch-buddy-btn{font-size:.82rem;padding:.3rem .55rem;white-space:nowrap;flex-shrink:0}.ch-buddy-panel{padding:.7rem .9rem;border-bottom:1px solid var(--line,#ddd);max-height:46vh;overflow:auto;flex-shrink:0}.ch-buddy-panel[hidden],.ch-buddy-btn[hidden]{display:none!important}.ch-buddy-note{font-size:.85rem;margin:.35rem 0;white-space:normal;overflow-wrap:anywhere}.ch-buddy-actions{display:flex;flex-wrap:wrap;gap:.4rem}.ch-buddy-request{border-top:1px solid var(--line,#ddd);padding:.5rem 0}.ch-buddy-body{white-space:pre-wrap;overflow-wrap:anywhere}.ch-buddy-request textarea{display:block;width:100%;box-sizing:border-box;margin:.3rem 0}.ch-buddy-request .btn{margin-right:.4rem}
