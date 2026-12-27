@@ -24,9 +24,13 @@ begin
   if not l.evaluated then raise exception 'mark: вход ещё не проверен сайтом, повторите через минуту'; end if;
   insert into app_private.sec_marks(session_id, user_id, task, login_at) values (l.session_id, l.user_id, t, l.at) on conflict do nothing;
   if not found then return 'уже помечен'; end if;
-  -- тревога, которая появилась только из-за этого входа: объясняем и считаем прочитанной
-  update app_private.sec_alerts a set title = 'Claude, проверка: ' || a.title, body = 'Это Claude, проверка сайта. Задача: ' || t || '. ' || a.body, seen_at = coalesce(a.seen_at, now())
-    where a.id = l.alert_id and not exists (select 1 from app_private.sec_logins o where o.alert_id = a.id and o.id <> l.id);
+  -- Тревоги, которые появились только из-за этого входа: объясняем и считаем прочитанными. Если за то же время был другой такой же вход без пометки, тревога остаётся красной.
+  -- Ключ тревоги меняем: повтор за 12 часов сайт не сообщает, и чужой вход после нашего должен поднять новую тревогу.
+  update app_private.sec_alerts a set title = 'Claude, проверка: ' || a.title, body = 'Это Claude, проверка сайта. Задача: ' || t || '. ' || a.body, seen_at = coalesce(a.seen_at, now()), ref_key = a.ref_key || '|claude|' || l.id
+    where a.at >= l.at - interval '1 minute' and (a.kind in ('login_bot', 'login_new_device') and a.ref_key = l.user_id::text || '|' || l.device or a.kind = 'login_country' and a.ref_key = l.user_id::text || '|' || upper(l.country))
+      and not exists (select 1 from app_private.sec_logins o where o.user_id = l.user_id and o.id <> l.id and o.at >= a.at - interval '5 minutes'
+        and (a.kind <> 'login_country' and o.device is not distinct from l.device or a.kind = 'login_country' and upper(o.country) = upper(l.country) or not o.evaluated)
+        and not exists (select 1 from app_private.sec_marks m where m.session_id = o.session_id));
   insert into public.audit_log(user_id, user_name, section, tbl, row_id, action, note)
     values (null, 'Claude', 'login', 'app_users', l.user_id::text, 'sec_claude', concat_ws(' · ', app_private.sec_user_name(l.user_id), l.device, 'задача: ' || t));
   return 'помечен';

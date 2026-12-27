@@ -51,7 +51,7 @@
   const devs = (s) => { const m = new Map(); s.forEach((x) => { const d = x.claude ? BYCLAUDE() : x.device || noDev(); m.set(d, (m.get(d) || 0) + 1); }); return [...m].map(([d, n]) => esc(d) + (n > 1 ? " ×" + n : "")).join(", "); };
   // Пометку ставит только служебная запись в базе. Название браузера «Claude» без неё — не доказательство, об этом и пишем.
   const BYCLAUDE = () => tr("Claude, проверка", "Claude, перевірка", "Claude, check");
-  const mark = (x) => x.claude ? ` <em class="sec-cl">${BYCLAUDE()}</em>` : x.claims ? ` <em class="sec-fake">${tr("называет себя Claude, не подтверждено", "називає себе Claude, не підтверджено", "claims to be Claude, not confirmed")}</em>` : "";
+  const mark = (x) => x.claude ? ` <em class="sec-cl">${BYCLAUDE()}</em>` : x.claims ? ` <em class="sec-fake">${tr("Claude не подтверждён", "Claude не підтверджений", "Claude not confirmed")}</em>` : "";
   const forTask = (x) => x.claude ? `<span class="sec-task">${tr("Задача: ", "Завдання: ", "Task: ")}${esc(x.claude)}</span>` : "";
   const noDev = () => tr("Неизвестное устройство", "Невідомий пристрій", "Unknown device");
   // Строки входов: устройство, откуда, когда был; справа «Выйти». Давние свёрнуты.
@@ -156,7 +156,7 @@
     const l = data.logins;
     if (!l.length) return `<div class="sec-none">${tr("Входов за 30 дней нет", "Входів за 30 днів немає", "No sign-ins")}</div>`;
     return `<div class="tbl-wrap"><table class="sec-tbl"><thead><tr><th>${tr("Когда", "Коли", "When")}</th><th>${tr("Кто", "Хто", "Who")}</th><th>${tr("Устройство", "Пристрій", "Device")}</th><th>${tr("Откуда", "Звідки", "Where")}</th></tr></thead><tbody>
-      ${l.map((x) => `<tr class="${x.alert && !x.claude ? "flag" : ""}"><td class="nw">${when(x.at)}</td><td>${esc(x.who)}</td><td>${esc(x.device)}${x.new ? ` <em class="sec-new">${tr("новое", "нове", "new")}</em>` : ""}${mark(x)}${forTask(x)}</td><td class="sec-ip">${esc(x.country || tr("страна не известна", "країна невідома", "unknown"))}${x.ip ? `<span>${esc(x.ip)}</span>` : ""}</td></tr>`).join("")}
+      ${l.map((x) => `<tr class="${x.alert && !x.claude ? "flag" : ""}"><td class="nw">${when(x.at)}</td><td>${esc(x.who)}</td><td>${esc(x.device)}${x.new && !x.claude ? ` <em class="sec-new">${tr("новое", "нове", "new")}</em>` : ""}${mark(x)}${forTask(x)}</td><td class="sec-ip">${esc(x.country || tr("страна не известна", "країна невідома", "unknown"))}${x.ip ? `<span>${esc(x.ip)}</span>` : ""}</td></tr>`).join("")}
     </tbody></table></div>`;
   }
 
