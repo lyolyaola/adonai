@@ -1,0 +1,36 @@
+/* «Касса на день» (assets/cash-day.js): таблицы, как в Excel; всё в строках, без окон */
+.cd-seg { display: inline-flex; flex: none; } .cd-seg button { height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); background: var(--bg-elev); color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; }
+.cd-seg button + button { margin-left: -1px; } .cd-seg button:first-child { border-radius: 8px 0 0 8px; } .cd-seg button:last-child { border-radius: 0 8px 8px 0; } .cd-seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cd-tab button { height: 32px; font-weight: 600; }
+.cd-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; } .cd-bar .input { width: auto; height: 32px; padding: 0 8px; font-size: 13px; } .cd-bar #cdDesk { padding: 0 10px; border: 1px solid var(--line-strong); background: var(--bg-elev); color: var(--text); }
+.cd-days { display: inline-flex; gap: 2px; } .cd-days button { height: 32px; padding: 0 9px; border: 0; border-radius: 8px; background: transparent; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; } .cd-days button:hover { background: var(--bg-hover); } .cd-days button.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 700; }
+.cd-bar #cdPost { margin-left: auto; height: 32px; min-width: 120px; } .cd-chk { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+.cd-tot { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; gap: 2px 26px; align-items: baseline; padding: 8px 14px; border-radius: 12px; font-size: 13.5px; } .cd-tot b { font-size: 17px; margin-left: 3px; } .cd-w { color: var(--accent-text); }
+.cd-say { margin: 6px 2px; min-height: 20px; font-size: 13px; color: var(--text-2); } .cd-say.w { color: var(--warn); font-weight: 600; } .cd-say.e { color: var(--out); font-weight: 600; } .cd-say.ok { color: var(--in); font-weight: 600; }
+.cd-main { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 10px; align-items: start; } .cd-right { display: grid; gap: 10px; min-width: 0; }
+.cd-c { padding: 0; border-radius: 12px; overflow: hidden; min-width: 0; } .cd-note { padding: 6px 10px; font-size: 12.5px; color: var(--text-3); border-top: 1px solid var(--line); }
+.cd-t { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13.5px; }
+.cd-t th, .cd-t td { height: 28px; padding: 0 7px; border: 0 solid var(--line); border-width: 0 1px 1px 0; text-align: left; overflow: hidden; } .cd-t th:last-child, .cd-t td:last-child { border-right: 0; }
+.cd-t th { background: var(--bg-soft); color: var(--text-2); font-size: 12px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.cd-t .s { width: 92px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } .cd-t .c { width: 88px; text-align: center; white-space: nowrap; padding: 0 3px; } .cd-t .l { color: var(--text-2); font-weight: 600; } .cd-t .l.neg { color: var(--out); }
+.cd-t .n > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd-t td:has(> input) { padding: 0; position: relative; } .cd-t td input:not([type=checkbox]) { display: block; width: 100%; height: 27px; margin: 0; padding: 0 7px; border: 0; border-radius: 0; background: transparent; color: var(--text); font: inherit; outline: 0; } .cd-t td.s input { text-align: right; font-variant-numeric: tabular-nums; }
+.cd-t td input:not([type=checkbox]):focus { box-shadow: inset 0 0 0 2px var(--accent); background: var(--bg-elev); } .cd-t td input::placeholder { color: var(--text-3); }
+.cd-t .cd-i td.n, .cd-t .cd-i td.s:nth-child(2) { background: var(--in-soft); } .cd-t .cd-o td.n, .cd-t .cd-o td.s:nth-child(2) { background: var(--out-soft); } .cd-t .cd-ask td { background: var(--warn-soft); }
+.cd-t .cd-n { font: inherit; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; } .cd-t .cd-n.x { color: var(--text-3); text-decoration: line-through; }
+.cd-t .cd-sub td { padding: 2px 7px 2px 16px; background: var(--bg); font-size: 13px; } .cd-t .cd-sub.cd-ask td { background: var(--warn-soft); } .cd-sub.cd-x { color: var(--text-3); } .cd-sub.cd-x .cd-m, .cd-sub.cd-x .num { text-decoration: line-through; }
+.cd-f { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; min-width: 0; } .cd-f i { font-style: normal; color: var(--text-3); } .cd-m { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.cd-t .cd-f input, .cd-f select, .cd-t .n select { flex: 1 1 116px; width: auto; min-width: 0; height: 28px; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--bg-elev); color: var(--text); font: inherit; font-size: 13px; } .cd-t .cd-f input.s { flex: 0 0 88px; text-align: right; } .cd-t .cd-f input.q { flex: 0 0 62px; text-align: right; } .cd-t .n select { width: 100%; margin: 2px 0; }
+.cd-b { height: 22px; min-width: 22px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; } .cd-b:hover { background: var(--bg-hover); color: var(--text); } .cd-b.ok { color: var(--in); } .cd-t td.s .cd-b { color: var(--accent-text); padding: 0 4px; }
+.cd-err { padding: 2px 0; color: var(--out); font-size: 12.5px; font-weight: 600; } .cd-b:focus-visible, .cd-seg button:focus-visible, .cd-days button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cd-tp { margin-bottom: 10px; } .cd-tp .q { width: 34px; padding: 0; text-align: center; } .cd-tp td.n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd-scr { overflow-x: auto; } .cd-rep { min-width: 860px; } .cd-rep .cd-p { cursor: pointer; } .cd-rep .cd-p:hover td, .cd-rep .cd-p.on td { background: var(--accent-soft); } .cd-all td { font-weight: 700; background: var(--bg-soft); } #crD { margin-top: 10px; }
+.cd-h { margin: 0; padding: 12px 12px 4px; font-size: 17px; } .cd-chips { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 4px 12px; font-size: 13.5px; } .cd-chips > b { color: var(--text-2); }
+.cd-rep2 { min-width: 640px; margin-top: 8px; } .cd-rep2 .d { width: 110px; white-space: nowrap; } .cd-rep2 td.n { text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1100px) { .cd-main { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .cd-days { width: 100%; overflow-x: auto; } .cd-days button, .cd-bar .input, .cd-bar #cdPost, .cd-seg button { height: 40px; } .cd-bar #cdPost { flex: 1; margin: 0; position: sticky; bottom: 0; }
+  .cd-tot { gap: 2px 14px; padding: 6px 10px; font-size: 12.5px; } .cd-tot b { font-size: 15px; }
+  .cd-t th, .cd-t td { height: 40px; padding: 0 5px; } .cd-t td input:not([type=checkbox]) { height: 39px; font-size: 16px; } .cd-t .cd-f input, .cd-f select, .cd-t .n select { height: 38px; font-size: 16px; } .cd-b { height: 34px; min-width: 34px; }
+  .cd-t .s { width: 74px; } .cd-t .c { width: 62px; } .cd-in th:nth-child(4), .cd-in tr.cd-r > td:nth-child(4), .cd-dr th:nth-child(4), .cd-dr tr.cd-r > td:nth-child(4) { width: 66px; } .cd-t td input[type=checkbox] { width: 22px; height: 22px; } .cd-tp .q { width: 30px; }
+}
