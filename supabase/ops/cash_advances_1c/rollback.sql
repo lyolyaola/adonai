@@ -1,4 +1,4 @@
--- Откат 20261227_cash_advances_1c.sql: сначала сайт назад, потом этот файл. Данные не меняются.
+-- Откат 20261228_cash_advances_1c.sql: сначала сайт назад, потом этот файл. Данные не меняются.
 drop function if exists public.cash_op_find(jsonb);
 drop function if exists app_private.cash_op_find(jsonb);
 do $do$
