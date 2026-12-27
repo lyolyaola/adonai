@@ -9,7 +9,8 @@ self.addEventListener("push", (e) => {
   e.waitUntil(self.registration.showNotification(String(d.title || "Адонай").slice(0, 80), {
     body: String(d.body || "").slice(0, 200),
     tag: String(d.tag || "chat"),
-    renotify: true,
+    renotify: d.silent !== true,
+    silent: d.silent === true,
     icon: "assets/icon-192.png",
     badge: "assets/icon-192.png",
     data: { room, page: d.url === "#/security" ? "security" : "" }
