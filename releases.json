@@ -2099,5 +2099,16 @@
   "removed": [],
   "db": "миграция cash_day: индекс cash_ops_advances, таблицы app_private.cash_day_rows, cash_person_costs, cash_wait_signs; функция cash_day; дополнены cash_wait_add, cash_wait_fn, cash_wait_who, cash_wait_row, cash_fast_fn, cash_draft_clean, audit_row_ok",
   "author": "Claude"
+ },
+ {
+  "v": 208,
+  "at": "2026-12-27T15:55:12Z",
+  "added": [],
+  "changed": [
+   "«Касса на день»: таблица «Остальные расходы» на всю ширину, имена в ней видны; несколько сумм одному человеку стоят одна под другой и не обрезаются.",
+   "Кнопка «Записать» обычного размера, рядом с «Постоянными строками». В «Постоянных строках» названия точек видны целиком."
+  ],
+  "removed": [],
+  "author": "Claude"
  }
 ]
