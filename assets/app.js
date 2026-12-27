@@ -5218,7 +5218,7 @@
     const dropAll = () => Object.assign(flt, { dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [], c: [] });
     const sortTxt = () => flt.sort.map((x) => fldOf(x.f).n + (x.d === "d" ? " ↓" : " ↑")).join(", ");
     const jgCols = (c) => c.order.filter((k) => !c.hide.includes(k)).map((k) => JG.find((x) => x.k === k));
-    const jgW = (c, col) => Math.max(24, Math.min(900, Number(c.w[col.k]) || (jgPhone() && { tm: 74, who: 190 }[col.k]) || col.w));
+    const jgW = (c, col) => Math.max(24, Math.min(900, Number(c.w[col.k]) || (jgPhone() && { tm: 74, who: Math.max(110, Math.min(190, innerWidth - 238)) }[col.k]) || col.w));
     const editedTxt = (o) => t("изменён {at}, {who}", { at: stamp(o.edited_at), who: o.edited_by_name || "—" });
     // что стоит в один-эс там, где на сайте поменяли своё
     const ownTxt = (o, k) => { const v = (o.own || {})[k]; return v === false ? t("закрыто правами") : k === "co" && v === "none" ? t("МК") : v || "—"; };
@@ -5329,7 +5329,7 @@
       const bar = w.nextElementSibling, top = w.getBoundingClientRect().top + (window.scrollY || 0);
       const small = innerWidth <= 640;
       const h = Math.round(innerHeight - top - (bar ? bar.offsetHeight : 0) - (small ? 12 : 20));
-      w.style.height = Math.max(small ? Math.round(innerHeight * 0.72) : $("#cgBox") ? 340 : 200, h) + "px";
+      w.style.height = Math.max(small ? Math.round(innerHeight * 0.72) : $("#cgBox") && h < 220 ? 340 : 200, h) + "px";  // черновики дня заняли экран: журнал ниже, целиком виден после прокрутки страницы
     }
     function jgWire(box, cfg) {
       const tbl = $(".jg", box), wrap = $("#cGrid");
