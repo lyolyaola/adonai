@@ -32,5 +32,9 @@
   .cd-days { width: 100%; overflow-x: auto; } .cd-days button, .cd-bar .input, .cd-bar #cdPost, .cd-seg button { height: 40px; } .cd-bar #cdPost { flex: 1; margin: 0; position: sticky; bottom: 0; }
   .cd-tot { gap: 2px 14px; padding: 6px 10px; font-size: 12.5px; } .cd-tot b { font-size: 15px; }
   .cd-t th, .cd-t td { height: 40px; padding: 0 5px; } .cd-t td input:not([type=checkbox]) { height: 39px; font-size: 16px; } .cd-t .cd-f input, .cd-f select, .cd-t .n select { height: 38px; font-size: 16px; } .cd-b { height: 34px; min-width: 34px; }
-  .cd-t .s { width: 74px; } .cd-t .c { width: 62px; white-space: normal; } .cd-t .c .cf-src { display: inline-block; white-space: normal; line-height: 1.15; } .cd-in th:nth-child(4), .cd-in tr.cd-r > td:nth-child(4), .cd-dr th:nth-child(4), .cd-dr tr.cd-r > td:nth-child(4) { width: 66px; } .cd-t td input[type=checkbox] { width: 22px; height: 22px; } .cd-tp .q { width: 30px; }
+  .cd-main .cd-t, .cd-main thead, .cd-main tbody, .cd-main .cd-t tbody tr:not(.cd-r), .cd-main .cd-t tr:not(.cd-r) > td { display: block; width: auto; height: auto; }
+  .cd-main .cd-t tr.cd-r, .cd-main .cd-t thead tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--line-strong); } .cd-main .cd-t.cd-out tr.cd-r, .cd-main .cd-t.cd-out thead tr { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cd-main .cd-t .s, .cd-main .cd-t .c, .cd-main .cd-t .n { width: auto; }
+  .cd-main .cd-t tr.cd-r > .n, .cd-main .cd-t thead .n { grid-column: 1 / -1; grid-row: 1; height: auto; min-height: 32px; padding: 6px 8px; border-right: 0; font-weight: 600; } .cd-main .cd-t tr.cd-r > td:not(.n), .cd-main .cd-t thead th:not(.n) { grid-row: 2; height: auto; min-height: 40px; padding-top: 8px; border-bottom: 0; white-space: normal; } .cd-main .cd-t thead th:not(.n) { min-height: 28px; padding: 5px; }
+  .cd-main .cd-t tr.cd-r > td:has(> input) { padding: 0; } .cd-main .cd-t .n > input { font-weight: 400; } .cd-t .c .cf-src { display: inline-block; white-space: normal; line-height: 1.15; }
+  .cd-t td input[type=checkbox] { width: 22px; height: 22px; } .cd-tp .q { width: 30px; }
 }
