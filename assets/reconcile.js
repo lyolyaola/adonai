@@ -1098,10 +1098,10 @@
     };
 
     function aiErrorText(code) {
-      if (code === "not_allowed" || code === "auth") return t("Нет доступа к ИИ-помощнику. Обновите страницу и войдите снова.", "Немає доступу до ШІ-помічника. Оновіть сторінку та увійдіть знову.", "No access to AI assistant.");
+      if (code === "not_allowed" || code === "auth") return t("Нет доступа к Donai. Обновите страницу и войдите снова.", "Немає доступу до Donai. Оновіть сторінку та увійдіть знову.", "No access to Donai.");
       if (code === "file_size" || code === "pdf_too_large") return t("Файл слишком большой для чтения ИИ (максимум ~6 МБ).", "Файл завеликий для читання ШІ (максимум ~6 МБ).", "File too large (max ~6 MB).");
       if (code === "file_type") return t("Поддерживаются PDF и фото JPG, PNG, WebP.", "Підтримуються PDF та фото JPG, PNG, WebP.", "Supported: PDF, JPG, PNG, WebP.");
-      return t("ИИ-помощник сейчас временно занят. Попробуйте нажать ещё раз через несколько секунд.", "ШІ-помічник зараз тимчасово зайнятий. Спробуйте натиснути ще раз за кілька секунд.", "AI assistant is busy. Try again shortly.");
+      return t("Donai сейчас занят. Попробуйте нажать ещё раз через несколько секунд.", "Donai зараз зайнятий. Спробуйте натиснути ще раз за кілька секунд.", "Donai is busy. Try again shortly.");
     }
 
     function currentTotals() {
@@ -1839,7 +1839,7 @@
         </details>` : ""}
 
         ${st.busyAiDoc ? `<div class="rc-ai-note">✨ ${t("ИИ читает ваш PDF / фото акта (обычно 5–15 секунд)…", "ШІ читає ваш PDF / фото акта (зазвичай 5–15 секунд)…", "AI is reading your document…")}</div>` : ""}
-        ${st.aiFileNote ? `<div class="rc-ai-note"><b>✨ ${t("ИИ-помощник:", "ШІ-помічник:", "AI:")}</b> ${esc(st.aiFileNote)}</div>` : ""}
+        ${st.aiFileNote ? `<div class="rc-ai-note"><b>✨ ${"Donai:"}</b> ${esc(st.aiFileNote)}</div>` : ""}
         ${st.uploadMsg ? `<div class="rc-err">${esc(st.uploadMsg)}</div>` : ""}
 
         ${!locked && st.rawSheets.length && st.mapping && st.fileKind !== "ai_document" ? `<details class="rc-details">
