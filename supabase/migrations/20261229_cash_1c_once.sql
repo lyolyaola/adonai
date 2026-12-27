@@ -55,6 +55,8 @@ begin
   for e in select * from (values
     ('app_private.cash_1c_touch(bigint)', $a$o.kind <> 'salary' then$a$, $b$o.kind <> 'salary' and app_private.cash_1c_paired(p_op) is null then$b$),
     ('app_private.cash_1c_touch(bigint)', $a$then app_private.cash_1c_doc(p_op) end;$a$, $b$then app_private.cash_1c_ready(p_op) end;$b$),
+    -- форма знает время до минуты: открыли и записали без изменений — второй раз не уходит
+    ('app_private.cash_1c_touch(bigint)', $a$pr.desk_id, o.op_at, o.kind,$a$, $b$pr.desk_id, date_trunc('minute', o.op_at), o.kind,$b$),
     ('app_private.cash_1c_recheck()', $a$app_private.cash_1c_doc(x.op_id)$a$, $b$app_private.cash_1c_ready(x.op_id)$b$),
     ('public.exchange_cash_queue(text,integer)', $a$    if r.cancelled_at is not null then
 $a$, $b$    if r.cancelled_at is not null then

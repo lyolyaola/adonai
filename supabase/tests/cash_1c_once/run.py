@@ -11,7 +11,7 @@ hidden = lambda id: one(f"update public.onec_raw set removed = true where id = '
 # ---------- выгрузился: отметка со временем, второй раз не берётся, правка меняет тот же документ ----------
 a = save(amount=101); X.run(); m = mark(a); T('выгружен: видно номер и время', (m['st'], m['no'][:3], m['at'][:10] == one("select (now() at time zone 'utc')::date"), 'linked' in m), ('ok', 'МК-', True, False))
 n = X.created; T('обработка запущена ещё пять раз: не берётся ни разу', ([len(X.run()) for _ in range(5)], X.created), ([0] * 5, n)); t0 = m['at']
-save(id=a, desk_id=None, amount=101, contract_1c='c1'); T('открыли и записали без изменений: тоже не берётся', (len(X.run()), st(a)), (0, 'ok'))
+save(id=a, desk_id=None, amount=101, contract_1c='c1', op_at=one(f"select date_trunc('minute', op_at) from public.cash_ops where id = {a}")); T('открыли и записали без изменений: тоже не берётся', (len(X.run()), st(a)), (0, 'ok'))
 save(id=a, desk_id=None, amount=102, contract_1c='c1'); T('исправили: видно, что ждёт повторной отправки', (st(a), mark(a)['edit']), ('wait', True)); X.run(); T('правка ушла в тот же документ, время новое', (X.created, X.docs[z(a)['uid']]['sum'], mark(a)['at'] > t0), (n, '102.00', True)); T('и снова не берётся', len(X.run()), 0)
 
 # ---------- такой же ордер уже набрали в один-эс ----------
@@ -50,7 +50,7 @@ T('касса ведётся в один-эс: ордер сайта в очер
 one("create or replace function app_private.cash_1c_paired(p_op bigint) returns text language sql stable security definer set search_path to '' as $f$ select coalesce((select o.onec_id from public.cash_ops o where o.id = p_op), (select z.uid from app_private.cash_1c z where z.op_id = p_op and z.linked), case when p_op = " + s + " then 'p1doc' end) $f$")  # так сюда допишет себя слияние двойников
 rpc('a3', 'cash_desk_ledger_set', {'desk_id': D[5], 'mode': 'adonai', 'from': one(f"select {today}")}); T('кассу перевели на сайт этим же днём: слитый ордер всё равно не уходит', (z(s), [x for x in X.run() if x['sum'] == '510.00']), (None, []))
 y = save(desk_id=D[5], amount=520); hand('h11', 520, kas='k5'); F(action='link', op=y, doc='h11'); rpc('a1', 'cash_desk_ledger_set', {'desk_id': D[5], 'mode': '1c'}); one(f"update public.cash_ops set amount = 521 where id = {y}")
-T('кассу вернули в один-эс, а связанный ордер правят на сайте: в один-эс не уходит, сказано почему', ([x for x in X.run() if x['uid'] == 'h11'], st(y), mark(y)['why']), ([], 'bad', 'paired')); one(f"update public.cash_ops set cancelled_at = now() where id = {y}"); T('и отмена на сайте документ один-эс не помечает', [x for x in X.run() if x['uid'] == 'h11'], [])
+T('кассу вернули в один-эс, а связанный ордер правят на сайте: в один-эс не уходит, сказано почему', ([x for x in X.run() if x['uid'] == 'h11'], st(y), (mark(y) or {}).get('why'), z(y).get('err'), op(y)['amount']), ([], 'bad', 'paired', 'paired', 521)); one(f"update public.cash_ops set cancelled_at = now() where id = {y}"); T('и отмена на сайте документ один-эс не помечает', [x for x in X.run() if x['uid'] == 'h11'], [])
 
 T('новые служебные функции снаружи закрыты', [sql(f'select app_private.{f}({a})', 'a1')[:21] for f in ('cash_1c_paired', 'cash_1c_sendable', 'cash_1c_twins', 'cash_1c_ready')], ['ERR permission denied'] * 4)
 settle(); T('в конце: у каждого ордера свой ключ', one('select count(*) = count(distinct uid) from app_private.cash_1c'), 't')
