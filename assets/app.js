@@ -232,9 +232,11 @@
       { id: "spend", name: t("Заявки на расходы"), icon: "clipboard", ready: true, perm: ["requests", "payments"] },
       { id: "payroll", name: t("Зарплата"), icon: "wallet", ready: true, perm: ["salary"] }
     ]},
-    { title: t("Продажи"), items: [
-      { id: "handover", name: t("Сдача выручки"), icon: "cash", ready: true, perm: ["shops", "cash"] },
-      { id: "sales", name: L.lang==="uk"?"Замовлення та реалізації":L.lang==="en"?"Orders and sales":"Заказы и реализации", icon: "receipt", ready: true, perm: ["sales"] },
+    { title: t("Оптовая торговля"), items: [
+      { id: "sales", name: L.lang==="uk"?"Замовлення та реалізації":L.lang==="en"?"Orders and sales":"Заказы и реализации", icon: "receipt", ready: true, perm: ["sales"] }
+    ]},
+    { title: t("Розничная сеть"), items: [
+      { id: "handover", name: t("Сдача выручки"), icon: "cash", ready: true, perm: ["shops", "cash"] }
     ]},
     { title: t("Склад"), items: [
       { id: "receipts", name: L.lang==="uk"?"Надходження товарів і послуг":L.lang==="en"?"Goods & services receipts":"Поступление товаров и услуг", icon: "box", ready: true, perm: ["stock", "cash", "bank", "payments", "reports", "production"] },
@@ -921,8 +923,11 @@
     not_allowed: t("Нет доступа к этому разделу."),
     file_size: t("Файл слишком большой, ИИ читает до 5 МБ."),
     file_type: t("Этот файл ИИ не читает. Нужен PDF или фото."),
-    unreadable: t("ИИ не смог прочитать счёт.")
+    unreadable: t("ИИ не смог прочитать счёт."),
+    no_pics: t("Снимок не дошёл до помощника. Попробуйте ещё раз.")
   })[code] || t("ИИ не смог ответить. Попробуйте ещё раз.");
+  // Куда уходят голос и снимок: то же место, где написано про внешний ИИ
+  const aiInp = () => t("Снимки к вопросу уходят туда же, на сайте они не хранятся. Голос в текст переводит браузер: Chrome через Google, Safari через Apple.");
   const speechLang = () => ({ uk: "uk-UA", en: "en-US" })[L.lang] || "ru-RU";
   async function aiCall(body) {
     try { return (await Api.fn("ai", body)) || { error: "failed" }; } catch (_) { return { error: "net" }; }
@@ -932,7 +937,8 @@
   const aiPause = () => L.lang === "uk" ? "Для захисту даних ШІ тимчасово вимкнено. Ви можете залишити зауваження." : L.lang === "en" ? "AI is paused to protect your data. You can still leave feedback." : "Для защиты данных ИИ временно отключён. Вы можете оставить замечание.";
   const Ai = (() => {
     const KEY = "adonai.ai.chat", SPK = "adonai.ai.voice";
-    let msgs = [], busy = false, rec = null, big = false, fb = null;
+    let msgs = [], busy = false, big = false, fb = null, about = null;
+    const seen = new WeakMap(); // снимки к вопросам живут только в этой вкладке
     const mq = (q) => !!(window.matchMedia && window.matchMedia(q).matches);
     const phone = () => mq("(max-width: 640px)");
     const touch = () => mq("(pointer: coarse)");
@@ -945,7 +951,6 @@
     }
     const store = () => { try { localStorage.setItem(owner || keyFor(), JSON.stringify(msgs.slice(-40))); } catch (_) {} };
     const externalAiEnabled = true; // paused 16.12 «для защиты данных», switched back on 20.12 (Оля: «Да, включаем»)
-    const SR = externalAiEnabled && (window.SpeechRecognition || window.webkitSpeechRecognition);
     const canSay = false;
     let speak = false; // reading answers aloud was taken out (Dec 12): she found it confusing
     const fmt = (s) => esc(s).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
@@ -953,18 +958,29 @@
     function draw() {
       const log = $("#aiLog"); if (!log) return;
       const f = $("#aiForm"); if (f) f.classList.toggle("hidden", !!fb);
+      if (fb) $("#aiPics").classList.add("hidden"); else pics.paint();
+      drawAbout();
       const fbBtn = $('[data-ai="fb"]'); if (fbBtn) fbBtn.classList.toggle("on", !!fb);
       if (fb) { drawFb(log); return; }
       const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
       const think = (st) => `<span class="ai-think"><i></i><i></i><i></i>${st ? `<em>${esc(st)}</em>` : ""}</span>`;
       const typing = busy ? (live && live.text ? `<div class="ai-msg live">${fmt(live.text)}${live.st ? `<div>${think(live.st)}</div>` : ""}</div>`
         : `<div class="ai-msg typing">${think(live && live.st ? live.st : t("Думаю…"))}</div>`) : "";
-      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())}</div>` + (msgs.length || busy ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${fmt(m.text)}</div>`).join("") + typing
-        : `<div class="ai-intro">${t("Спрашивайте про деньги, операции, заявки и кассы: отвечу цифрами. Попросите график, и я поставлю его на главную. Ничего не плачу и не отправляю.")}</div>
+      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())} ${esc(aiInp())}</div>` + (msgs.length || busy ? msgs.map((m) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${m.about ? `<small class="ai-re">${esc(m.about)}</small>` : ""}${m.pics ? seen.get(m) ? `<span class="ai-pics-in">${seen.get(m).map((p) => `<img src="${p.url}" alt="">`).join("")}</span>` : `<small class="ai-re">${esc(t("Снимков: {n}", { n: m.pics }))}</small>` : ""}${fmt(m.text)}</div>`).join("") + typing
+        : about ? "" : `<div class="ai-intro">${t("Спрашивайте про деньги, операции, заявки и кассы: отвечу цифрами. Попросите график, и я поставлю его на главную. Ничего не плачу и не отправляю.")}</div>
            <div class="ai-hints">${[t("Сколько денег на счетах?"), t("Топ-10 получателей платежей за месяц"), t("Приход по каждому ФОП по неделям за 3 месяца"), t("Расходы по контрагентам за прошлый месяц, круговая"), t("Заявки на согласовании")].map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>
 `);
       if (stick || !busy) log.scrollTop = log.scrollHeight;
     }
+    // «Спросить у ИИ» о записи: о чём речь, видно над полем; × убирает. Уходит вместе со следующим вопросом (assets/ai-ask.js).
+    function drawAbout() {
+      const el = $("#aiAbout"); if (!el) return;
+      el.classList.toggle("hidden", !about || !!fb); if (!about) { el.innerHTML = ""; return; }
+      el.innerHTML = `<div class="ai-ab"><span>${esc(about.kind)}</span><b title="${esc(about.name)}">${esc(about.name)}</b><button type="button" data-ai="noabout" aria-label="${esc(t("Убрать"))}">${I.x}</button></div>
+        ${about.cell ? `<div class="ai-ab-c">${esc(about.cell)}</div>` : ""}
+        <div class="ai-hints">${about.hints.map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>`;
+    }
+    function ask4(rec4) { open(); if (fb) { fb = null; } about = rec4; status(""); draw(); const i = $("#aiIn"); if (i) i.focus({ preventScroll: true }); }
     // The field grows with the text, up to about a third of the screen.
     function sizeIn() {
       const i = $("#aiIn"); if (!i) return;
@@ -984,19 +1000,17 @@
         <button type="button" class="icon-btn ai-grow" data-ai="grow" title="${t("Развернуть")}" aria-label="${t("Развернуть")}">${I.chevron || "↕"}</button>
         <button type="button" class="icon-btn" data-ai="close" aria-label="${t("Закрыть")}">${I.x}</button></div>
         <div class="ai-log" id="aiLog" aria-live="polite"></div>
+        <div class="ai-about hidden" id="aiAbout"></div>
         <div class="ai-st hidden" id="aiSt" role="status"></div>
-        <form class="ai-form" id="aiForm"><textarea class="input" id="aiIn" rows="2" maxlength="2000" enterkeyhint="send" placeholder="${esc(t("Спросите или попросите график…"))}" aria-label="${esc(t("Вопрос"))}"></textarea>
+        <div class="ai-mic hidden" id="aiMic"></div>
+        <div class="ai-pics hidden" id="aiPics"></div>
+        <form class="ai-form" id="aiForm"><button type="button" class="icon-btn ai-tool" data-ai="pic" title="${esc(t("Фото, файл или скриншот ({k})", { k: pasteKeys() }))}" aria-label="${esc(t("Прикрепить снимок"))}">${I.clip}</button><textarea class="input" id="aiIn" rows="2" maxlength="3500" enterkeyhint="send" placeholder="${esc(t("Спросите или попросите график…"))}" aria-label="${esc(t("Вопрос"))}"></textarea>
+          <button type="button" class="icon-btn ai-tool" data-ai="mic" aria-pressed="false" title="${esc(t("Сказать голосом"))}" aria-label="${esc(t("Сказать голосом"))}">${I.mic}</button>
           <button type="submit" class="icon-btn ai-send" aria-label="${t("Отправить")}">${I.send}</button></form>`;
       document.body.appendChild(el);
       document.body.classList.add("ai-open");
       el.addEventListener("click", onClick);
-      // Скриншот из буфера: в замечание. Вставили в вопрос — открываем замечание с этим скриншотом и текстом.
-      el.addEventListener("paste", (e) => {
-        if (!e.target.matches("#fbText, #aiIn")) return;
-        const f = pastedImage(e); if (!f) return;
-        if (!fb) { const q = $("#aiIn"); stopMic(); openFb(); if (q && q.value.trim()) { fb.text = q.value.trim(); q.value = ""; drawFb($("#aiLog")); } }
-        addPhoto(Promise.resolve(f));
-      });
+      document.addEventListener("paste", onPaste); pics.wire(el);
       // Swipe the top edge: up opens it taller, down makes it smaller or closes it.
       let y0 = null;
       const head = $(".ai-head", el), grab = $(".ai-grab", el);
@@ -1011,7 +1025,7 @@
       fit();
       $("#aiForm").onsubmit = (e) => { e.preventDefault(); send(); };
       $("#aiIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
-      $("#aiIn").addEventListener("input", sizeIn);
+      $("#aiIn").addEventListener("input", () => { voice.drop(); sizeIn(); }); // правит руками: микрофон выключаем
       draw(); sizeIn();
       // The field is ready to type in at once, on a phone too (the panel keeps above the keyboard).
       const fi = $("#aiIn"); if (fi) { try { fi.focus({ preventScroll: true }); } catch (_) { fi.focus(); } }
@@ -1041,7 +1055,14 @@
       const i = input(); if (i) i.focus();
     }
     const input = () => fb ? $("#fbText") : $("#aiIn");
-    function stopMic() { if (rec) { rec.onend = null; try { rec.abort(); } catch (_) {} rec = null; } $$('[data-ai="mic"]').forEach((m) => m.classList.remove("on")); }
+    // Скриншот из буфера попадает туда, где человек пишет: в вопрос, а при открытом замечании в замечание.
+    function onPaste(e) {
+      const b = box(), el = e.target; if (!b || (!b.contains(el) && el.closest && el.closest("input, textarea, [contenteditable]"))) return;
+      const f = pastedImage(e); if (!f) return;
+      if (fb) addPhoto(Promise.resolve(f)); else pics.add([f]);
+    }
+    const voice = window.adonaiAiVoice({ t, $, esc, lang: () => L.lang, touch, field: () => $("#aiIn"), grew: sizeIn, note: status, fallback: typeInstead });
+    const pics = window.adonaiAiPics({ t, $, esc, I, shrink, b64: (x) => b64(x), note: status });
     /* Feedback from testers: text or voice, a photo or a screenshot; the site adds who, where and when. */
     const here = () => { const id = state.route || ""; const s = allSections.find((x) => x.id === id); return { section: id, name: s ? s.name : "" }; };
     function openFb() {
@@ -1073,7 +1094,7 @@
       if (!fb || fb.busy) return;
       const i = $("#fbText"); const text = (i ? i.value : fb.text).trim(); fb.text = text;
       if (!text) { status(t("Напишите, что не так."), true); if (i) i.focus(); return; }
-      stopMic(); fb.busy = true; status(""); drawFb($("#aiLog"));
+      voice.drop(); fb.busy = true; status(""); drawFb($("#aiLog"));
       let path = null;
       if (fb.photo) {
         path = Api.user.id + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + ".jpg";
@@ -1092,9 +1113,9 @@
     }
     function close() {
       const b = box(); if (!b) return;
-      if (rec) { rec.onend = null; try { rec.abort(); } catch (_) {} rec = null; }
+      voice.drop(); pics.clear(); document.removeEventListener("paste", onPaste);
       if (canSay) speechSynthesis.cancel();
-      fb = null;
+      fb = null; about = null;
       if (window.visualViewport) { visualViewport.removeEventListener("resize", fit); visualViewport.removeEventListener("scroll", fit); }
       big = false;
       b.remove(); document.body.classList.remove("ai-open");
@@ -1102,6 +1123,8 @@
     function onClick(e) {
       const h = e.target.closest("[data-ai-hint]");
       if (h) { $("#aiIn").value = h.textContent; send(); return; }
+      const lg = e.target.closest("[data-ai-lang]"); if (lg) { voice.setLang(lg.dataset.aiLang); return; }
+      const np = e.target.closest("[data-ai-nopic]"); if (np) { pics.drop(Number(np.dataset.aiNopic)); return; }
       const b = e.target.closest("[data-ai]"); if (!b) return;
       const a = b.dataset.ai;
       if (a === "close") close();
@@ -1112,9 +1135,11 @@
         b.classList.toggle("on", speak); b.setAttribute("aria-pressed", String(speak));
         if (!speak) speechSynthesis.cancel();
       }
-      if (a === "mic") { if (rec) rec.stop(); else if (!SR) typeInstead(t("Этот браузер не распознаёт голос.")); else listen(b); }
-      if (a === "fb") { stopMic(); status(""); if (fb) { fb = null; draw(); } else openFb(); }
-      if (a === "fbcancel") { stopMic(); status(""); fb = null; draw(); }
+      if (a === "mic") voice.toggle();
+      if (a === "pic") attachPick(b).then((f) => { if (f) pics.add([f]); });
+      if (a === "noabout") { about = null; draw(); $("#aiIn").focus(); }
+      if (a === "fb") { voice.drop(); status(""); if (fb) { fb = null; draw(); } else openFb(); }
+      if (a === "fbcancel") { voice.drop(); status(""); fb = null; draw(); }
       if (a === "fbatt") addPhoto(attachPick(b));
       if (a === "fbnophoto") { fb.photo = null; fb.preview = ""; drawFb($("#aiLog")); }
       if (a === "fbsend") sendFb();
@@ -1122,11 +1147,16 @@
     async function send() {
       if (!externalAiEnabled) return status(aiPause(), true);
       const i = $("#aiIn"); if (!i || busy) return;
-      const q = i.value.trim(); if (!q) return;
-      if (rec) { rec.onend = null; try { rec.abort(); } catch (_) {} rec = null; const mb = $('[data-ai="mic"]'); if (mb) mb.classList.remove("on"); }
-      status("");
-      i.value = ""; sizeIn(); msgs.push({ role: "user", text: q }); busy = true; live = { text: "", st: "" }; store(); draw();
-      const hist = msgs.filter((m) => !m.err).slice(-20).map((m) => ({ role: m.role, text: m.text }));
+      if (pics.busy()) return status(t("Снимок ещё готовится…"));
+      const q = i.value.trim() || (pics.count() ? t("Что на снимке?") : ""); if (!q) return;
+      voice.drop(); status("");
+      const shots = pics.take();
+      i.value = ""; sizeIn(); msgs.push({ role: "user", text: q, ...(about ? { about: about.kind + " · " + about.name + (about.cell ? " · " + about.cell : ""), lead: about.lead } : {}), ...(shots.length ? { pics: shots.length } : {}) }); if (shots.length) seen.set(msgs[msgs.length - 1], shots); about = null; busy = true; live = { text: "", st: "" }; store(); draw();
+      // последние снимки разговора уходят снова, чтобы можно было переспросить; не больше четырёх
+      let room = 4; const keep = new Map(); const turns = msgs.filter((m) => !m.err).slice(-20);
+      [...turns].reverse().forEach((m) => { const l = seen.get(m); if (l && l.length <= room) { keep.set(m, l); room -= l.length; } });
+      const hist = turns.map((m) => ({ role: m.role, text: (m.lead ? m.lead + "\n" : "") + (m.pics && !keep.has(m) ? "[К этому вопросу был снимок, сейчас его уже не видно.]\n" : "") + m.text, ...(keep.has(m) ? { images: keep.get(m).map((p) => p.data) } : {}) }));
+      const sentPics = 4 - room;
       const h = here();
       const setCharts = (list) => { if (!Array.isArray(list)) return; state.charts = list; state.chartsDefault = false; if (state.route === "home") Home.render($("#main")); };
       let paint = 0;
@@ -1140,6 +1170,8 @@
         });
       } catch (_) { r = { error: "net" }; }
       busy = false; live = null;
+      if (sentPics && r && !r.error && r.pics !== sentPics) r = { error: "no_pics" }; // ответ без снимка хуже, чем честная ошибка
+      if (shots.length && r && r.error) pics.back(shots);
       if (r && typeof r.text === "string" && r.text.trim()) { msgs.push({ role: "assistant", text: r.text.trim() }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
       else msgs.push({ role: "assistant", text: aiErr(r && r.error), err: true });
       store(); draw();
@@ -1147,44 +1179,18 @@
     function say(text) {
       try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(String(text).replace(/\*\*/g, "")); u.lang = speechLang(); speechSynthesis.speak(u); } catch (_) {}
     }
-    function listen(btn) {
-      try { rec = new SR(); } catch (_) { rec = null; typeInstead(t("Голосовой ввод здесь не работает.")); return; }
-      const r = rec, i = input(), before = i.value.trim() ? i.value.trim() + " " : "";
-      let heard = "", now = "", failed = "", started = false;
-      r.lang = speechLang(); r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
-      r.onstart = () => { started = true; status(t("Слушаю… говорите")); };
-      r.onresult = (e) => {
-        now = "";
-        for (let k = e.resultIndex; k < e.results.length; k++) { const x = e.results[k]; if (x.isFinal) heard += x[0].transcript; else now += x[0].transcript; }
-        i.value = before + heard + now;
-      };
-      r.onerror = (e) => { failed = e.error || "error"; };
-      r.onend = () => {
-        if (rec === r) rec = null;
-        btn.classList.remove("on");
-        const got = (heard + now).trim();
-        if (got) { i.value = before + got; if (fb) fb.text = i.value; status(t("Проверьте текст и нажмите «Отправить».")); i.focus(); return; }
-        if (failed === "not-allowed") typeInstead(t("Сайту не разрешён микрофон. Разрешите его в настройках браузера."));
-        else if (failed === "service-not-allowed") typeInstead(t("Голосовой ввод на этом устройстве выключен."));
-        else if (failed === "aborted") status("");
-        else typeInstead(started ? t("Не расслышал.") : t("Микрофон не включился."));
-      };
-      btn.classList.add("on");
-      status(t("Включаю микрофон…"));
-      try { r.start(); } catch (_) { rec = null; btn.classList.remove("on"); typeInstead(t("Микрофон не включился.")); }
-    }
     // Reads an invoice or a receipt (PDF or photo) and returns the fields of a payment request.
     const b64 = (blob) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1] || ""); fr.onerror = rej; fr.readAsDataURL(blob); });
-    function shrink(file) {
+    function shrink(file, side = 1600, q = 0.8) {
       return new Promise((res, rej) => {
         const url = URL.createObjectURL(file), img = new Image();
         img.onload = () => {
-          const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+          const k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
           const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
           const g = c.getContext("2d"); URL.revokeObjectURL(url);
           if (!g) { rej(new Error("canvas")); return; }
           g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
-          c.toBlob((b) => b ? res(b) : rej(new Error("blob")), "image/jpeg", 0.8);
+          c.toBlob((b) => b ? res(b) : rej(new Error("blob")), "image/jpeg", q);
         };
         img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("img")); };
         img.src = url;
@@ -1200,8 +1206,8 @@
       return aiCall({ mode: "photo", lang: L.lang, file: { media_type: media, data } });
     }
     // Opens the assistant and sends a ready phrase, e.g. a chart hint from the home page.
-    function ask(text) { open(); if (busy || !text) return; if (fb) { fb = null; draw(); } const i = $("#aiIn"); if (!i) return; i.value = text; send(); }
-    return { open, close, readInvoice, ask, shrink, b64, on: externalAiEnabled, err: aiErr, ext: aiExt };
+    function ask(text) { open(); if (busy || !text) return; about = null; if (fb) { fb = null; draw(); } const i = $("#aiIn"); if (!i) return; i.value = text; send(); }
+    return { open, close, readInvoice, ask, about: ask4, shrink, b64, on: externalAiEnabled, err: aiErr, ext: aiExt };
   })();
   /* ---------------- profile photos: a small round picture per person ---------------- */
   const Photos = (() => {
@@ -1338,6 +1344,7 @@
       <aside class="drawer" id="drawer" aria-hidden="true"><div class="drawer-head"><div></div><button class="icon-btn" data-act="close" title="${t("Закрыть")}" aria-label="${t("Закрыть")}">${I.x}</button></div><div class="drawer-body" id="drawerBody"></div></aside>`;
     setTabTitle();
     if (window.adonaiAiFloat) window.adonaiAiFloat($("#aiFloat"), Api.user && Api.user.id, () => { closeMenu(); Ai.open(); });
+    if (Ask) Ask.wire($("#main"), $("#drawerBody"));
     Photos.load();
     root.addEventListener("click", onShellClick);
     const markDirty = (e) => { if (e.isTrusted && e.target.closest && e.target.closest("#drawerBody") && !e.target.closest("#jfWin") && e.target.matches("input, textarea, select")) drawerDirty = true; };
@@ -1430,6 +1437,7 @@
       if (act === "profile") { closeMenu(); openProfile(); }
       if (act === "rename") editName(a.closest(".site-name"));
       if (act === "ai") { closeMenu(); Ai.open(); }
+      if (act === "askrec" && Ask && drawerRec) Ask.start(drawerRec);
       if (act === "qsearch") { closeMenu(); if (window.AdonaiMorning) window.AdonaiMorning.openSearch(); }
       return;
     }
@@ -1441,9 +1449,13 @@
   // Drawer layers, as in 1C: a card opened from a form field lays over the form; Back returns to the form
   // exactly as it was (the form's own elements are kept aside, with what was typed and their handlers).
   const drawerStack = [];
+  // запись открытой карточки для «Спросить у ИИ»; формы и закрытые документы её не ставят
+  let drawerRec = null;
+  const Ask = window.adonaiAiAsk && Ai.on ? window.adonaiAiAsk({ t, fmtD, cellMenu, sees: (a) => a.some(accView), about: Ai.about, rec: () => drawerRec }) : null;
+  const askRec = (k, x) => { drawerRec = Ask ? Ask.R[k](x) : null; drawerBack(); };
   function drawerBack() {
     const h = $("#drawer .drawer-head > div"); if (!h) return;
-    h.innerHTML = `<button type="button" class="d-back" data-act="back" title="${esc(t("Назад"))}">${I.back}<span>${esc(t("Назад"))}</span></button>`;
+    h.innerHTML = `<button type="button" class="d-back" data-act="back" title="${esc(t("Назад"))}">${I.back}<span>${esc(t("Назад"))}</span></button>${drawerRec ? `<button type="button" class="d-ask" data-act="askrec">${I.sparkle}<span>${esc(t("Спросить у ИИ"))}</span></button>` : ""}`;
   }
   // Phone «назад» and unsaved forms (Оля, 20.12.2026: «захожу в приходный, хочу выйти с него, не сохраняя»).
   let drawerDirty = false, drawerTok = 0;
@@ -1464,20 +1476,20 @@
     if (popDrawer()) { drawerEntry(); return; }
     closeDrawer();
   });
-  function openDrawer(html) { drawerDirty = false; drawerEntry(); drawerStack.length = 0; drawerBack(); $("#drawerBody").innerHTML = html; $("#drawer").classList.add("show"); $("#drawer").setAttribute("aria-hidden", "false"); $("#scrim").classList.add("show"); }
+  function openDrawer(html) { drawerDirty = false; drawerRec = null; drawerEntry(); drawerStack.length = 0; drawerBack(); $("#drawerBody").innerHTML = html; $("#drawer").classList.add("show"); $("#drawer").setAttribute("aria-hidden", "false"); $("#scrim").classList.add("show"); }
   function pushDrawer(html) {
     const b = $("#drawerBody"), keep = document.createDocumentFragment();
     while (b.firstChild) keep.appendChild(b.firstChild);
-    drawerStack.push({ keep, top: b.scrollTop, dirty: drawerDirty }); drawerDirty = false;
+    drawerStack.push({ keep, top: b.scrollTop, dirty: drawerDirty, rec: drawerRec }); drawerDirty = false; drawerRec = null;
     b.innerHTML = html; b.scrollTop = 0; drawerBack();
   }
   function popDrawer() {
-    const s = drawerStack.pop(); if (!s) return false; drawerDirty = !!s.dirty;
+    const s = drawerStack.pop(); if (!s) return false; drawerDirty = !!s.dirty; drawerRec = s.rec || null;
     const b = $("#drawerBody"); b.innerHTML = ""; b.appendChild(s.keep); b.scrollTop = s.top; drawerBack();
     return true;
   }
   const closeTop = () => { if (!popDrawer()) closeDrawer(); };
-  function closeDrawer() { drawerDirty = false; if (ownEntry()) history.replaceState({ adDup: 1 }, "", location.href); drawerTok = 0; drawerStack.length = 0; drawerBack(); const d = $("#drawer"); if (!d) return; d.classList.remove("show"); d.setAttribute("aria-hidden", "true"); if (!$("#sidebar").classList.contains("open")) $("#scrim").classList.remove("show"); }
+  function closeDrawer() { drawerDirty = false; drawerRec = null; if (ownEntry()) history.replaceState({ adDup: 1 }, "", location.href); drawerTok = 0; drawerStack.length = 0; drawerBack(); const d = $("#drawer"); if (!d) return; d.classList.remove("show"); d.setAttribute("aria-hidden", "true"); if (!$("#sidebar").classList.contains("open")) $("#scrim").classList.remove("show"); }
   // A small arrow next to a field's label that opens the card of what is picked in it.
   const openBtn = (id) => `<button type="button" class="fld-open hidden" id="${id}" title="${esc(t("Открыть карточку"))}" aria-label="${esc(t("Открыть карточку"))}">${I.open}</button>`;
   // «…» inside a field: the whole directory to choose from, as in 1C.
@@ -1705,10 +1717,10 @@
   }
 
   // «Поступление товаров и услуг» (assets/receipts.js): что ему нужно от сайта
-  const rcCtx = () => ({ Api, esc, isoToday, toast, openDrawer, pushDrawer, closeDrawer, cpPeek: (id) => Cps.peek(id), coPeek: (id) => Cps.peekCompany(id) });
+  const rcCtx = () => ({ Api, esc, isoToday, toast, openDrawer, pushDrawer, closeDrawer, cpPeek: (id) => Cps.peek(id), coPeek: (id) => Cps.peekCompany(id), askRec });
   // общий журнал документов (assets/docs-journal.js): что ему нужно от сайта
   function docsCtx(id) {
-    const ord = () => window.adonaiOrders(document.createElement("div"), { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, view: "hooks" });
+    const ord = () => window.adonaiOrders(document.createElement("div"), { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, askRec, view: "hooks" });
     let cp = null; if (id === "receipts") try { cp = sessionStorage.getItem("adonai.receipts.cp"); sessionStorage.removeItem("adonai.receipts.cp"); } catch (_) { /* private mode */ }
     return { t, esc, money, Api, isoToday, fmtD, errText: (e) => /not_allowed/.test(String((e && e.message) || e)) ? t("Нет доступа к этим документам.") : t("Не получилось. Попробуйте ещё раз."), toast, openDrawer, closeDrawer, cellMenu, menuOpen: cmenuOpen, cp, free: accView("data.free_text"),
       openOnec: (kind, did) => window.adonaiReceipts.openDoc(rcCtx(), kind, did), openSite: async (oid, done) => (await ord()).open(oid, done),
@@ -1753,7 +1765,7 @@
     if (id === "sales" && !state.agent && !/^#\/sales\/agents/.test(location.hash)) return window.adonaiDocs(main, docsCtx(id), id);
     if (id === "trips") return window.adonaiTrips(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, shrink: Ai.shrink, b64: Ai.b64, card: (cid) => Cps.peek(cid) });
     if (id === "fleet") return window.adonaiFleet(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast, card: (cid) => Cps.peek(cid), cps: () => Cps.list(), shrink: Ai.shrink });
-    if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, view: id === "items" ? "items" : "orders", journal: state.agent ? "" : "#/sales" });
+    if (id === "sales" || id === "items") return window.adonaiOrders(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, askRec, view: id === "items" ? "items" : "orders", journal: state.agent ? "" : "#/sales" });
     if (id === "home") return Home.render(main);
     if (id === "cabinet") return window.adonaiCabinet(main, { Api, esc, money, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, openDrawer, closeDrawer, toast, openProfile, ava: Photos.ava });
     if (id === "audit") return Audit.render(main);
@@ -1852,6 +1864,8 @@
 
     function render(main) {
       const sub = subPath();
+      // «Личная карта» — только владелец; остальных возвращает в «Банк», сервер проверяет ещё раз
+      if (sub === "card") { if (isOwnerRole() && window.adonaiPcard) return window.adonaiPcard(main, Object.assign(rcCtx(), { dateRange, wireRange })); location.replace("#/bank"); return; }
       listCo = sub.startsWith("co/") ? sub.slice(3) : "";
       mode = !sub || listCo ? "list" : sub === "all" ? "all" : "acc";
       if (mode === "list") return renderList(main);
@@ -1863,7 +1877,7 @@
       main.innerHTML = `
         <div class="page-head fade-in">
           <div>${listCo ? `<a class="back-link" href="#/bank">${I.back}${t("Банк")}</a>` : ""}<h1 class="page-title" id="listTitle">${listCo ? esc(companyOf(listCo).name || t("Организация")) : t("Банк")}</h1><div class="page-sub"><span class="live"></span><span id="updated">${t("Загружаем…")}</span><button type="button" class="sync-btn" data-sync title="${t("Загрузить выписки из банка прямо сейчас")}">${I.sync}<span>${t("Обновить")}</span></button></div></div>
-          <a class="btn" href="#/bank/all" id="bAllOps" aria-pressed="false" title="${esc(t("Все платёжки всех счетов по времени"))}">${I.layers}${listCo ? t("Выписка по организации") : t("Журнал банковских документов")}</a>
+          <div class="pc-acts"><a class="btn" href="#/bank/all" id="bAllOps" aria-pressed="false" title="${esc(t("Все платёжки всех счетов по времени"))}">${I.layers}${listCo ? t("Выписка по организации") : t("Журнал банковских документов")}</a>${isOwnerRole() && !listCo && window.adonaiPcard ? `<a class="btn" href="#/bank/card" id="bCard" title="${esc(t("Рабочие расходы с личной карты. Видишь только ты"))}">${I.lock}${t("Личная карта")}</a>` : ""}</div>
         </div>
         ${listCo ? `<div id="coReport"></div>` : ""}
         <div class="card totals-bar fade-in" id="curTotals"><div class="sk sk-line"></div></div>
@@ -2278,6 +2292,7 @@
       if (!$("#dGl")) return;
       glBlock($("#dGl"), { tx: o.id }, isOwnerRole() || accEdit("bank.journal"), (acc) => { const x = ops.find((y) => String(y.id) === String(o.id)); if (x) { x.acc = acc; renderOps(); } });
     }
+    const askOp = (o) => ({ no: o.doc_no ? docNo("bank", o.doc_no) : "", at: o.op_date, sum: (o.direction === "C" ? "+" : "−") + money(o.amount) + " " + cur(o.currency), who: o.counterparty, co: o.company, dir: o.direction === "C" ? "in" : "out" });
     async function detail(id) {
       openDrawer(`<div class="d-hero"><div class="sk op-ava"></div><div class="sk sk-line"></div></div>`);
       try {
@@ -2317,6 +2332,7 @@
         });
         extraDetail(o, $("#dExtra"));
         updateBankPostings(o);
+        askRec("bank", askOp(o));
       } catch (e) {
         $("#drawerBody").innerHTML = `<div class="empty"><h3>${t("Не удалось открыть операцию")}</h3></div>`;
       }
@@ -2448,6 +2464,7 @@
       const list = [{ head: t("Отобрать по значению") }, ...opts.map(([k, l, v, run], n) => ({ label: l, val: v, main: n === 0 && i >= 0, run: () => { run(); go(); } }))];
       if (jAny()) list.push({ label: t("Снять все отборы"), run: jReset });
       list.push({ sep: true }, { label: t("Открыть"), run: () => detail(o.id) });
+      if (Ask) list.push(...Ask.item(Ask.R.bank(askOp(o)), i >= 0 ? Ask.cellOf(opts[0][1], opts[0][2]) : null).slice(1));
       return list;
     }
     function jChips() {
@@ -2700,7 +2717,7 @@
 
   /* ================= USERS (owner only) ================= */
   const Users = (() => {
-    let list = [], resets = [], tab = "", touched = 0, points = [], uDesks = [], pmap = {}, psug = {}, helpers = new Set();
+    let list = [], resets = [], tab = "", touched = 0, points = [], uDesks = [], pmap = {}, psug = {}, helpers = new Set(), uAcc = {};
     const openedAcc = new Set();
     const meOwner = () => state.role === "owner";
     const TABS = [["pending", t("Заявки")], ["active", t("Активные")], ["off", t("Отключённые")]];
@@ -2710,14 +2727,20 @@
 
     async function load() {
       const since = new Date(Date.now() - 3 * 24 * 3600e3).toISOString();
-      const [u, r, ha] = await Promise.all([
+      const [u, r, ua] = await Promise.all([
         Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,is_director,journal_all,is_accountant,point_id,cash_desks,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
         Api.select("password_reset_requests", [["select", "id,email,user_id,user_name,code,device,created_at"], ["status", "eq.pending"], ["created_at", "gte." + since], ["order", "created_at.desc"]]).catch(() => ({ data: [] })),
-        Api.select("user_access", [["select", "user_id"], ["area", "eq.sys.users"], ["can_edit", "eq.true"]]).catch(() => ({ data: [] }))
+        Api.select("user_access", [["select", "user_id,area,can_view,can_edit"]]).catch(() => ({ data: [] }))
       ]);
       list = u.data || [];
       resets = (r.data || []).filter((x) => x.user_id);
-      helpers = new Set((ha.data || []).map((x) => x.user_id));
+      uAcc = {}; helpers = new Set();
+      (ua.data || []).forEach((x) => {
+        if (!x.can_view && !x.can_edit) return;
+        const m = uAcc[x.user_id] || (uAcc[x.user_id] = {});
+        m[x.area] = { view: !!x.can_view, edit: !!x.can_edit };
+        if (x.area === "sys.users" && x.can_edit) helpers.add(x.user_id);
+      });
       if (isBoss()) { try { const pr = await Api.rpc("cash_points_list"); points = (pr && pr.points) || []; uDesks = (pr && pr.desks) || []; } catch (_) { points = []; uDesks = []; } }
       if (isBoss()) { try { pmap = (await Api.rpc("person_users")) || {}; } catch (_) { pmap = {}; } }
       if (isBoss()) { try { psug = (await Api.rpc("person_suggest_users")) || {}; } catch (_) { psug = {}; } }
@@ -2730,30 +2753,142 @@
     const when = (ts) => ts ? new Date(ts).toLocaleString(L.locale, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: KYIV }) : "";
     const tags = (arr) => permList(arr).map((n) => `<span class="ptag">${esc(n)}</span>`).join("") || `<span class="muted">${t("ничего")}</span>`;
 
-    // Прозрачные шаблоны: просто расставляют галочки на экране — владелец сразу видит каждую галочку и правит вручную.
-    const ACC_PRESETS = [
-      { id: "helper", name: t("★ Администратор"), ownerOnly: true, allAreas: true, except: ["spend.bank"], allScopes: true },
-      { id: "clear", name: t("Снять все"), v: [], e: [] },
-      { id: "acct", name: t("Бухгалтерия"),
-        v: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "salary.bank", "doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.companies", "ref.cps", "ref.persons", "ref.desks", "ref.staff", "acc.ledger", "acc.reports"],
-        e: ["bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "ref.cps", "ref.persons", "ref.desks", "ref.staff"] },
-      { id: "sales", name: t("Продажи"),
-        v: ["sales.handover", "sales.orders", "doc.sale", "doc.ret", "ref.cps", "ref.goods", "spend.own"],
-        e: ["sales.handover", "sales.orders", "spend.own"] },
-      { id: "shop", name: t("Точка / кассир"),
-        v: ["sales.handover", "cash.journal", "cash.book", "spend.own"],
-        e: ["sales.handover", "cash.journal", "cash.book", "spend.own"] },
-      { id: "stock", name: t("Склад"),
-        v: ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.goods", "spend.own"],
-        e: ["spend.own"] },
-      { id: "prod", name: t("Производство"),
-        v: ["milk.docs", "milk.check", "milk.report", "milk.lab", "doc.receipt", "doc.receipt_proc", "ref.goods", "spend.own"],
-        e: ["milk.docs", "milk.check", "milk.lab", "spend.own"] },
-      { id: "fleet", name: t("Водитель / автопарк"),
-        v: ["fleet", "spend.own"],
-        e: ["fleet", "spend.own"] },
-      { id: "viewonly", name: t("Только просмотр (убрать «меняет»)"), viewOnly: true }
+    // Должности по подразделениям (утверждённая структура Оли 27.12.2026):
+    // каждая должность прозрачно расставляет галочки; ниже — границы «только своё», особые замки и тонкая настройка.
+    const ROLE_BLOCKS = [
+      { grp: t("Оптовая торговля"), roles: [
+        { id: "sales_mgr", name: t("Менеджер по продажам"), sub: t("Все оптовые клиенты и заказы агентов, договоры, акты сверок, долги, остатки и продажные цены"),
+          closed: t("себестоимость, розница, банк, касса, чужие зарплаты, автопарк"),
+          v: ["sales.orders", "doc.sale", "doc.ret", "doc.receipt", "ref.cps", "ref.goods", "bank.recon", "spend.own"],
+          e: ["sales.orders", "ref.cps", "bank.recon", "spend.own"] },
+        { id: "agent", name: t("Торговый агент"), sub: t("Только свои заказы, номенклатура, свои заявки"),
+          closed: t("чужие клиенты, розница, финансы, зарплаты, склад"),
+          v: ["sales.orders", "ref.goods", "spend.own"],
+          e: ["sales.orders", "spend.own"] }
+      ]},
+      { grp: t("Розничная сеть"), roles: [
+        { id: "seller", name: t("Продавец"), sub: t("Только сдача выручки своей торговой точки"),
+          closed: t("чужие точки, опт, водители, банк, общая касса, зарплаты"),
+          v: ["sales.handover", "spend.own"],
+          e: ["sales.handover", "spend.own"] },
+        { id: "retail_mgr", name: t("Управляющий розницей"), sub: t("Сдача выручки всех точек, касса и терминалы"),
+          closed: t("опт, банк всех ФОП, зарплаты, производство"),
+          v: ["sales.handover", "cash.journal", "cash.book", "ref.desks", "spend.own"],
+          e: ["sales.handover", "cash.journal", "cash.book", "spend.own"] }
+      ]},
+      { grp: t("Логистика и автопарк"), roles: [
+        { id: "driver", name: t("Водитель"), sub: t("Только свой путевой лист и точки маршрута на сегодня"),
+          closed: t("другие водители, розница, опт, банк, касса"),
+          v: ["fleet", "spend.own"],
+          e: ["fleet", "spend.own"] },
+        { id: "logist", name: t("Логист / автопарк"), sub: t("Все машины, ремонты, путевые листы водителей"),
+          closed: t("банк, касса, розница, зарплаты, себестоимость"),
+          v: ["fleet", "ref.cps", "spend.own"],
+          e: ["fleet", "spend.own"] }
+      ]},
+      { grp: t("Производство и склад"), roles: [
+        { id: "lab", name: t("Лаборант"), sub: t("Только экран «Замер жирности» — ничего лишнего"),
+          closed: t("накладные, цены, документы 1С, финансы, все остальные отделы"),
+          v: ["milk.lab"],
+          e: ["milk.lab"] },
+        { id: "milk_op", name: t("Приёмка молока"), sub: t("Накладные молочного сырья и сверка с 1С"),
+          closed: t("банк, касса, зарплаты, продажи, себестоимость"),
+          v: ["milk.docs", "milk.check", "spend.own"],
+          e: ["milk.docs", "milk.check", "spend.own"] },
+        { id: "prod_mgr", name: t("Начальник производства"), sub: t("Всё молочное сырьё, замеры, анализ, поступление сырья"),
+          closed: t("банк, касса, розница, опт, зарплаты"),
+          v: ["milk.docs", "milk.check", "milk.report", "milk.lab", "doc.receipt", "doc.receipt_proc", "ref.goods", "spend.own"],
+          e: ["milk.docs", "milk.check", "milk.lab", "spend.own"] },
+        { id: "stock", name: t("Кладовщик"), sub: t("Документы 1С по своим складам и номенклатура"),
+          closed: t("банк, касса, зарплаты, себестоимость"),
+          v: ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.goods", "spend.own"],
+          e: ["spend.own"] }
+      ]},
+      { grp: t("Финансы и кадры"), roles: [
+        { id: "cashier", name: t("Кассир"), sub: t("ПКО/РКО, кассовая книга, приём сдачи выручки"),
+          closed: t("банк всех ФОП, отправка в Приват, зарплаты, себестоимость"),
+          v: ["cash.journal", "cash.book", "cash.transfer", "sales.handover", "ref.desks", "spend.own"],
+          e: ["cash.journal", "cash.book", "cash.transfer", "sales.handover", "spend.own"] },
+        { id: "acct", name: t("Бухгалтер"), sub: t("Банк, сверки, касса, заявки, 1С, справочники, ОСВ"),
+          closed: t("отправка в Приват, чужие ФОП, настройки пользователей"),
+          v: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.companies", "ref.cps", "ref.persons", "ref.desks", "acc.ledger", "acc.reports"],
+          e: ["bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "ref.cps", "ref.persons", "ref.desks"] },
+        { id: "chief_acct", name: t("Главный бухгалтер"), sub: t("Все финансы, зарплата, ОСВ, отчёты, правила проводок"),
+          closed: t("отправка в Приват и права пользователей (включаются отдельно)"),
+          v: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "salary.bank", "doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.companies", "ref.cps", "ref.persons", "ref.desks", "ref.staff", "acc.ledger", "acc.rules", "acc.reports"],
+          e: ["bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "ref.cps", "ref.persons", "ref.desks", "ref.staff", "acc.rules"] },
+        { id: "hr", name: t("Кадровик / зарплата"), sub: t("Табель, ведомость зарплаты, сотрудники, физлица"),
+          closed: t("банк, касса, продажи, склад, производство"),
+          v: ["salary.sheet", "salary.bank", "ref.staff", "ref.persons", "spend.own"],
+          e: ["salary.sheet", "ref.staff", "ref.persons", "spend.own"] }
+      ]},
+      { grp: t("Управление"), roles: [
+        { id: "helper", name: t("★ Администратор"), sub: t("Одобряет пользователей, настраивает права и помогает по сайту"),
+          closed: t("права владельца и отправка платежей в Приват"),
+          ownerOnly: true, allAreas: true, except: ["spend.bank", "sales.crm"], allScopes: true }
+      ]}
     ];
+    const ALL_ROLES = ROLE_BLOCKS.flatMap((b) => b.roles);
+    const LOCK_DEFS = [
+      { code: "spend.bank", mode: "edit", name: t("Отправка в Приват"), danger: true },
+      { code: "spend.approve", mode: "edit", name: t("Одобрение заявок"), danger: true },
+      { code: "data.cost", mode: "view", name: t("Себестоимость"), danger: true },
+      { code: "data.iban_full", mode: "view", name: t("Полные счета / карты"), danger: true },
+      { code: "data.free_text", mode: "view", name: t("Комментарии платежей"), danger: false },
+      { code: "sys.tasks", mode: "edit", name: t("Давать задания другим"), danger: false },
+      { code: "sys.users", mode: "edit", name: t("Администратор (пользователи)"), danger: true }
+    ];
+    const BLOCK_SUMS = [
+      [t("Опт"), ["sales.orders"]],
+      [t("Розница"), ["sales.handover"]],
+      [t("Автопарк"), ["fleet"]],
+      [t("Производство"), ["milk.docs", "milk.check", "milk.report", "milk.lab"]],
+      [t("Склад 1С"), ["doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt"]],
+      [t("Банк и касса"), ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.all"]],
+      [t("Зарплата и кадры"), ["salary.sheet", "salary.bank", "ref.staff"]],
+      [t("Учёт и отчёты"), ["acc.ledger", "acc.rules", "acc.reports"]],
+      [t("Управление"), ["sys.users", "sys.journal", "sys.exchange"]]
+    ];
+
+    function matchRole(areasObj) {
+      const keys = Object.keys(areasObj || {}).filter((k) => areasObj[k] && (areasObj[k].view || areasObj[k].edit));
+      if (!keys.length) return null;
+      if (areasObj["sys.users"] && areasObj["sys.users"].edit) return ALL_ROLES.find((r) => r.id === "helper") || null;
+      const ks = new Set(keys);
+      for (const r of ALL_ROLES) {
+        if (r.allAreas || !r.v) continue;
+        if (r.v.length === ks.size && r.v.every((c) => ks.has(c))) return r;
+      }
+      return null;
+    }
+
+    function blocksOf(areasObj) {
+      const a = areasObj || {};
+      const open = [], closed = [];
+      BLOCK_SUMS.forEach(([name, codes]) => {
+        if (codes.some((c) => a[c] && a[c].view)) open.push(name);
+        else closed.push(name);
+      });
+      return { open, closed };
+    }
+
+    function cardSummaryHtml(u) {
+      if (u.role === "owner" || u.status !== "active") return "";
+      const areas = uAcc[u.user_id] || {};
+      const entries = Object.values(areas).filter((x) => x && x.view);
+      const v = entries.length, e = entries.filter((x) => x.edit).length;
+      if (!v) return `<div class="u-acc-sum empty" data-acc-sum="${esc(u.user_id)}">${t("Доступ: прав пока нет — нажмите «Настроить права»")}</div>`;
+      const matched = matchRole(areas);
+      const { open } = blocksOf(areas);
+      const pt = u.point_id && points.find((x) => x.id === u.point_id);
+      const locks = LOCK_DEFS.filter((l) => areas[l.code] && (l.mode === "edit" ? areas[l.code].edit : areas[l.code].view) && l.danger).map((l) => l.name);
+      const label = matched ? matched.name.replace(/^★\s*/, "") : (open.slice(0, 4).join(" · ") || t("Свой набор"));
+      return `<div class="u-acc-sum" data-acc-sum="${esc(u.user_id)}">
+        <b>${esc(label)}${pt ? " · " + esc(pt.name) : ""}</b>
+        <span class="u-acc-sum-cnt">${t("{v} разд. · {e} меняет", { v, e })}</span>
+        ${locks.length ? `<span class="u-acc-sum-locks">${locks.map((x) => `<i>${esc(x)}</i>`).join("")}</span>` : ""}
+      </div>`;
+    }
 
     const ACC_ERR = { owner_only_area: t("Эту строку отмечает только владелец"), more_than_mine: t("Нельзя дать больше, чем есть у вас"),
       owner_only_all: t("«Все» отмечает только владелец"), not_allowed: t("Права этого человека меняет только владелец"),
@@ -2766,9 +2901,20 @@
         const a = Object.values(areasObj || {}), v = a.length, e = a.filter((x) => x.edit).length;
         return v ? t("Отмечено: {v} смотрит · {e} меняет", { v, e }) : t("Прав нет (ни одна галочка не отмечена)");
       };
+      function explainHtml(areasObj, chosenRole) {
+        const v = Object.keys(areasObj || {}).length;
+        if (!v) return `<div class="acc-exp-row"><b>${t("Сейчас:")}</b> ${t("все разделы закрыты (человек видит только свой личный кабинет и чат).")}</div>`;
+        const { open, closed } = blocksOf(areasObj);
+        const rolePart = chosenRole ? `<b>${esc(chosenRole.name.replace(/^★\s*/, ""))}:</b> ${esc(chosenRole.sub)}` : `<b>${t("Открыты разделы:")}</b> ${esc(open.join(", ") || t("личные заявки"))}`;
+        const closedPart = chosenRole && chosenRole.closed ? chosenRole.closed : (closed.length ? closed.join(", ") : t("всё открыто"));
+        return `<div class="acc-exp-row acc-exp-ok">✓ ${rolePart}</div>
+          <div class="acc-exp-row acc-exp-no">✕ <b>${t("Закрыто:")}</b> ${esc(closedPart)}</div>`;
+      }
       function html(cur) {
         const can = !!cur.can_change, own = !!cat.owner, groups = [];
-        (cat.areas || []).forEach((a) => { let g = groups.find((x) => x.name === a.grp); if (!g) groups.push(g = { name: a.grp, rows: [] }); g.rows.push(a); });
+        const visibleAreas = (cat.areas || []).filter((a) => a.code !== "sales.crm" || (cur.areas && cur.areas["sales.crm"]));
+        visibleAreas.forEach((a) => { let g = groups.find((x) => x.name === a.grp); if (!g) groups.push(g = { name: a.grp, rows: [] }); g.rows.push(a); });
+        const areaMeta = Object.fromEntries((cat.areas || []).map((a) => [a.code, a]));
         const row = (a) => {
           const c = (cur.areas || {})[a.code] || {}, lock = !can || (a.critical && !own);
           return `<div class="acc-r${a.critical ? " crit" : ""}"><span class="acc-n">${esc(a.name)}${a.critical ? `<i>${t("владелец")}</i>` : ""}</span>
@@ -2784,22 +2930,52 @@
             ${listS.map((x) => `<label><input type="checkbox" data-sk="${k}" value="${esc(String(x.id))}"${have.includes(String(x.id)) ? " checked" : ""}${!can || all ? " disabled" : ""}>${esc(x.name)}</label>`).join("")}
             ${other.map((x) => `<label class="muted"><input type="checkbox" data-sk="${k}" value="${esc(x)}" checked disabled>${t("другая, выдал владелец")}</label>`).join("")}</span></div>`;
         };
-        const visiblePresets = ACC_PRESETS.filter((pr) => !pr.ownerOnly || own);
-        const presetsBar = can ? `<div class="acc-presets">
-          <span class="acc-presets-lbl">${t("Быстрый набор (просто расставит галочки ниже):")}</span>
-          ${visiblePresets.map((pr) => `<button type="button" class="acc-pbtn" data-preset="${pr.id}">${esc(pr.name)}</button>`).join("")}
-          <div class="acc-preset-note hidden" data-preset-note></div>
-        </div>` : "";
-        return `${cur.director ? `<div class="u-self">${t("Директор: только «смотрит», «меняет» не действует.")}</div>` : ""}
-          ${presetsBar}
-          <div class="acc-grid">${groups.map((g, gi) => `<div class="acc-g" data-acc-g="${gi}">
-            <div class="acc-gh-row"><div class="acc-gh">${esc(g.name)}</div>${can ? `<button type="button" class="acc-g-all" data-gall="${gi}">${t("Отметить все")}</button>` : ""}</div>
-            ${g.rows.map(row).join("")}
-          </div>`).join("")}</div>
-          <div class="acc-scopes">
-            <div class="acc-gh">${t("Где именно (организации, кассы, склады)")}</div>
-            ${SCOPES.map(scope).join("")}
+        const roleGroupsHtml = can ? `<div class="acc-step">
+          <div class="acc-step-h"><span>1</span><b>${t("Выберите должность по подразделению")}</b><small>${t("расставит нужные права и закроет чужие отделы")}</small></div>
+          <div class="acc-rblocks">${ROLE_BLOCKS.map((b) => {
+            const rs = b.roles.filter((r) => !r.ownerOnly || own);
+            if (!rs.length) return "";
+            return `<div class="acc-rb"><div class="acc-rb-h">${esc(b.grp)}</div><div class="acc-rb-list">${rs.map((r) =>
+              `<button type="button" class="acc-pbtn" data-preset="${r.id}" title="${esc(r.sub)}">${esc(r.name)}</button>`
+            ).join("")}</div></div>`;
+          }).join("")}</div>
+          <div class="acc-rutils">
+            <button type="button" class="acc-pbtn acc-pbtn-util" data-preset="viewonly">${t("Только просмотр (убрать «меняет»)")}</button>
+            <button type="button" class="acc-pbtn acc-pbtn-util" data-preset="clear">${t("Снять все права")}</button>
           </div>
+          <div class="acc-explain" data-acc-explain>${explainHtml(cur.areas, matchRole(cur.areas))}</div>
+        </div>` : `<div class="acc-explain" data-acc-explain>${explainHtml(cur.areas, matchRole(cur.areas))}</div>`;
+
+        const locksHtml = `<div class="acc-step">
+          <div class="acc-step-h"><span>3</span><b>${t("Особые «замки» безопасности")}</b><small>${t("чувствительные права вынесены отдельно, чтобы всегда были на виду")}</small></div>
+          <div class="acc-locks">${LOCK_DEFS.map((l) => {
+            const meta = areaMeta[l.code];
+            if (!meta) return "";
+            const c = (cur.areas || {})[l.code] || {};
+            const on = l.mode === "edit" ? !!c.edit : !!c.view;
+            const dis = !can || (meta.critical && !own) || (l.mode === "edit" && cur.director);
+            return `<label class="acc-lock${on ? " on" : ""}${l.danger ? " danger" : ""}${dis ? " dis" : ""}">
+              <input type="checkbox" data-lock-code="${esc(l.code)}" data-lock-mode="${l.mode}"${on ? " checked" : ""}${dis ? " disabled" : ""}>
+              <span>${esc(l.name)}</span>
+            </label>`;
+          }).join("")}</div>
+        </div>`;
+
+        const vCount = Object.keys(cur.areas || {}).length;
+        return `${cur.director ? `<div class="u-self">${t("Директор: только «смотрит», «меняет» не действует.")}</div>` : ""}
+          ${roleGroupsHtml}
+          <div class="acc-step">
+            <div class="acc-step-h"><span>2</span><b>${t("Граница «Только своё» (организации, кассы, склады)")}</b><small>${t("продавец привязывается к точке ниже; водитель — к своей карточке в «Автопарке»")}</small></div>
+            <div class="acc-scopes">${SCOPES.map(scope).join("")}</div>
+          </div>
+          ${locksHtml}
+          <details class="acc-adv">
+            <summary><span class="acc-adv-t">${t("Тонкая настройка по каждому документу и журналу")}</span><span class="acc-adv-c" data-adv-cnt>${t("отмечено {v} из {n}", { v: vCount, n: visibleAreas.length })}</span></summary>
+            <div class="acc-grid">${groups.map((g, gi) => `<div class="acc-g" data-acc-g="${gi}">
+              <div class="acc-gh-row"><div class="acc-gh">${esc(g.name)}</div>${can ? `<button type="button" class="acc-g-all" data-gall="${gi}">${t("Отметить все")}</button>` : ""}</div>
+              ${g.rows.map(row).join("")}
+            </div>`).join("")}</div>
+          </details>
           <div class="acc-foot">
             <span class="acc-foot-cnt" data-acc-cnt>${esc(summary(cur.areas))}</span>
             ${can ? `<button type="button" class="btn btn-primary" data-acc-save disabled>${t("Сохранить права")}</button>`
@@ -2813,19 +2989,54 @@
         return { areas, scopes };
       }
       function wire(panel, cur) {
-        const save = $("[data-acc-save]", panel), cntEl = $("[data-acc-cnt]", panel), noteEl = $("[data-preset-note]", panel);
+        const save = $("[data-acc-save]", panel), cntEl = $("[data-acc-cnt]", panel), expEl = $("[data-acc-explain]", panel), advCnt = $("[data-adv-cnt]", panel);
+        const totalAreas = $$("[data-av]", panel).length;
         const was = JSON.stringify(collect(panel));
+        let lastRole = matchRole(cur.areas);
         const syncDirty = () => {
           const curObj = collect(panel);
           if (cntEl) cntEl.textContent = summary(curObj.areas);
+          if (advCnt) advCnt.textContent = t("отмечено {v} из {n}", { v: Object.keys(curObj.areas).length, n: totalAreas });
           if (save) save.disabled = JSON.stringify(curObj) === was;
-          const hb = $('[data-preset="helper"]', panel);
-          if (hb) hb.classList.toggle("on", !!(curObj.areas["sys.users"] && curObj.areas["sys.users"].edit));
+          // Синхронизировать особые «замки» Шага 3 с таблицей Шага 4
+          $$("[data-lock-code]", panel).forEach((lc) => {
+            const a = curObj.areas[lc.dataset.lockCode];
+            const on = !!(a && (lc.dataset.lockMode === "edit" ? a.edit : a.view));
+            lc.checked = on;
+            const lbl = lc.closest(".acc-lock");
+            if (lbl) lbl.classList.toggle("on", on);
+          });
+          // Подсветка активной роли (только если реально совпадает!)
+          const matched = matchRole(curObj.areas);
+          $$("[data-preset]", panel).forEach((b) => {
+            const id = b.dataset.preset;
+            if (id === "helper") b.classList.toggle("on", !!(curObj.areas["sys.users"] && curObj.areas["sys.users"].edit));
+            else if (id === "clear" || id === "viewonly") b.classList.remove("on");
+            else b.classList.toggle("on", !!(matched && matched.id === id));
+          });
+          if (expEl) expEl.innerHTML = explainHtml(curObj.areas, matched || lastRole);
         };
         syncDirty();
         panel.onchange = (e) => {
           touched = Date.now();
+          const lc = e.target.closest("[data-lock-code]");
+          if (lc) {
+            lastRole = null;
+            const code = lc.dataset.lockCode, mode = lc.dataset.lockMode, on = lc.checked;
+            const av = $(`[data-av="${CSS.escape(code)}"]`, panel), ae = $(`[data-ae="${CSS.escape(code)}"]`, panel);
+            if (mode === "edit") {
+              if (ae && !ae.disabled) ae.checked = on;
+              if (on && av && !av.disabled) av.checked = true;
+              if (!on && code === "sys.users" && av && !av.disabled) av.checked = false;
+            } else {
+              if (av && !av.disabled) av.checked = on;
+              if (!on && ae && !ae.disabled) ae.checked = false;
+            }
+            syncDirty();
+            return;
+          }
           const v = e.target.closest("[data-av]"), ed = e.target.closest("[data-ae]"), sk = e.target.closest("[data-sk]");
+          if (v || ed) lastRole = null;
           if (v && !v.checked) { const x = $(`[data-ae="${CSS.escape(v.dataset.av)}"]`, panel); if (x) x.checked = false; }
           if (ed && ed.checked) { const x = $(`[data-av="${CSS.escape(ed.dataset.ae)}"]`, panel); if (x) x.checked = true; }
           if (sk && sk.value === "*") $$(`[data-sk="${sk.dataset.sk}"]`, panel).forEach((c) => { if (c.value !== "*" && !c.closest(".muted")) c.disabled = sk.checked; });
@@ -2835,22 +3046,32 @@
           const pb = e.target.closest("[data-preset]");
           if (pb) {
             touched = Date.now();
-            const pr = ACC_PRESETS.find((x) => x.id === pb.dataset.preset);
-            if (!pr) return;
-            if (pr.id === "helper" && pb.classList.contains("on")) {
-              const uv = $('[data-av="sys.users"]', panel), ue = $('[data-ae="sys.users"]', panel);
-              if (ue && !ue.disabled) ue.checked = false;
-              if (uv && !uv.disabled) uv.checked = false;
-              if (noteEl) {
-                noteEl.textContent = t("Права администратора сняты (галочка «Пользователи» выключена). Нажмите «Сохранить права».");
-                noteEl.classList.remove("hidden");
-              }
+            const id = pb.dataset.preset;
+            if (id === "clear") {
+              lastRole = null;
+              $$("[data-av]", panel).forEach((c) => { if (!c.disabled) c.checked = false; });
+              $$("[data-ae]", panel).forEach((c) => { if (!c.disabled) c.checked = false; });
               syncDirty();
               return;
             }
-            if (pr.viewOnly) {
+            if (id === "viewonly") {
+              lastRole = null;
               $$("[data-ae]", panel).forEach((c) => { if (!c.disabled) c.checked = false; });
-            } else if (pr.allAreas) {
+              syncDirty();
+              return;
+            }
+            const pr = ALL_ROLES.find((x) => x.id === id);
+            if (!pr) return;
+            if (pr.id === "helper" && pb.classList.contains("on")) {
+              lastRole = null;
+              const uv = $('[data-av="sys.users"]', panel), ue = $('[data-ae="sys.users"]', panel);
+              if (ue && !ue.disabled) ue.checked = false;
+              if (uv && !uv.disabled) uv.checked = false;
+              syncDirty();
+              return;
+            }
+            lastRole = pr;
+            if (pr.allAreas) {
               const ex = new Set(pr.except || []);
               $$("[data-av]", panel).forEach((c) => { if (!c.disabled) c.checked = !ex.has(c.dataset.av); });
               $$("[data-ae]", panel).forEach((c) => { if (!c.disabled) c.checked = !ex.has(c.dataset.ae); });
@@ -2868,21 +3089,13 @@
                 }
               });
             }
-            if (noteEl) {
-              if (pr.id === "helper") {
-                noteEl.textContent = t("Администратор сможет одобрять новых пользователей, настраивать права сотрудникам и помогать по всему сайту. Отправку платежей в Приват при желании отметьте вручную ниже — и нажмите «Сохранить права».");
-                noteEl.classList.remove("hidden");
-              } else {
-                noteEl.textContent = "";
-                noteEl.classList.add("hidden");
-              }
-            }
             syncDirty();
             return;
           }
           const ga = e.target.closest("[data-gall]");
           if (ga) {
             touched = Date.now();
+            lastRole = null;
             const grpEl = $(`[data-acc-g="${ga.dataset.gall}"]`, panel);
             if (!grpEl) return;
             const boxes = $$("[data-av]", grpEl).filter((c) => !c.disabled);
@@ -2898,7 +3111,8 @@
           save.disabled = true;
           try {
             const res = await Api.rpc("access_set", { p: Object.assign({ user: cur.user }, collect(panel)) });
-            const isHelper = !!(res && res.areas && res.areas["sys.users"] && res.areas["sys.users"].edit);
+            uAcc[cur.user] = (res && res.areas) || {};
+            const isHelper = !!(uAcc[cur.user]["sys.users"] && uAcc[cur.user]["sys.users"].edit);
             if (isHelper) helpers.add(cur.user); else helpers.delete(cur.user);
             const cardEl = $(`[data-card="${CSS.escape(cur.user)}"]`);
             const nmEl = cardEl && $(".u-name", cardEl);
@@ -2907,6 +3121,9 @@
               if (isHelper && !oldTag) nmEl.insertAdjacentHTML("beforeend", ` <span class="ptag adm" data-helper-tag>${t("Администратор")}</span>`);
               else if (!isHelper && oldTag) oldTag.remove();
             }
+            const sumEl = cardEl && $(`[data-acc-sum="${CSS.escape(cur.user)}"]`, cardEl);
+            const uObj = list.find((x) => x.user_id === cur.user);
+            if (sumEl && uObj) sumEl.outerHTML = cardSummaryHtml(uObj);
             toast(t("Права сохранены: {who}", { who: cur.name || "" }));
             show(panel, res);
           } catch (e) { toast(accErr(e)); save.disabled = false; }
@@ -3057,6 +3274,7 @@
             ${accBtn}${cabBtn}
           </div>
         </div>
+        ${cardSummaryHtml(u)}
         ${personRow(u)}
         ${u.comment ? `<div class="u-comment"><b>${t("Комментарий из заявки:")}</b>${esc(u.comment)}</div>` : ""}
         ${body}
@@ -3214,7 +3432,7 @@
     const SEC = { payments: t("Заявки на расходы"), counterparties: t("Контрагенты"), cash: t("Касса"), users: t("Пользователи"), settings: t("Справочники"), bank: t("Банк"), login: t("Вход и выход"), feedback: t("Замечания"), backup: t("Копия базы"), site: t("Сайт"), system: t("Фоновые задачи"), salary: t("Зарплата"), tasks: t("Задания") };
     const ACTS = { seq_start: t("Восстановление последовательности начато"), seq_done: t("Последовательность проводок восстановлена"), insert: t("Создал(а)"), update: t("Изменил(а)"), delete: t("Удалил(а)"), login: t("Вошёл(ла) на сайт"), import: t("Загрузка выписки"), backup: t("Ночная копия базы"), release: t("Обновление сайта"), job_off: t("Задача выключена после 3 сбоев"),
       logout: t("Вышел(ла)"), auto_logout: t("Автовыход: 15 минут без действий"), logout_all: t("Вышел(ла) на всех устройствах"), password: t("Сменил(а) пароль"), mfa_on: t("Включил(а) код с телефона"), mfa_reset: t("Сбросил(а) код с телефона"), device_forget: t("Забыл(а) устройство"), code_on: t("Включил(а) код из письма для всех"), code_off: t("Выключил(а) код из письма"), mfa_off: t("Выключил(а) код с телефона"),
-      sec_end: t("Закрыл(а) вход"), sec_end_user: t("Закрыл(а) все входы человека"), sec_my_end: t("Закрыл(а) свой вход"), sec_my_end_others: t("Закрыл(а) свои остальные входы"), sec_block: t("Заблокировал(а) доступ"), sec_unblock: t("Разблокировал(а) доступ"), sec_end_all: t("Закрыл(а) входы всем"), sec_lock: t("Остановил(а) доступ всем сотрудникам"), sec_unlock: t("Вернул(а) доступ сотрудникам"),
+      sec_claude: t("Claude, проверка"), sec_end: t("Закрыл(а) вход"), sec_end_user: t("Закрыл(а) все входы человека"), sec_my_end: t("Закрыл(а) свой вход"), sec_my_end_others: t("Закрыл(а) свои остальные входы"), sec_block: t("Заблокировал(а) доступ"), sec_unblock: t("Разблокировал(а) доступ"), sec_end_all: t("Закрыл(а) входы всем"), sec_lock: t("Остановил(а) доступ всем сотрудникам"), sec_unlock: t("Вернул(а) доступ сотрудникам"),
       reset_request: t("Просит сменить пароль"), reset_approved: t("Разрешил(а) сменить пароль"), reset_rejected: t("Отклонил(а) смену пароля"),
       reset_done: t("Задал(а) новый пароль после разрешения"), reset_mailed: t("Письмо владельцу для смены пароля") };
     const KIND = { spend_requests: t("Заявка"), cash_ops: t("Касса"), cash_points: t("Точка"), cash_handovers: t("Сдача выручки"), counterparties: t("Контрагент"), counterparty_accounts: t("Счёт контрагента"), cash_desks: t("Касса"),
@@ -3271,7 +3489,8 @@
       return "";
     }
     function row(e) {
-      const who = e.user_name || (e.user_id ? "" : t("Автоматически"));
+      const attributed = window.adonaiReleaseAuthor?.(e);
+      const who = attributed?.name || e.user_name || (e.user_id ? "" : t("Автоматически"));
       const obj = e.action === "job_off" || e.action === "seq_start" || e.action === "seq_done" ? "" : e.action === "release" ? t("Версия {v}", { v: String(e.row_id || "").replace(/^v/, "") }) : [e.tbl ? KIND[e.tbl] || e.tbl : "", numOf(e), e.obj || ""].filter(Boolean).join(" ");
       const bad = e.note === "error" || e.action === "delete";
       return `<button type="button" class="ar ${open === e.id ? "on" : ""}" data-ae="${e.id}">
@@ -3285,7 +3504,7 @@
     function detail(e) {
       if (e.action === "login" || e.action === "seq_start" || e.action === "seq_done") return "";
       if (e.action === "job_off") return `<div class="ar-det"><p>${esc(t("Задача «{j}» упала 3 раза подряд и выключена, чтобы не нагружать базу. Claude проверит и включит её снова.", { j: (e.new_data || {}).job || "" }))}</p>${(e.new_data || {}).error ? `<p class="muted">${esc(e.new_data.error)}</p>` : ""}</div>`;
-      if (e.action === "release") { const d = e.new_data || {}; return `<div class="ar-det"><ul class="rl-list">${RL.map(([k, c, l]) => (d[k] || []).map((x) => `<li class="${c}"><b>${esc(l)}:</b>${esc(x)}</li>`).join("")).join("")}</ul></div>`; }
+      if (e.action === "release") { const d = e.new_data || {}; const credited = window.adonaiReleaseAuthor?.(e); return `<div class="ar-det">${credited?.corrected ? `<p class="muted">${esc(t("Автор уточнён по истории выпуска"))}: ${esc(credited.name)} · ${esc(credited.evidence)}. ${esc(t("Исходная запись сохранена."))}</p>` : ""}<ul class="rl-list">${RL.map(([k, c, l]) => (d[k] || []).map((x) => `<li class="${c}"><b>${esc(l)}:</b>${esc(x)}</li>`).join("")).join("")}</ul></div>`; }
       const o = e.old_data || {}, n = e.new_data || {};
       const ks = [...new Set([...Object.keys(o), ...Object.keys(n)])].filter((k) => !["id", "created_at", "created_by", "payload"].includes(k));
       if (!ks.length) return "";
@@ -3838,6 +4057,7 @@
       if (cal) window.adonaiPayCal($("#pcRoot"), { Api, esc, isoToday, lang: L.lang, openDrawer, openReq: (id) => openDetail(id) });
       $("#rTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; drawList(); } };
       $("#rList").onclick = (e) => { const c = e.target.closest("[data-rq]"); if (c) openDetail(Number(c.dataset.rq)); };
+      if (Ask) cellMenu($("#rList"), "[data-rq]", (el) => { const r = list.find((x) => x.id === Number(el.dataset.rq)), m = r && Ask.item(Ask.R.spend(askReq(r))); return m && m.length ? [{ label: t("Открыть"), run: () => openDetail(r.id) }, ...m.slice(1)] : []; });
       try { await loadAll(); }
       catch (_) { $("#rList").innerHTML = `<div class="card empty"><div class="big">${I.clipboard}</div><h3>${t("Не получилось загрузить")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; return; }
       if (!main.isConnected || !$("#rFlt")) return;  // человек уже ушёл со страницы, пока сервер отвечал
@@ -3956,6 +4176,7 @@
     const ACT = { created: t("Создал(а) черновик"), submitted: t("Отправил(а) на согласование"), edited: t("Изменил(а)"), approved: t("Одобрил(а)"),
       rejected: t("Отклонил(а)"), cancelled: t("Отменил(а)"), paid: t("Отметил(а) оплату"), sent: t("Создал(а) платёж в Привате"),
       bank_error: t("Банк не принял платёж"), matched: t("Оплата найдена в выписке"), file_added: t("Приложил(а) файл"), file_removed: t("Убрал(а) файл"), bank_status: t("Статус в банке") };
+    const askReq = (r) => ({ id: r.id, no: docNo("spend", r.id), at: r.created_at, who: r.recipient_name, sum: money(r.amount) + " " + cur(r.currency) });
     async function openDetail(id) {
       touched = Date.now();
       let r = list.find((x) => x.id === id);
@@ -4025,6 +4246,7 @@
       const body = $("#drawerBody");
       $$("[data-copy]", body).forEach((b) => b.onclick = () => copyText(b.dataset.copy));
       $$("[data-do]", body).forEach((b) => b.onclick = () => act(r, b.dataset.do, b));
+      askRec("spend", askReq(r));
       const fi = $("#fileIn"); if (fi) fi.onchange = () => attach(r, fi.files[0]);
       const pi = $("#photoIn"); if (pi) pi.onclick = async () => { const ph = await takePhoto(); if (ph) attach(r, ph); };
       try {
@@ -4778,8 +5000,11 @@
     const linkFilter = (o) => o && (o.pair_id || (o.pays || []).length) ? { label: t("Связанные документы"), run: () => { dropAll(); flt.c = [{ f: "link", op: "in", v: [String(o.id)], n: [noOf(o)] }]; flt.def = false; setPer("all"); drawFilters(); reload(); } } : null;
     function rowMenu(el, cell, target) {
       const F = fast(), td = target && target.closest("td[data-k]"); if (!F || !td) return [];
-      F.select(el.dataset.dr || "o" + el.dataset.op, td.dataset.k); return F.menu(td);
+      F.select(el.dataset.dr || "o" + el.dataset.op, td.dataset.k);
+      const o = el.dataset.op && ((data && data.rows) || []).find((x) => String(x.id) === el.dataset.op), c = JG.find((x) => x.k === td.dataset.k);
+      return [...F.menu(td), ...(Ask && o ? Ask.item(Ask.R.cash(askCash(o)), c ? Ask.cellOf(c.n(), td.textContent) : null) : [])];
     }
+    const askCash = (o) => ({ no: noOf(o), at: o.op_at, sum: (o.direction === "in" ? "+" : "−") + money(o.amount) + " " + cur((deskOf(o.desk_id) || {}).currency || "UAH"), who: o.counterparty || o.onec_who || o.peer_desk, desk: o.desk_name || (deskOf(o.desk_id) || {}).name, dir: o.direction });
     // Журнал как в один-эс (Оля, 23.12.2026): ровная таблица, у каждой ячейки своё место, длинный текст прячется внутри ячейки
     // (полностью — в подсказке). Ширину колонки меняют, потянув край заголовка; порядок — перетащив заголовок или в «Колонки».
     // Ширина, порядок и скрытые колонки запоминаются в этом браузере для каждого человека.
@@ -5247,6 +5472,7 @@
         ${ok ? `<div class="d-actions"><button class="btn" id="opPrint">${t("Печать")}</button>${copyable(o) ? `<button class="btn" id="opCopy" title="${esc(t("Новый ордер с теми же данными, дата сегодня"))}">${t("Копировать")}</button>` : ""}${fromBank(o) ? "" : `<button class="btn btn-primary" id="opEdit">${t("Изменить")}</button>`}${o.spend_request_id ? "" : `<button class="btn btn-danger" id="opCancel">${move ? t("Отменить перемещение") : fromBank(o) ? t("Убрать из кассы") : t("Отменить запись")}</button>`}</div>`
           : copyable(o) ? `<div class="d-actions"><button class="btn" id="opCopy">${t("Копировать")}</button></div>` : ""}`);
       $$("[data-rcno]", $("#drawerBody")).forEach((b) => b.onclick = () => window.adonaiReceipts && window.adonaiReceipts.openDoc(rcCtx(), b.dataset.rck, null, { push: true, no: b.dataset.rcno, at: b.dataset.rcat || null }));
+      askRec("cash", askCash(o));
       const cpb = $("#opCopy"); if (cpb) cpb.onclick = () => copyOp(o);
       const ab = $("#opAdv"); if (ab) ab.onclick = () => openAdvance(o);
       if (o.edited_at) drawHist(o);
@@ -7738,6 +7964,7 @@
         return;
       }
       const row = (k, v, copy) => v ? `<dl class="kv"><dt>${esc(k)}</dt><dd><span>${esc(v)}</span>${copy ? `<button class="copy" data-copy="${esc(copy === true ? v : copy)}" title="${t("Скопировать")}">${I.copy}</button>` : ""}</dd></dl>` : "";
+      askRec("cp", c);
       const others = (c.names || []).filter((n) => n && n !== c.name);
       const cos = coNames(c.companies);
       const parent = c.parent_id ? all.find((x) => x.id === c.parent_id) : null;
