@@ -251,7 +251,11 @@
         } else if (data.can_assign) {
           rightBtns.push(`<button type="button" class="hi-btn primary" data-open-assign="${esc(it.key)}">+ ${esc(tr("Назначить", "Призначити", "Assign"))}</button>`);
         }
-        if (it.href) rightBtns.push(`<a class="hi-btn" href="${esc(it.href)}">${esc(tr("Открыть", "Відкрити", "Open"))} →</a>`);
+        if (it.action && it.action.kind === "seq_restore") {
+          const act = it.action;
+          rightBtns.push(`<button type="button" class="hi-btn act"${act.running ? " disabled" : ""} data-run-action="seq_restore" data-act-from="${esc(act.from || "")}" data-act-label="${esc(act.from_label || act.from || "")}" title="${esc(tr("Запустить восстановление последовательности проводок", "Запустити відновлення послідовності проведень", "Run ledger sequence restoration"))}">⚡ ${esc(act.label || tr("Восстановить последовательность", "Відновити послідовність", "Restore sequence"))}</button>`);
+        }
+        if (it.href) rightBtns.push(`<a class="hi-btn" href="${esc(it.href)}">${esc(it.open_label || tr("Открыть", "Відкрити", "Open"))} →</a>`);
 
         return `<article class="hi-card sev-${esc(it.sev || "info")}${tk ? " assigned" : ""}">
           <div class="hi-row">
@@ -263,6 +267,7 @@
                 ${it.meta ? `<span class="hi-meta num">${esc(it.meta)}</span>` : ""}
               </div>
               ${it.sub || (tk && tk.note) ? `<div class="hi-desc">${esc(it.sub || "")}${tk && tk.note ? (it.sub ? " · " : "") + esc(tr("Задание: ", "Завдання: ", "Note: ")) + esc(tk.note) : ""}</div>` : ""}
+              ${it.hint ? `<div class="hi-hint"><span>${esc(tr("Что сделать:", "Що зробити:", "Suggested:"))}</span> ${esc(it.hint)}</div>` : ""}
             </div>
             <div class="hi-row-right">${rightBtns.join("")}</div>
           </div>
@@ -275,6 +280,32 @@
 
     function bindListEvents(box, issues) {
       box.onclick = async (e) => {
+        const ra = e.target.closest("[data-run-action]");
+        if (ra) {
+          const kind = ra.dataset.runAction;
+          if (kind === "seq_restore") {
+            const from = ra.dataset.actFrom || "";
+            const lbl = ra.dataset.actLabel || from;
+            if (!from) return;
+            if (!confirm(tr("Запустить восстановление последовательности проводок с {d}?", "Запустити відновлення послідовності проведень з {d}?", "Start ledger sequence restoration from {d}?", { d: lbl }))) return;
+            ra.disabled = true;
+            ra.textContent = "⚡ " + tr("Запускаю…", "Запускаю…", "Starting…");
+            try {
+              await Api.rpc("gl_seq_restore", { p: { from } });
+              toast(tr("Восстановление последовательности начато с {d}", "Відновлення послідовності розпочато з {d}", "Sequence restore started from {d}", { d: lbl }));
+              await load();
+            } catch (ex) {
+              ra.disabled = false;
+              const msg = String((ex && ex.message) || "");
+              toast(msg.includes("seq_busy")
+                ? tr("Восстановление последовательности уже идёт", "Відновлення послідовності вже триває", "Sequence restore is already running")
+                : tr("Не удалось запустить восстановление", "Не вдалося запустити відновлення", "Could not start restore"));
+              await load();
+            }
+          }
+          return;
+        }
+
         const op = e.target.closest("[data-open-assign]");
         if (op) {
           const k = op.dataset.openAssign;
