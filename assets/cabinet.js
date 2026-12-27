@@ -397,6 +397,7 @@
       </div>`;
     }
 
+    main.adFresh = { run: loadAll };
     async function loadAll() {
       const seq = ++reqSeq;
       renderSkeleton();

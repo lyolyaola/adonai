@@ -118,6 +118,7 @@
       });
     }
     function fit() { const w = $("#djG"); if (!w) return; const small = phone(), h = Math.round(innerHeight - w.getBoundingClientRect().top - (window.scrollY || 0) - w.nextElementSibling.offsetHeight - (small ? 12 : 20)); w.style.height = Math.max(small ? Math.round(innerHeight * 0.6) : 300, h) + "px"; }
+    main.adFresh = { run: () => load(), dirty: () => false };
     async function load(more) {
       if (more && busy) return; const my = ++seq; busy = true; $("#djList").classList.add("dj-busy");
       try {

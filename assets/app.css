@@ -2237,6 +2237,9 @@ html, body { max-width: 100%; overscroll-behavior-x: none; }
 .nav-hist { display: flex; gap: 2px; flex: none; }
 .nav-hist .icon-btn { width: 34px; height: 34px; }
 .nav-hist svg { width: 18px; height: 18px; }
+.re-btn svg { width: 16px; height: 16px; }
+.re-btn.busy { cursor: progress; color: var(--accent-text); }
+.re-btn.busy svg { animation: sync-spin 1s linear infinite; }
 @media (min-width: 981px) { .topbar > .nav-hist { margin-right: auto; } }
 @media (max-width: 980px) {
   .app { grid-template-columns: minmax(0, 1fr); }

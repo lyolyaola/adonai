@@ -84,6 +84,7 @@ window.milkCamera=function(main,{Api,esc,owner,viewer,toast}){
   }catch{box.textContent='Не удалось получить список'}
  }
  let serial=0;
+ main.adFresh={safe:true,run:async()=>{if(viewer)await list()},dirty:()=>!!(stream||session||busy)||window.AdonaiRefresh.typed(main)};
  async function list(){
   const box=$('.lab-list'),q=++serial;box.textContent='Загрузка…';
   try{const rows=await rpc('list',{offset});if(!root.isConnected||q!==serial)return;

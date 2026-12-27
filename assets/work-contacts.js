@@ -68,4 +68,5 @@ window.adonaiWorkContacts = async function(main, {Api, lang, route}) {
     }
   };
   search.addEventListener('input',draw);draw();
+  main.adFresh={run:async()=>{const next=await Api.rpc('work_contacts_list_v2');if(!Array.isArray(next))throw Error('invalid');rows=next;draw();}};
 };

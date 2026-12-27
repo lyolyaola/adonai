@@ -1142,6 +1142,14 @@
       st.cmpHints = findSmartHints(st.cmpResult);
     }
 
+    main.adFresh = {
+      dirty: () => st.view === "act" && st.dirty,
+      run: async () => {
+        if (st.view !== "act" || !st.act) return loadJournal();
+        if (!st.act.id) return;                       // новый акт ещё не записан, перечитывать нечего
+        const tab = st.actTab; await openActById(st.act.id); if (st.act && st.actTab !== tab) { st.actTab = tab; render(); }
+      }
+    };
     async function loadJournal() {
       st.listLoading = true;
       render();

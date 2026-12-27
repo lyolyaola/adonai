@@ -33,6 +33,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
  <h3>Масло · архив</h3><p>Отгрузка из реализации «Лубны». Выход масла = принятые кг × жирность / 74,8986. Потери = выход × 0,0033. Выход обрата = принято − масло − потери. Остатки у переработчика накапливают выход за минусом возвратов. Масло учитывается по возврату в M, обрат — по листу «ОБРАТ». Сальдо услуг = прежнее сальдо + стоимость переработки − дебет.</p>
  <p>Себестоимость в W использует стоимость молока, потерь, услуг и транспорта за вычетом обрата, делённую на выход масла. Ссылка на «цена молока» не разрешается. Автопроводки по маслу отключены.</p>
  <h3>Сверка</h3><p>Нажмите на строку журнала для просмотра формул. «На проверку» показывает расхождения, пропуски и одинаковые поставки. Одинаковые строки оставлены в итогах до сверки с документами. Строки без даты видны при фильтре «Все даты».</p>`);
+ main.adFresh={dirty:()=>false,run:()=>{if(!meta)return init();alarm();return render()}};
  async function init(){
  root.innerHTML='<p>Загрузка молочного учёта…</p>';
  try{meta=await call('init');day=meta.last||today;if(!root.isConnected)return;
@@ -60,7 +61,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
  <button class="btn btn-primary">Показать</button>${btn('reset','Все даты')}</form>`;
  if(tab<0)$('#mk-day').onchange=e=>{if(e.target.value){day=e.target.value;fetchView()}};
  else $('#mk-filters form').onsubmit=e=>{e.preventDefault();const x=new FormData(e.target);term=x.get('q').trim();from=x.get('a')||'';to=x.get('b')||'';flags=x.has('flags');offset=0;fetchView()};
- fetchView()
+ return fetchView()
  }
  async function fetchView(){
  const target=$('#mk-view'),s=++seq;target.textContent='Загрузка…';

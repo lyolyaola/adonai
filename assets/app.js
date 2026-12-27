@@ -93,13 +93,13 @@
   }
   // A director only looks: the database refuses a change with read_only, and this line replaces the generic error.
   window.addEventListener("adonai-readonly", () => toast(t("Директор только смотрит")));
-  function toast(text) {
+  function toast(text, ms) {
     let t = $(".toast");
     if (!t) { t = document.createElement("div"); t.className = "toast"; document.body.appendChild(t); }
     t.innerHTML = I.check + esc(text);
     t.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove("show"), 1800);
+    toastTimer = setTimeout(() => t.classList.remove("show"), ms > 1 ? ms : 1800);
   }
   async function copyText(v) {
     try { await navigator.clipboard.writeText(v); toast(t("Скопировано")); } catch (_) { toast(t("Не получилось скопировать")); }
@@ -539,6 +539,7 @@
     hideSplash();
     window.addEventListener("hashchange", route);
     route();
+    if (window.AdonaiRefresh) window.AdonaiRefresh.hello({ lang: L.lang, toast });
   }
   const hideSplash = () => { const s = $("#splash"); if (s) { s.classList.add("gone"); setTimeout(() => s.remove(), 450); } };
 
@@ -1382,6 +1383,18 @@
     el.innerHTML = buildNavHtml();
     $$(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.nav === state.route));
   }
+  // всё вокруг раздела: организации, время загрузки выписок, счётчики в меню
+  function shellCounts() {
+    state.companiesReady = loadCompanies();
+    return Promise.allSettled([state.companiesReady, lastSync(), isBoss() && Users.count(), (accView("spend.all") || accView("spend.own")) && Spend.count(), Fb.count(), Tasks.count(), chatCount(), state.role === "owner" && secCount()]);
+  }
+  // «Обновить»: раздел открывается заново на том же месте. День из ссылки письма и номер карточки уже сработали при первом открытии:
+  // второй раз они сбили бы отборы, которые человек выбрал потом.
+  function reopen() {
+    const h = location.hash.replace(/\?.*$/, "").replace(/^(#\/companies)\/[^/]+$/, "$1").replace(/^(#\/spend)\/\d+$/, "$1");
+    if (h !== location.hash) history.replaceState(history.state, "", h);
+    return route();
+  }
   function renderShell() {
     const email = (Api.user && Api.user.email) || "";
     const nav = buildNavHtml();
@@ -1400,7 +1413,7 @@
         <div class="col">
           <header class="topbar">
             <button class="icon-btn" data-act="menu" aria-label="${t("Меню")}">${I.menu}</button>
-            <div class="nav-hist"><button type="button" class="icon-btn" data-act="hback" aria-label="${t("Назад")}" title="${t("Назад")}">${I.hBack}</button><button type="button" class="icon-btn" data-act="hfwd" aria-label="${t("Вперёд")}" title="${t("Вперёд")}">${I.hFwd}</button></div>
+            <div class="nav-hist"><button type="button" class="icon-btn" data-act="hback" aria-label="${t("Назад")}" title="${t("Назад")}">${I.hBack}</button><button type="button" class="icon-btn" data-act="hfwd" aria-label="${t("Вперёд")}" title="${t("Вперёд")}">${I.hFwd}</button>${window.AdonaiRefresh ? `<button type="button" class="icon-btn re-btn" data-act="refresh" aria-label="${t("Обновить")}" title="${t("Обновить")}">${I.sync}</button>` : ""}</div>
             <div class="brand"><div class="logo-mark">${I.logo}</div>${nameBox()}</div>
             <div class="lang-mini lang-top">${langSwitch()}</div>
             <span class="upd" data-upd></span>
@@ -1437,15 +1450,10 @@
         closeMenu
       });
     }
-    state.companiesReady = loadCompanies();
-    lastSync(); setInterval(lastSync, 60000);
+    shellCounts(); setInterval(lastSync, 60000);
     Activity.start();
-    if (isBoss()) Users.count();
-    if (accView("spend.all") || accView("spend.own")) Spend.count();
-    Fb.count();
-    Tasks.count();
-    chatCount(); setInterval(() => { if (document.visibilityState === "visible") chatCount(); }, 30000);
-    if (state.role === "owner") { secCount(); setInterval(() => { if (document.visibilityState === "visible") secCount(); }, 60000); }
+    setInterval(() => { if (document.visibilityState === "visible") chatCount(); }, 30000);
+    if (state.role === "owner") { setInterval(() => { if (document.visibilityState === "visible") secCount(); }, 60000); }
     myName();
   }
   /* Доступ закрыт владельцем (SEC-001): сразу убираем с экрана и из браузера всё, что было открыто. Уже скачанные файлы отозвать нельзя. */
@@ -1504,6 +1512,7 @@
       if (act === "menu") openMenu();
       if (act === "hback") goBack();
       if (act === "hfwd") { closeMenu(); history.forward(); }
+      if (act === "refresh") { closeMenu(); window.AdonaiRefresh.run(a, { main: $("#main"), lang: L.lang, toast, idle: Api.idle, lost: Api.lost, counts: shellCounts, reopen }); }
       if (act === "close" || act === "back") userCloseTop();
       if (act === "profile") { closeMenu(); openProfile(); }
       if (act === "rename") editName(a.closest(".site-name"));
@@ -1826,7 +1835,7 @@
     state.route = id;
     $$(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.nav === sid));
     drawBankSub(id === "bank" ? undefined : "");
-    const main = $("#main");
+    const main = $("#main"); main.adFresh = null;   // своё обновление раздел ставит сам, см. assets/refresh.js
     main.scrollTop = 0; window.scrollTo(0, 0);
     // журнал кассы — на всю ширину окна, как в один-эс (Оля, 23.12.2026)
     main.classList.toggle("main-full", ["cash", "cashday", "receipts", "transfers"].includes(id) || id === "sales" && !state.agent);
@@ -7307,6 +7316,7 @@
     }
     async function render(main) {
       open = null; thread = null; nf = null; draft = { photos: [], text: "" }; aiBusy = false;
+      main.adFresh = { safe: true, run: async () => { if (open) return more(); await loadList(); draw(); }, dirty: () => !!(nf && nf.photos.length || draft.photos.length) || window.AdonaiRefresh.typed(main) };
       main.innerHTML = `
         <div class="page-head fade-in"><div><h1 class="page-title">${t("Замечания")}</h1><div class="page-sub" id="fbSub"></div></div>
           <button type="button" class="btn btn-primary btn-sm" id="fbAdd">${I.plus}${t("Замечание")}</button></div>

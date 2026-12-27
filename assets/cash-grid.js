@@ -29,6 +29,7 @@ window.adonaiCashGrid = (ctx) => {
   // приход строки. c.cov — сколько расходов уже вошло в проведённый приход, если сам расход не прошёл (и наоборот, с минусом)
   const gross = (r, c) => (!c ? 0 : !r.point ? val(c.i) : !val(c.i) && !c.cov && had(r).some(from1c) ? 0 : Math.max(0, r2(val(c.i) + sumO(c) - (c.cov || 0))));
   const dirty = () => [...memo.values()].some((s) => Object.values(s.c).some(used));
+  if (window.AdonaiRefresh) window.AdonaiRefresh.keep(dirty);   // «Обновить» не перезагрузит сайт, пока тут есть невнесённое
   window.addEventListener("beforeunload", (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ""; } });
   const deskOf = () => ctx.desks().find((d) => d.id === desk) || {};
 

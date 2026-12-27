@@ -25,6 +25,7 @@ window.adonaiFleet = async function (main, { Api, esc, money, lang, openDrawer, 
     <div class="fl-list" aria-live="polite"><div class="sk sk-line"></div><div class="sk sk-line"></div></div></section>`;
   const root = main.querySelector(".fl"), list = root.querySelector(".fl-list");
 
+  main.adFresh = { run: () => load(), dirty: () => false };
   async function load(sync) {
     try { R = await Api.rpc("fleet_ref", { p: sync ? { sync: true } : {} }); }
     catch (e) { list.innerHTML = `<p class="fl-empty">${esc(t("Не удалось загрузить автопарк. Проверьте связь.", "Не вдалося завантажити автопарк. Перевірте зв’язок.", "Could not load the fleet."))}</p>`; return; }

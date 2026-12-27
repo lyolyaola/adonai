@@ -427,6 +427,7 @@
       };
     }
 
+    main.adFresh = { run: () => { mountedTabs.clear(); if (metricsOpen) mountMetricsTab(metricsTab); return load(); } };
     renderShell();
     load();
   };

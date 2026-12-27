@@ -418,7 +418,7 @@ window.adonaiCashFast = (ctx) => {
         else if (r) { if (k === "org") { r.co = conflict(r).company_id; delete r.auto.co; } else if (k === "flip") setVal(r, "sum", r.in || r.out, r.in ? "out" : "in"); else r.okorg = 1; touch(r); draw(); focus(); }
       };
     }
-    if (!wired) { wired = true; document.addEventListener("keydown", keys); addEventListener("pagehide", () => { if (dirty.size) flush(); }); addEventListener("beforeunload", (e) => { if (dirty.size && saveBad) { e.preventDefault(); e.returnValue = ""; } }); }
+    if (!wired) { wired = true; if (window.AdonaiRefresh) window.AdonaiRefresh.keep(() => !!dirty.size && saveBad); document.addEventListener("keydown", keys); addEventListener("pagehide", () => { if (dirty.size) flush(); }); addEventListener("beforeunload", (e) => { if (dirty.size && saveBad) { e.preventDefault(); e.returnValue = ""; } }); }
     marks(); tools(); say();
     // журнал дозагрузился, пока человек печатал: возвращаем ту же ячейку с тем же текстом
     const w = keep; keep = null;

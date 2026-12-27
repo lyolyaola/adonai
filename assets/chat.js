@@ -590,6 +590,7 @@
     ctx = { main, ...opts, ai: null }; // No calls to Claude from a conversation; standalone assistant unaffected.
     clearInterval(timer); clearInterval(listTimer); stopRec(true);
     cur = null; thread = null; q = "";
+    main.adFresh = { safe: true, run: async () => { await loadList(); if (cur && !thread) return open(cur); await poll(); }, dirty: () => !!rec || busy || window.AdonaiRefresh.typed(main) };
     shell();
     try { await loadList(); } catch (_) { $("#chRows").innerHTML = `<div class="ch-none">${tr("Не получилось загрузить", "Не вдалося завантажити", "Couldn't load")}</div>`; return; }
     ctx.Api.rpc("chat_people", { p: {} }).then((d) => { // чтобы узнать собеседника по имени
