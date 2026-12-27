@@ -2,6 +2,7 @@
 // Виды отказа: Perm — этому адресу писать нельзя; Wait — почта сама не может (пароль, лимит, занята): остановить всех, попытку не тратить;
 // Unknown — письмо отдано, ответа нет: второй раз не слать; обычная ошибка — повторить позже. Текст ответа почты наружу не отдаётся: в нём бывает адрес.
 import tls from "node:tls";
+import { Buffer } from "node:buffer";
 import { Perm, Wait, Unknown } from "./run.js";
 const ADDR = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9.-]{1,253}$/;
 const mk = (C, code) => Object.assign(new C(code), { code });
