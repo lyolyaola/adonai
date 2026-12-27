@@ -30,3 +30,4 @@
   .cg-t td > input, .cg-t td.j > select { height: 41px; font-size: 16px; } .cg-t td.x { min-height: 0; }
   .cg-x { padding: 4px 0; } .cg-x .cd-seg { width: 100%; } .cg-x .cd-seg button { flex: 1; height: 38px; } .cg-x select, .cg-x input { flex: 1 1 100%; width: 100%; height: 40px; font-size: 16px; } .cg-take { top: 1px; width: 24px; height: 39px; } .cg-t td.ex > input::placeholder { font-size: 14px; } .cg-t td.ex > input { padding-left: 4px; } .cg-bot #cgPost { height: 42px; } .cg-e { border-top: 1px dashed var(--line-strong); } .cg-e > input[data-k="o"] { order: -2; flex: 1 1 0; width: auto; } .cg-del { order: -1; width: 40px; height: 40px; } .cg-add { width: 100%; height: 38px; }
 }
+#cgPost[hidden] { display: none; }
