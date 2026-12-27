@@ -2688,23 +2688,24 @@
 
   /* ================= USERS (owner only) ================= */
   const Users = (() => {
-    let list = [], resets = [], tab = "", touched = 0, points = [], uDesks = [], pmap = {}, psug = {};
+    let list = [], resets = [], tab = "", touched = 0, points = [], uDesks = [], pmap = {}, psug = {}, helpers = new Set();
     const openedAcc = new Set();
     const meOwner = () => state.role === "owner";
     const TABS = [["pending", t("Заявки")], ["active", t("Активные")], ["off", t("Отключённые")]];
     const inTab = (u, tb) => tb === "off" ? (u.status === "rejected" || u.status === "disabled") : u.status === tb;
-    const signupLink = () => location.origin + location.pathname + "#/register";
     const myId = () => Api.user && Api.user.id;
     const badge = (n) => $$("[data-users-badge]").forEach((b) => { b.textContent = n; b.classList.toggle("hidden", !n); });
 
     async function load() {
       const since = new Date(Date.now() - 3 * 24 * 3600e3).toISOString();
-      const [u, r] = await Promise.all([
+      const [u, r, ha] = await Promise.all([
         Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,is_director,journal_all,is_accountant,point_id,cash_desks,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
-        Api.select("password_reset_requests", [["select", "id,email,user_id,user_name,code,device,created_at"], ["status", "eq.pending"], ["created_at", "gte." + since], ["order", "created_at.desc"]]).catch(() => ({ data: [] }))
+        Api.select("password_reset_requests", [["select", "id,email,user_id,user_name,code,device,created_at"], ["status", "eq.pending"], ["created_at", "gte." + since], ["order", "created_at.desc"]]).catch(() => ({ data: [] })),
+        Api.select("user_access", [["select", "user_id"], ["area", "eq.sys.users"], ["can_edit", "eq.true"]]).catch(() => ({ data: [] }))
       ]);
       list = u.data || [];
       resets = (r.data || []).filter((x) => x.user_id);
+      helpers = new Set((ha.data || []).map((x) => x.user_id));
       if (isBoss()) { try { const pr = await Api.rpc("cash_points_list"); points = (pr && pr.points) || []; uDesks = (pr && pr.desks) || []; } catch (_) { points = []; uDesks = []; } }
       if (isBoss()) { try { pmap = (await Api.rpc("person_users")) || {}; } catch (_) { pmap = {}; } }
       if (isBoss()) { try { psug = (await Api.rpc("person_suggest_users")) || {}; } catch (_) { psug = {}; } }
@@ -2719,6 +2720,7 @@
 
     // Прозрачные шаблоны: просто расставляют галочки на экране — владелец сразу видит каждую галочку и правит вручную.
     const ACC_PRESETS = [
+      { id: "helper", name: t("★ Помощник владельца"), ownerOnly: true, allAreas: true, except: ["spend.bank"], allScopes: true },
       { id: "clear", name: t("Снять все"), v: [], e: [] },
       { id: "acct", name: t("Бухгалтерия"),
         v: ["bank.journal", "bank.recon", "cash.journal", "cash.book", "cash.transfer", "spend.own", "spend.all", "salary.sheet", "salary.bank", "doc.receipt", "doc.receipt_ntt", "doc.receipt_proc", "doc.sale", "doc.ret", "doc.retsup", "doc.retntt", "ref.companies", "ref.cps", "ref.persons", "ref.desks", "ref.staff", "acc.ledger", "acc.reports"],
@@ -2770,9 +2772,11 @@
             ${listS.map((x) => `<label><input type="checkbox" data-sk="${k}" value="${esc(String(x.id))}"${have.includes(String(x.id)) ? " checked" : ""}${!can || all ? " disabled" : ""}>${esc(x.name)}</label>`).join("")}
             ${other.map((x) => `<label class="muted"><input type="checkbox" data-sk="${k}" value="${esc(x)}" checked disabled>${t("другая, выдал владелец")}</label>`).join("")}</span></div>`;
         };
+        const visiblePresets = ACC_PRESETS.filter((pr) => !pr.ownerOnly || own);
         const presetsBar = can ? `<div class="acc-presets">
           <span class="acc-presets-lbl">${t("Быстрый набор (просто расставит галочки ниже):")}</span>
-          ${ACC_PRESETS.map((pr) => `<button type="button" class="acc-pbtn" data-preset="${pr.id}">${esc(pr.name)}</button>`).join("")}
+          ${visiblePresets.map((pr) => `<button type="button" class="acc-pbtn${pr.ownerOnly ? " boss" : ""}" data-preset="${pr.id}">${esc(pr.name)}</button>`).join("")}
+          <div class="acc-preset-note hidden" data-preset-note></div>
         </div>` : "";
         return `${cur.director ? `<div class="u-self">${t("Директор: только «смотрит», «меняет» не действует.")}</div>` : ""}
           ${presetsBar}
@@ -2797,7 +2801,7 @@
         return { areas, scopes };
       }
       function wire(panel, cur) {
-        const save = $("[data-acc-save]", panel), cntEl = $("[data-acc-cnt]", panel);
+        const save = $("[data-acc-save]", panel), cntEl = $("[data-acc-cnt]", panel), noteEl = $("[data-preset-note]", panel);
         const was = JSON.stringify(collect(panel));
         const syncDirty = () => {
           const curObj = collect(panel);
@@ -2820,10 +2824,32 @@
             if (!pr) return;
             if (pr.viewOnly) {
               $$("[data-ae]", panel).forEach((c) => { if (!c.disabled) c.checked = false; });
+            } else if (pr.allAreas) {
+              const ex = new Set(pr.except || []);
+              $$("[data-av]", panel).forEach((c) => { if (!c.disabled) c.checked = !ex.has(c.dataset.av); });
+              $$("[data-ae]", panel).forEach((c) => { if (!c.disabled) c.checked = !ex.has(c.dataset.ae); });
             } else {
               const vs = new Set(pr.v || []), es = new Set(pr.e || []);
               $$("[data-av]", panel).forEach((c) => { if (!c.disabled) c.checked = vs.has(c.dataset.av); });
               $$("[data-ae]", panel).forEach((c) => { if (!c.disabled) c.checked = es.has(c.dataset.ae); });
+            }
+            if (pr.allScopes) {
+              SCOPES.forEach(([k]) => {
+                const allBox = $(`[data-sk="${k}"][value="*"]`, panel);
+                if (allBox && !allBox.disabled) {
+                  allBox.checked = true;
+                  $$(`[data-sk="${k}"]`, panel).forEach((c) => { if (c.value !== "*" && !c.closest(".muted")) c.disabled = true; });
+                }
+              });
+            }
+            if (noteEl) {
+              if (pr.id === "helper") {
+                noteEl.textContent = t("Помощник сможет одобрять новых пользователей, настраивать права сотрудникам и помогать по всему сайту. Отправку платежей в Приват при желании отметьте вручную ниже — и нажмите «Сохранить права».");
+                noteEl.classList.remove("hidden");
+              } else {
+                noteEl.textContent = "";
+                noteEl.classList.add("hidden");
+              }
             }
             syncDirty();
             return;
@@ -2846,6 +2872,15 @@
           save.disabled = true;
           try {
             const res = await Api.rpc("access_set", { p: Object.assign({ user: cur.user }, collect(panel)) });
+            const isHelper = !!(res && res.areas && res.areas["sys.users"] && res.areas["sys.users"].edit);
+            if (isHelper) helpers.add(cur.user); else helpers.delete(cur.user);
+            const cardEl = $(`[data-card="${CSS.escape(cur.user)}"]`);
+            const nmEl = cardEl && $(".u-name", cardEl);
+            if (nmEl) {
+              const oldTag = $("[data-helper-tag]", nmEl);
+              if (isHelper && !oldTag) nmEl.insertAdjacentHTML("beforeend", ` <span class="ptag adm" data-helper-tag>${t("Помощник")}</span>`);
+              else if (!isHelper && oldTag) oldTag.remove();
+            }
             toast(t("Права сохранены: {who}", { who: cur.name || "" }));
             show(panel, res);
           } catch (e) { toast(accErr(e)); save.disabled = false; }
@@ -2983,11 +3018,12 @@
           <div class="u-actions">${btns}</div>`;
       }
 
+      const isHelper = !owner && helpers.has(u.user_id);
       return `<div class="card u-card" data-card="${uid}">
         <div class="u-top">
           ${Photos.ava(u.user_id, u.full_name || u.email, "u-ava")}
           <div class="u-id">
-            <div class="u-name">${esc(u.full_name || t("Без имени"))}${owner ? ` <span class="ptag adm">${t("Владелец")}</span>` : u.is_director ? ` <span class="ptag adm">${t("Директор")}</span>` : ""}</div>
+            <div class="u-name">${esc(u.full_name || t("Без имени"))}${owner ? ` <span class="ptag adm">${t("Владелец")}</span>` : ""}${isHelper ? ` <span class="ptag adm" data-helper-tag>${t("Помощник")}</span>` : ""}${!owner && u.is_director ? ` <span class="ptag adm">${t("Директор")}</span>` : ""}</div>
             <div class="u-mail"><span>${plainEmail(u.email)}</span>${u.phone ? `<span class="num">· ${esc(u.phone)}</span>` : ""}<span>· ${esc(when(u.created_at))}</span></div>
           </div>
           <div class="u-top-right">
@@ -3087,12 +3123,10 @@
       main.innerHTML = `
         <div class="page-head fade-in">
           <div><h1 class="page-title">${t("Пользователи")}</h1><div class="page-sub">${t("Доступ к каждому журналу, документу, организации и кассе")}</div></div>
-          <div class="u-head-acts"><button type="button" class="btn btn-sm" id="copyLink" title="${esc(t("Скопировать ссылку для регистрации нового сотрудника"))}">${I.copy}${t("Ссылка приглашения")}</button></div>
         </div>
         <div id="uResets"></div>
         <div class="seg u-tabs fade-in" id="uTabs" role="tablist"></div>
         <div class="u-list stagger" id="uList"><div class="card sk sk-line"></div><div class="card sk sk-line"></div></div>`;
-      $("#copyLink").onclick = () => copyText(signupLink());
       $("#uTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; draw(); } };
       $("#uList").onclick = (e) => {
         touched = Date.now();
