@@ -112,7 +112,7 @@ window.adonaiCashFast = (ctx) => {
   const AUTO = { purpose: "purp", comment: "cmt" };
   const listOf = (r, k) => k === "desk" ? ctx.desks().filter((d) => d.active).map((d) => [d.id, d.name, (deskRef(d.id) || {}).ledger === "1c" ? t("ведётся в один-эс") : d.company || ""])
     : k === "kind" ? (dir(r) === "out" ? ["out", "in"] : ["in", "out"]).flatMap((d) => kindsOf(d).map((x) => [x[0], x[1], d === "in" ? t("приход") : t("расход")]))
-    : k === "co" ? [["none", t("МК"), ""], ...ctx.companies().map((c) => [c.id, c.name, ""])]
+    : k === "co" ? [...(r.op && r.op.onec_no && ctx.companies().some((c) => c.name === "МК") ? [] : [["none", t("МК"), ""]]), ...ctx.companies().map((c) => [c.id, c.name, ""])]
     : k === "dept" ? [["", t("без подразделения"), ""], ...((refs && refs.depts) || []).map((d) => [d.id, d.name, ""])]
     : [["", t("без статьи"), ""], ...ctx.items().filter((i) => i.active).map((i) => [String(i.id), ctx.itemName(i), ""])];
   function cell(r, k) {
@@ -145,7 +145,7 @@ window.adonaiCashFast = (ctx) => {
   /* ---------- кнопки и строка сообщений ---------- */
   const bar = () => ctx.can() ? `<div class="cf-bar" id="cfBar">${[["add", t("+ Строка"), "Ins"], ["copy", t("Копировать"), "F9"], ["open", t("Открыть"), "F2"], ["del", t("Удалить"), "Del"]].map(([k, n, h]) => `<button type="button" class="btn btn-sm" data-cf-b="${k}">${esc(n)} <kbd>${h}</kbd></button>`).join("")}
       <button type="button" class="btn btn-sm btn-primary" data-cf-b="post">${esc(t("Провести"))}</button><span class="cf-sep"></span>${fbtns()}</div><div class="cf-msg" id="cfMsg" role="status" aria-live="polite"></div>` : `<div class="cf-bar" id="cfBar"><button type="button" class="btn btn-sm" data-cf-b="open">${esc(t("Открыть"))} <kbd>F2</kbd></button>${fbtns()}</div>`;
-  const fbtns = () => `<button type="button" class="btn btn-sm" data-cf-b="val" title="${esc(t("Нажмите на ячейку, потом сюда"))}">${esc(t("Отбор по ячейке"))}</button><button type="button" class="btn btn-sm" data-cf-b="hist">${esc(t("История отборов"))}</button><button type="button" class="btn btn-sm" data-cf-b="off">${esc(t("Снять отбор"))}</button>`;
+  const fbtns = () => `<button type="button" class="btn btn-sm" data-cf-b="val" title="${esc(t("Нажмите на ячейку, потом сюда"))}">${esc(t("Отбор по ячейке"))}</button><button type="button" class="btn btn-sm" data-cf-b="hist">${esc(t("История отборов"))}</button><button type="button" class="btn btn-sm" data-cf-b="own" title="${esc(t("Ордера, где на сайте поменяли контрагента, организацию или назначение, а в один-эс стоит другое"))}">${esc(t("Отличия от один-эс"))}</button><button type="button" class="btn btn-sm" data-cf-b="off">${esc(t("Снять отбор"))}</button>`;
   function tools() {
     const b = (k) => $(`#cfBar [data-cf-b="${k}"]`); if (!$("#cfBar")) return;
     const r = act && row(act.id), o = act && op(act.id), n = rows.filter(ready).length, set = (k, off) => { const e = b(k); if (e) e.disabled = !!off; };
@@ -216,7 +216,7 @@ window.adonaiCashFast = (ctx) => {
     const cur = far ? (k === "ct" ? r.op.contract && ctx.ctName(r.op) : r.op.item_name) || "" : e === "num" && r.op ? String(r.in || r.out).replace(".", ctx.decimal) : e === "num" ? (dir(r) ? (r.out ? "-" : "") + String(r.in || r.out).replace(".", ctx.decimal) : "") : e === "date" ? r.dt : AUTO[k] ? r[AUTO[k]] || "" : k === "who" ? r.cpn || "" : (listOf(r, k).find((x) => String(x[0]) === String(r[k] || "")) || [])[1] || "";
     i.value = ch !== undefined && e !== "date" ? ch : cur;
     ed = { r, k, e: e0, i, was: cur, at: 0, opts: [], typed: ch !== undefined, req: 0, back, far };
-    if (r.op) tell(t("Enter — записать, Esc — оставить как было. Ордер получит пометку «изменён»."), "");
+    if (r.op) tell(r.op.onec_no && OWN.includes(k) ? (r.op.own && k in r.op.own ? t("В один-эс стоит: {x}.", { x: ctx.ownTxt(r.op, k) }) + " " : "") + t("Enter — записать, Esc — оставить как было. Меняется только на сайте, в один-эс останется прежнее.") : t("Enter — записать, Esc — оставить как было. Ордер получит пометку «изменён»."), "");
     if (far) farOpts(ed);
     if (e0 === "list" || e0 === "find") { i.setAttribute("role", "combobox"); i.oninput = () => { ed.at = 0; ed.typed = true; sug(); }; sug(); }
     i.focus(); if (ch === undefined && e !== "date") i.select();
@@ -233,6 +233,7 @@ window.adonaiCashFast = (ctx) => {
   /* ---------- правка проведённого ордера: одно поле, сервер помечает ордер «изменён» ---------- */
   const OPF = { tm: "dt", sum: "sum", kind: "kind", b: "acc", who: "cp", ct: "ct", purpose: "purp", comment: "cmt", co: "co", item: "item", dept: "dept" }; let saving = false;
   const asRow = (o) => ({ id: "o" + o.id, op: o, kind: o.kind, dt: ctx.day(o.op_at), desk: o.desk_id, [o.direction]: Number(o.amount), sum: Number(o.amount), acc: o.acc, cp: o.counterparty_id || "", cpn: o.counterparty_id ? o.counterparty || "" : "", co: o.company_id || "none", item: o.item_id ? String(o.item_id) : "", ct: o.contract_1c || "", dept: o.dept_1c || "", purp: o.purpose || "", cmt: o.comment || "" });
+  const OWN = ["who", "co", "purpose"];  // у ордера из один-эс это меняется поверх него: обмен правку не стирает, прежнее значение видно
   const CTK = ["buyer", "supplier_return", "loan_in", "loan_return", "supplier", "buyer_refund", "loan_out"];  // виды с договором, как на сервере
   // почему эту ячейку нельзя поменять здесь; пусто — можно
   function locked(o, k) {
@@ -243,6 +244,7 @@ window.adonaiCashFast = (ctx) => {
     if (o.cancelled_at) return t("Документ отменён.");
     if (o.onec_no) {
       if (k === "comment") return "";
+      if (OWN.includes(k)) return o.bank_tx_id || o.auto ? t("Ордер связан с выпиской банка: здесь меняется только комментарий.") : k !== "purpose" && (mv || bk) ? t("У перемещения и операций с банком контрагент и организация не меняются.") : "";
       if (k === "dept" && !mv && !o.fix_dept || k === "item" && !o.fix_item && ITEM_KINDS.includes(o.kind)) return "";
       if (k === "item" && !o.fix_item) return t("Статья нужна только для оплаты поставщику, зарплаты и прочего расхода.");
       return t("Эту ячейку ведёт один-эс: правку здесь стёр бы ближайший обмен. Меняются подсвеченные ячейки.");
@@ -261,7 +263,8 @@ window.adonaiCashFast = (ctx) => {
     try { await Api.rpc("cash_cell", { p: { action: "set", id: o.id, field: k, value: String(v), was: String(was) } }); }
     catch (e) { bad = /fetch|network|timeout/i.test(String(e && e.message)) ? t("Сервер не ответил. Проверьте, что в ячейке, и повторите.") : ctx.errText(e); }
     await ctx.refresh(); saving = false; if (act && act.id === "o" + o.id && !ed) { draw(); focus(); }
-    tell(bad || t("{no}: записано, ордер помечен «изменён».", { no: ctx.noOf(o) }), bad ? "e" : "ok");
+    const n = op("o" + o.id), own = o.onec_no && OWN.includes(k);
+    tell(bad || (own && n && !(n.own && k in n.own) ? t("{no}: записано, снова как в один-эс.", { no: ctx.noOf(o) }) : own && k === "who" ? t("{no}: записано на сайте. Договор, накладные и долги остаются по один-эс.", { no: ctx.noOf(o) }) : own ? t("{no}: записано на сайте, в один-эс осталось прежнее.", { no: ctx.noOf(o) }) : t("{no}: записано, ордер помечен «изменён».", { no: ctx.noOf(o) })), bad ? "e" : "ok");
   }
   // подпись стояла под другими данными — сначала вопрос; q — вопрос, который нужен и без подписи
   function askSign(o, k, v, was, q) {
@@ -279,7 +282,7 @@ window.adonaiCashFast = (ctx) => {
     else if (typed && !v0) { if (k === "kind") { unEd(); return true; } v = k === "co" ? "none" : ""; }
     else if (typed || pick) { const z = opts[at]; if (z) v = String(z[0]); else if (typed) { tell(t("«{v}» нет в справочнике.", { v: v0 }), "e"); return false; } }
     unEd(); if (String(v) === String(was)) return true;
-    if (k === "who" && !v && o.kind !== "retail") { tell(t("Выберите контрагента."), "e"); return true; }
+    if (k === "who" && !v && (o.kind !== "retail" || o.onec_no)) { tell(t("Выберите контрагента."), "e"); return true; }
     askSign(o, k, v, was); return true;
   }
   // черновики draw() рисует заново, а ячейку проведённого ордера возвращаем как была
@@ -423,7 +426,7 @@ window.adonaiCashFast = (ctx) => {
     const b = $("#cfBar"); if (b && !b.dataset.w) {
       b.dataset.w = 1; b.addEventListener("mousedown", (e) => e.preventDefault());
       b.onclick = (e) => { const x = e.target.closest("[data-cf-b]"); if (!x || x.disabled) return; const k = x.dataset.cfB; if (k !== "del" && !done()) return; const q = x.getBoundingClientRect();
-        ({ add, copy, open, del, post: () => post(), val: () => { const f = op(act && act.id) && ctx.valFilter(op(act.id), act.k); if (f) f.run(); }, off: ctx.offFlt, hist: () => hist(q.left, q.bottom + 4) })[k](); };
+        ({ add, copy, open, del, post: () => post(), val: () => { const f = op(act && act.id) && ctx.valFilter(op(act.id), act.k); if (f) f.run(); }, off: ctx.offFlt, own: ctx.ownFlt, hist: () => hist(q.left, q.bottom + 4) })[k](); };
       const m = $("#cfMsg"); if (m) m.onclick = (e) => {
         const x = e.target.closest("[data-cf-m]"); if (!x) return; const k = x.dataset.cfM, r = act && row(act.id);
         if (k === "y") { const f = ask.f; ask = null; f(); } else if (k === "n") { ask = null; draw(); }

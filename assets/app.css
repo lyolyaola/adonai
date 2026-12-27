@@ -2591,6 +2591,9 @@ body.jg-max .main.main-full { padding-top: 14px; }
 .cf-src.a { background: var(--accent-soft); color: var(--accent-text); }
 .jg .cf-r td.jg-sum { font-variant-numeric: tabular-nums; }
 .cf-chg { margin-right: 3px; font-style: normal; font-size: 12px; color: var(--warn, #9a6200); } .cf-chg-t { color: var(--warn, #9a6200); }
+/* на сайте поменяли своё, в один-эс стоит другое: уголок в ячейке, как у примечания в таблицах */
+.jg .jg-row td.cf-own { background-image: linear-gradient(225deg, var(--warn, #c77700) 5px, transparent 5.5px) !important; background-repeat: no-repeat; }
+.op-own { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .op-hist { margin: 8px 0; font-size: 13px; } .op-h { padding: 5px 0; border-top: 1px solid var(--line); } .op-h > span { color: var(--text-3); font-size: 12px; } .op-h p { margin: 2px 0 0; overflow-wrap: anywhere; } .op-h i { font-style: normal; color: var(--text-2); } .op-h s { color: var(--text-3); }
 #cfSide .cf-sum { display: flex; gap: 8px; } #cfSide .cf-sum .input { flex: 1; min-width: 0; } #cfSide .cf-sum .on[data-d="in"] { color: var(--in); } #cfSide .cf-sum .on[data-d="out"] { color: var(--out); }
 .cf-pop { position: fixed; z-index: 90; min-width: 230px; max-width: min(440px, 96vw); max-height: min(330px, 60vh); overflow-y: auto; padding: 4px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg-elev); box-shadow: var(--shadow-md); }
