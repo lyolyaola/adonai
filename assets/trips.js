@@ -4,7 +4,7 @@
    Сайт сам считает, сколько сдать в кассу. Кто ведёт автопарк — видит журнал путевых листов за день.
    Кассир сверяет и принимает деньги: в кассе Адоная сайт сам делает ПКО по точкам, РКО под отчёт с авансовым отчётом
    и РКО наёмному за рейс; в кассе, которая ещё ведётся в один-эс, только находит документы один-эс (Оля 22–23.12). */
-window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, openDrawer, closeDrawer, toast, shrink, b64, card }) {
+window.adonaiTrips = async function (main, { day, Api, esc, money, isoToday, lang, openDrawer, closeDrawer, toast, shrink, b64, card }) {
   const t = (r, u, e) => lang === "uk" ? u : lang === "en" ? e : r;
   const num = (v) => { const s = String(v ?? "").replace(/\s/g, "").replace(",", "."); return s === "" ? null : Number(s); };
   const tm = (s) => s ? new Date(s).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Kyiv" }) : "";
@@ -282,7 +282,7 @@ window.adonaiTrips = async function (main, { Api, esc, money, isoToday, lang, op
   const DOCK = { buyer: t("ПКО", "ПКО", "Receipt"), accountable: t("РКО под отчёт", "ВКО під звіт", "Advance"), accountable_return: t("ПКО возврат подотчёта", "ПКО повернення", "Return"),
     supplier: t("РКО за рейс", "ВКО за рейс", "Trip pay") };
   async function journal() {
-    const st = { day: isoToday(), todo: false };
+    const st = { day: day || isoToday(), todo: false };
     main.innerHTML = `<section class="fl"><div class="page-head"><h1 class="page-title">${t("Путевые листы", "Подорожні листи", "Trip sheets")}</h1></div>
       <div class="fl-bar"><input class="input" type="date" value="${st.day}" aria-label="${esc(t("День", "День", "Day"))}">
         <label class="fl-chk"><input type="checkbox" class="tr-todo"> ${t("Только ждут приёма денег", "Лише чекають прийому грошей", "Only waiting for cash")}</label></div><div class="fl-list"></div>

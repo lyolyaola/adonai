@@ -1,0 +1,4 @@
+/* утренняя сводка: доставка (assets/digest.js) */
+.dg-box { padding: 10px 14px; margin-bottom: 10px; }
+.dg-box summary { cursor: pointer; font-size: 13px; }
+.dg-bad { color: var(--red, #d33); }
