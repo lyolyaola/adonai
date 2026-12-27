@@ -36,7 +36,7 @@ create or replace function app_private.cash_1c_person(o public.cash_ops) returns
 
 -- В последних десяти ордерах этого договора подразделения разные: угадывать нельзя
 create or replace function app_private.cash_1c_dept_mixed(o public.cash_ops) returns boolean language sql stable security definer set search_path to '' as $f$
-  select count(distinct coalesce(q.dep, '')) > 1 from (select r.data->>'Подразделение' dep from public.cash_ops q left join app_private.cash_1c z on z.op_id = q.id and z.acked > 0
+  select count(distinct q.dep) > 1 from (select r.data->>'Подразделение' dep from public.cash_ops q left join app_private.cash_1c z on z.op_id = q.id and z.acked > 0
       join public.onec_raw r on r.id = coalesce(q.onec_id, z.uid) and r.meta = (select k.meta from app_private.cash_1c_kind(o.kind) k) and not r.removed
     where q.counterparty_id = o.counterparty_id and coalesce(q.contract_1c, q.onec->'pays'->0->>'contract') = o.contract_1c and q.kind = o.kind and q.id <> o.id and q.cancelled_at is null order by q.op_at desc limit 10) q $f$;
 revoke all on function app_private.cash_1c_bux(uuid, text, text, jsonb), app_private.cash_1c_vn_bux(uuid, text), app_private.cash_1c_person(public.cash_ops), app_private.cash_1c_dept_mixed(public.cash_ops) from public, anon, authenticated;

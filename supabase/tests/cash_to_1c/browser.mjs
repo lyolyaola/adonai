@@ -35,6 +35,7 @@ await form('#cAddIn'); await setSel('#cfDesk', D(1)); await setSel('#cfKind', 'r
 await until(async () => await one("select count(*) from public.cash_ops where shop_1c = 'w1'") === '1'); T('выручка с магазином', await one("select counterparty_name from public.cash_ops where shop_1c = 'w1'") === 'ТТ Ромашка', 0); await wait(600);
 T('записанный ордер: «Изменить» нет', !(await pg.$('#opEdit')), 0); await shut();
 // подотчёт: подсказка по имени
+await one("update public.cash_ops set counterparty_name = 'Інша Особа' where kind like 'accountable%' and onec_id is not null");  // раньше на это имя не выдавали, иначе сайт узнаёт человека сам
 await one("insert into public.cash_ops(desk_id, op_at, direction, kind, amount, counterparty_id, counterparty_name) values ('" + D(1) + "', now(), 'out', 'accountable', 60, 9004, 'Перевіркін Іван')");
 await one("select public.t_cash(false, 'x1', now(), 'ОплатаПоставщику', 'k1', 'Справочник.Контрагенты:p1', 'c1', 123.45)"); await one("select public.t_move('hm2', now(), 'k2', 'k1', 88), app_private.onec_cash_sync(3000)");
 await pg.reload(); await up(pg); await until(() => pg.$('#c1c')); T('над журналом видно, сколько поправить и сколько лишнего', /Поправить: 3/.test(await tx('#c1c')) && /лишнее в один-эс: 1/.test(await tx('#c1c')), await tx('#c1c'));

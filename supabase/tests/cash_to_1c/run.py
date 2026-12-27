@@ -162,6 +162,7 @@ move(id=mv, amount=1200); X.run(); T('правка перемещения', X.do
 T('список того, что не ушло', [r['op'] for r in F(action='list')['rows']], [ob] if st(o6) != 'bad' else sorted([ob, o6], reverse=True))
 F(action='map', op=ob, kind='item', dst='Справочник.СтатьиДвиженияДенежныхСредств:i1'); T('указали статью: ордер готов', st(ob), 'wait'); X.run(); T('ушёл с этой статьёй', (X.docs[z(ob)['uid']]['item'][-2:], st(ob)), ('i1', 'ok'))
 o_ = save(kind='other_out', counterparty_id=None, counterparty_name='Різне', amount=16, item=7); T('в следующий раз статья известна', st(o_), 'wait'); cancel(o_)
+one("update public.cash_ops set counterparty_name = 'Інша Особа' where kind like 'accountable%' and onec_id is not null")  # раньше на это имя не выдавали
 ac = save(kind='accountable', counterparty_id=9004, amount=60); T('подотчёт: лица нет в соответствиях', mark(ac)['why'], 'person'); T('подсказка по имени', [e['id'] for e in F(action='options', kind='person') if e['name'] == 'Перевіркін Іван'], ['f1'])
 F(action='map', op=ac, kind='person', dst='f1'); ar = save(direction='in', kind='accountable_return', counterparty_id=9004, amount=5); X.run(); T('подотчёт ушёл, возврат знает свою выдачу', (X.docs[z(ac)['uid']]['cp'], X.docs[z(ar)['uid']]['raschet'][:32]), ('Справочник.ФизическиеЛица:f1', 'Документ.РасходныйКассовыйОрдер:'))
 sh = save(direction='in', kind='retail', counterparty_id=9007, amount=9); T('выручка без магазина', mark(sh)['why'], 'shop'); F(action='map', op=sh, kind='shop', dst='w1'); T('магазин указали один раз', st(sh), 'wait')
