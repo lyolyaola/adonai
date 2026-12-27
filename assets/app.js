@@ -1733,7 +1733,7 @@
     if (id === "users") return Users.render(main);
     if (id === "spend") return Spend.render(main);
     if (id === "lab") return window.milkCamera(main,{Api,esc,owner:state.role==="owner",viewer:state.role==="owner"||state.director,toast});
-    if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:accEdit("milk.docs")&&!state.director,openDrawer,closeDrawer,toast});
+    if (id === "milk") return window.milkPage(main,{Api,esc,isoToday,edit:accEdit("milk.docs")&&!state.director,openDrawer,closeDrawer,toast,openOnec:(id,push)=>window.adonaiReceipts.openDoc(rcCtx(),"main",id,{push,tab:"milk"})});
     if (id === "counterparties") return Cps.render(main);
     if (id === "receipts") return window.adonaiReceipts(main, rcCtx());
     if (id === "trips") return window.adonaiTrips(main, { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, shrink: Ai.shrink, b64: Ai.b64, card: (cid) => Cps.peek(cid) });
@@ -6205,7 +6205,7 @@
         html += row("g:" + g, t(g), "rc-g") + its.map((i) => row(String(i.id), t(i.name), "rc-i")).join("");
       });
       if (val.none) html += row("none", t("Без статьи"), "rc-g rc-none");
-      const grid = `minmax(150px, 1.6fr) repeat(${mons.length + 1}, minmax(64px, 1fr))`;
+      const grid = `fit-content(260px) repeat(${mons.length + 1}, minmax(64px, 1fr))`;
       box.innerHTML = `<div class="card rc fade-in"><div class="rc-scroll"><div class="rc-tab">
           <div class="rc-row rc-hd"><span class="rc-n">${t("Статья затрат")}</span>${mons.map((m) => `<span class="num">${esc(monName(m))}</span>`).join("")}<span class="num">${t("Итого")}</span></div>
           ${html || `<div class="rc-row"><span class="rc-n muted">${esc(t("За этот период затрат нет."))}</span></div>`}
@@ -6287,7 +6287,7 @@
       };
       let html = "";
       tops.forEach((r) => { html += line(r); if (glOpen.has(r.code)) all.filter((x) => !x.is_top && x.top === r.code && nz(x)).forEach((x) => { html += line(x); }); });
-      const grid = `minmax(200px, 2.4fr) repeat(6, minmax(84px, 1fr))`;
+      const grid = `260px repeat(6, minmax(84px, 1fr))`;
       box.innerHTML = seqBar() + `<div class="card rc fade-in"><div class="rc-scroll"><div class="rc-tab">
           <div class="rc-row rc-hd gl-hd2"><span class="rc-n"></span><span class="gl-span">${t("Сальдо на начало")}</span><span class="gl-span">${t("Обороты за период")}</span><span class="gl-span">${t("Сальдо на конец")}</span></div>
           <div class="rc-row rc-hd"><span class="rc-n">${t("Счёт")}</span>${K.map((k, i) => `<span class="num">${i % 2 ? t("Кт") : t("Дт")}</span>`).join("")}</div>
