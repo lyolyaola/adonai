@@ -1,6 +1,8 @@
 // Черновики дня прямо в журнале кассы (Оля, 27.12.2026): «чтобы это была таблица. И набраны уже черновики. Кто максимально просто».
 // Кто, получили, расход, приход (считается сам). У точки приход = получили + её расходы: «я ввела 1000 получили денег, и рядом в расход… пересчитывается приход в 1200» (Оля, 27.12.2026).
 // Поставщик, водитель, покупатель: расход идёт из кассы, приход не растёт. Строки постоянных точек, покупателей, поставщиков и водителей этого дня недели стоят сами; пустая строка — не ордер.
+// Серым стоит ожидаемое: кто, в этот день и сколько обычно платит (Оля, 27.12.2026: «это как ожидаемое поступление денежных средств»). Считает сервер (cash_expect).
+// Само оно не проводится: берётся нажатием на галочку или Enter в пустой ячейке. День вперёд, до недели, открывается только посмотреть.
 // «Провести» отправляет всё одним нажатием через прежний cash_fast: у каждой суммы свой ключ, повтор второй ордер не создаёт.
 // Проведённая строка уходит отсюда в журнал. Кто бывает по каким дням, считает сервер (cash_day «load»).
 window.adonaiCashGrid = (ctx) => {
@@ -17,9 +19,11 @@ window.adonaiCashGrid = (ctx) => {
   const CT_KINDS = ["buyer", "supplier", "buyer_refund", "supplier_return", "loan_in", "loan_out", "loan_return"];
   const ERR = { bad_dept: T("Выберите подразделение из списка.", "Виберіть підрозділ зі списку.", "Choose the department from the list."), bad_project: T("Такого проекта в один-эс уже нет.", "Такого проєкту в один-ес уже немає.", "This project is gone."), need_person: T("Такого человека один-эс не знает. Выберите его из списка.", "Такої людини один-ес не знає. Виберіть її зі списку.", "This person is unknown to 1C."), bad_point: T("У точки нет подразделения.", "У точки немає підрозділу.", "This shop has no department.") };
   const errT = (e) => { const m = String((e && e.message) || e || ""), k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : ctx.errText(e && e.message ? e : { message: m }); };
-  let desk = "", day = isoToday(), D = null, R = [], busy = false, seq = 0, pop = null, sug = null, note = null, ask = null, empty = "";
+  let desk = "", day = isoToday(), D = null, X = null, XM = new Map(), R = [], busy = false, seq = 0, pop = null, sug = null, note = null, ask = null, empty = "";
   const memo = new Map(), cts = new Map();  // недописанное: своё у каждой кассы и дня; договоры контрагентов
   const st = () => { const k = desk + "|" + day; if (!memo.has(k)) memo.set(k, { c: {}, x: [] }); return memo.get(k); };
+  const addDays = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10), ahead = () => day > isoToday();
+  const exp = (r) => (r.g === 3 ? null : XM.get(r.key)), hint = (r) => { const z = exp(r); return z && z.paid == null && Number(z.amount) > 0 ? Number(z.amount) : 0; };
   const cell = (key) => { const S = st(); return S.c[key] || (S.c[key] = { i: "", o: "", ii: uid(), oi: uid() }); };
   // расходы строки: первый в самой строке, следующие — по кнопке «+ ещё расход» (только у точки)
   const outs = (c) => (c ? [c, ...(c.e || [])] : []), sumO = (c) => outs(c).reduce((a, z) => a + val(z.o), 0), r2 = (n) => Math.round(n * 100) / 100;
@@ -43,20 +47,20 @@ window.adonaiCashGrid = (ctx) => {
     return r;
   }
   const tpl = (side, key) => D.tpl.find((z) => z.side === side && z.key === key);
-  const known = () => { const m = new Map(); D.tpl.forEach((z) => { if (z.side !== "adv" && !m.has(z.key)) m.set(z.key, line(tpl("in", z.key), tpl("out", z.key))); }); D.people.forEach((p) => { const r = person(p); if (!m.has(r.key)) m.set(r.key, r); }); return m; };
+  const known = () => { const m = new Map(); D.tpl.forEach((z) => { if (z.side !== "adv" && !m.has(z.key)) m.set(z.key, line(tpl("in", z.key), tpl("out", z.key))); }); XM.forEach((z, k) => { if (!(m.get(k) || {}).i) m.set(k, line(z, tpl("out", k))); }); D.people.forEach((p) => { const r = person(p); if (!m.has(r.key)) m.set(r.key, r); }); return m; };
   function build() {
     let plan = false; const left = [], S = st(), w = new Date(day + "T12:00:00Z").getUTCDay(), K = known(), L = [], ops = D.ops.filter(live);
     const did = (side, r) => ops.some((o) => o.direction === side && (r.g === 3 ? adv(o) && nm(o.counterparty) === nm(r.name) : !adv(o) && (o.key || "") === r.key));
     K.forEach((r) => {
       const a = r.g !== 3 && tpl("in", r.key), b = r.g !== 3 && tpl("out", r.key), p = r.g === 3 && D.people.find((q) => nm(q.counterparty) === nm(r.name));
-      const on = (z) => !!z && (z.days || []).includes(w), I = on(a) && !did("in", r), O = (on(b) || on(p)) && !did("out", r);
-      r.f = ((a || {}).days || []).length + ((b || p || {}).days || []).length; plan = plan || on(a) || on(b) || on(p); left.push([r, did("in", r) || did("out", r)]);
+      const on = (z) => !!z && (z.days || []).includes(w), w1 = X && X.by_ship && a && a.kind === "buyer" && !a.own ? !!exp(r) : on(a) || !!exp(r), I = w1 && !did("in", r), O = (on(b) || on(p)) && !did("out", r);
+      r.f = ((a || {}).days || []).length + ((b || p || {}).days || []).length; plan = plan || on(a) || on(b) || on(p) || !!exp(r); if (ahead()) { if (hint(r)) L.push(r); return; } left.push([r, did("in", r) || did("out", r)]);
       if (I || O || keep(S.c[r.key]) || (S.c[r.key] || {}).pin) L.push(r);
     });
     // в этот день недели обычно никого (воскресенье): таблица всё равно не пустая — весь постоянный набор кассы, сначала точки, потом кто бывает чаще (Оля, 27.12.2026: «там нету таблицы черновиков»)
-    const all = !plan; if (all) left.forEach(([r, d]) => { if (!d && (r.g === 0 || r.f) && !L.includes(r)) L.push(r); });
-    empty = L.length ? "" : plan ? T("На этот день всё внесено.", "На цей день усе внесено.", "Everything for this day is entered.") : T("Постоянных точек у этой кассы нет. Впишите, кто, в строку ниже.", "Постійних точок у цієї каси немає. Впишіть, хто, у рядок нижче.", "No regulars at this desk. Type a name below.");
-    S.x.forEach((r) => { if (!K.has(r.key)) L.push(r); });
+    const all = !plan && !ahead(); if (all) left.forEach(([r, d]) => { if (!d && (r.g === 0 || r.f) && !L.includes(r)) L.push(r); });
+    empty = L.length ? "" : ahead() ? T("На этот день ожидаемых поступлений нет.", "На цей день очікуваних надходжень немає.", "Nothing is expected on this day.") : plan ? T("На этот день всё внесено.", "На цей день усе внесено.", "Everything for this day is entered.") : T("Постоянных точек у этой кассы нет. Впишите, кто, в строку ниже.", "Постійних точок у цієї каси немає. Впишіть, хто, у рядок нижче.", "No regulars at this desk. Type a name below.");
+    if (!ahead()) S.x.forEach((r) => { if (!K.has(r.key)) L.push(r); });
     R = L.sort((a, b) => (all ? (a.g > 0) - (b.g > 0) || (a.g && b.g ? (b.f || 0) - (a.f || 0) : 0) : 0) || a.g - b.g || (a.n || 0) - (b.n || 0) || String(a.name).localeCompare(String(b.name), "ru", { numeric: true }));
   }
   /* ---------- подразделение, проект, комментарий: одни на строку, идут и в приход, и в расход ---------- */
@@ -82,7 +86,7 @@ window.adonaiCashGrid = (ctx) => {
   }
 
   /* ---------- вид ---------- */
-  const nAt = (n) => (n ? ` data-n="${n}"` : ""), inp = (key, k, v, l, o) => `<input data-r="${esc(key)}" data-k="${k}"${nAt((o || {}).n)} value="${esc(v || "")}"${(o || {}).txt ? "" : ' inputmode="decimal"'} autocomplete="off" aria-label="${esc(l)}"${(o || {}).ph ? ` placeholder="${esc(o.ph)}"` : ""} maxlength="${(o || {}).max || 200}">`;
+  const nAt = (n) => (n ? ` data-n="${n}"` : ""), inp = (key, k, v, l, o) => `<input data-r="${esc(key)}" data-k="${k}"${nAt((o || {}).n)} value="${esc(v || "")}"${(o || {}).txt ? "" : ' inputmode="decimal"'} autocomplete="off"${ahead() ? " readonly" : ""} aria-label="${esc(l)}"${(o || {}).ph ? ` placeholder="${esc(o.ph)}"` : ""} maxlength="${(o || {}).max || 200}">`;
   const pick = (key, k, v, L, ph, n) => `<select data-r="${esc(key)}" data-k="${k}"${nAt(n)} data-native aria-label="${esc(ph)}">${v ? "" : `<option value="">${esc(ph)}</option>`}${L.map((x) => `<option value="${esc(x[0])}"${String(x[0]) === String(v || "") ? " selected" : ""}>${esc(x[1])}</option>`).join("")}</select>`;
   function ctHtml(r, c, side, n) {
     const q = ctOf(r, c, side), h = contracts(q); if (!q) return ""; if (!h) return `<span class="cg-m">${esc(T("договор…", "договір…", "contract…"))}</span>`; if (!h.on || !h.contracts.length) return "";
@@ -120,17 +124,18 @@ window.adonaiCashGrid = (ctx) => {
     return kindOut(r, c) ? "" : T("Выберите вид расхода.", "Виберіть вид видатку.", "Choose the kind."); };
   const badOut = (r, row, c) => { return !c.k ? T("Выберите, на что расход.", "Виберіть, на що видаток.", "What was it for?") : c.k !== "point" && !c.cp ? (c.k === "salary" ? T("Выберите, кому зарплата.", "Виберіть, кому зарплата.", "Choose who.") : T("Выберите поставщика из списка.", "Виберіть постачальника зі списку.", "Choose the supplier.")) : c.k === "point" && !deptOf(r, row).id ? ERR.bad_point : ""; };
   const IN = T("Приход", "Надходження", "In"), gTxt = (r, c) => { const g = gross(r, c); return g ? F(g) : ""; };
-  const rowHtml = (r) => { const c = st().c[r.key] || {}, e = bad(r); return `<tr class="cg-r${e ? " cg-bad" : used(c) ? " cg-on" : ""}" data-row="${esc(r.key)}"><td class="n" title="${esc(r.name)}">${esc(r.name)}</td><td class="s">${inp(r.key, "i", c.i, r.name + ", " + T("получили", "отримали", "received"))}</td><td class="s">${inp(r.key, "o", c.o, r.name + ", " + T("расход", "видаток", "out"))}</td><td class="s g" data-l="${esc(IN)}">${gTxt(r, c)}</td>${more(r, c)}<td class="x">${xHtml(r, e)}</td></tr>`; };
+  const short = (n) => F(n).replace(/[.,]00$/, ""), whyT = (r) => (exp(r).why === "ship" ? T("Взять {s}: отгрузка этого дня", "Взяти {s}: відвантаження цього дня", "Take {s}: shipped this day") : T("Взять {s}: столько обычно в этот день", "Взяти {s}: стільки зазвичай цього дня", "Take {s}: usual for this day")).replace("{s}", F(hint(r)));
+  const rowHtml = (r) => { const c = st().c[r.key] || {}, e = bad(r); return `<tr class="cg-r${e ? " cg-bad" : used(c) ? " cg-on" : ""}" data-row="${esc(r.key)}"><td class="n" title="${esc(r.name)}">${esc(r.name)}</td><td class="s ex">${inp(r.key, "i", c.i, r.name + ", " + T("получили", "отримали", "received"), { ph: hint(r) ? short(hint(r)) : "" })}${hint(r) && !ahead() ? `<button type="button" class="cg-take" tabindex="-1" data-take="${esc(r.key)}" title="${esc(whyT(r))}" aria-label="${esc(r.name + ": " + whyT(r))}">✓</button>` : ""}</td><td class="s">${inp(r.key, "o", c.o, r.name + ", " + T("расход", "видаток", "out"))}</td><td class="s g" data-l="${esc(IN)}">${gTxt(r, c)}</td>${more(r, c)}<td class="x">${xHtml(r, e)}</td></tr>`; };
   const small = () => innerWidth <= 640, H = { d: T("Подразделение", "Підрозділ", "Department"), j: T("Проект", "Проєкт", "Project"), m: T("Комментарий", "Коментар", "Comment") };
-  const more = (r, c) => `<td class="d">${inp(r.key, "d", deptOf(r, c).name, r.name + ", " + H.d, { txt: 1, ph: small() ? H.d : "" })}</td><td class="j"><select data-r="${esc(r.key)}" data-k="j" data-native aria-label="${esc(r.name + ", " + H.j)}"><option value="">${small() ? esc(H.j) : ""}</option>${(D.projects || []).map((x) => `<option value="${esc(x.id)}"${x.id === c.j ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></td>${ctx.free() ? `<td class="m">${inp(r.key, "m", c.m, r.name + ", " + H.m, { txt: 1, max: 500, ph: small() ? H.m : r.point && c.k === "point" ? T("За что", "За що", "What for") : "" })}</td>` : ""}`;
+  const more = (r, c) => `<td class="d">${inp(r.key, "d", deptOf(r, c).name, r.name + ", " + H.d, { txt: 1, ph: small() ? H.d : "" })}</td><td class="j"><select data-r="${esc(r.key)}" data-k="j" data-native${ahead() ? " disabled" : ""} aria-label="${esc(r.name + ", " + H.j)}"><option value="">${small() ? esc(H.j) : ""}</option>${(D.projects || []).map((x) => `<option value="${esc(x.id)}"${x.id === c.j ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></td>${ctx.free() ? `<td class="m">${inp(r.key, "m", c.m, r.name + ", " + H.m, { txt: 1, max: 500, ph: small() ? H.m : r.point && c.k === "point" ? T("За что", "За що", "What for") : "" })}</td>` : ""}`;
   const xHtml = (r, e) => { const h = extra(r), w = late(r); return (h ? `<div class="cg-x">${h}</div>` : "") + lines(r) + (w ? `<div class="cg-x cg-late">${esc(w)}</div>` : "") + (e ? `<div class="cg-x"><b class="cg-err">${esc(e)}</b></div>` : ""); };
   const newRow = (n) => `<tr class="cg-r cg-new"><td class="n">${inp("+" + n, "n", "", T("Ещё кто", "Ще хто", "Who else"), { txt: 1, ph: T("Ещё кто", "Ще хто", "Who else") })}</td><td class="s"></td><td class="s"></td><td class="s g"></td><td class="d"></td><td class="j"></td>${ctx.free() ? `<td class="m"></td>` : ""}<td class="x"></td></tr>`;
-  const html = () => ctx.can() ? `<section class="card cg fade-in" id="cgBox"><div class="cg-top"><h2 class="cg-h">${esc(T("Черновики дня: приход и расход", "Чернетки дня: надходження і видаток", "Drafts of the day: in and out"))}</h2><select id="cgDesk" data-native aria-label="${esc(T("Касса", "Каса", "Desk"))}"></select><input type="date" id="cgDay" value="${day}" max="${isoToday()}" aria-label="${esc(T("Дата", "Дата", "Date"))}"></div>
+  const html = () => ctx.can() ? `<section class="card cg fade-in" id="cgBox"><div class="cg-top"><h2 class="cg-h">${esc(T("Черновики дня: приход и расход", "Чернетки дня: надходження і видаток", "Drafts of the day: in and out"))}</h2><select id="cgDesk" data-native aria-label="${esc(T("Касса", "Каса", "Desk"))}"></select><input type="date" id="cgDay" value="${day}" max="${addDays(isoToday(), 7)}" aria-label="${esc(T("Дата", "Дата", "Date"))}"></div>
       <div class="cg-scr"><table class="cg-t${ctx.free() ? "" : " cg-nom"}"><thead><tr><th class="n">${esc(T("Кто", "Хто", "Who"))}</th><th class="s">${esc(T("Получили", "Отримали", "Received"))}</th><th class="s">${esc(T("Расход", "Видаток", "Out"))}</th><th class="s g">${esc(IN)}</th><th class="d">${esc(H.d)}</th><th class="j">${esc(H.j)}</th>${ctx.free() ? `<th class="m">${esc(H.m)}</th>` : ""}</tr></thead><tbody id="cgBody"><tr><td class="all"><div class="sk sk-line"></div></td></tr></tbody></table></div>
-      <div class="cg-bot"><span id="cgSum" role="status" aria-live="polite"></span><button type="button" class="btn btn-primary" id="cgPost" disabled>${esc(T("Провести", "Провести", "Post"))}</button></div></section>` : "";
+      <div class="cg-bot"><div class="cg-l"><div id="cgExp"></div><span id="cgSum" role="status" aria-live="polite"></span></div><button type="button" class="btn btn-primary" id="cgPost" disabled>${esc(T("Провести", "Провести", "Post"))}</button></div></section>` : "";
   const field = (key, k, n) => $$("#cgBody [data-k]").find((e) => e.dataset.r === key && e.dataset.k === k && (e.dataset.n || "") === String(n || ""));
   const trOf = (key) => $$("#cgBody tr[data-row]").find((e) => e.dataset.row === key);
-  function draw(focus) { const b = $("#cgBody"); if (!b || !D) return; hide(); build(); b.innerHTML = (empty && !R.length ? `<tr><td class="all cg-none">${esc(empty)}</td></tr>` : "") + R.map(rowHtml).join("") + newRow(1) + newRow(2); sum(); if (focus) to(field(focus[0], focus[1], focus[2])); ctx.fit(); }
+  function draw(focus) { const b = $("#cgBody"); if (!b || !D) return; hide(); build(); b.innerHTML = (empty && !R.length ? `<tr><td class="all cg-none">${esc(empty)}</td></tr>` : "") + R.map(rowHtml).join("") + (ahead() ? "" : newRow(1) + newRow(2)); sum(); if (focus) to(field(focus[0], focus[1], focus[2])); ctx.fit(); }
   // перерисовать строки, не выбивая человека из ячейки
   function redraw() { const f = document.activeElement, w = f && f.dataset && f.closest("#cgBody") ? [f.dataset.r, f.dataset.k, f.value, f.selectionStart, f.selectionEnd, f.dataset.n] : null; if (sug) return; $$("#cgBody tr[data-row]").forEach((tr) => { const r = rowOf(tr.dataset.row); if (r && used(st().c[r.key])) side(r, w && w[0] === r.key && (w[5] || !["i", "o"].includes(w[1])) ? w : null); }); }
   // поле под рукой не трогаем: меняется только правая часть строки
@@ -141,6 +146,9 @@ window.adonaiCashGrid = (ctx) => {
   const to = (e) => { if (!e) return; e.focus(); if (e.select) e.select(); e.scrollIntoView({ block: "nearest" }); };
   function sum() {
     const b = $("#cgPost"), m = $("#cgSum"); if (!b) return; let i = 0, o = 0, g = 0, any = false; R.forEach((r) => { const c = st().c[r.key]; if (!used(c)) return; any = true; i += val(c.i); o += sumO(c); g += gross(r, c); });
+    const x = $("#cgExp"), it = (t, n, k) => `${esc(t)} <b class="num">${F(Number(n))}</b> (${Number(k)})`;
+    if (x) x.innerHTML = X && Number(X.n) ? [it(T("Ожидается на день", "Очікується на день", "Expected"), X.total, X.n), ahead() ? "" : it(T("уже пришло", "вже прийшло", "came"), X.came, X.came_n), ahead() ? "" : it(T("осталось", "залишилось", "left"), X.left, X.left_n)].filter(Boolean).join(", ") : "";
+    b.hidden = ahead(); if (ahead()) { m.className = ""; m.textContent = T("Это ожидаемое, только посмотреть. Вносить можно в сам день.", "Це очікуване, лише подивитися. Вносити можна в самий день.", "Expected only. Enter orders on the day itself."); return; }
     b.disabled = busy || !any; m.className = ask ? "w" : note ? note.c : "";
     m.innerHTML = ask ? `${esc(ask.q)} <button type="button" class="btn btn-sm" data-ask="y">${esc(T("Да", "Так", "Yes"))}</button> <button type="button" class="btn btn-sm" data-ask="n">${esc(T("Нет", "Ні", "No"))}</button>` : note ? esc(note.x) : `${esc(T("Получили", "Отримали", "Received"))} <b class="num">${F(i)}</b>, ${esc(T("расход", "видаток", "out"))} <b class="num">${F(o)}</b>, ${esc(T("приход", "надходження", "in"))} <b class="num">${F(g)}</b>. ${esc(T("В кассу", "У касу", "To the desk"))} <b class="num">${(r2(g - o) > 0 ? "+" : "") + F(r2(g - o))}</b>`;
   }
@@ -148,14 +156,14 @@ window.adonaiCashGrid = (ctx) => {
 
   /* ---------- загрузка ---------- */
   async function load(focus) {
-    const my = ++seq; if (!desk) { const b = $("#cgBox"); if (b) b.remove(); return; } let r = null;
-    try { r = await Api.rpc("cash_day", { p: { action: "load", desk, day } }); } catch (e) { if (my === seq && $("#cgBody")) { $("#cgBody").innerHTML = `<tr><td class="all">${esc(errT(e))}</td></tr>`; } return; }
-    if (my !== seq || !$("#cgBody")) return; r.spent = r.spent || []; D = r; draw(focus);
+    const my = ++seq; if (!desk) { const b = $("#cgBox"); if (b) b.remove(); return; } let r = null, x = null;
+    try { [r, x] = await Promise.all([Api.rpc("cash_day", { p: { action: "load", desk, day } }), Api.rpc("cash_expect", { p: { desk, day } }).catch(() => null)]); } catch (e) { if (my === seq && $("#cgBody")) { $("#cgBody").innerHTML = `<tr><td class="all">${esc(errT(e))}</td></tr>`; } return; }
+    if (my !== seq || !$("#cgBody")) return; r.spent = r.spent || []; D = r; X = x && Array.isArray(x.rows) ? x : null; XM = new Map((X ? X.rows : []).map((z) => [z.key, z])); draw(focus);
   }
   async function mount() {
     const box = $("#cgBox"); if (!box) return; note = ask = null; D = null; const L = ctx.desks().filter((d) => d.active), one = ctx.oneDesk(); let s = ""; try { s = localStorage.getItem("adonai.cg.desk") || ""; } catch (_) { s = ""; }
     if (!L.some((d) => d.id === desk) || one) desk = (L.find((d) => d.id === (one || s)) || L.find((d) => d.is_main) || L[0] || {}).id || "";
-    if (day > isoToday() || !dirty()) day = isoToday(); $("#cgDay").value = day; $("#cgDay").max = isoToday();
+    if (day > isoToday() || !dirty()) day = isoToday(); $("#cgDay").value = day; $("#cgDay").max = addDays(isoToday(), 7);
     $("#cgDesk").innerHTML = L.map((d) => `<option value="${esc(d.id)}"${d.id === desk ? " selected" : ""}>${esc(d.name)}</option>`).join("");
     wire(box); await load();
   }
@@ -178,7 +186,7 @@ window.adonaiCashGrid = (ctx) => {
     return { ops, wrong };
   }
   async function post(force) {
-    if (busy || !D) return; ask = note = null; const S = st(), my = desk + "|" + day, C = collect();
+    if (busy || !D || ahead()) return; ask = note = null; const S = st(), my = desk + "|" + day, C = collect();
     if (C.wrong) { draw(); const e = $("#cgBody tr.cg-bad"); if (e) e.scrollIntoView({ block: "center" }); return tell(T("Поправьте розовые строки.", "Виправте рожеві рядки.", "Fix the marked rows."), "e"); }
     if (!C.ops.length) return; busy = true; tell(T("Провожу…", "Проводжу…", "Posting…"), ""); let n = 0, wait = 0, pair = 0, fail = 0, stop = "";
     for (let i = 0; i < C.ops.length && !stop; i += 50) {
@@ -247,23 +255,26 @@ window.adonaiCashGrid = (ctx) => {
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && col) { e.preventDefault(); norm(t0); return down(r, k, e.key === "ArrowUp"); }
     if (e.key !== "Enter" || t0.tagName === "SELECT") return; e.preventDefault(); if (!r) return;
     if (main && Number.isNaN(num(t0.value))) { cell(key).chk = 1; side(r); return t0.select(); }
+    if (k === "i" && !t0.value.trim()) take(r);
     const c = cell(key); if (main) norm(t0);
     if (k === "o" && r.point && val(t0.value) && !c.k) { const b = $("[data-seg]", trOf(key)); if (b) return b.focus(); }
     if (k === "o" && r.point && val(t0.value) && c.k !== "point" && !c.cp) { const p = field(key, "p"); if (p) { to(p); return onInput({ target: p }); } }
     down(r, col ? k : "o");
   }
+  // ожидаемое стало введённым: дальше это обычная сумма
+  function take(r) { const e = r && field(r.key, "i"), h = r && hint(r); if (!e || !h || e.value.trim() || busy || ahead()) return false; e.value = dec(h); onInput({ target: e }); return true; }
   // 6200+150 после ухода из ячейки превращается в сумму
   function norm(e) { if (!e.dataset || !["i", "o"].includes(e.dataset.k)) return; const v = num(e.value); if (v > 0 && /[+\-]/.test(e.value.trim().slice(1))) { e.value = dec(v); onInput({ target: e }); } }
   function wire(box) {
     const b = $("#cgBody");
     $("#cgDesk").onchange = (e) => { desk = e.target.value; try { localStorage.setItem("adonai.cg.desk", desk); } catch (_) { /* забудет, не страшно */ } hide(); tell(); load(); };
-    $("#cgDay").onchange = (e) => { const d = e.target.value; if (!/^\d{4}-\d\d-\d\d$/.test(d) || d > isoToday()) { e.target.value = day; return; } day = d; hide(); tell(); load(); };
+    $("#cgDay").onchange = (e) => { const d = e.target.value; if (!/^\d{4}-\d\d-\d\d$/.test(d) || d > addDays(isoToday(), 7)) { e.target.value = day; return; } day = d; hide(); tell(); load(); };
     $("#cgPost").onclick = () => post(); $("#cgSum").onclick = (e) => { const x = e.target.closest("[data-ask]"); if (!x || !ask) return; const f = ask.f; ask = null; if (x.dataset.ask === "y") f(); else sum(); };
     b.addEventListener("input", onInput); b.addEventListener("keydown", onKey); b.addEventListener("focusout", (e) => { norm(e.target); setTimeout(() => { if (sug && document.activeElement !== sug.e) hide(); }, 120); });
     b.addEventListener("focusin", (e) => { if (e.target.dataset && e.target.dataset.k === "p" && !e.target.value) onInput({ target: e.target }); });
     b.addEventListener("change", (e) => { if (e.target.tagName !== "SELECT") return; const r = rowOf(e.target.dataset.r); if (!r) return; const n = e.target.dataset.n, row = cell(r.key), c = n ? (row.e || [])[n - 1] : row, k = e.target.dataset.k; if (!c) return; c[k] = e.target.value; if (k === "j") return; row.err = ""; row.chk = 0; if (k === "ik") { c.ask_i = 1; c.ict = ""; } if (k === "ok") { c.ask_o = 1; c.oct = ""; } side(r); });
     b.addEventListener("click", (e) => {
-      if (busy) return; const m = e.target.closest("[data-more]"), l = e.target.closest("[data-less]");
+      if (busy) return; const tk = e.target.closest("[data-take]"); if (tk) return void take(rowOf(tk.dataset.take)); const m = e.target.closest("[data-more]"), l = e.target.closest("[data-less]");
       if (m) { const r = rowOf(m.dataset.more), c = cell(r.key); c.e = [...(c.e || []), { o: "", oi: uid(), k: "", p: "", cp: "", m: "", c: "" }]; side(r); return to(field(r.key, "o", c.e.length)); }
       if (l) { const r = rowOf(l.dataset.row), c = cell(r.key); c.e = (c.e || []).filter((_, i) => i !== l.dataset.less - 1); c.err = ""; c.chk = 0; side(r); return sum(); }
       const x = e.target.closest("[data-seg]"); if (!x) return; const n = x.dataset.n, r = rowOf(x.dataset.seg), row = cell(r.key), c = n ? (row.e || [])[n - 1] : row; if (!c) return; if (c.k !== x.dataset.v) { c.k = x.dataset.v; c.p = ""; c.cp = ""; c.oct = ""; const s = c.k === "salary" && D.sellers.filter((z) => nm(z.dept) === nm(r.dn)); if (s && s.length === 1) { c.p = s[0].counterparty; c.cp = s[0].key; } } row.err = ""; row.chk = 0; side(r); const f = field(r.key, c.k === "point" ? (ctx.free() ? "m" : "c") : "p", n); if (f) to(f); });
