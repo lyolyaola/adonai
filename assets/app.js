@@ -5136,14 +5136,14 @@
       { k: "u", n: () => t("У"), tip: () => t("Управленческий учёт"), w: 30, al: "c", cf: "acc" },
       { k: "b", n: () => t("Б"), tip: () => t("Бухгалтерский учёт"), w: 30, al: "c", cf: "acc" },
       { k: "tm", n: () => t("Дата"), w: 116, cf: "tm" },
+      { k: "who", n: () => t("Контрагент"), w: 180, cf: "who" },
+      { k: "sum", n: () => t("Сумма"), w: 94, al: "r", cf: "sum" },
       { k: "no", n: () => t("Номер"), w: 112, cf: "no" },
       { k: "src", n: () => t("Источник"), tip: () => t("Ордер внесён в один-эс, на сайте Адонай или в обоих местах"), w: 88 },
       { k: "doc", n: () => t("Вид документа"), w: 46, cf: "no" },
       { k: "kind", n: () => t("Вид операции"), w: 130, cf: "kind" },
       { k: "desk", n: () => t("Касса"), w: 92, cf: "desk" },
-      { k: "sum", n: () => t("Сумма"), w: 94, al: "r", cf: "sum" },
       { k: "bal", n: () => t("Остаток"), tip: () => t("Остаток после"), w: 92, al: "r" },
-      { k: "who", n: () => t("Контрагент"), w: 180, cf: "who" },
       { k: "ct", n: () => t("Договор"), w: 112 },
       { k: "purpose", n: () => t("Назначение"), w: 160 },
       { k: "comment", n: () => t("Комментарий"), w: 130 },
@@ -5155,7 +5155,7 @@
       { k: "whos", n: () => t("Ответственный"), w: 104, cf: "whos" },
       { k: "note", n: () => t("Отметки"), w: 150 }
     ];
-    // a phone keeps its own settings: there the sum and the counterparty come first, the narrow marks are hidden
+    // a phone keeps its own settings: there the counterparty and the sum come first, the narrow marks are hidden
     const jgPhone = () => innerWidth <= 640;
     const jgTail = () => jgPhone() ? 0 : 60;  // пусто справа: последний столбец не прячется под круглыми кнопками чата и Donai
     const jgKey = () => "adonai.jg.cash." + (jgPhone() ? "m." : "") + ((Api.user && Api.user.id) || "anon");
@@ -5163,13 +5163,15 @@
       let s = null; try { s = JSON.parse(localStorage.getItem(jgKey()) || "null"); } catch (_) { s = null; }
       s = s && typeof s === "object" ? s : {};
       const all = JG.map((c) => c.k);
-      const base = jgPhone() ? ["u", "tm", "sum", "who", "comment", "purpose", "no", "src", "kind", "desk", "bal", "co", "item", "dept", "ct", "pays", "pers", "whos", "note", "b", "doc"] : all;
+      const base = jgPhone() ? ["u", "tm", "who", "sum", "comment", "purpose", "no", "src", "kind", "desk", "bal", "co", "item", "dept", "ct", "pays", "pers", "whos", "note", "b", "doc"] : all;
       const seen = !!s.src2;  // «Источник» раньше был спрятан в конце: один раз показываем его рядом с номером, дальше как поставит человек
       const order = (Array.isArray(s.order) ? s.order : base).filter((k) => all.includes(k) && (seen || k !== "src"));
       base.forEach((k, i) => { if (!order.includes(k)) order.splice(Math.min(i, order.length), 0, k); });
       if (!seen && Array.isArray(s.order)) { order.splice(order.indexOf("src"), 1); order.splice(order.indexOf("no") + 1, 0, "src"); }
+      // «контрагент… в самом начале, сразу после даты» (Оля, 27.12.2026): один раз переставляем и тем, у кого порядок уже сохранён; дальше как поставит человек
+      if (!s.who1 && Array.isArray(s.order)) { ["who", "sum"].forEach((k) => order.splice(order.indexOf(k), 1)); order.splice(order.indexOf("tm") + 1, 0, "who", "sum"); }
       const hide = (Array.isArray(s.hide) ? s.hide : jgPhone() ? ["b", "doc"] : []).filter((k) => seen || k !== "src");
-      return { order, src2: 1, w: s.w && typeof s.w === "object" ? s.w : {}, hide: hide.filter((k) => all.includes(k)) };
+      return { order, src2: 1, who1: 1, w: s.w && typeof s.w === "object" ? s.w : {}, hide: hide.filter((k) => all.includes(k)) };
     }
     const jgSave = (c) => { try { localStorage.setItem(jgKey(), JSON.stringify(c)); } catch (_) { /* the browser forgets, the journal still works */ } };
     // ввод строками (assets/cash-fast.js): что ему нужно от журнала
@@ -5185,6 +5187,11 @@
       kinds: (d) => CASH_KINDS[d].filter(([k]) => !["from_bank", "to_bank", "from_desk", "to_desk", "accountable", "accountable_return"].includes(k)), 
       photo: async () => { const f = await pickFile("image/*"); return f ? smallPhoto(f) : null; }, openWait: (id, re) => { dayRe = re; dayWait().open(id); },
       findCp: async (q) => { const [N, C] = await Promise.all([dayWait().who(q), Api.rpc("spend_recipients", { q })]); return [...N, ...(C || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; } }))).render(main, inside);
+    // черновики дня в журнале (assets/cash-grid.js): кто, приход, расход
+    let gridX = null;
+    const grid = () => isBook() || !window.adonaiCashGrid ? null : gridX || (gridX = window.adonaiCashGrid({ esc, money, Api, errText, can, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => desk, fit: () => jgFit(), refresh, free: () => accView("data.free_text"), depts: () => fast() ? fast().depts() : [],
+      kinds: (d) => CASH_KINDS[d].filter(([k]) => !["from_bank", "to_bank", "from_desk", "to_desk"].includes(k)),
+      findCp: async (q) => { const [N, C] = await Promise.all([wx() ? wx().who(q) : [], Api.rpc("spend_recipients", { q })]); return [...N, ...(C || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; } }));
     const fast = () => isBook() || !window.adonaiCashFast ? null : fastX || (fastX = window.adonaiCashFast({
       t, esc, money, Api, KINDS: CASH_KINDS, KIND_NAME: CASH_KIND, isoToday, fmtD, decimal: L.decimal, errText, can, noOf, refresh, miniSug, openForm, openOp, copyOp, cancelOp, anyFlt, valFilter, linkFilter,
       day: (x) => kyiv(x).d, ctName, desks: () => desks, companies: () => companies, items: () => items || [], itemName, oneDesk: () => desk, ops: () => (data && data.rows) || [], copyable,
@@ -5211,7 +5218,7 @@
     const dropAll = () => Object.assign(flt, { dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [], c: [] });
     const sortTxt = () => flt.sort.map((x) => fldOf(x.f).n + (x.d === "d" ? " ↓" : " ↑")).join(", ");
     const jgCols = (c) => c.order.filter((k) => !c.hide.includes(k)).map((k) => JG.find((x) => x.k === k));
-    const jgW = (c, col) => Math.max(24, Math.min(900, Number(c.w[col.k]) || (jgPhone() && { tm: 74, who: 190 }[col.k]) || col.w));
+    const jgW = (c, col) => Math.max(24, Math.min(900, Number(c.w[col.k]) || (jgPhone() && { tm: 74, who: Math.max(110, Math.min(190, innerWidth - 238)) }[col.k]) || col.w));
     const editedTxt = (o) => t("изменён {at}, {who}", { at: stamp(o.edited_at), who: o.edited_by_name || "—" });
     // что стоит в один-эс там, где на сайте поменяли своё
     const ownTxt = (o, k) => { const v = (o.own || {})[k]; return v === false ? t("закрыто правами") : k === "co" && v === "none" ? t("МК") : v || "—"; };
@@ -5322,7 +5329,7 @@
       const bar = w.nextElementSibling, top = w.getBoundingClientRect().top + (window.scrollY || 0);
       const small = innerWidth <= 640;
       const h = Math.round(innerHeight - top - (bar ? bar.offsetHeight : 0) - (small ? 12 : 20));
-      w.style.height = Math.max(small ? Math.round(innerHeight * 0.72) : 200, h) + "px";
+      w.style.height = Math.max(small ? Math.round(innerHeight * 0.72) : $("#cgBox") && h < 220 ? 340 : 200, h) + "px";  // черновики дня заняли экран: журнал ниже, целиком виден после прокрутки страницы
     }
     function jgWire(box, cfg) {
       const tbl = $(".jg", box), wrap = $("#cGrid");
@@ -5520,6 +5527,7 @@
         </div>
         <div id="cPend"></div>
         <div id="cBank"></div>
+        ${grid() ? grid().html() : ""}
         <div class="r-flt fade-in" id="cFlt"></div>
         ${fast() ? fast().bar() : ""}
         <div id="cList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
@@ -5538,6 +5546,7 @@
       flt.desks = flt.desks.filter((id) => allDesks.some((x) => x.id === id)); syncDesk();
       if (!$("#cFlt")) return;
       drawFilters();
+      if (grid()) grid().mount();
       await Promise.all([fast() ? fast().load() : null, loadHist()]);
       await reload();
       // строку отборов дорисовать, но не из-под руки: человек уже открыл список или набирает в поиске
@@ -5608,7 +5617,7 @@
         ${o.bank_account ? `<dl class="kv"><dt>${esc(t("Счёт"))}</dt><dd><span>${accLink(o.bank_account)}</span></dd></dl>` : ""}
         ${o.bank_tx_id ? kv(t("Выписка"), t("строка банка {no}", { no: o.bank_doc || "" })) : ["from_bank", "to_bank"].includes(o.kind) && !o.cancelled_at ? kv(t("Выписка"), t("в выписке такой строки пока нет")) : ""}
         ${kv(t("Заявка"), o.spend_request_id ? docNo("spend", o.spend_request_id) : "")}
-        ${o.onec_no ? "" : kv(t("Статья"), o.item_name)}
+        ${o.onec_no ? "" : kv(t("Статья"), o.item_name) + kv(t("Подразделение"), o.onec_dept)}${kv(t("Проект"), o.project)}
         ${wx() ? wx().box(o) : ""}${onecBox(o, c)}<div id="opSplit"></div>${x1c().box(o)}
         ${o.kind === "accountable" ? `<div id="opAdvBox">${o.onec_no ? `<div class="adv-box"><div class="adv-h"><b>${esc(t("Авансовый отчёт"))}</b></div><div class="sk sk-line"></div></div>` : advView(o, c)}</div>` : ""}
         ${o.auto ? autoBox(o) : ""}
@@ -5915,9 +5924,9 @@
       openDrawer(`<form id="cForm" class="cf cf-c" autocomplete="off">
           <div class="cf-top"><h2 class="d-title">${o ? esc(noOf(o)) + " · " + (inc ? t("ПКО") : t("РКО")) : inc ? t("Приходный кассовый ордер") : t("Расходный кассовый ордер")}</h2>${dt}</div>
           ${src ? `<div class="field-note cf-copy">${esc(t("Копия {no}: проверьте сумму и назначение. Дата сегодня, номер будет новый.", { no: src.copy_of || "" }))}</div>` : ""}
+          <div class="field" id="cfWhoBox"><label for="cfWho"><span id="cfWhoLbl"></span>${openBtn("cfWhoOpen")}</label><div class="cp-pick cp-drop"><input class="input" id="cfWho" maxlength="200" value="${f ? esc(f.counterparty || "") : ""}" placeholder="${esc(t("Имя или контрагент из справочника"))}">${refBtn("cfWhoRef")}</div></div>
           <div class="field cf-h"><label for="cfKind">${t("Вид операции")}</label><select class="select input" id="cfKind">${kinds.map(([k, n]) => `<option value="${k}"${k === k0 ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
           ${!o && act.length > 1 ? `<div class="field cf-h"><label for="cfDesk">${t("Касса")}</label><select class="select input" id="cfDesk" data-ref="desk">${act.map((x) => `<option value="${esc(x.id)}"${x.id === d0.id ? " selected" : ""}>${esc(x.name)} · ${esc(cur(x.currency))}</option>`).join("")}</select></div>` : `<div class="field cf-h"><label>${t("Касса")}</label><div class="cf-ro">${esc(d0.name)}</div></div>`}
-          <div class="field" id="cfWhoBox"><label for="cfWho"><span id="cfWhoLbl"></span>${openBtn("cfWhoOpen")}</label><div class="cp-pick cp-drop"><input class="input" id="cfWho" maxlength="200" value="${f ? esc(f.counterparty || "") : ""}" placeholder="${esc(t("Имя или контрагент из справочника"))}">${refBtn("cfWhoRef")}</div></div>
           <div id="cf1c"></div><div id="cfSplit"></div>
           <div class="field" id="cfHoBox"></div>
           <div class="field cf-h"><label for="cfAmt">${t("Сумма")}</label><input class="input num cf-amt" id="cfAmt" inputmode="decimal" value="${f ? esc(String(f.amount).replace(".", L.decimal)) : ""}" ${o && o.spend_request_id ? "disabled" : ""} placeholder="0${esc(L.decimal)}00"></div>
