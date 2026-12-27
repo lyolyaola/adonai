@@ -94,7 +94,7 @@ revoke all on function app_private.ts_auto(bigint, date, date) from public, anon
 -- app_private.kyiv_day(timestamptz) обычно уже есть (миграция 20261224_cash_to_1c.sql); если нет — та же самая
 do $$ begin
   if to_regprocedure('app_private.kyiv_day(timestamptz)') is null then
-    execute $q$create function app_private.kyiv_day(t timestamptz) returns date language sql immutable set search_path to '' as $f$ select (t at time zone 'Europe/Kyiv')::date $f$$q$;
+    execute $q$create function app_private.kyiv_day(t timestamptz) returns date language sql immutable set search_path to '' as $f$ select (t at time zone 'Europe/Kyiv')::date $f$ $q$;
   end if;
 end $$;
 
