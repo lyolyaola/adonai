@@ -2312,8 +2312,7 @@ html, body { max-width: 100%; overscroll-behavior-x: none; }
   transition: background .15s, border-color .15s, color .15s;
 }
 .acc-pbtn:hover { border-color: var(--accent); color: var(--accent-text); background: var(--accent-soft); }
-.acc-pbtn.boss { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent-text); }
-.acc-pbtn.boss:hover { background: var(--accent); border-color: transparent; color: #fff; }
+.acc-pbtn.on { background: var(--accent); border-color: transparent; color: #fff; }
 .acc-preset-note { flex: 1 1 100%; font-size: 12px; color: var(--accent-text); line-height: 1.4; margin-top: 2px; }
 .acc-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 10px;
@@ -2365,7 +2364,7 @@ body.jg-max .main.main-full { padding-top: 14px; }
 .jg-card { display: flex; flex-direction: column; }
 .jg-wrap { overflow: auto; min-height: 200px; overscroll-behavior: contain; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
 .jg { table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 12.5px; line-height: 1.2; }
-.jg th, .jg td { height: 26px; padding: 0 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; vertical-align: middle;
+.jg th, .jg td { height: 26px; padding: 0 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; vertical-align: middle;
   border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .jg th { position: sticky; top: 0; z-index: 2; height: 30px; background: var(--bg-soft); font-weight: 700; font-size: 11.5px; color: var(--text-2); cursor: grab; user-select: none; }
 .jg th.jg-drag { opacity: .45; }
@@ -2440,6 +2439,15 @@ body.jg-max .main.main-full { padding-top: 14px; }
 .jg .cf-r.cf-bad td.cf-need { background: var(--out-soft); }
 .jg .cf-r td.cf-conf { background: #ffe9b8; }
 .jg .cf-r td.jg-note { color: var(--out); }
+/* ячейка готового ордера, которую можно поменять щелчком: чуть подсвечена, как поле ввода */
+.jg .jg-row { cursor: default; }
+.jg .jg-row td.cf-can { background: #fff6d3; cursor: cell; }
+.jg .jg-row:hover td.cf-can { background: #ffefb5; }
+.jg .jg-row td.cf-can:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+.jg .jg-row.jg-sel td.cf-can { background: #ffefb5; }
+[data-theme="dark"] .jg .jg-row td.cf-can, [data-theme="dark"] .jg .jg-row:hover td.cf-can, [data-theme="dark"] .jg .jg-row.jg-sel td.cf-can { background: rgba(255, 236, 170, .07); }
+.jg .jg-row td.jg-no { cursor: pointer; }
+.jg .jg-row td.jg-ct, .jg .jg-row td.jg-pays, .jg .jg-row td.jg-pers { color: var(--text-2); }
 .jg td.cf-act { box-shadow: inset 0 0 0 2px var(--accent); }
 .jg .cf-r td.cf-act { background: #fff; }
 .jg td.cf-ed { padding: 0; }
@@ -2450,6 +2458,8 @@ body.jg-max .main.main-full { padding-top: 14px; }
 .cf-src { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--bg-soft); color: var(--text-2); }
 .cf-src.a { background: var(--accent-soft); color: var(--accent-text); }
 .jg .cf-r td.jg-sum { font-variant-numeric: tabular-nums; }
+.cf-chg { margin-right: 3px; font-style: normal; font-size: 12px; color: var(--warn, #9a6200); } .cf-chg-t { color: var(--warn, #9a6200); }
+.op-hist { margin: 8px 0; font-size: 13px; } .op-h { padding: 5px 0; border-top: 1px solid var(--line); } .op-h > span { color: var(--text-3); font-size: 12px; } .op-h p { margin: 2px 0 0; overflow-wrap: anywhere; } .op-h i { font-style: normal; color: var(--text-2); } .op-h s { color: var(--text-3); }
 #cfSide .cf-sum { display: flex; gap: 8px; } #cfSide .cf-sum .input { flex: 1; min-width: 0; } #cfSide .cf-sum .on[data-d="in"] { color: var(--in); } #cfSide .cf-sum .on[data-d="out"] { color: var(--out); }
 .cf-pop { position: fixed; z-index: 90; min-width: 230px; max-width: min(440px, 96vw); max-height: min(330px, 60vh); overflow-y: auto; padding: 4px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg-elev); box-shadow: var(--shadow-md); }
 .cf-pop button { display: flex; width: 100%; gap: 12px; align-items: baseline; border: 0; background: transparent; text-align: left; padding: 6px 9px; border-radius: 7px; font-size: 13px; color: var(--text); }
