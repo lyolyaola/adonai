@@ -5355,7 +5355,7 @@
       const sub = subPath();
       if (sub) { flt.desks = [sub]; location.replace("#/cash"); return; }  // old links to one desk: the same journal, filtered
       syncDesk();
-      const ld = linkDay(); if (ld) { flt.period = "custom"; flt.from = flt.to = ld; }
+      const ld = linkDay(); if (ld) { flt.def = false; flt.period = "custom"; flt.from = flt.to = ld; }
       const c = can();
       main.innerHTML = `
         <div class="page-head fade-in cash-head">

@@ -26,7 +26,7 @@ T('пароль почты не подошёл: владелец видит пр
 await open(a, '#/receipts?d=2026-12-20&k=ntt'); await a.waitForSelector('#rcFlt');
 T('ссылка на документы: вид и день', [await a.locator('#rcFlt [name=from]').inputValue(), await a.locator('#rcFlt [name=to]').inputValue(), await a.locator('[data-kind=ntt]').getAttribute('aria-pressed')], ['2026-12-20', '2026-12-20', 'true']);
 await open(a, '#/trips?d=2026-12-20'); await a.waitForSelector('.fl-bar input[type=date]'); T('ссылка на путевые листы: день', await a.locator('.fl-bar input[type=date]').inputValue(), '2026-12-20');
-await open(a, '#/cash'); await a.waitForSelector('#cPer'); T('без дня в ссылке касса, как прежде, за сегодня', await a.locator('#cPer').inputValue(), 'today');
+await open(a, '#/cash'); await a.waitForSelector('#cPer'); T('без дня в ссылке касса открывается как обычно', await a.locator('#cPer').inputValue(), 'month');
 T('у владельца ошибок страницы нет', a.errs, []);
 const m = await login('c2', '#/profile', devices['iPhone 13']); await m.waitForSelector('[data-dg]'); await m.screenshot({ path: `${OUT}/digest-profile-phone.png` });
 T('телефон: переключатель виден, страница не ездит вбок', [await m.locator('[data-dg="1"]').isVisible(), await m.evaluate(() => document.documentElement.scrollWidth - innerWidth <= 1)], [true, true]);
