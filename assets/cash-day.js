@@ -157,7 +157,7 @@ window.adonaiCashDay = (ctx) => {
     if (D.ledger !== "1c") { $$("#cdMain input, #cdMain button").forEach((e) => { e.disabled = true; }); say(T("Эту кассу уже ведёт Адонай: пока вносите её ордера в журнале.", "Цю касу вже веде Адонай: поки вносьте її ордери в журналі.", "This desk is kept in Adonai: use the journal for now."), "w"); }
   }
   async function render(main, inside) {
-    embed = !!inside; main.innerHTML = shell(); tabs(main);
+    embed = !!inside; main.innerHTML = shell(); tabs(main); const pg = document.getElementById("main"); if (pg) pg.adFresh = { dirty: () => false };
     try { await ctx.loadDesks(); } catch (e) { toast(errT(e)); }
     const ds = ctx.desks().filter((d) => d.active); if (!$(".cd-tab", main)) return;
     if (!ds.some((d) => d.id === desk)) { let s = ""; try { s = localStorage.getItem("cd.desk") || ""; } catch (_) { s = ""; } const one = ctx.oneDesk(); desk = (ds.find((d) => d.id === (one || s)) || ds.find((d) => d.is_main) || ds[0] || {}).id || ""; }

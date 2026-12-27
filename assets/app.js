@@ -5525,6 +5525,7 @@
     async function render(main) {
       const sub = subPath();
       if (sub) { flt.desks = [sub]; location.replace("#/cash"); return; }  // old links to one desk: the same journal, filtered
+      main.adFresh = { dirty: () => false };   // черновики кассы живут в памяти страницы и строки на сервере: при обновлении на месте не пропадают
       const go = window.donaiGo && donaiGo("cash"); if (go && go.from) { flt.def = false; setPer("custom"); flt.from = go.from; flt.to = go.to; }
       syncDesk();
       const ld = linkDay(); if (ld) { flt.def = false; flt.period = "custom"; flt.from = flt.to = ld; }
