@@ -12,7 +12,7 @@
 .cd-t { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13.5px; }
 .cd-t th, .cd-t td { height: 28px; padding: 0 7px; border: 0 solid var(--line); border-width: 0 1px 1px 0; text-align: left; overflow: hidden; } .cd-t th:last-child, .cd-t td:last-child { border-right: 0; }
 .cd-t th { background: var(--bg-soft); color: var(--text-2); font-size: 12px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
-.cd-t .s { width: 92px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } .cd-t .c { width: 88px; text-align: center; white-space: nowrap; padding: 0 3px; } .cd-t .l { color: var(--text-2); font-weight: 600; } .cd-t .l.neg { color: var(--out); }
+.cd-t .s { width: 92px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } .cd-t .c { width: 116px; text-align: center; white-space: nowrap; padding: 0 3px; } .cd-t .l { color: var(--text-2); font-weight: 600; } .cd-t .l.neg { color: var(--out); }
 .cd-t .n > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cd-t td:has(> input) { padding: 0; position: relative; } .cd-t td input:not([type=checkbox]) { display: block; width: 100%; height: 27px; margin: 0; padding: 0 7px; border: 0; border-radius: 0; background: transparent; color: var(--text); font: inherit; outline: 0; } .cd-t td.s input { text-align: right; font-variant-numeric: tabular-nums; }
 .cd-t td input:not([type=checkbox]):focus { box-shadow: inset 0 0 0 2px var(--accent); background: var(--bg-elev); } .cd-t td input::placeholder { color: var(--text-3); }
@@ -32,5 +32,5 @@
   .cd-days { width: 100%; overflow-x: auto; } .cd-days button, .cd-bar .input, .cd-bar #cdPost, .cd-seg button { height: 40px; } .cd-bar #cdPost { flex: 1; margin: 0; position: sticky; bottom: 0; }
   .cd-tot { gap: 2px 14px; padding: 6px 10px; font-size: 12.5px; } .cd-tot b { font-size: 15px; }
   .cd-t th, .cd-t td { height: 40px; padding: 0 5px; } .cd-t td input:not([type=checkbox]) { height: 39px; font-size: 16px; } .cd-t .cd-f input, .cd-f select, .cd-t .n select { height: 38px; font-size: 16px; } .cd-b { height: 34px; min-width: 34px; }
-  .cd-t .s { width: 74px; } .cd-t .c { width: 62px; } .cd-in th:nth-child(4), .cd-in tr.cd-r > td:nth-child(4), .cd-dr th:nth-child(4), .cd-dr tr.cd-r > td:nth-child(4) { width: 66px; } .cd-t td input[type=checkbox] { width: 22px; height: 22px; } .cd-tp .q { width: 30px; }
+  .cd-t .s { width: 74px; } .cd-t .c { width: 62px; white-space: normal; } .cd-t .c .cf-src { display: inline-block; white-space: normal; line-height: 1.15; } .cd-in th:nth-child(4), .cd-in tr.cd-r > td:nth-child(4), .cd-dr th:nth-child(4), .cd-dr tr.cd-r > td:nth-child(4) { width: 66px; } .cd-t td input[type=checkbox] { width: 22px; height: 22px; } .cd-tp .q { width: 30px; }
 }
