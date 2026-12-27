@@ -6,6 +6,7 @@
 --    Не нашлось — ордер не уходит, человек один раз показывает, на что это похоже (cash_1c_map kind = 'cost').
 -- 2) зарплата продавцу: документ «Выплата зарплаты в рознице» по заявке на расход, которую в один-эс уже подготовили. Нет заявки или в ней меньше — не уходит.
 -- 3) кто повёз деньги поставщику (cash_op_day.via_name) — в «Выдать».
+-- 5) проект и комментарий из черновика уходят тоже: в приходном ордере проект в шапке и строках, в расходном в строках, у зарплаты в комментарии.
 -- Отправку не включает, строк в очереди не создаёт. Для кассы, которую ведёт один-эс, ничего не меняется.
 -- 4) зарплата, внесённая в кассу Адоная черновиком, больше не ждёт ведомость из один-эс: это обычный ордер, и в один-эс он уходит сам.
 -- Ставится после 20261229_cash_1c_once и после 20261230_cash_table, если она есть (поэтому в имени z). Откат: supabase/ops/cash_point_1c/rollback.sql
@@ -15,6 +16,7 @@ do $$ begin if to_regprocedure('app_private.cash_1c_ready(bigint)') is null then
 alter table public.cash_ops add column if not exists dept_1c text;
 -- признаки ордера из таблицы черновиков; заводит и пишет её касса (20261230_cash_day_site), здесь только читаем
 create table if not exists app_private.cash_op_day (op_id bigint primary key references public.cash_ops(id), point boolean not null default false, via_name text, project_1c text);
+alter table app_private.cash_op_day add column if not exists project_1c text;
 revoke all on app_private.cash_op_day from public, anon, authenticated;
 
 alter table app_private.cash_1c add column if not exists uid2 text,  -- второй документ один-эс: поступление услуг у расхода точки
@@ -109,16 +111,18 @@ create or replace function app_private.cash_1c_point_doc(p_op bigint, f jsonb) r
 
 -- Зарплата продавцу по заявке один-эс
 create or replace function app_private.cash_1c_salary_doc(p_op bigint, f jsonb) returns jsonb language plpgsql stable security definer set search_path to '' as $f$
-declare o public.cash_ops; dep text; fiz text; smp record; rq record; mine text;
+declare o public.cash_ops; dep text; fiz text; smp record; rq record; mine text; dup boolean;
 begin
   select * into o from public.cash_ops where id = p_op; dep := 'Справочник.Подразделения:' || nullif(o.dept_1c, '');
-  if dep is null then return jsonb_build_object('err', 'dept'); end if;
+  -- без своей заявки, а ведомость на такую же сумму в этот день уже пришла из один-эс: это она и есть
+  dup := exists (select 1 from public.cash_ops q join public.onec_raw r on r.id = q.onec_id and app_private.cash_1c_salary(r.meta, r.data) where q.desk_id = o.desk_id and q.kind = 'salary' and q.cancelled_at is null and q.amount = o.amount and app_private.kyiv_day(q.op_at) = app_private.kyiv_day(o.op_at));
+  if dep is null then return jsonb_build_object('err', case when dup then 'pay_dup' else 'dept' end); end if;
   -- кто это: показал человек, иначе кому на этой точке платили под таким именем, иначе единственный такой в справочнике
   fiz := coalesce((select 'Справочник.ФизическиеЛица:' || m.dst from app_private.cash_1c_map m where m.kind = 'person' and m.src = app_private.cash_1c_person_key(o)),
     (select r.data->'ТЧ.РаботникиОрганизации'->0->>'ФизЛицо' from public.onec_raw r where r.meta = 'Документ.ВыплатаЗарплатыВРознице' and r.kind = 'doc' and not r.removed and r.doc_at > o.op_at - interval '200 days' and r.data->>'Подразделение' = dep
        and app_private.cash_1c_words(r.data->>'КраткийСоставДокумента') = app_private.cash_1c_words(o.counterparty_name) and jsonb_array_length(r.data->'ТЧ.РаботникиОрганизации') = 1 order by r.doc_at desc limit 1),
     (select min(p.c) from (select 'Справочник.ФизическиеЛица:' || p.code_1c c from public.onec_persons p where not p.deleted and not p.is_group and app_private.cash_1c_words(p.name) = app_private.cash_1c_words(o.counterparty_name)) p having count(*) = 1));
-  if fiz is null then return jsonb_build_object('err', 'person'); end if;
+  if fiz is null then return jsonb_build_object('err', case when dup then 'pay_dup' else 'person' end); end if;
   select r.id, r.data into smp from public.onec_raw r where r.meta = 'Документ.ВыплатаЗарплатыВРознице' and r.kind = 'doc' and not r.removed and r.doc_at > o.op_at - interval '60 days'
      and r.data->>'БанковскийСчетКасса' like 'Справочник.Кассы:%' and jsonb_array_length(r.data->'ТЧ.РаботникиОрганизации') = 1
     order by (r.data->>'БанковскийСчетКасса' = f->>'kassa') desc, (r.data->>'Подразделение' = dep) desc, r.doc_at desc limit 1;
@@ -134,9 +138,11 @@ begin
        and r.data->>'Получатель' = fiz and r.data->>'ЦФО' = dep and r.data->>'ВидОперации' like '%:ПеречислениеЗП' and coalesce((r.data->>'Проведен')::boolean, false)),
     y as (select x.*, x.amt - coalesce((select sum(p.s) from paid p where p.ref = x.ref), 0) rest from x)
   select y.* into rq from y where y.rest > 0 order by (y.rest >= o.amount) desc, coalesce(y.ref = mine, false) desc, (y.rest = o.amount) desc, y.doc_at limit 1;
+  if dup and (rq.ref is null or rq.rest < o.amount) then return jsonb_build_object('err', 'pay_dup'); end if;
   if rq.ref is null then return jsonb_build_object('err', 'pay_req'); end if;
   if rq.rest < o.amount then return jsonb_build_object('err', 'pay_more'); end if;
-  return jsonb_build_object('f', f || jsonb_strip_nulls(jsonb_build_object('dept', dep, 'person', fiz, 'name', o.counterparty_name, 'osn', rq.ref, 'item', smp.data->>'СтатьяДвиженияДенежныхСредств', 'sample', 'Документ.ВыплатаЗарплатыВРознице:' || smp.id)), 'lines', '[]'::jsonb);
+  -- у «Выплаты зарплаты в рознице» поля «Проект» нет: пишем его в комментарий, чтобы не потерялся
+  return jsonb_build_object('f', (f - 'project') || jsonb_strip_nulls(jsonb_build_object('comment', concat_ws('; ', f->>'comment', 'Проект: ' || app_private.onec_ref_name(f->>'project')), 'dept', dep, 'person', fiz, 'name', o.counterparty_name, 'osn', rq.ref, 'item', smp.data->>'СтатьяДвиженияДенежныхСредств', 'sample', 'Документ.ВыплатаЗарплатыВРознице:' || smp.id)), 'lines', '[]'::jsonb);
 end $f$;
 
 -- Из чего выбрать, на что похож новый расход: всё, что по точкам этой кассы уже проводили
@@ -154,8 +160,13 @@ end $f$;
 create or replace function app_private.cash_1c_salary(p_meta text, p_data jsonb) returns boolean language sql immutable set search_path to '' as $f$
   select p_meta = 'Документ.РасходныйКассовыйОрдер' and p_data->>'ВидОперации' ~ 'ЗаработнойПлат|Зарплат' $f$;
 
+-- Одна и та же выдача: ведомость (РКО) из один-эс и зарплата, которую внесли на сайте без заявки. Сама вторая запись в кассу не входит, человек решает в «Лишнем»
+create or replace function app_private.cash_1c_pay_same(p_desk uuid, p_data jsonb, p_at timestamptz) returns boolean language sql stable security definer set search_path to '' as $f$
+  select exists (select 1 from public.cash_ops q join app_private.cash_1c z on z.op_id = q.id where q.desk_id = p_desk and q.kind = 'salary' and q.onec_id is null and q.cancelled_at is null and q.amount = (p_data->>'СуммаДокумента')::numeric
+    and app_private.kyiv_day(q.op_at) = app_private.kyiv_day(p_at) and z.acked = 0 and z.err is not null) $f$;
+
 do $$ declare f text; begin
-  foreach f in array array['cash_1c_costs_pull()', 'cash_1c_point(bigint)', 'cash_1c_words(text)', 'cash_1c_costs(uuid)', 'cash_1c_point_doc(bigint, jsonb)', 'cash_1c_salary_doc(bigint, jsonb)', 'cash_1c_cost_options(bigint)', 'cash_1c_guard(uuid, timestamptz, text)', 'cash_1c_salary(text, jsonb)'] loop
+  foreach f in array array['cash_1c_pay_same(uuid, jsonb, timestamptz)', 'cash_1c_costs_pull()', 'cash_1c_point(bigint)', 'cash_1c_words(text)', 'cash_1c_costs(uuid)', 'cash_1c_point_doc(bigint, jsonb)', 'cash_1c_salary_doc(bigint, jsonb)', 'cash_1c_cost_options(bigint)', 'cash_1c_guard(uuid, timestamptz, text)', 'cash_1c_salary(text, jsonb)'] loop
     execute 'revoke all on function app_private.' || f || ' from public, anon, authenticated'; end loop; end $$;
 
 -- Точечные правки: каждое место обязано найтись ровно столько раз, сколько названо, иначе миграция останавливается целиком
@@ -166,6 +177,9 @@ begin
   for e in select * from (values
     ('app_private.cash_1c_kind(text)', $a$    ('to_desk', 'Документ.Внутр$a$, $b$    ('salary', 'Документ.ВыплатаЗарплатыВРознице', '', 0, 'seller'),
     ('to_desk', 'Документ.Внутр$b$, 1),
+    -- комментарий и проект, которые поставили на сайте
+    ('app_private.cash_1c_doc(bigint)', $a$coalesce(o.doc_no::text, 'банк') || coalesce(', ' || o.entered_by_name, ''));$a$, $b$coalesce(o.doc_no::text, 'банк') || coalesce(', ' || o.entered_by_name, '') || coalesce('; ' || nullif(nullif(btrim(to_jsonb(o)->>'comment'), ''), btrim(o.purpose)), ''))
+    || jsonb_strip_nulls(jsonb_build_object('project', (select 'Справочник.Проекты:' || y.project_1c from app_private.cash_op_day y where y.op_id = o.id)));$b$, 1),
     ('app_private.cash_1c_doc(bigint)', $a$  if k.who = 'desk' then
     select$a$, $b$  if app_private.cash_1c_point(o.id) then return case when o.kind = 'other_out' then app_private.cash_1c_point_doc(o.id, f) else jsonb_build_object('err', 'kind') end; end if;
   if k.who = 'seller' then return app_private.cash_1c_salary_doc(o.id, f); end if;
@@ -186,7 +200,7 @@ begin
     if z.uid2 is not null then perform app_private.cash_1c_costs_pull(); end if;
     h := md5($b$, 1),
     ('app_private.cash_1c_touch(bigint)', $a$from app_private.cash_split s where s.op_id = p_op and s.off_at is null), ''));$a$, $b$from app_private.cash_split s where s.op_id = p_op and s.off_at is null), '')
-      || coalesce((select concat_ws('/', '|', y.point, y.via_name) from app_private.cash_op_day y where y.op_id = p_op and (y.point or y.via_name is not null)), ''));$b$, 1),
+      || coalesce((select concat_ws('/', '|', y.point, y.via_name, y.project_1c) from app_private.cash_op_day y where y.op_id = p_op and (y.point or y.via_name is not null or y.project_1c is not null)), '') || coalesce('|c' || nullif(btrim(to_jsonb(o)->>'comment'), ''), ''));$b$, 1),
     -- у расхода точки долг подставного контрагента закрывают оба документа один-эс, а не ордер сайта
     ('app_private.cash_1c_skip(text,text,jsonb,timestamptz)', $a$'Документ.РасходныйКассовыйОрдер') and ($a$, $b$'Документ.РасходныйКассовыйОрдер') and not exists (select 1 from app_private.cash_1c z where z.uid = p_id and app_private.cash_1c_point(z.op_id)) and ($b$, 1),
     ('app_private.cash_1c_twins(bigint)', $a$     and r.data->>'Касса' = app_private$a$, $b$     and coalesce(r.data->>'Касса', r.data->>'БанковскийСчетКасса') = app_private$b$, 1),
@@ -198,7 +212,9 @@ begin
     end if;$a$, $b$app_private.cash_1c_ct_diff(o, r.data) then k := 'ct'; end if;
     end if;
     if k is null and z.uid2 is not null and o.cancelled_at is null and app_private.cash_1c_point(o.id) and exists (select 1 from public.onec_raw e where e.meta = 'Документ.ПоступлениеТоваровУслугВНТТ' and e.id = z.uid2 and e.at > z.acked_at
-        and (e.removed or (e.data->>'СуммаДокумента')::numeric is distinct from o.amount)) then k := 'vn'; end if;$b$, 1),
+        and (e.removed or (e.data->>'СуммаДокумента')::numeric is distinct from o.amount)) then k := 'vn'; end if;
+    if k is null and r.id is not null and o.cancelled_at is null and o.kind <> 'salary' and exists (select 1 from app_private.cash_op_day y where y.op_id = o.id and y.project_1c is not null and position('Справочник.Проекты:' || y.project_1c in coalesce(r.data->>'Проект', '') || coalesce(r.data->>'ТЧ.РасшифровкаПлатежа', '')) = 0
+        and position('Проект: ' in coalesce(r.data->>'Комментарий', '')) = 0) then k := 'project'; end if;$b$, 1),
     ('app_private.cash_1c_fn(jsonb)', $a$  elsif act = 'list' then
     perform$a$, $b$  elsif act = 'list' then
     if exists (select 1 from app_private.cash_1c z where z.uid2 is not null and z.acked <> z.ver) then perform app_private.cash_1c_costs_pull(); end if;
@@ -225,6 +241,10 @@ begin
     if not exists (select 1 from jsonb_array_elements(app_private.cash_1c_options(p->>'kind')) e$a$, $b$when 'shop' then o.counterparty_id::text when 'cost' then nullif(app_private.cash_1c_words(o.purpose), '') end;
     if not exists (select 1 from jsonb_array_elements(case when p->>'kind' = 'cost' then app_private.cash_1c_cost_options(o.id) else app_private.cash_1c_options(p->>'kind') end) e$b$, 1),
     -- «Выплата зарплаты в рознице», набранная в один-эс после перехода, в кассу сама не входит: её видно в «Лишнем»
+    ('app_private.onec_cash_sync(integer)', $a$(m.t1 is null or o.doc_at < m.t1 or app_private.cash_1c_salary(o.meta, o.data)) ours$a$, $b$(m.t1 is null or o.doc_at < m.t1 or app_private.cash_1c_salary(o.meta, o.data) and not app_private.cash_1c_pay_same(m.desk_id, o.data, o.doc_at)) ours$b$, 1),
+    ('app_private.cash_1c_fn(jsonb)', $a$and not app_private.cash_1c_salary(x.meta, x.data)
+$a$, $b$and (not app_private.cash_1c_salary(x.meta, x.data) or app_private.cash_1c_pay_same(m.desk_id, x.data, x.doc_at))
+$b$, 1),
     ('app_private.onec_cash_sync(integer)', $a$select o, m.desk_id, m.t0, true, 'pay', o.id$a$, $b$select o, m.desk_id, m.t0, (m.t1 is null or o.doc_at < m.t1), 'pay', o.id$b$, 1),
     ('public.exchange_cash_queue(text,integer)', $a$|| E'\ndel=1\nend=\n';$a$, $b$|| coalesce(E'\nvn=' || r.uid2, '') || E'\ndel=1\nend=\n';$b$, 1),
     ('public.exchange_cash_queue(text,integer)', $a$      continue when not app_private.cash_1c_sendable(r.op_id);$a$, $b$      d := null; continue when not app_private.cash_1c_sendable(r.op_id);$b$, 1),

@@ -30,6 +30,9 @@ class Shop(Onec):
         for u, v in s.vn.items():
             nom, st_ = one(f"select (r.data->'ТЧ.Услуги'->0->>'Номенклатура') || '|' || (r.data->'ТЧ.Услуги'->0->>'СтатьяЗатрат') from public.onec_raw r where r.meta || ':' || r.id = '{v['vn_sample']}'").split('|')
             c = lambda x: x.split(':')[1]; one(f"select public.t_vn('{u}', to_timestamp('{v['date']}','YYYYMMDDHH24MISS'), '{c(v['dept'])}', '{c(v['vn_sklad'])}', '{c(v['contract'])}', '{c(v['cp'])}', '{c(nom)}', '{c(st_)}', $t${v['vn_text']}$t$, {v['sum']}, {str(v['deleted']).lower()})")
+        for u in (ids if ids is not None else s.docs):  # проект и комментарий приходят обратно так же, как их кладёт обработка
+            d = s.docs.get(u, {}); q = d.get('project', '')
+            if d.get('meta', '').endswith('Ордер'): one(f"update public.onec_raw set data = data || jsonb_build_object('Комментарий', $t${d.get('comment', '')}$t$) || case when '{q}' = '' or meta not like '%Приходный%' then '{{}}'::jsonb else jsonb_build_object('Проект', '{q}') end || case when '{q}' = '' or jsonb_typeof(data->'ТЧ.РасшифровкаПлатежа') is distinct from 'array' then '{{}}'::jsonb else jsonb_build_object('ТЧ.РасшифровкаПлатежа', (select jsonb_agg(e || jsonb_build_object('Проект', '{q}')) from jsonb_array_elements(data->'ТЧ.РасшифровкаПлатежа') e)) end where id = '{u}'")
         # РКО точки обмен отдаёт с подразделением и статьёй, как настоящий
 X = Shop()
 
@@ -87,6 +90,31 @@ one("insert into app_private.cash_1c_map(kind, src, dst) values ('person', '9004
 w2 = save(direction='in', kind='accountable_return', counterparty_id=9004, amount=100, purpose=''); f = doc(w2)['f']; T('ВОДИТЕЛЬ вернул: ПКО закрывает его выдачу', (f['vid'], f['raschet'].split(':')[1] == z(w)['uid']), ('ВозвратДенежныхСредствПодотчетником', True)); X.run(); T('оба ушли', (st(w), st(w2)), ('ok', 'ok'))
 v = save(amount=90); day(v, False, 'Перевіркін Іван'); T('ПОСТАВЩИКУ заплатил водитель: в «Выдать» водитель, контрагент и договор поставщика', (doc(v)['f']['name'], doc(v)['f']['cp'][-2:], doc(v)['f']['contract'][-2:]), ('Перевіркін Іван', 'p1', 'c1')); X.run(); h = z(v)['ver']; day(v, False, 'Інший Петро'); T('сменили, кто повёз: ждёт повторной отправки', (st(v), z(v)['ver'] - h), ('wait', 1)); X.run()
 x = save(amount=91); h = z(x)['hash']; one(f"select app_private.cash_1c_touch({x})"); T('у обычного ордера без признаков ничего не меняется', z(x)['hash'] == h, True)
+
+# ---------- проект и комментарий из черновика ----------
+def proj(i, v): one(f"insert into app_private.cash_op_day(op_id, project_1c) values ({i}, {'null' if v is None else repr(v)}) on conflict (op_id) do update set project_1c = excluded.project_1c"); one(f"select app_private.cash_1c_touch({i})")
+one("insert into public.onec_raw(meta,id,kind,data) values ('Справочник.Проекты','j1','ref','{\"Наименование\":\"Ремонт\"}'),('Справочник.Проекты','j2','ref','{\"Наименование\":\"Ярмарка\"}') on conflict do nothing"); J1 = P('Проекты', 'j1')
+one("select public.t_req('qj', now() - interval '1 hour', 'd1', 's1', 5000)"); gi = save(direction='in', kind='retail', counterparty_id=None, shop_1c='w1', amount=5111); go = save(amount=112); gp = cost(113, 'd1', 'хоз нужды'); gs = pay(51, 'd1', 'Козак Т.В.')
+for i in (gi, go, gp, gs): proj(i, 'j1')
+one(f"update public.cash_ops set comment = 'срочно' where id = {go}")
+T('ПРОЕКТ: едет у прихода, расхода поставщику и расхода точки', [doc(i)['f'].get('project') for i in (gi, go, gp)], [J1] * 3); f = doc(gs)['f']; T('ПРОЕКТ у зарплаты: поля в один-эс нет, стоит в комментарии', ('project' in f, 'Проект: Ремонт' in f['comment']), (False, True))
+CM = one("select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'cash_ops' and column_name = 'comment'") == '1'  # столбец появился с вводом строками
+if CM: T('КОММЕНТАРИЙ с сайта едет', doc(go)['f']['comment'].endswith('; срочно'), True)
+X.run(); sync(); settle(); T('с проектом ушли и сошлись все четыре', [st(i) for i in (gi, go, gp, gs)], ['ok'] * 4)
+v0 = z(go)['ver']; proj(go, 'j2'); T('проект поменяли на сайте: уйдёт ещё раз', (st(go), z(go)['ver'] - v0), ('wait', 1)); X.run(); sync(); T('ушёл новый проект', (st(go), X.docs[z(go)['uid']]['project']), ('ok', P('Проекты', 'j2')))
+if CM: one(f"update public.cash_ops set comment = 'не срочно' where id = {go}"); T('комментарий поменяли: уйдёт ещё раз', st(go), 'wait'); X.run(); sync()
+X.docs[z(go)['uid']]['project'] = ''; X.echo([z(go)['uid']]); T('в один-эс проекта не оказалось: сайт это показывает, а не молчит', (st(go), (mark(go) or {}).get('why')), ('changed', 'project')); F(action='again', op=go); X.run(); sync(); T('отправили ещё раз: сошлось', st(go), 'ok')
+proj(go, None); X.run(); T('проект сняли: уходит без него', ('project' in X.docs[z(go)['uid']], st(go)), (False, 'ok'))
+
+# ---------- зарплата не считается дважды ----------
+b1 = bal(1); n = ALL(); g1 = pay(52, 'd1', 'Козак Т.В.'); T('зарплата с сайта: касса уменьшилась один раз', (bal(1) - b1, ALL() - n), (-52.0, 1)); X.run(); sync(); sync(); T('её же документ вернулся из один-эс: второй записи нет', (bal(1) - b1, ALL() - n, st(g1)), (-52.0, 1, 'ok'))
+one("select public.t_pay('hx', now(), 'd1', 's1', 'Козак Т.В.', 52, 'q1')"); sync(); sync(); T('ту же выплату по привычке набрали ещё и в один-эс: в кассу не вошла, видна в «Лишнем»', (bal(1) - b1, ALL() - n, 'hx' in [e['id'] for e in F(action='list')['extra']]), (-52.0, 1, True))
+VED = lambda i, amt: one(f"select public.t_cash(false, '{i}', now(), 'ВыплатаЗаработнойПлатыПоВедомостям', 'k1', null, null, {amt})")
+b1 = bal(1); VED('vd0', 801); sync(); T('ведомость бухгалтера без пары на сайте приходит в кассу сама, как раньше', bal(1) - b1, -801.0)
+b1 = bal(1); g2 = pay(802, 'd1', 'Невідома Особа'); VED('vd1', 802); sync(); sync(); T('ту же ведомость внесли и на сайте: в кассе один раз, документ один-эс виден в «Лишнем»', (bal(1) - b1, 'vd1' in [e['id'] for e in F(action='list')['extra']]), (-802.0, True))
+cancel(g2); sync(); T('на сайте лишнюю удалили: ведомость вошла сама, касса уменьшилась один раз', bal(1) - b1, -802.0)
+b1 = bal(1); VED('vd2', 803); sync(); g3 = pay(803, 'd1', 'Невідома Особа'); T('сначала пришла ведомость, потом то же внесли на сайте: сайт говорит, что ордер лишний, и не отправляет', (why(g3), len(X.run())), ('pay_dup', 0)); cancel(g3); T('лишний удалили: касса уменьшилась один раз', bal(1) - b1, -803.0)
+T('и в ожидающие она не попала', one("select count(*) from app_private.cash_wait where kind = 'salary' and cancelled_at is null and op_id is null") if one("select to_regclass('app_private.cash_wait') is not null") == 't' else '0', '0')
 
 # ---------- касса, которую ведёт один-эс ----------
 sql0 = one("select count(*) from app_private.cash_1c"); T('касса ведётся в один-эс: зарплату и расходы точек там и вносят', (save(desk_id=D[5], kind='salary', counterparty_id=None, counterparty_name='Козак Т.В.'), save(desk_id=D[5], kind='other_out', counterparty_id=None, purpose='хоз')), ('ERR desk_1c', 'ERR desk_1c'))

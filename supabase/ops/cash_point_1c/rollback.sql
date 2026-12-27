@@ -40,7 +40,9 @@ begin
     (19, 'app_private.cash_1c_state(app_private.cash_1c,public.cash_ops)', $a$app_private.cash_1c_ct_diff(o, r.data) then k := 'ct'; end if;
     end if;
     if k is null and z.uid2 is not null and o.cancelled_at is null and app_private.cash_1c_point(o.id) and exists (select 1 from public.onec_raw e where e.meta = 'Документ.ПоступлениеТоваровУслугВНТТ' and e.id = z.uid2 and e.at > z.acked_at
-        and (e.removed or (e.data->>'СуммаДокумента')::numeric is distinct from o.amount)) then k := 'vn'; end if;$a$, $b$app_private.cash_1c_ct_diff(o, r.data) then k := 'ct'; end if;
+        and (e.removed or (e.data->>'СуммаДокумента')::numeric is distinct from o.amount)) then k := 'vn'; end if;
+    if k is null and r.id is not null and o.cancelled_at is null and o.kind <> 'salary' and exists (select 1 from app_private.cash_op_day y where y.op_id = o.id and y.project_1c is not null and position('Справочник.Проекты:' || y.project_1c in coalesce(r.data->>'Проект', '') || coalesce(r.data->>'ТЧ.РасшифровкаПлатежа', '')) = 0
+        and position('Проект: ' in coalesce(r.data->>'Комментарий', '')) = 0) then k := 'project'; end if;$a$, $b$app_private.cash_1c_ct_diff(o, r.data) then k := 'ct'; end if;
     end if;$b$, 1),
     (20, 'app_private.cash_1c_twins(bigint)', $a$     and not (k.who = 'seller' and (r.data->>'Подразделение' <> 'Справочник.Подразделения:' || o.dept_1c or app_private.cash_1c_words(r.data->>'КраткийСоставДокумента') <> app_private.cash_1c_words(o.counterparty_name)))
      and not (app_private.cash_1c_point(o.id) and (r.data->>'Подразделение' is distinct from 'Справочник.Подразделения:' || o.dept_1c or r.data->>'ВидОперации' not like '%:ОплатаПоставщику'))
@@ -48,7 +50,7 @@ begin
     (21, 'app_private.cash_1c_twins(bigint)', $a$     and coalesce(r.data->>'Касса', r.data->>'БанковскийСчетКасса') = app_private$a$, $b$     and r.data->>'Касса' = app_private$b$, 1),
     (22, 'app_private.cash_1c_skip(text,text,jsonb,timestamptz)', $a$'Документ.РасходныйКассовыйОрдер') and not exists (select 1 from app_private.cash_1c z where z.uid = p_id and app_private.cash_1c_point(z.op_id)) and ($a$, $b$'Документ.РасходныйКассовыйОрдер') and ($b$, 1),
     (23, 'app_private.cash_1c_touch(bigint)', $a$from app_private.cash_split s where s.op_id = p_op and s.off_at is null), '')
-      || coalesce((select concat_ws('/', '|', y.point, y.via_name) from app_private.cash_op_day y where y.op_id = p_op and (y.point or y.via_name is not null)), ''));$a$, $b$from app_private.cash_split s where s.op_id = p_op and s.off_at is null), ''));$b$, 1),
+      || coalesce((select concat_ws('/', '|', y.point, y.via_name, y.project_1c) from app_private.cash_op_day y where y.op_id = p_op and (y.point or y.via_name is not null or y.project_1c is not null)), '') || coalesce('|c' || nullif(btrim(to_jsonb(o)->>'comment'), ''), ''));$a$, $b$from app_private.cash_split s where s.op_id = p_op and s.off_at is null), ''));$b$, 1),
     (24, 'app_private.cash_1c_touch(bigint)', $a$  if z.op_id is not null then
     if z.uid2 is null and app_private.cash_1c_point(p_op) then update app_private.cash_1c set uid2 = gen_random_uuid()::text where op_id = p_op returning * into z; end if;
     if z.uid2 is not null then perform app_private.cash_1c_costs_pull(); end if;
@@ -68,7 +70,13 @@ begin
     select$a$, $b$  if k.who = 'desk' then
     select$b$, 1),
     (29, 'app_private.cash_1c_kind(text)', $a$    ('salary', 'Документ.ВыплатаЗарплатыВРознице', '', 0, 'seller'),
-    ('to_desk', 'Документ.Внутр$a$, $b$    ('to_desk', 'Документ.Внутр$b$, 1)
+    ('to_desk', 'Документ.Внутр$a$, $b$    ('to_desk', 'Документ.Внутр$b$, 1),
+    (30, 'app_private.cash_1c_doc(bigint)', $a$coalesce(o.doc_no::text, 'банк') || coalesce(', ' || o.entered_by_name, '') || coalesce('; ' || nullif(nullif(btrim(to_jsonb(o)->>'comment'), ''), btrim(o.purpose)), ''))
+    || jsonb_strip_nulls(jsonb_build_object('project', (select 'Справочник.Проекты:' || y.project_1c from app_private.cash_op_day y where y.op_id = o.id)));$a$, $b$coalesce(o.doc_no::text, 'банк') || coalesce(', ' || o.entered_by_name, ''));$b$, 1),
+    (31, 'app_private.onec_cash_sync(integer)', $a$(m.t1 is null or o.doc_at < m.t1 or app_private.cash_1c_salary(o.meta, o.data) and not app_private.cash_1c_pay_same(m.desk_id, o.data, o.doc_at)) ours$a$, $b$(m.t1 is null or o.doc_at < m.t1 or app_private.cash_1c_salary(o.meta, o.data)) ours$b$, 1),
+    (32, 'app_private.cash_1c_fn(jsonb)', $a$and (not app_private.cash_1c_salary(x.meta, x.data) or app_private.cash_1c_pay_same(m.desk_id, x.data, x.doc_at))
+$a$, $b$and not app_private.cash_1c_salary(x.meta, x.data)
+$b$, 1)
   ) v(i, fn, a, b, cnt) order by i loop
     d := pg_get_functiondef(e.fn::regprocedure);
     n := (length(d) - length(replace(d, e.a, ''))) / length(e.a);
@@ -96,6 +104,7 @@ do $do$ declare e record; d text; begin
     if position(e.a in d) = 0 then raise exception 'откат: % — место не найдено', e.fn; end if; execute replace(d, e.a, e.b);
   end loop; end $do$;
 drop index if exists app_private.cash_1c_uid2;
+drop function if exists app_private.cash_1c_pay_same(uuid, jsonb, timestamptz);
 drop function if exists app_private.cash_1c_cost_options(bigint);
 drop function if exists app_private.cash_1c_point_doc(bigint, jsonb);
 drop function if exists app_private.cash_1c_salary_doc(bigint, jsonb);

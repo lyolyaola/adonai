@@ -11,5 +11,6 @@ a=$(S "$db"); pg "-d $db -f $new" >/dev/null || { echo 'FAIL | миграция 
 [ "$b" = "$(S "$db")" ] && echo 'PASS | поверх черновиков: миграция повторяется без изменений' || { echo 'FAIL | повтор'; rc=1; }
 pg "-d postgres -c 'create database ${db}_rb template $db'"; pg "-d ${db}_rb -f $back -f $back" >/dev/null; [ "$a" = "$(S "${db}_rb")" ] && echo 'PASS | поверх черновиков: откат возвращает ровно прежние функции' || { echo 'FAIL | откат'; rc=1; }
 pg "-d $db -f $here/../cash_to_1c/seed.sql -f $here/seed.sql" >/dev/null || exit 1
+pg "-d postgres -c 'create database ${db}_k template $db'"; python3 "$here/run.py" "${db}_k" || rc=1  # те же проверки каждого вида, но на всей кассе
 python3 "$here/site.py" "$db" || rc=1
 exit $rc
