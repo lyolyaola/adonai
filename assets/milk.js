@@ -41,7 +41,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
  <div id="mk-alarm"></div><div id="mk-filters"></div><div id="mk-view" aria-live="polite"></div>`;
  alarm();
  $('#mk-tab').onchange=e=>{tab=Number(e.target.value);offset=0;flags=false;term='';from=to='';jf={src:'all',org:'',dept:'',wh:''};render()};
- const want=sessionStorage.getItem('mk-tab');if(want){sessionStorage.removeItem('mk-tab');tab=Number(want);$('#mk-tab').value=want}render()
+ const want=sessionStorage.getItem('mk-tab');if(want){sessionStorage.removeItem('mk-tab');tab=Number(want);$('#mk-tab').value=want}const go=window.donaiGo&&donaiGo('milk');if(go&&go.tab){tab=Number(go.tab);$('#mk-tab').value=go.tab}render()
  }catch{root.innerHTML='Не удалось загрузить учёт. '+btn('retry','Повторить')}
  }
  function render(){
