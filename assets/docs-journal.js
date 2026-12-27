@@ -26,6 +26,7 @@
     if (!kinds.length) { main.innerHTML = `<div class="card empty"><p>${esc(t("Нет доступа к этим документам."))}</p></div>`; return; }
     const st = keep[group] || (keep[group] = { kind: kinds[0], per: "today", from: day, to: day, q: "", c: {}, sort: {} }); if (!kinds.includes(st.kind)) st.kind = kinds[0];
     if (ctx.cp) { st.c[st.kind] = [{ f: "cp", op: "in", v: [String(ctx.cp)], n: [t("выбранный контрагент")] }]; Object.assign(st, { per: "all", from: "", to: "", q: "" }); }
+    if (ctx.day) { if (kinds.includes(ctx.kind)) st.kind = ctx.kind; st.c[st.kind] = []; Object.assign(st, { per: "own", from: ctx.day, to: ctx.day, q: "" }); }   // ссылка из утренней сводки
     let data = null, seq = 0, act = null, orgs = [], hist = [], histT = null, busy = false;
     const conds = () => st.c[st.kind] || (st.c[st.kind] = []), sort = () => st.sort[st.kind] || (st.sort[st.kind] = []), rows = () => (data && data.rows) || [];
     const vals = (f) => async (q) => ((await Api.rpc("docs_flt", { p: { action: "values", kind: st.kind, field: f, q } })) || []).map((x) => ({ v: String(x.v), n: x.n, sub: x.sub || "" }));
