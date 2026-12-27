@@ -1315,7 +1315,7 @@
           </header>
           <main class="main" id="main"></main>
         </div>
-        <button type="button" class="ai-float" id="aiFloat" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")} · ${t("Кнопку можно перетащить")}">${I.sparkle}</button>
+        <button type="button" class="ai-float" id="aiFloat" data-act="ai" aria-label="${t("ИИ-помощник")}" title="${t("ИИ-помощник")} · ${t("Кнопку можно перетащить")}">${I.sparkle}<b>${t("ИИ")}</b></button>
       </div>
       <div class="scrim" id="scrim"></div>
       <aside class="drawer" id="drawer" aria-hidden="true"><div class="drawer-head"><div></div><button class="icon-btn" data-act="close" title="${t("Закрыть")}" aria-label="${t("Закрыть")}">${I.x}</button></div><div class="drawer-body" id="drawerBody"></div></aside>`;

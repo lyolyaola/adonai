@@ -3,7 +3,7 @@
    Кнопку чата, «Новую заявку» и строку сообщения в чате не закрывает: сама встаёт рядом. */
 window.adonaiAiFloat = function (btn, user, open) {
   "use strict";
-  const KEY = "adonai.aiFloat." + (user || "anon"), EDGE = 12, GAP = 8, OTHERS = "#chFloat, .fab, .ch-bar, .ch-ro";
+  const KEY = "adonai.aiFloat." + (user || "anon"), EDGE = 12, GAP = 12, OTHERS = "#chFloat, .fab, .ch-bar, .ch-ro";
   let saved = null, drag = null, dropped = false;
   try { const v = JSON.parse(localStorage.getItem(KEY) || "null"); if (v && Number.isFinite(v.x) && Number.isFinite(v.y)) saved = v; } catch (_) { /* private mode */ }
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

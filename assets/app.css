@@ -2104,7 +2104,9 @@ table.ts { border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-
 /* ---------- Phone, narrower than 768px: companies in one row, AI helper floating, top bar fits ---------- */
 .ai-float { display: grid; place-items: center; position: fixed; right: 12px; bottom: 12px; z-index: 52; width: 54px; height: 54px; padding: 0; border: 0; border-radius: 50%;
   color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 8px 24px rgba(91, 76, 240, .4); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
-.ai-float svg.i { width: 24px; height: 24px; pointer-events: none; }
+.ai-float { grid-auto-flow: row; align-content: center; gap: 0; }
+.ai-float svg.i { width: 20px; height: 20px; pointer-events: none; }
+.ai-float b { font-size: 12px; line-height: 13px; font-weight: 800; letter-spacing: .02em; pointer-events: none; }
 .ai-float:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .ai-float.dragging { cursor: grabbing; }
 body.ai-open .ai-float, body:has(#scrim.show) .ai-float { display: none; }
