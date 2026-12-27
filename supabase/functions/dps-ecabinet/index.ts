@@ -75,6 +75,8 @@ async function verifyAccess(req: Request): Promise<AuthResult> {
   const canView = Boolean(isOwner || areas["acc.ledger"] || areas["acc.rules"] || areas["acc.reports"] || areas["bank.journal"]);
   const canManage = Boolean(!isDir && (isOwner || areas["acc.rules"] === "e" || areas["bank.journal"] === "e"));
   if (!canView) return { ok: false, status: 403, error: "not_allowed" };
+  // временно, по просьбе Дота (BUH-AUDIT-001): до проверки прав раздел только у владельца
+  if (!isOwner) return { ok: false, status: 403, error: "not_allowed" };
 
   return {
     ok: true,
