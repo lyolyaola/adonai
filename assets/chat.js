@@ -153,6 +153,18 @@
     drawPush();
   }
 
+  function listSound(r) {
+    if (!r.mine) return "";
+    const v = r.silent;
+    const label = v === true ? tr("Звук выключен","Звук вимкнено","Sound off") : v === false ? tr("Звук включён","Звук увімкнено","Sound on") : tr("Звук не определён","Звук не визначено","Sound unknown");
+    return `<span class="ch-list-sound${v === true ? " muted" : v === false ? " audible" : " unknown"}" role="img" aria-label="${ctx.esc(label)}" title="${ctx.esc(label)}">${IC.bell}${v === true ? '<span class="ch-list-slash" aria-hidden="true"></span>' : v === false ? "" : '<span class="ch-list-question" aria-hidden="true">?</span>'}</span>`;
+  }
+  function listUnread(r) {
+    const n = Number(r.unread);
+    if(!r.mine || !Number.isSafeInteger(n) || n<=0) return "";
+    const label = tr("Непрочитанных: ","Непрочитаних: ","Unread: ")+n;
+    return `<span class="badge-count ch-list-unread" title="${ctx.esc(label)}" aria-label="${ctx.esc(label)}">${n>999?"999+":n}</span>`;
+  }
   function drawList() {
     const box = $("#chRows"); if (!box) return;
     const list = rooms.filter((r) => !q || String(r.title).toLowerCase().includes(q));
@@ -163,7 +175,7 @@
       return `<button class="ch-row${cur === r.id ? " on" : ""}" data-room="${r.id}">
         ${roomFace(r, name)}
         <span class="ch-rt"><b>${ctx.esc(name)}${sub ? ` <i>${sub}</i>` : ""}</b><span>${ctx.esc(lastLine(r))}</span></span>
-        <span class="ch-rm">${t ? (t.day === today() ? t.time : t.day) : ""}${r.unread && r.mine ? `<span class="badge-count">${r.unread}</span>` : ""}</span></button>`;
+        <span class="ch-rm"><span class="ch-list-time">${t ? (t.day === today() ? t.time : t.day) : ""}</span><span class="ch-list-indicators">${listSound(r)}${listUnread(r)}</span></span></button>`;
     }).join("") : `<div class="ch-none">${tr("Ничего не нашлось", "Нічого не знайшлося", "Nothing found")}</div>`;
   }
 
@@ -263,14 +275,14 @@
     try { const result=await ctx.Api.rpc("chat_sound_get",{p_room:roomId});
       if(cur!==roomId||$("#chSound")!==b)return;
       if(typeof result!=="boolean")throw Error("bad_sound");
-      silent=result;draw();b.disabled=false;
+      silent=result;draw();b.disabled=false;const r=rooms.find(x=>x.id===roomId);if(r){r.silent=result;drawList();}
     } catch(_) { if($("#chSound")===b)b.title=tr("Настройка звука недоступна","Налаштування звуку недоступне","Sound setting unavailable");return; }
     b.onclick=async()=>{
       if(b.disabled||cur!==roomId)return;b.disabled=true;
       try {const result=await ctx.Api.rpc("chat_sound_set",{p_room:roomId,p_silent:!silent});
         if(cur!==roomId||$("#chSound")!==b)return;
         if(typeof result!=="boolean"||result===silent)throw Error("bad_sound");
-        silent=result;draw();ctx.toast(silent?tr("Уведомления без звука","Сповіщення без звуку","Silent notifications"):tr("Звук включён","Звук увімкнено","Sound on"));
+        silent=result;draw();const r=rooms.find(x=>x.id===roomId);if(r){r.silent=result;drawList();}ctx.toast(silent?tr("Уведомления без звука","Сповіщення без звуку","Silent notifications"):tr("Звук включён","Звук увімкнено","Sound on"));
       }catch(_){if($("#chSound")===b)ctx.toast(tr("Не удалось изменить звук","Не вдалося змінити звук","Could not change sound"));}
       finally{if($("#chSound")===b)b.disabled=false;}
     };
