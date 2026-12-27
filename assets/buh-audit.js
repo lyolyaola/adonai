@@ -3,12 +3,14 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
   const t = (r, u, e) => lang === "uk" ? u : lang === "en" ? e : r;
   const now = new Date();
   let month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  let tab = location.hash.includes("/taxes") ? "taxes" : location.hash.includes("/dps") ? "dps" : location.hash.includes("/partners") ? "partners" : "summary";
+  let tab = location.hash.includes("/taxes") ? "taxes" : location.hash.includes("/dps") ? "dps" : location.hash.includes("/partners") ? "partners" : location.hash.includes("/team") ? "team" : "summary";
   let coFilter = "all";
   let data = null;
   let partnerData = null;
   let partnerQ = "";
   let partnerFlt = "all";
+  let teamData = null;
+  let teamFlt = "all";
   let nbuRates = [];
   let taskPeople = null;
 
@@ -1126,11 +1128,282 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
     </div>` : ""}`;
   }
 
+  async function loadTeam(redraw = true) {
+    try {
+      teamData = await Api.rpc("buh_audit_team_get", { p: { month } });
+      if (redraw) draw();
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  async function inviteAccountant(acc, triggerBtn) {
+    if (triggerBtn) triggerBtn.disabled = true;
+    const prev = triggerBtn ? triggerBtn.textContent : "";
+    if (triggerBtn) triggerBtn.textContent = "⏳ " + t("Отправляем приглашение...", "Надсилаємо запрошення...", "Sending invite...");
+    try {
+      const res = await Api.fn("buh-team", {
+        mode: "invite_accountant",
+        email: acc.email,
+        full_name: acc.full_name,
+        scope_label: acc.scope_label || ""
+      });
+      if (!res || !res.ok) {
+        toast((res && res.error) || t("Не удалось отправить приглашение", "Не вдалося надіслати запрошення", "Invite failed"), true);
+      } else {
+        toast(t("Приглашение отправлено на {e} и доступ бухгалтера открыт!", "Запрошення надіслано на {e} і доступ відкрито!", "Invitation sent to {e} & access enabled!").replace("{e}", acc.email));
+        await loadTeam(true);
+      }
+    } catch (_) {
+      toast(t("Ошибка при отправке приглашения", "Помилка при надсиланні запрошення", "Invite error"), true);
+    } finally {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = prev;
+      }
+    }
+  }
+
+  async function openMailPreviewDrawer(acc) {
+    openDrawer(`<div class="skel"></div>`);
+    const dBody = document.querySelector("#drawerBody");
+    let m;
+    try {
+      m = await Api.rpc("buh_audit_mail_preview", { p: { email: acc.email } });
+    } catch (_) {
+      if (dBody && dBody.isConnected) dBody.innerHTML = `<div class="empty">${t("Не удалось собрать письмо.", "Не вдалося зібрати лист.", "Failed to build email.")}</div>`;
+      return;
+    }
+    if (!dBody || !dBody.isConnected) return;
+    const mailCfg = (teamData && teamData.mail_cfg) || {};
+    const needPass = mailCfg.last_stop === "not_configured";
+
+    dBody.innerHTML = `
+      <h2>📧 ${t("Утренняя сводка для", "Ранкове зведення для", "Morning digest for")} ${esc(acc.full_name)}</h2>
+      <p class="muted">${t("Получатель:", "Отримувач:", "To:")} <b>${esc(acc.email)}</b> · ${t("Автоотправка каждое утро:", "Автовідправка щоранку:", "Auto-send every morning:")} ${esc(mailCfg.send_from || "08:00")}–${esc(mailCfg.send_to || "12:00")}</p>
+      <div class="ba-field"><span>${t("Тема письма:", "Тема листа:", "Subject:")}</span><div><b>${esc(m.subject || "")}</b></div></div>
+      <div class="ba-mail-pre">${esc(m.text || "")}</div>
+      ${needPass ? `<div class="ba-warn-box">
+        ⚙ <b>${t("Автоотправка писем ждёт пароль почты:", "Автовідправка чекає пароль пошти:", "Auto-email needs mailbox app password:")}</b>
+        ${t("Приглашения на сайт уже уходят, а для ежедневных сводок нужно один раз сохранить пароль приложения Gmail от почты <b>adonaytov@gmail.com</b>. Пока можно скопировать текст ниже и отправить бухгалтеру в Telegram/Viber за 1 секунду.", "Запрошення на сайт уже працюють, а для щоденних зведень потрібен пароль програми Gmail від <b>adonaytov@gmail.com</b>. Поки можна скопіювати текст у месенджер.", "Site invites already work; daily digests need the Gmail App Password for adonaytov@gmail.com.")}
+      </div>` : ""}
+      <div class="ba-acts">
+        <button type="button" class="btn btn-primary" data-mp-copy>📋 ${t("Скопировать текст в чат", "Скопіювати текст у чат", "Copy for chat")}</button>
+        ${teamData && teamData.can_manage ? `<button type="button" class="btn" data-mp-send>📨 ${t("Отправить на почту сейчас", "Надіслати на пошту зараз", "Send email now")}</button>` : ""}
+      </div>
+    `;
+
+    const cpBtn = dBody.querySelector("[data-mp-copy]");
+    if (cpBtn) {
+      cpBtn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(`${m.subject || ""}\n\n${m.text || ""}`);
+          toast(t("Сводка скопирована — можно вставить бухгалтеру в чат", "Зведення скопійовано", "Copied to clipboard"));
+        } catch (_) {
+          toast(t("Не удалось скопировать", "Не вдалося скопіювати", "Copy failed"), true);
+        }
+      };
+    }
+    const sndBtn = dBody.querySelector("[data-mp-send]");
+    if (sndBtn) {
+      sndBtn.onclick = async () => {
+        sndBtn.disabled = true;
+        try {
+          const res = await Api.fn("buh-team", { mode: "send_digest_now", email: acc.email });
+          if (!res || !res.ok) {
+            toast((res && res.error) || t("Не удалось отправить письмо", "Не вдалося надіслати лист", "Send failed"), true);
+          } else {
+            toast(t("Утренняя сводка отправлена на {e}!", "Зведення надіслано на {e}!", "Email sent to {e}!").replace("{e}", acc.email));
+            await loadTeam(true);
+          }
+        } catch (_) {
+          toast(t("Ошибка при отправке письма", "Помилка при надсиланні", "Send error"), true);
+        } finally {
+          sndBtn.disabled = false;
+        }
+      };
+    }
+  }
+
+  function openIssueAnswerDrawer(iss) {
+    const isOwner = Boolean(teamData && teamData.is_owner);
+    openDrawer(`
+      <h2>✍️ ${t("Решение проблемы и срок", "Рішення проблеми та термін", "Issue solution & due date")}</h2>
+      <p class="muted">${esc(iss.category)} · ${esc(iss.company_name || "")} · ${t("Ответственный:", "Відповідальний:", "Assignee:")} <b>${esc(iss.assignee_name)}</b></p>
+      <div class="ba-card ${esc(iss.sev)}">
+        <div class="ba-title">${esc(iss.title)}</div>
+        <div class="ba-detail">${esc(iss.detail)}</div>
+      </div>
+      <form class="ba-form" data-iss-form>
+        <label class="ba-field">
+          <span>${t("Решение проблемы (что делаем или уже исправили)", "Рішення проблеми (що робимо або вже виправили)", "Solution / action taken")}</span>
+          <textarea class="input" name="solution_text" rows="4" placeholder="${t("Например: оплатили ЄП с другого счёта, квитанция №..., или переводим терминал на другой ФОП до пятницы...", "Наприклад: сплатили ЄП, квитанція №..., або виправляємо до п’ятниці...", "Describe how this will be fixed...")}">${esc(iss.solution_text || "")}</textarea>
+        </label>
+        <label class="ba-field">
+          <span>${t("Срок исправления", "Термін виправлення", "Due date")}</span>
+          <input class="input" type="date" name="due_date" value="${esc(iss.due_date || "")}">
+        </label>
+        <label class="ba-field">
+          <span>${t("Статус", "Статус", "Status")}</span>
+          <select class="input" name="status">
+            <option value="open"${iss.status === "open" ? " selected" : ""}>${t("Открыта (ждёт ответа)", "Відкрита (чекає відповіді)", "Open")}</option>
+            <option value="in_progress"${iss.status === "in_progress" ? " selected" : ""}>${t("В работе (есть план и срок)", "У роботі (є план і термін)", "In progress")}</option>
+            <option value="resolved"${iss.status === "resolved" ? " selected" : ""}>${t("Исправлено (на проверку владельцу)", "Виправлено (на перевірку власнику)", "Fixed (for owner review)")}</option>
+            ${isOwner ? `<option value="verified"${iss.status === "verified" ? " selected" : ""}>✓ ${t("Проверено и закрыто владельцем", "Перевірено й закрито власником", "Verified & closed")}</option>` : ""}
+          </select>
+        </label>
+        <button type="submit" class="btn btn-primary">${t("Сохранить решение и срок", "Зберегти рішення і термін", "Save solution & due date")}</button>
+      </form>
+    `);
+
+    const form = document.querySelector("#drawerBody [data-iss-form]");
+    form.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(form);
+      const sol = String(fd.get("solution_text") || "").trim();
+      const due = String(fd.get("due_date") || "").trim();
+      let st = String(fd.get("status") || "in_progress");
+      if (st === "open" && (sol || due)) st = "in_progress";
+      try {
+        await Api.rpc("buh_audit_issue_save", {
+          p: { id: iss.id, solution_text: sol, due_date: due || null, status: st }
+        });
+        closeDrawer();
+        toast(t("Решение и срок сохранены", "Рішення та термін збережено", "Solution saved"));
+        await loadTeam(true);
+      } catch (_) {
+        toast(t("Не удалось сохранить ответ", "Не вдалося зберегти відповідь", "Save failed"), true);
+      }
+    };
+  }
+
+  function renderTeamTab() {
+    const td = teamData || { accountants: [], issues: [], companies: [], mail_cfg: {} };
+    const accs = td.accountants || [];
+    const allIss = td.issues || [];
+    const cos = td.companies || [];
+    const mailCfg = td.mail_cfg || {};
+
+    const filteredIss = allIss.filter((i) => {
+      if (teamFlt === "all") return i.status !== "verified";
+      if (teamFlt === "no_answer") return i.status !== "verified" && (!i.solution_text || !i.due_date);
+      if (teamFlt === "overdue") return Boolean(i.overdue);
+      if (teamFlt === "resolved") return i.status === "resolved";
+      if (teamFlt === "verified") return i.status === "verified";
+      return (i.assignee_email || "").toLowerCase() === teamFlt.toLowerCase() && i.status !== "verified";
+    });
+
+    const stLabel = (s) => ({
+      open: `<span class="ba-pill warn">${t("Ждёт ответа", "Чекає відповіді", "Needs answer")}</span>`,
+      in_progress: `<span class="ba-src-tag">${t("В работе", "У роботі", "In progress")}</span>`,
+      resolved: `<span class="ba-st on">${t("Исправлено (на проверке)", "Виправлено (на перевірці)", "Ready for review")}</span>`,
+      verified: `<span class="ba-st on">✓ ${t("Закрыто", "Закрито", "Closed")}</span>`
+    }[s] || esc(s));
+
+    const accStatusBadge = (a) => {
+      if (a.last_sign_in) return `<span class="ba-st on">✓ ${t("Работает на сайте", "Працює на сайті", "Active on site")}</span>`;
+      if (a.invited_at || a.user_status === "active") return `<span class="ba-src-tag">✉️ ${t("Приглашена", "Запрошена", "Invited")}</span>`;
+      return `<span class="ba-tx-miss">${t("Ещё не приглашена", "Ще не запрошена", "Not invited yet")}</span>`;
+    };
+
+    const needPass = mailCfg.last_stop === "not_configured";
+
+    return `
+      <div class="ba-team-grid">
+        ${accs.map((a) => `<div class="ba-acc-card">
+          <div class="ba-acc-top">
+            <div>
+              <div class="ba-acc-name">👩‍💻 ${esc(a.full_name)} <span class="muted">· ${esc(a.scope_label || "")}</span></div>
+              <div class="ba-acc-mail">${esc(a.email)} · ${t("организаций:", "організацій:", "entities:")} <b>${a.companies_cnt}</b></div>
+            </div>
+            ${accStatusBadge(a)}
+          </div>
+          <div class="ba-acc-stats">
+            <span class="ba-acc-stat${a.crit_cnt > 0 ? " crit" : ""}">${t("Вопросов:", "Питань:", "Open:")} ${a.open_cnt}${a.crit_cnt > 0 ? ` (🔴 ${a.crit_cnt})` : ""}</span>
+            <span class="ba-acc-stat${a.no_answer_cnt > 0 ? " warn" : " ok"}">${t("Без решения/срока:", "Без рішення/терміну:", "No plan:")} ${a.no_answer_cnt}</span>
+            ${a.overdue_cnt > 0 ? `<span class="ba-acc-stat crit">⏰ ${t("Просрочено:", "Прострочено:", "Overdue:")} ${a.overdue_cnt}</span>` : ""}
+            ${a.resolved_cnt > 0 ? `<span class="ba-acc-stat ok">✓ ${t("На проверке:", "На перевірці:", "To verify:")} ${a.resolved_cnt}</span>` : ""}
+          </div>
+          <div class="ba-acts">
+            ${td.can_manage ? `<button type="button" class="btn btn-sm${!a.invited_at && !a.last_sign_in ? " btn-primary" : ""}" data-tm-invite="${esc(a.email)}">✉️ ${a.invited_at || a.last_sign_in ? t("Выслать вход повторно", "Надіслати вхід ще раз", "Resend invite") : t("Выслать приглашение на сайт", "Надіслати запрошення на сайт", "Send site invite")}</button>` : ""}
+            <button type="button" class="btn btn-sm" data-tm-mail="${esc(a.email)}">📧 ${t("Утреннее письмо", "Ранковий лист", "Morning email")}</button>
+            ${td.can_manage ? `<button type="button" class="btn btn-sm" data-tm-digest="${esc(a.email)}" data-tm-on="${a.digest_enabled ? "0" : "1"}">${a.digest_enabled ? "🔔 " + t("Рассылка: Вкл", "Розсилка: Увімк", "Digest: On") : "🔕 " + t("Рассылка: Выкл", "Розсилка: Вимк", "Digest: Off")}</button>` : ""}
+          </div>
+        </div>`).join("")}
+      </div>
+
+      ${needPass ? `<div class="ba-warn-box">
+        📧 <b>${t("Утренние письма в 08:00 уже настроены в базе, нужен 1 шаг для отправки:", "Ранкові листи о 08:00 уже налаштовані, потрібен 1 крок:", "Daily 08:00 emails are queued — 1 step needed:")}</b>
+        ${t("Приглашения на сайт уже работают прямо сейчас (кнопка «✉️ Выслать приглашение на сайт» выше). А чтобы автоматические утренние сводки сами уходили на почту с <b>adonaytov@gmail.com</b>, нужно один раз добавить пароль приложения Gmail. Пока можно смотреть и копировать утреннее письмо кнопкой «📧 Утреннее письмо».", "Запрошення на сайт уже працюють! А для автоматичних ранкових зведень з <b>adonaytov@gmail.com</b> потрібно один раз додати пароль програми Gmail.", "Site invites already work! For automated morning digests from adonaytov@gmail.com, add the Gmail App Password once.")}
+      </div>` : `<div class="ba-safe">
+        📧 <b>${t("Автоматическая утренняя сводка включена:", "Автоматичне ранкове зведення увімкнено:", "Daily morning digest active:")}</b>
+        ${t("Каждое утро с {f} до {t} с почты {m} каждый ответственный бухгалтер получает список проблем только по своим организациям.", "Щоранку з {f} до {t} з пошти {m} кожен бухгалтер отримує список питань по своїх організаціях.", "Every morning {f}–{t} from {m} each accountant receives their own action list.").replace("{f}", mailCfg.send_from || "08:00").replace("{t}", mailCfg.send_to || "12:00").replace("{m}", mailCfg.mail_user || "adonaytov@gmail.com")}
+      </div>`}
+
+      <div class="ba-flt">
+        <button type="button" class="ba-chip${teamFlt === "all" ? " on" : ""}" data-tm-flt="all">${t("Все открытые", "Усі відкриті", "All open")} (${allIss.filter((x) => x.status !== "verified").length})</button>
+        ${accs.map((a) => `<button type="button" class="ba-chip${teamFlt === a.email ? " on" : ""}" data-tm-flt="${esc(a.email)}">👩‍💻 ${esc(a.full_name)} (${a.open_cnt})</button>`).join("")}
+        <button type="button" class="ba-chip${teamFlt === "no_answer" ? " on" : ""}" data-tm-flt="no_answer">⚠ ${t("Без ответа/срока", "Без відповіді/терміну", "Needs plan")} (${allIss.filter((x) => x.status !== "verified" && (!x.solution_text || !x.due_date)).length})</button>
+        <button type="button" class="ba-chip${teamFlt === "overdue" ? " on" : ""}" data-tm-flt="overdue">⏰ ${t("Просрочены", "Прострочені", "Overdue")} (${allIss.filter((x) => x.overdue).length})</button>
+        <button type="button" class="ba-chip${teamFlt === "resolved" ? " on" : ""}" data-tm-flt="resolved">🟢 ${t("На проверке", "На перевірці", "To verify")} (${allIss.filter((x) => x.status === "resolved").length})</button>
+      </div>
+
+      <div class="ba-list">
+        ${filteredIss.length ? filteredIss.map((iss) => `<div class="ba-card ${esc(iss.sev)}">
+          <div class="ba-card-top">
+            <div>
+              <div class="ba-cat">${esc(iss.category)} · ${esc(iss.company_name || "")} · 👩‍💻 ${esc(iss.assignee_name)}</div>
+              <div class="ba-title">${esc(iss.title)}</div>
+            </div>
+            ${stLabel(iss.status)}
+          </div>
+          ${iss.detail ? `<div class="ba-detail">${esc(iss.detail)}</div>` : ""}
+          ${iss.solution_text || iss.due_date
+            ? `<div class="ba-ans-box">
+                <div><b>${t("Решение бухгалтера:", "Рішення бухгалтера:", "Accountant solution:")}</b> ${esc(iss.solution_text || t("текст решения не указан", "текст не вказано", "no text yet"))}</div>
+                <div class="ba-ans-meta">
+                  ${iss.due_date ? `<span class="ba-due${iss.overdue ? " over" : ""}">${iss.overdue ? "⏰ " + t("Просрочено:", "Прострочено:", "Overdue:") : "📅 " + t("Срок:", "Термін:", "Due:")} ${esc(fmtD(iss.due_date))}</span>` : `<span class="ba-tx-miss">${t("Срок не указан", "Термін не вказано", "No due date")}</span>`}
+                  ${iss.answered_by_name ? `<span>${esc(iss.answered_by_name)}${iss.answered_at ? " · " + esc(fmtDT(iss.answered_at)) : ""}</span>` : ""}
+                </div>
+              </div>`
+            : `<div class="ba-ans-box miss">⚠ ${t("Бухгалтер ещё не написал решение проблемы и срок исправления.", "Бухгалтер ще не написав рішення та термін виправлення.", "Waiting for accountant's solution and due date.")}</div>`}
+          <div class="ba-acts">
+            <button type="button" class="btn btn-sm btn-primary" data-iss-edit="${iss.id}">✍️ ${iss.solution_text ? t("Изменить решение / срок", "Змінити рішення / термін", "Edit solution") : t("Написать решение и срок", "Написати рішення і термін", "Add solution & due date")}</button>
+            ${td.is_owner && iss.status !== "verified" ? `<button type="button" class="btn btn-sm" data-iss-verify="${iss.id}">✓ ${t("Подтвердить закрытие", "Підтвердити закриття", "Verify & close")}</button>` : ""}
+          </div>
+        </div>`).join("") : `<div class="ba-box"><p class="muted">${t("В этом фильтре открытых вопросов нет — всё чисто!", "У цьому фільтрі відкритих питань немає!", "No open items in this filter!")}</p></div>`}
+      </div>
+
+      <details class="ba-details-box">
+        <summary>🏢 ${t("Ответственные бухгалтеры по организациям", "Відповідальні бухгалтери по організаціях", "Responsible accountants by company")} (${cos.length})</summary>
+        <div class="ba-details-body">
+          <div class="ba-tbl-wrap"><table class="ba-tbl">
+            <thead><tr>
+              <th>${t("Организация", "Організація", "Company")}</th>
+              <th>${t("Тип", "Тип", "Type")}</th>
+              <th>${t("Ответственный бухгалтер", "Відповідальний бухгалтер", "Responsible accountant")}</th>
+            </tr></thead>
+            <tbody>${cos.map((c) => `<tr>
+              <td><b>${esc(c.name)}</b><div class="ba-co-sub">${esc(c.tax_id)}${c.active ? "" : " · " + t("неактивна", "неактивна", "inactive")}</div></td>
+              <td>${c.tax_group ? `ФОП ${c.tax_group} гр.` : "ТОВ"}</td>
+              <td>${td.can_manage
+                ? `<select class="input ba-assign-sel" data-co-acc="${esc(c.id)}">
+                    ${accs.map((a) => `<option value="${esc(a.email)}"${(c.accountant_email || "").toLowerCase() === a.email.toLowerCase() ? " selected" : ""}>${esc(a.full_name)} (${esc(a.email)})</option>`).join("")}
+                  </select>`
+                : `<b>${esc(c.accountant_name || "—")}</b> <span class="muted">${esc(c.accountant_email || "")}</span>`}</td>
+            </tr>`).join("")}</tbody>
+          </table></div>
+        </div>
+      </details>
+    `;
+  }
+
   function draw() {
     if (!data || !bodyEl.isConnected) return;
     const sc = Number(data.score || 0);
     const ringCls = sc >= 85 ? "ok" : sc >= 60 ? "warn" : "crit";
     const cnt = data.counts || { crit: 0, warn: 0, ok: 0 };
+    const openTeamCnt = teamData && Array.isArray(teamData.issues) ? teamData.issues.filter((x) => x.status !== "verified").length : 0;
 
     bodyEl.innerHTML = `
       <div class="ba-hero">
@@ -1149,11 +1422,12 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
       </div>
       <div class="ba-tabs">
         <button type="button" class="ba-tab${tab === "summary" ? " on" : ""}" data-ba-tab="summary">${t("Сводка контроля", "Зведення контролю", "Audit summary")}</button>
+        <button type="button" class="ba-tab${tab === "team" ? " on" : ""}" data-ba-tab="team">👩‍💻 ${t("Бухгалтеры и решения", "Бухгалтери та рішення", "Accountants & plans")}${openTeamCnt ? ` (${openTeamCnt})` : ""}</button>
         <button type="button" class="ba-tab${tab === "taxes" ? " on" : ""}" data-ba-tab="taxes">${t("Налоги по компаниям", "Податки по компаніях", "Company taxes")} (${(data.companies || []).length})</button>
         <button type="button" class="ba-tab${tab === "dps" ? " on" : ""}" data-ba-tab="dps">${t("Налоговая и сервисы", "Податкова і сервіси", "Tax & services")}</button>
         <button type="button" class="ba-tab${tab === "partners" ? " on" : ""}" data-ba-tab="partners">🤝 ${t("Контрагенты (риски)", "Контрагенти (ризики)", "Counterparties")}${partnerData && partnerData.stats ? ` (${partnerData.stats.total})` : ""}</button>
       </div>
-      <div data-ba-panel>${tab === "taxes" ? renderTaxesTab() : tab === "dps" ? renderDpsTab() : tab === "partners" ? renderPartnersTab() : renderSummaryTab()}</div>`;
+      <div data-ba-panel>${tab === "team" ? renderTeamTab() : tab === "taxes" ? renderTaxesTab() : tab === "dps" ? renderDpsTab() : tab === "partners" ? renderPartnersTab() : renderSummaryTab()}</div>`;
   }
 
   bodyEl.onkeydown = (e) => {
@@ -1166,12 +1440,80 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
     }
   };
 
+  bodyEl.onchange = async (e) => {
+    const sel = e.target.closest("[data-co-acc]");
+    if (sel) {
+      sel.disabled = true;
+      try {
+        await Api.rpc("buh_company_accountant_set", { p: { company_id: sel.dataset.coAcc, accountant_email: sel.value } });
+        toast(t("Ответственный бухгалтер обновлён", "Відповідального бухгалтера оновлено", "Accountant updated"));
+        await loadTeam(true);
+      } catch (_) {
+        toast(t("Не удалось сменить ответственного", "Не вдалося змінити відповідального", "Update failed"), true);
+        sel.disabled = false;
+      }
+    }
+  };
+
   bodyEl.onclick = async (e) => {
     const tBtn = e.target.closest("[data-ba-tab], [data-go-tab]");
     if (tBtn) {
       tab = tBtn.dataset.baTab || tBtn.dataset.goTab;
       if (tab === "partners" && !partnerData) await loadPartners(false);
+      if (tab === "team" && !teamData) await loadTeam(false);
       draw();
+      return;
+    }
+    const tmFlt = e.target.closest("[data-tm-flt]");
+    if (tmFlt) {
+      teamFlt = tmFlt.dataset.tmFlt;
+      draw();
+      return;
+    }
+    const tmInv = e.target.closest("[data-tm-invite]");
+    if (tmInv && teamData) {
+      const acc = (teamData.accountants || []).find((a) => a.email === tmInv.dataset.tmInvite);
+      if (acc) inviteAccountant(acc, tmInv);
+      return;
+    }
+    const tmMail = e.target.closest("[data-tm-mail]");
+    if (tmMail && teamData) {
+      const acc = (teamData.accountants || []).find((a) => a.email === tmMail.dataset.tmMail);
+      if (acc) openMailPreviewDrawer(acc);
+      return;
+    }
+    const tmDig = e.target.closest("[data-tm-digest]");
+    if (tmDig) {
+      tmDig.disabled = true;
+      try {
+        await Api.rpc("buh_accountant_digest_toggle", { p: { email: tmDig.dataset.tmDigest, enabled: tmDig.dataset.tmOn === "1" } });
+        toast(tmDig.dataset.tmOn === "1" ? t("Утренняя рассылка включена", "Ранкову розсилку увімкнено", "Digest enabled") : t("Утренняя рассылка выключена", "Ранкову розсилку вимкнено", "Digest paused"));
+        await loadTeam(true);
+      } catch (_) {
+        toast(t("Не удалось изменить настройку рассылки", "Не вдалося змінити налаштування", "Toggle failed"), true);
+        tmDig.disabled = false;
+      }
+      return;
+    }
+    const issEdit = e.target.closest("[data-iss-edit]");
+    if (issEdit && teamData) {
+      const iss = (teamData.issues || []).find((x) => String(x.id) === String(issEdit.dataset.issEdit));
+      if (iss) openIssueAnswerDrawer(iss);
+      return;
+    }
+    const issVer = e.target.closest("[data-iss-verify]");
+    if (issVer && teamData) {
+      const iss = (teamData.issues || []).find((x) => String(x.id) === String(issVer.dataset.issVerify));
+      if (!iss) return;
+      issVer.disabled = true;
+      try {
+        await Api.rpc("buh_audit_issue_save", { p: { id: iss.id, solution_text: iss.solution_text || "Проверено владельцем", due_date: iss.due_date || null, status: "verified" } });
+        toast(t("Проблема подтверждена и закрыта", "Проблему підтверджено й закрито", "Issue verified & closed"));
+        await loadTeam(true);
+      } catch (_) {
+        toast(t("Не удалось закрыть проблему", "Не вдалося закрити", "Failed"), true);
+        issVer.disabled = false;
+      }
       return;
     }
     const flt = e.target.closest("[data-co-flt]");
@@ -1293,15 +1635,17 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
   async function load(showSkel = true) {
     if (showSkel) bodyEl.innerHTML = `<div class="skel"></div>`;
     try {
-      const [ov, pd] = await Promise.all([
+      const [ov, pd, td] = await Promise.all([
         Api.rpc("buh_audit_overview", { p: { month } }),
-        Api.rpc("buh_audit_partners", { p: { q: partnerQ, filter: partnerFlt } }).catch(() => null)
+        Api.rpc("buh_audit_partners", { p: { q: partnerQ, filter: partnerFlt } }).catch(() => null),
+        Api.rpc("buh_audit_team_get", { p: { month } }).catch(() => null)
       ]);
       data = ov;
       if (pd) {
         partnerData = pd;
         if (Array.isArray(pd.nbu) && pd.nbu.length) nbuRates = pd.nbu;
       }
+      if (td) teamData = td;
     } catch (e) {
       if (bodyEl.isConnected) {
         bodyEl.innerHTML = `<div class="empty">${t("Нет доступа к разделу «Аудит бухгалтерии».", "Немає доступу до розділу «Аудит бухгалтерії».", "No access to Accounting Audit.")}</div>`;
