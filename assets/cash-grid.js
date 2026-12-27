@@ -20,7 +20,7 @@ window.adonaiCashGrid = (ctx) => {
   const memo = new Map(), cts = new Map();  // недописанное: своё у каждой кассы и дня; договоры контрагентов
   const st = () => { const k = desk + "|" + day; if (!memo.has(k)) memo.set(k, { c: {}, x: [] }); return memo.get(k); };
   const cell = (key) => { const S = st(); return S.c[key] || (S.c[key] = { i: "", o: "", ii: uid(), oi: uid() }); };
-  const used = (c) => !!(c && (String(c.i).trim() || String(c.o).trim()));
+  const used = (c) => !!(c && (String(c.i || "").trim() || String(c.o || "").trim()));
   const dirty = () => [...memo.values()].some((s) => Object.values(s.c).some(used));
   window.addEventListener("beforeunload", (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ""; } });
   const deskOf = () => ctx.desks().find((d) => d.id === desk) || {};
