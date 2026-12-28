@@ -1007,7 +1007,7 @@
     const nav = () => ({ lang: L.lang, today: isoToday(), sections: allSections, see: (id) => canSee(state.role, id), area: (c) => c.endsWith("!") ? accEdit(c.slice(0, -1)) || !!state.director : accView(c) });
     // «Итог дня» (assets/workday-help.js): текст уже в полях формы; кнопка ведёт к ней, если её не видно
     const wdH = window.adonaiWorkdayHelp;
-    const wdBtn = (m) => wdH && m.wd && (phone() || !wdH.isOpen(m.wd)) ? `<div class="ai-go"><button type="button" class="btn" data-wdh-go="${esc(m.wd)}">${I.open}<span>${t("Открыть «Мой день»")}</span></button></div>` : "";
+    const wdBtn = (m) => wdH && m.wd && m === [...msgs].reverse().find((x) => x.wd) && (phone() || !wdH.isOpen(m.wd)) ? `<div class="ai-go"><button type="button" class="btn" data-wdh-go="${esc(m.wd)}">${I.open}<span>${t("Открыть «Мой день»")}</span></button></div>` : "";
     const goBtns = (m) => wdBtn(m) + goList(m);
     const goList = (m) => { if (!window.Donai || !Array.isArray(m.go)) return ""; const c = nav(), L1 = m.go.map((g) => [g, Donai.find(g && g.id)]).filter(([, x]) => x && Donai.open(x, c));
       return L1.length ? `<div class="ai-go">${L1.map(([g, x]) => `<button type="button" class="btn" data-go="${esc(JSON.stringify({ id: x.id, from: g.from, to: g.to }))}">${I.open}<span>${m.go.length > 1 ? esc(Donai.title(x, c)) : t("Открыть")}</span></button>`).join("")}</div>` : ""; };

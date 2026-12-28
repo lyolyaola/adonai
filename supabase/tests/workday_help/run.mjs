@@ -13,12 +13,12 @@ psql(`create database ${DB} template ${TPL}`, "postgres");
 psql(BACK); const clean = sig(); psql(MIG); psql(MIG); T("миграция ставится дважды", sig() !== clean); psql(BACK); T("откат возвращает прежние функции", sig(), clean); psql(MIG);
 T("права: только вошедшим, внутренние никому", psql("select has_function_privilege('authenticated','public.workday_facts(jsonb)','execute')::int||''||has_function_privilege('anon','public.workday_facts(jsonb)','execute')::int||has_function_privilege('authenticated','app_private.wd_act_label(text,text)','execute')::int||has_function_privilege('authenticated','app_private.wd_doc_area(text)','execute')::int"), "1000");
 
-// a1 владелец, c1 кассир (касса К1), d1 директор (смотрит кассу и банк), w1 без единого права, n1 без карточки, e1 отключён, b1 бухгалтер зарплаты
-const P = { a1: "owner", c1: "member", d1: "member", w1: "member", n1: "member", b1: "member", e1: "member" }, K1 = u("a7"), K2 = u("a8");
+// a1 владелец, c1 кассир (касса К1), d1 директор (смотрит кассу и банк), e2 без единого права, e3 без карточки, e1 отключён, b1 бухгалтер зарплаты
+const P = { a1: "owner", c1: "member", d1: "member", e2: "member", e3: "member", b1: "member", e1: "member" }, K1 = u("a7"), K2 = u("a8");
 const today = psql("select (now() at time zone 'Europe/Kyiv')::date"), D = (k) => psql(`select ((now() at time zone 'Europe/Kyiv')::date + ${k})::text`), at = (k, t) => `'${D(k)} ${t}'::timestamp at time zone 'Europe/Kyiv'`;
 psql(`set session_replication_role = replica;
 ${Object.entries(P).map(([k, r], i) => `insert into auth.users(id, email, email_confirmed_at) values ('${u(k)}', '${k}@test.invalid', now()); insert into public.app_users(user_id, role, full_name, status, email, sections, lang) values ('${u(k)}', '${r}', 'Людина ${k}', '${k === "e1" ? "disabled" : "active"}', '${k}@test.invalid', '{}', 'ru');
- ${k === "n1" ? "" : `insert into public.persons(id, full_name, created_at, updated_at) overriding system value values (${9001 + i}, 'Людина ${k}', now(), now()); update public.app_users set person_id = ${9001 + i} where user_id = '${u(k)}'; insert into public.employees(id, full_name, person_id) overriding system value values (${9101 + i}, 'Людина ${k}', ${9001 + i});`}`).join("\n")}
+ ${k === "e3" ? "" : `insert into public.persons(id, full_name, created_at, updated_at) overriding system value values (${9001 + i}, 'Людина ${k}', now(), now()); update public.app_users set person_id = ${9001 + i} where user_id = '${u(k)}'; insert into public.employees(id, full_name, person_id) overriding system value values (${9101 + i}, 'Людина ${k}', ${9001 + i});`}`).join("\n")}
 update public.app_users set is_director = true where user_id = '${u("d1")}';
 insert into public.user_access(user_id, area, can_view, can_edit) values ('${u("c1")}', 'cash.journal', true, true), ('${u("c1")}', 'doc.sale', true, false), ('${u("d1")}', 'cash.journal', true, false), ('${u("d1")}', 'bank.journal', true, false), ('${u("b1")}', 'salary.sheet', true, true), ('${u("e1")}', 'cash.journal', true, true);
 insert into public.user_scope(user_id, kind, ref) values ('${u("c1")}', 'desk', '${K1}'), ('${u("c1")}', 'company', '*'), ('${u("d1")}', 'desk', '*'), ('${u("d1")}', 'company', '*'), ('${u("b1")}', 'company', '*'), ('${u("e1")}', 'desk', '*');
@@ -53,11 +53,11 @@ T("кассир: свои задания", [r?.tasks_done.map((t) => t.title), r
 T("кассир: что планировал вчера, смена, день", [r?.planned_before, r?.shifts, r?.day, r?.today, r?.found, r?.linked, r?.saved], [{ day: D(-1), next: "Звірити касу" }, [{ to: null, from: "00:01" }], today, today, true, true, null]);
 T("ни сумм, ни имён, ни чужого", /ТАЄМН|777|ЧУЖЕ|ЗВІТ ВЛАСНИКА/.test(JSON.stringify(r)), false);
 r = facts("d1").data; T("директор: дел нет, только просмотр от двух минут", [r?.found, r?.done_on_site, r?.cash_entered, r?.site?.viewed], [false, [], [], { bank: 9, cash: 20 }]);
-r = facts("w1").data; T("без прав и без дел: честно пусто", [r?.found, r?.done_on_site, r?.cash_entered, r?.docs_1c, r?.tasks_done, r?.tasks_open, r?.shifts, r?.site], [false, [], [], [], [], [], [], {}]);
-r = facts("n1").data; T("без карточки: видно, что вкладки нет", [r?.linked, r?.found], [false, false]);
+r = facts("e2").data; T("без прав и без дел: честно пусто", [r?.found, r?.done_on_site, r?.cash_entered, r?.docs_1c, r?.tasks_done, r?.tasks_open, r?.shifts, r?.site], [false, [], [], [], [], [], [], {}]);
+r = facts("e3").data; T("без карточки: видно, что вкладки нет", [r?.linked, r?.found], [false, false]);
 r = facts("a1").data; T("владелец: только своё, а не всей фирмы", [r?.cash_entered, r?.done_on_site, r?.docs_1c, r?.tasks_open, r?.saved?.done], [[{ in: 1, out: 0, desk: "Каса Перша" }], [{ n: 1, what: "Пользователи: настроены права доступа" }], [{ n: 1, what: "Реализации" }], [], "ЗВІТ ВЛАСНИКА"]);
 r = facts("a1", { day: D(-1) }).data; T("вчерашний день — вчерашние дела", [r?.done_on_site, r?.cash_entered, r?.day], [[{ n: 1, what: "Почта фирмы: обработаны письма" }], [], D(-1)]);
-for (const k of ["c1", "d1", "w1", "a1"]) T(`${k}: чужой человек в параметрах не действует`, JSON.stringify(facts(k, { user_id: u("b1"), user: u("c1"), employee_id: 9102, person_id: 9002 }).data) === JSON.stringify(facts(k).data));
+for (const k of ["c1", "d1", "e2", "a1"]) T(`${k}: чужой человек в параметрах не действует`, JSON.stringify(facts(k, { user_id: u("b1"), user: u("c1"), employee_id: 9102, person_id: 9002 }).data) === JSON.stringify(facts(k).data));
 T("отключённому отказ", facts("e1").error?.code, "42501");
 T("без входа отказ", (() => { try { psql("set role anon; select public.workday_facts('{}')"); return "открыто"; } catch (e) { return /permission denied/.test(String(e.stderr)) ? "закрыто" : String(e.stderr); } })(), "закрыто");
 T("завтра и старше недели — отказ", [facts("c1", { day: D(1) }).error?.message, facts("c1", { day: D(-8) }).error?.message, facts("c1", { day: D(-7) }).error], ["bad_day", "bad_day", null]);
@@ -78,5 +78,5 @@ T("дни вне срока — отказ", [!!(await F.run(c, { day: D(1) })).
 await W.run(c, { done: "я".repeat(9000) }); T("длинное обрезано", c.workday.done.length, 1500);
 T("вставка не ходит в базу", calls.every(([f]) => f === "workday_facts"));
 T("мусор вместо формы не ломает", [dayForm(null), dayForm("x"), dayForm({ day: "вчера" }), dayForm({ day: today }).done], [null, null, null, { text: "", own: false }]);
-await F.run(ctx("w1"), {}).then((x) => T("человек без дел: найдено — нет", x.found, false)); let err = ""; try { await F.run(ctx("e1"), {}); } catch (e) { err = e.message; } T("отключённому помощник отвечает «нет доступа»", err, "no access");
+await F.run(ctx("e2"), {}).then((x) => T("человек без дел: найдено — нет", x.found, false)); let err = ""; try { await F.run(ctx("e1"), {}); } catch (e) { err = e.message; } T("отключённому помощник отвечает «нет доступа»", err, "no access");
 console.log(`ИТОГО: ${n - bad} из ${n}`); process.exit(bad ? 1 : 0);
