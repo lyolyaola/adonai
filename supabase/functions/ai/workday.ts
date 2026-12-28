@@ -137,14 +137,21 @@ function summarizeDayRow(r: Row) {
   const onecDocs = Number(r.onec_docs || 0);
   const offMin = Number(rep?.offsite_min || 0);
   const offItems = Array.isArray(rep?.offsite_items) ? (rep!.offsite_items as Row[]) : [];
-  const shMin = shifts.reduce((s, x) => s + (Number(x.mins) || 0), 0);
 
+  let shMin = 0;
+  let hasLiveShift = false;
   let geoOutside = false;
   let totalPings = 0;
   const shiftSummary = shifts.map((s) => {
     const pings = Array.isArray(s.pings) ? (s.pings as Row[]) : [];
     totalPings += pings.length;
     if (s.start_geo === "outside" || s.start_geo === "denied" || s.end_geo === "outside") geoOutside = true;
+    const isLive = !s.ended_at && !s.lost && Boolean(s.started_at);
+    if (isLive) hasLiveShift = true;
+    const liveMin = isLive
+      ? Math.max(1, Math.min(960, Math.round((Date.now() - Date.parse(String(s.started_at))) / 60000)))
+      : (Number(s.mins) || 0);
+    shMin += liveMin;
     const checkins = pings
       .filter((q) => q.kind === "checkin" || q.note)
       .slice(0, 8)
@@ -152,7 +159,8 @@ function summarizeDayRow(r: Row) {
     return {
       from: fmtHM(s.started_at),
       to: fmtHM(s.ended_at),
-      mins: s.mins ?? null,
+      mins: liveMin || null,
+      live: isLive || undefined,
       lost: Boolean(s.lost),
       start_geo: s.start_geo,
       start_loc: s.start_loc || undefined,
@@ -164,15 +172,16 @@ function summarizeDayRow(r: Row) {
   });
 
   const signals: string[] = [];
+  if (hasLiveShift) signals.push("shift_in_progress");
   if (!prof || (!prof.purpose && !prof.duties && !profCats.length)) signals.push("no_profile");
-  if (!rep && (shMin > 0 || siteMin >= 15 || onecDocs > 0)) signals.push("no_report");
+  if (!rep && !hasLiveShift && (shMin > 0 || siteMin >= 15 || onecDocs > 0)) signals.push("no_report");
   if (shMin > 0 && offMin > shMin + 30) signals.push(`offsite_over_shift (${offMin}m > ${shMin}m)`);
   if (profCats.length && offItems.length) {
     const extra = [...new Set(offItems.map((x) => String(x.cat || "")).filter((k) => k && !profCats.includes(k)))];
     if (extra.length) signals.push(`off_profile_cats: ${extra.join(", ")}`);
   }
   const explainedMin = siteMin + offMin + onecDocs * 3;
-  if (shMin >= 180 && explainedMin < shMin * 0.45) {
+  if (!hasLiveShift && shMin >= 180 && explainedMin < shMin * 0.45) {
     signals.push(`unexplained_gap_min: ${Math.max(0, shMin - explainedMin)}`);
   }
   if (workMode === "office" && geoOutside) signals.push("geo_outside_or_denied_for_office");
