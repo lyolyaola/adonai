@@ -167,16 +167,21 @@
     }).join("")}</div>`;
   }
   function renderProfileBox(prof, empId, isManager, lang, tr, esc, openByDefault) {
-    const p = prof || { purpose: "", duties: "", work_mode: "office", offsite_cats: [], route_plan: "", track_gps: false };
+    const p = prof || { purpose: "", duties: "", work_mode: "office", offsite_cats: [], route_plan: "", track_gps: false, shift_prompt_exempt: false };
     const cats = Array.isArray(p.offsite_cats) ? p.offsite_cats : [];
     const filled = !!(p.purpose || p.duties || cats.length || p.route_plan);
     const title = isManager
       ? tr("Профиль должности и функции сотрудника", "Профіль посади та функції співробітника", "Role profile & duties")
       : tr("Мои функции, обязанности и работа вне сайта", "Мої функції, обов'язки та робота поза сайтом", "My role & duties");
+    const sumTags = [
+      filled ? modeLabel(p.work_mode, lang) : "",
+      p.track_gps ? "📡 GPS" : "",
+      isManager && p.shift_prompt_exempt ? tr("без отметки входа", "без відмітки входу", "no shift prompt") : ""
+    ].filter(Boolean).join(" · ");
     return `<details class="wd-prof-box"${openByDefault || (!filled && !isManager) ? " open" : ""}>
       <summary>
         <span>📋 ${esc(title)}</span>
-        <span class="wd-pos">${filled ? esc(modeLabel(p.work_mode, lang) + (p.track_gps ? " · 📡 GPS" : "")) : esc(tr("не заполнено", "не заповнено", "not filled"))}</span>
+        <span class="wd-pos">${sumTags ? esc(sumTags) : esc(tr("не заполнено", "не заповнено", "not filled"))}</span>
       </summary>
       ${p.purpose ? `<div class="wd-prof-sub"><b>${esc(tr("Зачем нанят:", "Навіщо найнятий:", "Role purpose:"))}</b> ${esc(p.purpose)}</div>` : `<div class="wd-prof-sub">${esc(tr("Пропишите, зачем нанят сотрудник, какие функции исполняет и какая работа вне сайта входит в его день — по этому профилю сайт показывает загрузку.", "Пропишіть, навіщо найнятий співробітник, які функції виконує і яка робота поза сайтом входить у його день.", "Describe role purpose, duties, and expected offsite work."))}</div>`}
       <form class="wd-form" data-wd-prof-form="${empId || ""}">
@@ -202,7 +207,8 @@
             ${OFFSITE_CATS.map((c) => `<label class="wd-cat-chk"><input type="checkbox" name="cat" value="${c.k}"${cats.includes(c.k) ? " checked" : ""}> ${c.ico} ${esc(catName(c.k, lang))}</label>`).join("")}
           </div>
         </div>
-        ${isManager ? `<label class="check-row"><input type="checkbox" name="track_gps"${p.track_gps ? " checked" : ""}> 📡 ${esc(tr("Держать геолокацию включённой в течение всего рабочего дня (авто-точки маршрута пока открыт сайт)", "Тримати геолокацію увімкненою протягом усього робочого дня (авто-точки маршруту поки відкрито сайт)", "Keep GPS tracking active during shift"))}</label>` : ""}
+        ${isManager ? `<label class="check-row"><input type="checkbox" name="track_gps"${p.track_gps ? " checked" : ""}> 📡 ${esc(tr("Держать геолокацию включённой в течение всего рабочего дня (авто-точки маршрута пока открыт сайт)", "Тримати геолокацію увімкненою протягом усього робочого дня (авто-точки маршруту поки відкрито сайт)", "Keep GPS tracking active during shift"))}</label>
+        <label class="check-row"><input type="checkbox" name="shift_prompt_exempt"${p.shift_prompt_exempt ? " checked" : ""}> 🔓 ${esc(tr("Отметка «Начать рабочий день» не обязательна (не показывать окно при входе на сайт)", "Відмітка «Почати робочий день» не обов'язкова (не показувати вікно при вході на сайт)", "Workday start prompt is optional (hide login modal)"))}</label>` : ""}
         <div class="wd-form-row">
           <button type="submit" class="btn btn-sm btn-primary">${esc(tr("Сохранить профиль должности", "Зберегти профіль посади", "Save role profile"))}</button>
           ${p.updated_role === "self" && isManager ? `<span class="wd-pos">${esc(tr("Заполнено самим сотрудником", "Заповнено самим співробітником", "Filled by employee"))}</span>` : ""}
@@ -228,9 +234,11 @@
         as_self: !isManager
       };
       if (isManager && f.elements.track_gps) payload.track_gps = f.elements.track_gps.checked;
+      if (isManager && f.elements.shift_prompt_exempt) payload.shift_prompt_exempt = f.elements.shift_prompt_exempt.checked;
       try {
         await ctx.Api.rpc("workday_profile_save", { p: payload });
         ctx.toast(tr("Профиль должности сохранён", "Профіль посади збережено", "Role profile saved"));
+        if (window.adonaiShiftRefresh) window.adonaiShiftRefresh();
         if (onSaved) onSaved();
       } catch (_) {
         ctx.toast(tr("Не удалось сохранить профиль", "Не вдалося зберегти профіль", "Failed to save profile"));
@@ -778,37 +786,38 @@
       const actDur = actLive ? fmtMin(Math.max(1, Math.round((Date.now() - new Date(act.started_at).getTime()) / 60000)), tr) : "";
 
       if (actLive) geoWatch.start(ctx.Api, () => { if (box.isConnected) load(); });
-      else geoWatch.stop();
 
       const orderedCats = [...OFFSITE_CATS].sort((a, b) => (profCats.includes(b.k) ? 1 : 0) - (profCats.includes(a.k) ? 1 : 0));
 
-      box.innerHTML = `
-      <div class="wd-shift-hero${actLive ? " live" : ""}">
+      const shiftBlock = actLive ? `
+      <div class="wd-shift-hero live">
         <div class="wd-shift-top">
-          <h3>${actLive ? `🟢 ${esc(tr("Вы на работе с ", "Ви на роботі з ", "Working since ") + fmtHM(act.started_at))} (${esc(actDur)})` : `⏱ ${esc(tr("Рабочий день", "Робочий день", "Work shift"))}`}</h3>
+          <h3>🟢 ${esc(tr("Вы на работе с ", "Ви на роботі з ", "Working since ") + fmtHM(act.started_at))} (${esc(actDur)})</h3>
           <div class="wd-shift-acts">
-            ${actLive
-              ? `<button type="button" class="btn btn-primary" id="wdShiftEnd">■ ${esc(tr("Закончить рабочий день", "Закінчити робочий день", "End workday"))}</button>`
-              : `<button type="button" class="btn btn-primary" id="wdShiftStart">▶ ${esc(tr("Начать рабочий день", "Почати робочий день", "Start workday"))}</button>`}
+            <button type="button" class="btn btn-primary" id="wdShiftEnd">■ ${esc(tr("Закончить рабочий день", "Закінчити робочий день", "End workday"))}</button>
           </div>
         </div>
-        ${actLive ? `<div class="wd-shift-note">${geoBadge(act.geo_status, act.loc_name, act.dist_m, act.lat, act.lng, tr, esc)}</div>
-          <div class="wd-live-gps">
-            <span>📡 ${esc(tr("Геолокация активна во время смены", "Геолокація активна під час зміни", "Shift GPS active"))}${act.pings_cnt ? ` · ${esc(tr("точек", "точок", "points"))}: ${act.pings_cnt}${act.last_ping_at ? ` (${fmtHM(act.last_ping_at)})` : ""}` : ""}</span>
-          </div>
-          <div class="wd-shift-note">${esc(tr("Не выключайте геолокацию и держите вкладку Адоная открытой на телефоне, пока идёт рабочий день. При выезде на точку или к клиенту нажмите «Отметить точку».", "Не вимикайте геолокацію й тримайте вкладку Адонаю відкритою на телефоні під час робочого дня.", "Keep location ON and tab open while working. Tap Check-in when arriving at a point or client."))}</div>
-          <form class="wd-checkin" id="wdCheckinForm">
-            <input class="input" type="text" name="note" maxlength="200" placeholder="${esc(tr("Куда приехали? (клиент, точка, банк, поставщик…)", "Куди приїхали? (клієнт, точка, банк, постачальник…)", "Where are you? (client, shop, bank…)"))}">
-            <button type="submit" class="btn btn-sm">📍 ${esc(tr("Отметить точку", "Відмітити точку", "Check-in here"))}</button>
-          </form>
-          ${renderShiftPings(act, tr, esc)}`
-          : `<div class="wd-shift-note">${esc(d.require_office_geo
-              ? tr("При нажатии сайт проверит вашу геолокацию — начать рабочий день можно только на работе (разрешите браузеру доступ к геолокации). После завершения часы сами попадут в Табель.", "При натисканні сайт перевірить вашу геолокацію — почати робочий день можна тільки на роботі. Після завершення години самі потраплять у Табель.", "GPS is required to start your shift at the office. Closed shifts sync to Timesheet.")
-              : tr("При нажатии сайт запишет время и вашу геолокацию (чтобы подтвердить присутствие на работе). Пока идёт смена, держите локацию в телефоне включённой. После завершения дня часы автоматически попадут в Табель.", "При натисканні сайт запише час і вашу геолокацію. Поки триває зміна, тримайте локацію увімкненою. Після завершення дня години автоматично потраплять у Табель.", "Clicking records your time and GPS location; closed shifts sync to Timesheet."))}</div>`}
-        ${act && act.lost ? `<div class="wd-shift-err">${esc(tr("Прошлая смена не была закрыта вовремя (старше 16 часов) — её закроет руководитель, а вы можете начать новый рабочий день.", "Минула зміна не була закрита вчасно — її закриє керівник, а ви можете почати новий робочий день.", "Previous shift exceeded 16h; manager will close it."))}</div>` : ""}
+        <div class="wd-shift-note">${geoBadge(act.geo_status, act.loc_name, act.dist_m, act.lat, act.lng, tr, esc)}</div>
+        <div class="wd-live-gps">
+          <span>📡 ${esc(tr("Геолокация активна во время смены", "Геолокація активна під час зміни", "Shift GPS active"))}${act.pings_cnt ? ` · ${esc(tr("точек", "точок", "points"))}: ${act.pings_cnt}${act.last_ping_at ? ` (${fmtHM(act.last_ping_at)})` : ""}` : ""}</span>
+        </div>
+        <div class="wd-shift-note">${esc(tr("Не выключайте геолокацию и держите вкладку Адоная открытой на телефоне, пока идёт рабочий день. При выезде на точку или к клиенту нажмите «Отметить точку».", "Не вимикайте геолокацію й тримайте вкладку Адонаю відкритою на телефоні під час робочого дня.", "Keep location ON and tab open while working. Tap Check-in when arriving at a point or client."))}</div>
+        <form class="wd-checkin" id="wdCheckinForm">
+          <input class="input" type="text" name="note" maxlength="200" placeholder="${esc(tr("Куда приехали? (клиент, точка, банк, поставщик…)", "Куди приїхали? (клієнт, точка, банк, постачальник…)", "Where are you? (client, shop, bank…)"))}">
+          <button type="submit" class="btn btn-sm">📍 ${esc(tr("Отметить точку", "Відмітити точку", "Check-in here"))}</button>
+        </form>
+        ${renderShiftPings(act, tr, esc)}
         ${shiftErr ? `<div class="wd-shift-err">${esc(shiftErr)}</div>` : ""}
         ${daySh.length ? `<div class="wd-hist">${renderShiftsList(daySh, tr, esc, false)}</div>` : ""}
-      </div>
+      </div>` : (daySh.length || (act && act.lost) || shiftErr) ? `
+      <div class="wd-shift-hero">
+        ${act && act.lost ? `<div class="wd-shift-err">${esc(tr("Прошлая смена не была закрыта вовремя (старше 16 часов) — её закроет руководитель.", "Минула зміна не була закрита вчасно — її закриє керівник.", "Previous shift exceeded 16h; manager will close it."))}</div>` : ""}
+        ${shiftErr ? `<div class="wd-shift-err">${esc(shiftErr)}</div>` : ""}
+        ${daySh.length ? `<div class="wd-hist">${renderShiftsList(daySh, tr, esc, false)}</div>` : ""}
+      </div>` : "";
+
+      box.innerHTML = `
+      ${shiftBlock}
       ${d.employee_id ? renderProfileBox(prof, d.employee_id, false, ctx.lang, tr, esc, false) : ""}
       <div class="wd-embed">
         <div class="wd-embed-head">
@@ -917,26 +926,12 @@
           const r = await ctx.Api.rpc("office_shift_ping", { p: { kind: "checkin", lat: g.lat, lng: g.lng, acc: g.acc, note: cf.elements.note.value } });
           if (r && r.ok) ctx.toast(tr("Точка маршрута записана!", "Точку маршруту записано!", "Check-in saved!"));
           else ctx.toast(tr("Нет открытой смены", "Немає відкритої зміни", "No active shift"));
+          if (window.adonaiShiftRefresh) window.adonaiShiftRefresh();
           load();
         } catch (_) { ctx.toast(tr("Не удалось записать точку", "Не вдалося записати точку", "Check-in failed")); btn.disabled = false; btn.textContent = "📍 " + tr("Отметить точку", "Відмітити точку", "Check-in here"); }
       };
 
-      const sb = box.querySelector("#wdShiftStart"), eb = box.querySelector("#wdShiftEnd");
-      if (sb) sb.onclick = async () => {
-        shiftErr = ""; sb.disabled = true; sb.textContent = "📍 " + tr("Определяю геолокацию…", "Визначаю геолокацію…", "Getting GPS…");
-        try {
-          const g = await getGeo();
-          const r = await ctx.Api.rpc("office_shift_start", { p: { lat: g.lat, lng: g.lng, acc: g.acc, device: g.device } });
-          if (r && !r.ok) {
-            if (r.error === "geo_required") shiftErr = tr("Отметка не принята: разрешите браузеру доступ к геолокации и нажмите ещё раз.", "Відмітку не прийнято: дозвольте браузеру доступ до геолокації.", "Please allow GPS access.");
-            else if (r.error === "outside_office") shiftErr = tr("Отметка не принята: вы находитесь в ", "Відмітку не прийнято: ви знаходитесь за ", "Outside office: ") + fmtDist(r.dist_m, tr) + tr(" от ", " від ", " from ") + (r.loc_name || tr("офиса", "офісу", "office")) + tr(". Начать рабочий день можно только на работе.", ". Почати робочий день можна тільки на роботі.", ".");
-            else shiftErr = tr("Не удалось начать рабочий день.", "Не вдалося почати робочий день.", "Could not start shift.");
-          } else {
-            ctx.toast(r && r.geo_status === "office" ? tr("Рабочий день начат (в офисе)", "Робочий день розпочато (в офісі)", "Shift started (at office)") : tr("Рабочий день начат", "Робочий день розпочато", "Shift started"));
-          }
-          load();
-        } catch (_) { ctx.toast(tr("Не получилось начать рабочий день", "Не вийшло почати робочий день", "Failed")); sb.disabled = false; }
-      };
+      const eb = box.querySelector("#wdShiftEnd");
       if (eb) eb.onclick = async () => {
         shiftErr = ""; eb.disabled = true; eb.textContent = "📍 " + tr("Фиксирую завершение…", "Фіксую завершення…", "Finishing…");
         try {
@@ -948,6 +943,7 @@
           } else {
             ctx.toast(tr("Рабочий день завершён — часы переданы в Табель!", "Робочий день завершено — години передано в Табель!", "Shift ended — hours sent to Timesheet!"));
           }
+          if (window.adonaiShiftRefresh) window.adonaiShiftRefresh();
           load();
         } catch (_) { ctx.toast(tr("Не получилось завершить день", "Не вийшло завершити день", "Failed")); eb.disabled = false; }
       };
@@ -967,6 +963,7 @@
           });
           if (H) H.clear(day);
           ctx.toast(tr("Итог дня сохранён!", "Підсумок дня збережено!", "Daily wrap-up saved!"));
+          if (window.adonaiShiftRefresh) window.adonaiShiftRefresh();
           load();
         } catch (_) { ctx.toast(tr("Напишите хотя бы пару слов в первом поле", "Напишіть хоча б кілька слів у першому полі", "Please write what you did")); btn.disabled = false; }
       };
@@ -980,6 +977,217 @@
         }
       });
     }
+    const onShiftEv = () => { if (!box.isConnected) { window.removeEventListener("adonai-shift-changed", onShiftEv); return; } load(); };
+    window.addEventListener("adonai-shift-changed", onShiftEv);
     return load();
   };
+
+  /* =====================================================================
+     4. ОКНО «НАЧАТЬ РАБОЧИЙ ДЕНЬ» ПРИ ВХОДЕ НА САЙТ + ВЕРХНЯЯ ПОЛОСА СМЕНЫ
+     ===================================================================== */
+  let shiftEntryTimer = null;
+  window.adonaiShiftEntry = function (barEl, ctx) {
+    if (!barEl || !ctx || !ctx.Api) return;
+    const tr = trOf(ctx.lang), esc = ctx.esc;
+    let st = null, gateEl = null, cinOpen = false, justEnded = false, errText = "";
+
+    function skipKey(day) { return "adonai.shiftSkip." + (day || isoToday()); }
+    function isSkipped(day) { try { return sessionStorage.getItem(skipKey(day)) === "1"; } catch (_) { return false; } }
+    function setSkipped(day, on) { try { if (on) sessionStorage.setItem(skipKey(day), "1"); else sessionStorage.removeItem(skipKey(day)); } catch (_) {} }
+    function greetWord() {
+      const hr = Number(new Intl.DateTimeFormat("en-GB", { timeZone: KYIV, hour: "2-digit", hour12: false }).format(new Date())) || 10;
+      if (hr >= 4 && hr < 12) return tr("Доброе утро", "Доброго ранку", "Good morning");
+      if (hr >= 12 && hr < 18) return tr("Добрый день", "Доброго дня", "Good afternoon");
+      return tr("Добрый вечер", "Доброго вечора", "Good evening");
+    }
+    function closeGate() { if (gateEl) { gateEl.remove(); gateEl = null; } }
+    function notify() { try { window.dispatchEvent(new CustomEvent("adonai-shift-changed")); } catch (_) {} }
+
+    async function doStart(btn, onFail) {
+      errText = "";
+      if (btn) { btn.disabled = true; btn.textContent = "📍 " + tr("Определяю геолокацию…", "Визначаю геолокацію…", "Getting GPS…"); }
+      try {
+        const g = await getGeo();
+        const r = await ctx.Api.rpc("office_shift_start", { p: { lat: g.lat, lng: g.lng, acc: g.acc, device: g.device } });
+        if (r && !r.ok) {
+          if (r.error === "geo_required") errText = tr("Отметка не принята: разрешите браузеру доступ к геолокации и нажмите ещё раз.", "Відмітку не прийнято: дозвольте браузеру доступ до геолокації.", "Please allow GPS access.");
+          else if (r.error === "outside_office") errText = tr("Отметка не принята: вы находитесь в ", "Відмітку не прийнято: ви знаходитесь за ", "Outside office: ") + fmtDist(r.dist_m, tr) + tr(" от ", " від ", " from ") + (r.loc_name || tr("офиса", "офісу", "office")) + tr(". Начать рабочий день можно только на работе.", ". Почати робочий день можна тільки на роботі.", ".");
+          else errText = tr("Не удалось начать рабочий день.", "Не вдалося почати робочий день.", "Could not start shift.");
+          if (onFail) onFail();
+          return;
+        }
+        setSkipped(st && st.day, false);
+        justEnded = false;
+        closeGate();
+        ctx.toast(r && r.geo_status === "office" ? tr("Рабочий день начат (в офисе)", "Робочий день розпочато (в офісі)", "Shift started (at office)") : tr("Рабочий день начат", "Робочий день розпочато", "Shift started"));
+        await refresh();
+        notify();
+      } catch (_) {
+        errText = tr("Не получилось начать рабочий день. Попробуйте ещё раз.", "Не вийшло почати робочий день. Спробуйте ще раз.", "Could not start shift.");
+        if (onFail) onFail();
+      }
+    }
+
+    async function doEnd(btn) {
+      if (btn) { btn.disabled = true; btn.textContent = "📍 " + tr("Завершаю…", "Завершую…", "Ending…"); }
+      try {
+        const g = await getGeo();
+        const r = await ctx.Api.rpc("office_shift_end", { p: { lat: g.lat, lng: g.lng, acc: g.acc, device: g.device } });
+        geoWatch.stop();
+        cinOpen = false;
+        if (r && !r.ok && r.error === "shift_too_old") {
+          ctx.toast(tr("Смена длится больше 16 часов — её закроет руководитель.", "Зміна триває понад 16 годин — її закриє керівник.", "Shift > 16h; manager will close."));
+        } else {
+          justEnded = true;
+          ctx.toast(tr("Рабочий день завершён — часы переданы в Табель!", "Робочий день завершено — години передано в Табель!", "Shift ended — hours sent to Timesheet!"));
+        }
+        await refresh();
+        notify();
+      } catch (_) {
+        ctx.toast(tr("Не получилось завершить день", "Не вийшло завершити день", "Failed to end shift"));
+        renderBar();
+      }
+    }
+
+    function openGate() {
+      if (!st || !barEl.isConnected) return;
+      closeGate();
+      const first = String(st.user_name || "").trim().split(/\s+/)[0] || "";
+      const title = first ? `${greetWord()}, ${first}!` : `${greetWord()}!`;
+      const act = st.active_shift;
+      const hint = st.require_office_geo
+        ? tr("Нажмите кнопку, чтобы начать рабочий день. Сайт проверит геолокацию — отметка принимается на работе, а после завершения часы сами попадут в Табель.", "Натисніть кнопку, щоб почати робочий день. Сайт перевірить геолокацію, а після завершення години самі потраплять у Табель.", "Tap to start your shift. Office GPS is checked, and closed shifts sync to Timesheet.")
+        : tr("Нажмите кнопку, чтобы начать рабочий день. Сайт запишет время и геолокацию, а после завершения часы сами попадут в Табель.", "Натисніть кнопку, щоб почати робочий день. Сайт запише час і геолокацію, а після завершення години самі потраплять у Табель.", "Tap to start your shift. Time and GPS are recorded, and hours sync to Timesheet.");
+      gateEl = document.createElement("div");
+      gateEl.className = "wd-gate-bg";
+      gateEl.setAttribute("role", "dialog");
+      gateEl.setAttribute("aria-modal", "true");
+      gateEl.innerHTML = `<div class="wd-gate">
+        <div class="wd-gate-ico">☀️</div>
+        <h2>${esc(title)}</h2>
+        <p>${esc(hint)}</p>
+        ${act && act.lost ? `<div class="wd-shift-err">${esc(tr("Прошлая смена не была закрыта вовремя — её закроет руководитель, а сейчас можно начать новый день.", "Минула зміна не була закрита вчасно — її закриє керівник, а зараз можна почати новий день.", "Previous shift exceeded 16h; manager will close it."))}</div>` : ""}
+        <div class="wd-shift-err" id="wdGateErr"${errText ? "" : " hidden"}>${esc(errText)}</div>
+        <button type="button" class="btn btn-primary" id="wdGateStart">▶ ${esc(tr("Начать рабочий день", "Почати робочий день", "Start workday"))}</button>
+        <button type="button" class="wd-gate-skip" id="wdGateSkip">${esc(tr("Зашёл(ла) просто посмотреть (не начинать смену)", "Зайшов(ла) просто подивитись (не починати зміну)", "Just looking (don't start shift)"))}</button>
+      </div>`;
+      document.body.appendChild(gateEl);
+      const sb = gateEl.querySelector("#wdGateStart"), eb = gateEl.querySelector("#wdGateErr"), sk = gateEl.querySelector("#wdGateSkip");
+      sb.onclick = () => doStart(sb, () => {
+        sb.disabled = false;
+        sb.textContent = "▶ " + tr("Начать рабочий день", "Почати робочий день", "Start workday");
+        if (eb) { eb.textContent = errText; eb.hidden = !errText; }
+      });
+      sk.onclick = () => {
+        setSkipped(st.day, true);
+        closeGate();
+        renderBar();
+      };
+    }
+
+    function renderBar() {
+      if (!barEl.isConnected || !st) return;
+      const act = st.active_shift;
+      const actLive = !!(act && !act.lost);
+
+      if (actLive) {
+        const dur = fmtMin(Math.max(1, Math.round((Date.now() - new Date(act.started_at).getTime()) / 60000)), tr);
+        barEl.innerHTML = `<div class="wd-sbar live">
+          <div class="wd-sbar-info">
+            <span>🟢 <b>${esc(tr("На работе с ", "На роботі з ", "Working since ") + fmtHM(act.started_at))}</b> (${esc(dur)})</span>
+            ${geoBadge(act.geo_status, act.loc_name, act.dist_m, act.lat, act.lng, tr, esc)}
+            ${act.pings_cnt ? `<span class="wd-pos">📡 ${act.pings_cnt}</span>` : ""}
+          </div>
+          <div class="wd-sbar-acts">
+            <button type="button" class="btn btn-sm" id="wdBarCinToggle">📍 ${esc(tr("Отметить точку", "Відмітити точку", "Check-in"))}</button>
+            <button type="button" class="btn btn-sm btn-primary" id="wdBarEnd">■ ${esc(tr("Закончить день", "Закінчити день", "End day"))}</button>
+          </div>
+          ${cinOpen ? `<form class="wd-sbar-cin" id="wdBarCinForm">
+            <input class="input" type="text" name="note" maxlength="200" placeholder="${esc(tr("Куда приехали? (клиент, точка, банк, поставщик…)", "Куди приїхали? (клієнт, точка, банк, постачальник…)", "Where are you? (client, shop, bank…)"))}">
+            <button type="submit" class="btn btn-sm btn-primary">📍 ${esc(tr("Записать", "Записати", "Save"))}</button>
+            <button type="button" class="btn btn-sm" id="wdBarCinClose">✕</button>
+          </form>` : ""}
+        </div>`;
+        barEl.querySelector("#wdBarCinToggle").onclick = () => { cinOpen = !cinOpen; renderBar(); const inp = barEl.querySelector("#wdBarCinForm input"); if (inp) inp.focus(); };
+        barEl.querySelector("#wdBarEnd").onclick = (ev) => doEnd(ev.currentTarget);
+        const cf = barEl.querySelector("#wdBarCinForm");
+        if (cf) {
+          barEl.querySelector("#wdBarCinClose").onclick = () => { cinOpen = false; renderBar(); };
+          cf.onsubmit = async (ev) => {
+            ev.preventDefault();
+            const b = cf.querySelector("button[type=submit]"); b.disabled = true; b.textContent = "📍 " + tr("Записываю…", "Записую…", "Saving…");
+            try {
+              const g = await getGeo();
+              const r = await ctx.Api.rpc("office_shift_ping", { p: { kind: "checkin", lat: g.lat, lng: g.lng, acc: g.acc, note: cf.elements.note.value } });
+              if (r && r.ok) ctx.toast(tr("Точка маршрута записана!", "Точку маршруту записано!", "Check-in saved!"));
+              else ctx.toast(tr("Нет открытой смены", "Немає відкритої зміни", "No active shift"));
+              cinOpen = false;
+              await refresh();
+              notify();
+            } catch (_) { ctx.toast(tr("Не удалось записать точку", "Не вдалося записати точку", "Check-in failed")); b.disabled = false; b.textContent = "📍 " + tr("Записать", "Записати", "Save"); }
+          };
+        }
+        return;
+      }
+
+      if (justEnded && !st.today_report_done) {
+        barEl.innerHTML = `<div class="wd-sbar done">
+          <div class="wd-sbar-info"><span>✓ <b>${esc(tr("Рабочий день завершён", "Робочий день завершено", "Workday ended"))}</b> · ${esc(tr("осталось заполнить итог дня (1 минута)", "залишилось заповнити підсумок дня (1 хвилина)", "submit your 1-min daily wrap-up"))}</span></div>
+          <div class="wd-sbar-acts">
+            <button type="button" class="btn btn-sm btn-primary" id="wdBarGoRep">📝 ${esc(tr("Написать итог дня", "Написати підсумок дня", "Write wrap-up"))}</button>
+            <button type="button" class="btn btn-sm" id="wdBarDismiss" aria-label="${esc(tr("Закрыть", "Закрити", "Close"))}">✕</button>
+          </div>
+        </div>`;
+        barEl.querySelector("#wdBarGoRep").onclick = () => {
+          justEnded = false;
+          renderBar();
+          if (ctx.openMyDay) ctx.openMyDay();
+        };
+        barEl.querySelector("#wdBarDismiss").onclick = () => { justEnded = false; renderBar(); };
+        return;
+      }
+
+      if (!st.exempt && Number(st.today_closed_cnt || 0) === 0 && isSkipped(st.day)) {
+        barEl.innerHTML = `<div class="wd-sbar">
+          <div class="wd-sbar-info"><span>⏱ ${esc(tr("Рабочий день ещё не начат", "Робочий день ще не розпочато", "Workday not started yet"))}</span>${errText ? `<span class="wd-off-warn">${esc(errText)}</span>` : ""}</div>
+          <div class="wd-sbar-acts">
+            <button type="button" class="btn btn-sm btn-primary" id="wdBarStart">▶ ${esc(tr("Начать рабочий день", "Почати робочий день", "Start workday"))}</button>
+          </div>
+        </div>`;
+        barEl.querySelector("#wdBarStart").onclick = (ev) => doStart(ev.currentTarget, () => renderBar());
+        return;
+      }
+
+      barEl.innerHTML = "";
+    }
+
+    async function refresh() {
+      if (!barEl.isConnected) return;
+      try { st = await ctx.Api.rpc("workday_shift_status"); } catch (_) { return; }
+      if (!barEl.isConnected || !st) return;
+      const actLive = !!(st.active_shift && !st.active_shift.lost);
+      if (actLive) {
+        geoWatch.start(ctx.Api, () => refresh());
+        closeGate();
+      } else {
+        geoWatch.stop();
+        if (!st.exempt && Number(st.today_closed_cnt || 0) === 0 && !isSkipped(st.day) && !justEnded) {
+          openGate();
+        } else {
+          closeGate();
+        }
+      }
+      renderBar();
+    }
+
+    if (shiftEntryTimer) clearInterval(shiftEntryTimer);
+    shiftEntryTimer = setInterval(() => {
+      if (!barEl.isConnected) { clearInterval(shiftEntryTimer); shiftEntryTimer = null; return; }
+      if (st && st.active_shift && !st.active_shift.lost) renderBar();
+    }, 60000);
+
+    window.adonaiShiftRefresh = refresh;
+    return refresh();
+  };
 })();
+

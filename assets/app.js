@@ -613,6 +613,7 @@
 
   function renderLogin(message, mode) {
     stopForgot();
+    document.querySelectorAll(".wd-gate-bg").forEach((x) => x.remove());
     mode = mode === "register" ? "register" : "login";
     const reg = mode === "register";
     root.innerHTML = `
@@ -1437,6 +1438,7 @@
             <button class="icon-btn qk-top-btn" data-act="qsearch" aria-label="${t("Поиск")}" title="${t("Быстрый поиск")} (⌘K)">${I.search}</button>
             <div class="top-actions"><button class="icon-btn ai-top" data-act="ai" aria-label="Donai" title="Donai">${I.sparkle}</button></div>
           </header>
+          <div class="wd-sbar-host" id="wdShiftBar"></div>
           <main class="main" id="main"></main>
         </div>
         <button type="button" class="ai-float" id="aiFloat" data-act="ai" aria-label="Donai" title="Donai · ${t("Кнопку можно перетащить")}">${I.sparkle}<b>Donai</b></button>
@@ -1469,6 +1471,16 @@
     }
     shellCounts(); setInterval(lastSync, 60000);
     Activity.start();
+    if (window.adonaiShiftEntry) {
+      window.adonaiShiftEntry($("#wdShiftBar"), {
+        Api, esc, toast, lang: L.lang,
+        openMyDay: () => {
+          try { sessionStorage.setItem("adonai.go", JSON.stringify({ s: "cabinet", tab: "myday" })); } catch (_) {}
+          if (location.hash === "#/cabinet") route();
+          else location.hash = "#/cabinet";
+        }
+      });
+    }
     setInterval(() => { if (document.visibilityState === "visible") chatCount(); }, 30000);
     if (state.role === "owner") { setInterval(() => { if (document.visibilityState === "visible") secCount(); }, 60000); }
     myName();
@@ -2851,7 +2863,7 @@
     async function load() {
       const since = new Date(Date.now() - 3 * 24 * 3600e3).toISOString();
       const [u, r, ua] = await Promise.all([
-        Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,is_director,journal_all,is_accountant,point_id,cash_desks,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
+        Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,is_director,shift_prompt_exempt,journal_all,is_accountant,point_id,cash_desks,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
         Api.select("password_reset_requests", [["select", "id,email,user_id,user_name,code,device,created_at"], ["status", "eq.pending"], ["created_at", "gte." + since], ["order", "created_at.desc"]]).catch(() => ({ data: [] })),
         Api.select("user_access", [["select", "user_id,area,can_view,can_edit"]]).catch(() => ({ data: [] }))
       ]);
@@ -3395,22 +3407,24 @@
 
       const dirBox = meOwner() && u.status === "active" && !self && !owner
         ? `<label class="u-admin"><input type="checkbox" data-director="${uid}"${u.is_director ? " checked" : ""}><span><b>${t("Режим «Директор» (только просмотр)")}</b><small>${t("отключает все галочки «меняет»: человек только смотрит отмеченные разделы и даёт задания")}</small></span></label>` : "";
+      const shiftBox = isBoss() && u.status === "active"
+        ? `<label class="u-admin"><input type="checkbox" data-shift-exempt="${uid}"${u.shift_prompt_exempt ? " checked" : ""}><span><b>${t("Отметка «Начать рабочий день» не обязательна")}</b><small>${t("не показывать окно начала смены при входе на сайт")}</small></span></label>` : "";
       const pBox = meOwner() && u.status === "active" && !self && !owner && (points.length || u.point_id)
         ? `<label class="u-admin u-point"><span><b>${t("Точка продавца")}</b><small>${t("магазин для «Сдачи выручки»")}</small></span><select class="sel-sm" data-native="1" data-point="${uid}"><option value="">${t("Не выбрана")}</option>${ptOpts(points, u.point_id)}</select></label>` : "";
 
       let body = "";
       if (owner) {
-        body = `<div class="u-self">${I.sparkle} ${self ? t("Это вы. ") : ""}${t("Владелец — полный доступ ко всему")}</div>`;
+        body = `<div class="u-self">${I.sparkle} ${self ? t("Это вы. ") : ""}${t("Владелец — полный доступ ко всему")}</div>${shiftBox ? `<div class="u-extras">${shiftBox}</div>` : ""}`;
       } else if (self) {
         body = `<div class="u-self">${I.sparkle} ${t("Это вы. Свои права меняет владелец.")}</div>
-          <div class="u-acc-panel" data-acc-panel="${uid}"${isOpen ? "" : " hidden"}></div>`;
+          <div class="u-acc-panel" data-acc-panel="${uid}"${isOpen ? "" : " hidden"}></div>${shiftBox ? `<div class="u-extras">${shiftBox}</div>` : ""}`;
       } else {
         const btns = u.status === "pending"
           ? `<button class="btn btn-primary" data-do="approve" data-id="${uid}">${I.check}${t("Одобрить")}</button><button class="btn" data-do="reject" data-id="${uid}">${t("Отклонить")}</button>`
           : u.status === "active"
             ? `<button class="btn btn-danger" data-do="disable" data-id="${uid}">${t("Отключить доступ")}</button>`
             : `<button class="btn btn-primary" data-do="enable" data-id="${uid}">${I.check}${t("Открыть доступ")}</button>`;
-        const extras = (dirBox || pBox) ? `<div class="u-extras">${dirBox}${pBox}</div>` : "";
+        const extras = (dirBox || shiftBox || pBox) ? `<div class="u-extras">${dirBox}${shiftBox}${pBox}</div>` : "";
         body = `${u.status === "pending" && (u.requested_sections || []).length ? `<div class="u-asked"><span>${t("Просит")}</span><div class="ptags">${tags(u.requested_sections)}</div></div>` : ""}
           ${u.status === "pending" ? `<div class="u-self">${t("После одобрения у человека нет ни одного права — откройте «Настроить права» и отметьте галочки.")}</div>` : ""}
           ${u.status === "active" ? `<div class="u-acc-panel" data-acc-panel="${uid}"${isOpen ? "" : " hidden"}></div>` : ""}
@@ -3483,6 +3497,18 @@
       } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
       await load().catch(() => {}); draw();
     }
+    async function setShiftExempt(box) {
+      const u = list.find((x) => x.user_id === box.dataset.shiftExempt);
+      if (!u) return;
+      const on = box.checked, who = u.full_name || u.email;
+      box.disabled = true;
+      try {
+        await Api.rpc("workday_user_shift_exempt_set", { p: { user_id: u.user_id, exempt: on } });
+        toast(on ? t("{who}: отметка начала дня не обязательна", { who }) : t("{who}: отметка начала дня включена", { who }));
+        if (window.adonaiShiftRefresh) window.adonaiShiftRefresh();
+      } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+      await load().catch(() => {}); draw();
+    }
     function draw() {
       drawResets();
       const shown = list.filter((u) => inTab(u, tab));
@@ -3551,7 +3577,7 @@
         }
         const b = e.target.closest("[data-do]"); if (b) act(b);
       };
-      $("#uList").onchange = (e) => { touched = Date.now(); const dr = e.target.closest("[data-director]"); if (dr) setDirector(dr); const pt = e.target.closest("[data-point]"); if (pt) setPoint(pt); };
+      $("#uList").onchange = (e) => { touched = Date.now(); const dr = e.target.closest("[data-director]"); if (dr) setDirector(dr); const sx = e.target.closest("[data-shift-exempt]"); if (sx) setShiftExempt(sx); const pt = e.target.closest("[data-point]"); if (pt) setPoint(pt); };
       if (window.AdonaiDigest) window.AdonaiDigest.statusBox($("#uDigest"), { Api, esc, lang: L.lang });
       $("#uResets").onclick = (e) => { const b = e.target.closest("[data-rs]"); if (b) decideReset(b); };
       try { await load(); draw(); }
