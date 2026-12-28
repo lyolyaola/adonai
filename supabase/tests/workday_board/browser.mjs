@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process"; import { devices } from "/opt/runner/node_modules/playwright/index.mjs"; import { T, OUT, login, hosts, done } from "/qa/tests/lib.mjs"; import { u, EMP, seed } from "./data.mjs";
 const sql = (q) => { const r = spawnSync("psql", ["-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-d", "postgres"], { input: q, encoding: "utf8" }); if (r.status) throw Error(r.stderr); return r.stdout.trim(); };
 const today = sql("select (now() at time zone 'Europe/Kyiv')::date"), d = today;
-sql(`set session_replication_role = replica; delete from public.user_activity; delete from public.office_shifts; delete from public.timesheet; delete from public.onec_raw where meta like 'Документ.%'; update public.app_users set person_id = null where user_id in ('${u("b1")}','${u("c1")}'); delete from public.employees where id between 9501 and 9504; delete from public.persons where id between 9501 and 9504;
+sql(`set session_replication_role = replica; delete from public.user_activity; delete from public.audit_log where user_id is not null; delete from public.employee_1c_links; delete from public.workday_reports; delete from public.office_shifts; delete from public.timesheet; delete from public.onec_raw where meta like 'Документ.%'; update public.app_users set person_id = null where user_id in ('${u("b1")}','${u("c1")}'); delete from public.employees where id between 9501 and 9504; delete from public.persons where id between 9501 and 9504;
  insert into public.user_access(user_id, area, can_view, can_edit) values ('${u("b1")}', 'salary.sheet', true, true) on conflict (user_id, area) do update set can_view = true;`);
 sql(seed({ today, d }));
 // ещё люди, чтобы список был длиннее семи строк
