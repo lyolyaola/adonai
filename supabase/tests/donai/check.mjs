@@ -11,6 +11,7 @@ psql(`set session_replication_role = replica; insert into public.app_users(user_
  on conflict (user_id) do update set role = excluded.role, status = 'active'; insert into public.user_access(user_id, area, can_view, can_edit) values ('${id('d7')}','cash.journal',true,true) on conflict do nothing; insert into public.user_scope(user_id, kind, ref) values ('${id('d7')}','company','*'),('${id('d7')}','desk','*') on conflict do nothing;
  insert into app_private.milk_sheet(tab, source_file, source_gid, source_at, title, formulas, expected, verified) select g, 'ТЕСТ', 1, now(), (array['Молоко','ОБРАТ','Реализация молока','Производство','Жиробаланс','Обрат баланс'])[g + 1], '[]', 0, false from generate_series(0, 5) g on conflict do nothing;
  insert into public.gl_accounts(code, name_uk, name_ru, name_en, kind, sort) values ('311','Рахунок','Счёт','Account','A',1),('301','Каса','Касса','Cash','A',2) on conflict do nothing;
+ insert into public.persons(id, full_name, created_at, updated_at) overriding system value values (9399, 'Власниця Тестова', now(), now()) on conflict do nothing; update public.app_users set person_id = 9399 where user_id = '${id('a1')}' and person_id is null; -- без карточки в «Моём кабинете» нет вкладок
  delete from app_private.sec_state where key = 'code_required';`);
 const br = await launch(), errs = [], ai = [];
 const page = async (u, w = 1280, h = 820, mob = false) => { const cx = await br.createBrowserContext(), pg = await cx.newPage(); pg.on('pageerror', (e) => errs.push(String(e))); pg.on('request', (r) => { if (r.method() === 'POST' && /functions\/v1\/ai/.test(r.url())) ai.push(r.url()); }); await pg.setViewport({ width: w, height: h, isMobile: mob, hasTouch: mob, deviceScaleFactor: mob ? 2 : 1 });
@@ -20,7 +21,7 @@ const pg = await page('a1'), V = await pg.evaluate(() => Donai.v);
 const menu = await pg.$$eval('.nav-item[data-nav]', (L) => [...new Set(L.map((x) => x.dataset.nav))]), secs = await pg.evaluate(() => [...new Set(Donai.items.filter((x) => !x.no).map((x) => x.s))]);
 T('каждый раздел меню есть в справочнике', menu.filter((x) => !secs.includes(x)), []); T('в справочнике нет разделов, которых нет в меню', secs.filter((x) => !menu.includes(x)), []);
 // где искать выбранную вкладку на каждой странице
-const ON = { receipts: '.dj-kinds .on', transfers: '.dj-kinds .on', spend: '#rView .on', reports: '#rTab .on', ledger: '.ldtabs .ldon', fleet: '.fl-tabs .on', milk: '#mk-tab', sales: '.dj-kinds .on, .so-mode .on' };
+const ON = { receipts: '.dj-kinds .on', transfers: '.dj-kinds .on', spend: '#rView .on', reports: '#rTab .on', ledger: '.ldtabs .ldon', fleet: '.fl-tabs .on', milk: '#mk-tab', sales: '.dj-kinds .on, .so-mode .on', cabinet: '.cab-tab.active' };
 const items = await pg.evaluate(() => Donai.items.map((x) => ({ id: x.id, s: x.s, no: x.no, tab: x.tab, d: x.d, hash: x.hash, name: x.name && x.name[0] }))), wrong = [];
 for (const x of items.filter((y) => !y.no)) {
   await pg.evaluate((g) => Donai.go(g), { id: x.id, from: '2026-12-01', to: '2026-12-02' }); await wait(450);

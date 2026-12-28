@@ -3,6 +3,7 @@
 // so row-level security limits the answer to the sections that person may see.
 // One write: a remark the person asks to record goes into their own feedback, with their login.
 // Second write: charts on this person's own home page (Главная), added, changed or removed when their message asks.
+// v25 (28.12.2026, Оля «научи его… сдавать итоги дня»; «вставляет в эти ячейки, но не отправляет»): workday_facts and workday_fill (workday.ts), the person's own day only, personal chat only; the text goes to their form, they submit it.
 // v16 (28.12.2026, замечание № 5, Оля «Почини помощника»): cash figures work again (the database reads them with the rights of the cash journal), dataset cash_plan and tool cash_expected: money expected at the cash desks.
 // v15 (27.12.2026, Оля «прикрепление скрина»): a question may carry up to 4 pictures; they go to the model with the question and are not stored.
 // v14 (24.12.2026, замечание № 4, Оля «Научи помощника»): cash entries, takings, warehouse documents, products, milk and counterparty cards (site_tools.ts); in the personal chat only.
@@ -14,6 +15,7 @@ import Anthropic from "npm:@anthropic-ai/sdk";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { NAV_LIST, NAV_SOON } from "./nav.ts";
 import { can, closedNote, SITE_PROMPT, SITE_TOOLS, type SiteCtx } from "./site_tools.ts";
+import { type DayForm, dayForm, WORKDAY_PROMPT, WORKDAY_TOOLS } from "./workday.ts";
 
 const MODEL = "claude-haiku-5-5"; // invoice photos: forced tool choice needs this model
 const CHAT_MODEL = "claude-sonnet-5-5";
@@ -62,7 +64,7 @@ const toIso = (v: unknown) => {
 };
 const lim = (n: unknown, d: number, max: number) => Math.max(1, Math.min(max, Number.isFinite(Number(n)) ? Math.floor(Number(n)) : d));
 
-type Ctx = { db: SupabaseClient; sections: string[]; areas: Record<string, string>; today: string; page: string; section: string; device: string; lang: string; shared?: boolean; saved?: number; charts?: unknown[]; added?: number };
+type Ctx = { db: SupabaseClient; sections: string[]; areas: Record<string, string>; today: string; page: string; section: string; device: string; lang: string; shared?: boolean; saved?: number; charts?: unknown[]; added?: number; form?: DayForm | null; workday?: Record<string, string> };
 // "*" marks a tool that every signed-in person has.
 const has = (c: Ctx, ...s: string[]) => s.some((x) => x === "*" || c.sections.includes(x));
 
@@ -565,6 +567,9 @@ for (const t of SITE_TOOLS) {
   TOOLS.push({ section: [], areas: t.areas, tool: t.tool as unknown as Anthropic.Tool, run: (c, i) => t.run({ db: c.db, areas: c.areas, today: c.today } as unknown as SiteCtx, i) });
 }
 
+// The person's own day («Итог дня»): for everyone signed in; "*" keeps both tools out of the staff chat.
+for (const t of WORKDAY_TOOLS) TOOLS.push({ section: ["*"], tool: t.tool as unknown as Anthropic.Tool, run: (c, i) => t.run(c, i) });
+
 const FILL_TOOL: Anthropic.Tool = {
   name: "fill_request",
   description: "Return the payment details read from the invoice or receipt. Use null for anything not shown.",
@@ -630,8 +635,9 @@ Tools
 - update_chart changes a chart (period, type, grouping, title); remove_chart removes one; home_charts lists them with their ids. «Убери график X» → home_charts, then remove_chart.
 - save_feedback: only when their own message asks to record a remark about the site («запиши замечание: …»); reply with its number in one line.
 - Pictures: the person may attach screenshots or photos to a question. Answer from what is really seen; if something is too small, blurred or cut off, say so and don't guess. A figure read from a picture is «на снимке»: when the question is about the company's own data, check it with the tools and say if the two differ. Never repeat a password, a key, a card number or a full bank account number seen in a picture; if there is a password or a key, say in one line that such things should not be sent here.
-- Apart from charts and remarks you only read data: you cannot create, approve, send or pay anything. If asked, say where on the site they can do it.
+- Apart from charts, remarks and the draft of their own daily wrap-up you only read data: you cannot create, approve, send or pay anything. If asked, say where on the site they can do it.
 ${SITE_PROMPT}
+${WORKDAY_PROMPT}
 
 Where things are on the site: the only sections and tabs that exist, checked against the menu at each release
 ${NAV_LIST}
@@ -687,7 +693,7 @@ Deno.serve(async (req) => {
   if (acc.error || !access) return reply(req, { error: "not_allowed" }, 403);
   const str = (v: unknown, n: number) => String(v ?? "").slice(0, n);
   const ctx: Ctx = { db, sections: access.sections || [], areas: access.areas || {}, today: kyivNow().date, page: str(body.page, 300), section: clean(body.section, 60),
-    device: str(body.device, 300), lang: LANG_NAME[String(body.lang)] ? String(body.lang) : "ru" };
+    device: str(body.device, 300), lang: LANG_NAME[String(body.lang)] ? String(body.lang) : "ru", form: dayForm(body.workday) };
 
   if (!key) return reply(req, { error: "no_key" });
   const client = new Anthropic({ apiKey: key, maxRetries: 1 });
@@ -849,19 +855,19 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
     }
     const sectionsNote = allowed.some((t) => !t.section.includes("*"))
       ? `This person's open sections: ${ctx.sections.join(", ") || "none"}. Tools for other data are not available to them; if they ask about such data, say they have no access to it.${closedNote(ctx)}`
-      : "This person has no data sections open, so you can only explain how the site works and manage their home page.";
+      : "This person has no data sections open, so you can only explain how the site works, manage their home page and help with their own daily wrap-up.";
     const system: Anthropic.TextBlockParam[] = [
       { type: "text", text: SYSTEM_STATIC, cache_control: { type: "ephemeral" } },
       {
         type: "text",
         text: `Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME[lang]}. ` +
-          `The person is on the page: ${ctx.section || "—"}. ${sectionsNote}` +
+          `The person is on the page: ${ctx.section || "—"}. ${ctx.form ? `Their «Мой день» form is open for ${ctx.form.day}. ` : ""}${sectionsNote}` +
           (own ? `\nOwn companies (ФОП/ТОВ), money between them is an internal move: ${own}.` : ""),
       },
     ];
 
     const STATUS: Record<string, [string, string]> = {
-      ru: ["Смотрю данные…", "Строю график…"], uk: ["Дивлюся дані…", "Будую графік…"], en: ["Looking at the data…", "Building the chart…"],
+      ru: ["Смотрю данные…", "Строю график…", "Собираю дела за день…"], uk: ["Дивлюся дані…", "Будую графік…", "Збираю справи за день…"], en: ["Looking at the data…", "Building the chart…", "Gathering your day…"],
     };
     const run = async (send: (o: Record<string, unknown>) => void) => {
       const parts: string[] = [];
@@ -882,7 +888,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
         if (msg.stop_reason !== "tool_use") break;
         messages.push({ role: "assistant", content: msg.content });
         const names = msg.content.filter((b) => b.type === "tool_use").map((b) => (b as Anthropic.ToolUseBlock).name);
-        send({ t: "status", s: STATUS[lang][names.some((n) => /chart/.test(n)) ? 1 : 0], ...(said ? { br: true } : {}) });
+        send({ t: "status", s: STATUS[lang][names.some((n) => /^workday/.test(n)) ? 2 : names.some((n) => /chart/.test(n)) ? 1 : 0], ...(said ? { br: true } : {}) });
         const results: Anthropic.ToolResultBlockParam[] = [];
         for (const b of msg.content) {
           if (b.type !== "tool_use") continue;
@@ -897,12 +903,14 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
           }
         }
         if (ctx.charts) send({ t: "charts", charts: ctx.charts });
+        if (ctx.workday && names.includes("workday_fill")) send({ t: "workday", fill: ctx.workday });
         messages.push({ role: "user", content: results });
       }
       let text = parts.join("\n\n");
       if (!text && ctx.saved) text = lang === "en" ? "Saved." : "Записано.";
+      if (!text && ctx.workday) text = lang === "en" ? "The text is in the fields. Check it and submit it yourself." : lang === "uk" ? "Текст у комірках. Перевірте й здайте самі." : "Текст в ячейках. Проверьте и сдайте сами.";
       if (!text && ctx.charts) text = lang === "en" ? "Done, see the home page." : lang === "uk" ? "Готово, дивіться на головній." : "Готово, смотрите на главной.";
-      return { text: text || null, ...(pics ? { pics } : {}), ...(ctx.saved ? { saved_feedback: true } : {}), ...(ctx.charts ? { charts: ctx.charts } : {}), ...(text ? {} : { error: "no_answer" }) };
+      return { text: text || null, ...(pics ? { pics } : {}), ...(ctx.saved ? { saved_feedback: true } : {}), ...(ctx.charts ? { charts: ctx.charts } : {}), ...(ctx.workday ? { workday: ctx.workday } : {}), ...(text ? {} : { error: "no_answer" }) };
     };
 
     if (body.stream) {

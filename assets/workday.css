@@ -123,3 +123,13 @@
   .wd-bar{width:5px}
   .wd-loc-form{grid-template-columns:1fr}
 }
+/* Помощник для итога дня: assets/workday-help.js */
+.wdh{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.wdh .btn,.wdh-of .btn{width:auto}
+.wdh-ask{color:var(--accent-text);border-color:var(--accent);font-weight:600}
+.wdh-note{flex:1 1 260px;font-size:12.5px;line-height:1.4;color:var(--accent-text)}
+.wdh-day{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:6px 10px;border-radius:9px;background:var(--warn-soft);color:var(--warn);font-size:12.5px;font-weight:600}
+.wdh-of{padding:6px 10px;border-radius:9px;background:var(--accent-soft);font-size:12.5px;line-height:1.4}
+.wdh-of span{white-space:pre-line;overflow-wrap:anywhere}
+.wdh-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
+.wdh [hidden],.wdh-note[hidden]{display:none}

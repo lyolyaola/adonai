@@ -373,7 +373,8 @@
 
     const hashMatch = (location.hash || "").match(/^#\/cabinet\/(\d+)/);
     let asPerson = hashMatch ? Number(hashMatch[1]) : null;
-    let tab = "salary";
+    const go = !asPerson && window.donaiGo ? window.donaiGo("cabinet") : null;   // Donai: «Открыть «Мой день»»
+    let tab = go && go.tab === "myday" ? "myday" : "salary";
     let month = ymNow();
     let selDay = null;
     let ov = null, md = null, salesMot = null, docsData = null, advData = null, qData = null, inboxData = null;

@@ -569,7 +569,8 @@
   window.adonaiMyWorkday = async function (box, ctx) {
     if (!box) return;
     const tr = trOf(ctx.lang), esc = ctx.esc;
-    let day = isoToday(), mood = "ok", shiftErr = "";
+    const H = window.adonaiWorkdayHelp;   // помощник: assets/workday-help.js
+    let day = (H && H.takeDay()) || isoToday(), mood = "ok", shiftErr = "";
 
     async function load() {
       box.innerHTML = `<div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`;
@@ -683,10 +684,12 @@
         const btn = mf.querySelector("button[type=submit]"); btn.disabled = true;
         try {
           await ctx.Api.rpc("workday_report_save", { p: { day, mood, done: mf.elements.done.value, next: mf.elements.next.value, help: mf.elements.help.value } });
+          if (H) H.clear(day);
           ctx.toast(tr("Итог дня сохранён!", "Підсумок дня збережено!", "Daily wrap-up saved!"));
           load();
         } catch (_) { ctx.toast(tr("Напишите хотя бы пару слов в первом поле", "Напишіть хоча б кілька слів у першому полі", "Please write what you did")); btn.disabled = false; }
       };
+      if (H && mf) H.mount({ box, form: mf, day, report: rep, tr, esc, goDay: (d) => { day = d; load(); } });
     }
     return load();
   };

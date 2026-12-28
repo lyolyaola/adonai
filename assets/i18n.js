@@ -425,6 +425,8 @@
     "Вид документа": ["Вид документа", "Document type"],
     "Снять все отборы": ["Зняти всі відбори", "Clear all filters"],
     "Открыть": ["Відкрити", "Open"],
+    "Открыть «Мой день»": ["Відкрити «Мій день»", "Open “My day”"],
+    "Donai ещё отвечает…": ["Donai ще відповідає…", "Donai is still answering…"],
     "Новый ордер с теми же данными, дата сегодня": ["Новий ордер з тими самими даними, дата сьогодні", "A new order with the same details, dated today"],
     "Копия {no}: проверьте сумму и назначение. Дата сегодня, номер будет новый.": ["Копія {no}: перевірте суму і призначення. Дата сьогодні, номер буде новий.", "Copy of {no}: check the amount and purpose. Today's date, a new number."],
     // home charts from a query, assistant v7
