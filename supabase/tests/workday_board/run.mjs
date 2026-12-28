@@ -39,7 +39,7 @@ T("время выгрузки 1С и начало учёта сайта", [new 
 const photo = as("a1", `select public.workday_day('{"day":"${D}"}'::jsonb)`).data, mon = as("a1", `select public.workday_month('{"month":"2026-11-01"}'::jsonb)`).data, mb = board("a1", "month").data;
 const small = (L, a) => L.map((r) => a.map((k) => r[k] ?? 0)).sort((x, y) => String(x[0]).localeCompare(y[0]));
 T("день сходится с «Фотографией дня»", small(day.rows.filter((r) => r.docs || r.site_min || r.key === O), ["key", "name", "docs", "site_min", "site_acts"]), small(photo.rows, ["key", "name", "onec_docs", "site_min", "site_actions"]));
-T("месяц сходится с «Месяцем»", small(mb.rows.filter((r) => r.docs || r.site_min), ["key", "name", "docs", "site_min"]), small(mon.rows, ["key", "name", "onec_docs", "site_min"]));
+T("месяц сходится с «Месяцем»", small(mb.rows.filter((r) => r.docs || r.site_min || r.off_min), ["key", "name", "docs", "site_min"]), small(mon.rows, ["key", "name", "onec_docs", "site_min"]));
 T("месяц: работа вне сайта та же", small(mb.rows.filter((r) => r.off_min), ["key", "off_min"]), small(mon.rows.filter((r) => r.offsite_min), ["key", "offsite_min"]));
 T("вне сайта: минуты, дни, по видам", f(row(day, G), "off_min", "off_days", "off_cats"), [120, 1, { calls: 60, trips: 60 }]);
 T("вне сайта к часам не прибавляется", [f(row(day, O), "off_min", "h_min"), f(row(day, G), "h_min")], [[45, 510], [null]]);
