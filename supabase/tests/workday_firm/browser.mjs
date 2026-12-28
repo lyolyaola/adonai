@@ -15,7 +15,7 @@ const PC = { viewport: { width: 1366, height: 900 } }, w = (pg, ms = 400) => pg.
   T("розница: люди, часы, чем заняты, где", [await txt(pg, '[data-tb-d="retail"] .tbf-n'), /^\d+ ч$/.test(await txt(pg, '[data-tb-d="retail"] .tbf-w b')), /Экспедитор 3/.test(await txt(pg, '[data-tb-d="retail"]')), /Маршрут А 2/.test(await txt(pg, '[data-tb-d="retail"]'))], ["4 чел.", true, true, true]);
   T("склад в сменах, бухгалтерия без отметок", [await txt(pg, '[data-tb-d="sales"] .tbf-w b'), await txt(pg, '[data-tb-d="accounting"] .tbf-w b')], ["1 смена", "часы не отмечают"]);
   T("пустой завод не ноль, а последний месяц", /Завод .*ещё не заполнено\. Последнее, .*: 2 чел\., 20 ч/.test(await txt(pg, ".tbf-r.off")), true);
-  T("всего и без кого", /^Всего: 20 чел\., без: Завод$/.test(await txt(pg, ".tb-as")), true);
+  T("всего и без кого", /^Всего: 21 чел\., без: Завод$/.test(await txt(pg, ".tb-as")), true);
   T("источники названы", /завод из Табеля, магазины из начислений в 1С, остальные из таблицы табеля, прочитана/.test(await txt(pg, ".tb-note")), true);
   await pg.click('[data-tb-d="shops"]'); T("раскрывается до людей, десять и «Показать всех»", [await pg.locator(".tbf-p").count(), await txt(pg, "[data-tb-full]")], [10, "Показать всех (14)"]); await pg.click("[data-tb-full]"); T("все люди", await pg.locator(".tbf-p").count(), 14); await pg.click('[data-tb-d="shops"]');
   await pg.click('[data-tb-d="retail"]'); T("внутри: первый тот, кто отработал больше, и его место", [await txt(pg, ".tbf-p b"), /Экспедитор · Маршрут А/.test(await txt(pg, ".tbf-p small")), await pg.locator(".tbf-v.none").count()], ["Водій Тестовий", true, 2].map((x, i) => i === 0 && d.slice(8) === "01" ? x : x));
@@ -32,7 +32,7 @@ const PC = { viewport: { width: 1366, height: 900 } }, w = (pg, ms = 400) => pg.
   if (pg) { await pg.waitForSelector(".tb-h", { timeout: 20000 }); T("без права на «Зарплату» — прежний вид без кнопки", await pg.locator("[data-tb-v]").count(), 0); await pg.context().close(); }
 }
 {
-  const pg = await login("a1", "#/home", { ...devices["Pixel 7"] }, { patch }); await pg.waitForSelector(".tbf-r", { timeout: 20000 }); await pg.click('[data-tb-d="retail"]'); await pg.locator(".tb").scrollIntoViewIfNeeded(); T("телефон: вбок не вылезает", await wide(pg), true); await pg.locator(".tb").screenshot({ path: OUT + "/подразделения — телефон.png" });
+  const pg = await login("a1", "#/home", { ...devices["Pixel 7"] }, { patch }); await pg.waitForSelector(".tbf-r", { timeout: 20000 }); await pg.click('[data-tb-d="retail"]'); await pg.locator(".tb").scrollIntoViewIfNeeded(); T("телефон: вбок не вылезает", await wide(pg), true); T("телефон: имена видны целиком", await pg.evaluate(() => [...document.querySelectorAll(".tbf-p > b")].every((b) => b.scrollWidth <= b.clientWidth + 1 && b.clientWidth > 80)), true); await pg.locator(".tb").screenshot({ path: OUT + "/подразделения — телефон.png" });
   for (const [l, a, b] of [["uk", "Підрозділи", "Магазини, продавці"], ["en", "Departments", "Shops, sellers"]]) { sql(`update public.app_users set lang = '${l}' where user_id = '${u("a1")}'`); await pg.addInitScript((x) => localStorage.setItem("adonai.lang", x), l); await pg.reload(); await pg.waitForSelector(".tbf-r", { timeout: 20000 }); T(`язык ${l}`, [await txt(pg, "[data-tb-v].on"), await txt(pg, ".tbf-r b"), await wide(pg)], [a, b, true]); }
   sql(`update public.app_users set lang = 'ru' where user_id = '${u("a1")}'`); T("ошибок страницы нет, телефон", pg.errs, []); await pg.context().close();
 }
