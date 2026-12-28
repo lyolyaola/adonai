@@ -180,4 +180,23 @@
 .ba-chk-pill { font-size: 11.2px; padding: 2px 8px; border-radius: 999px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857; font-weight: 600; }
 .ba-ctrl-err { padding: 8px 11px; border-radius: 10px; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; font-size: 12.5px; line-height: 1.45; }
 .ba-ctrl-ok { font-size: 12px; color: #047857; margin-top: 3px; }
+.ba-onekey-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ba-price-box { margin-top: 10px; padding: 9px 11px; border-radius: 11px; border: 1px solid var(--line); background: var(--bg); display: flex; flex-direction: column; gap: 4px; }
+.ba-price-box.free { background: #ecfdf5; border-color: #a7f3d0; }
+.ba-price-box.paid { background: #fffbeb; border-color: #fde68a; }
+.ba-price-box.quote { background: #f8fafc; border-color: #cbd5e1; }
+.ba-price-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
+.ba-price-main { font-size: 14px; font-weight: 800; color: var(--ink); }
+.ba-price-box.free .ba-price-main { color: #047857; }
+.ba-price-box.paid .ba-price-main { color: #92400e; }
+.ba-price-uah { font-size: 12px; font-weight: 700; color: #b45309; }
+.ba-price-sub { font-size: 11.8px; color: var(--muted); line-height: 1.4; }
+.ba-price-more { margin-top: 4px; }
+.ba-price-more summary { font-size: 11.8px; font-weight: 700; color: var(--brand, #2563eb); cursor: pointer; }
+.ba-price-list { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.ba-price-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: 11.8px; padding: 3px 0; border-top: 1px dashed var(--line); }
+.ba-price-row b { color: var(--ink); }
+.ba-price-link { font-size: 11.8px; font-weight: 700; color: var(--brand, #2563eb); text-decoration: none; margin-top: 4px; display: inline-block; }
+.ba-price-link:hover { text-decoration: underline; }
+
 
