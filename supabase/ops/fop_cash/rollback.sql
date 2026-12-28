@@ -41,6 +41,6 @@ begin
   end loop;
 end $$;
 drop function if exists public.fop_cash_open(jsonb), public.fop_cash_save(jsonb), public.fop_cash_del(jsonb),
-  app_private.fop_income(date, date), app_private.fop_cash_miss(date, date), app_private.fop_cash_sum(date, date), app_private.fop_cash_dup(text, date, date), app_private.fop_cash_terms(text, int), app_private.fop_cash_may(text), app_private.fop_cash_key(text);
+  app_private.fop_fee(date, date), app_private.fop_income(date, date), app_private.fop_cash_miss(date, date), app_private.fop_cash_sum(date, date), app_private.fop_cash_dup(text, date, date), app_private.fop_cash_terms(text, int), app_private.fop_cash_may(text), app_private.fop_cash_key(text);
 drop table if exists public.fop_cash;
 commit;

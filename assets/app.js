@@ -1577,7 +1577,7 @@
   // Наличные чеки в обороте ФОП (assets/fop-cash.js): окно загрузки и подпись «банк, наличные, за какие дни»
   const openFopCash = (id, changed) => window.FopCash.open({ Api, esc, openDrawer, toast, isoToday, lang: L.lang, changed }, id || null);
   const cashParts = (r) => { const n = (v) => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }).format(Number(v) || 0), d = (x) => String(x).slice(8, 10) + "." + String(x).slice(5, 7);
-    return t("банк {b} ₴, ", { b: n(r.bank) }) + (r.cash === null ? t("наличные чеки не загружены") : t("наличные чеки {c} ₴ за {f}–{e}", { c: n(r.cash), f: d(r.cash_from), e: d(r.cash_to) }) + ((r.miss || []).length ? t(", не за все месяцы") : "")); };
+    return t("банк {b} ₴, ", { b: n(r.bank) }) + (Number(r.fee) > 0 || r.fee_miss ? t("комиссия банка {k} ₴, ", { k: n(r.fee) + (r.fee_miss ? "?" : "") }) : "") + (r.cash === null ? t("наличные чеки не загружены") : t("наличные чеки {c} ₴ за {f}–{e}", { c: n(r.cash), f: d(r.cash_from), e: d(r.cash_to) }) + ((r.miss || []).length ? t(", не за все месяцы") : "")); };
   const cashLine = (r) => r.cash === undefined || r.cash === null && !(r.miss || []).length ? "" : `<div class="co-lim-sub">${esc(cashParts(r).replace(/^./, (x) => x.toUpperCase()))} <button type="button" class="link-btn" data-fopcash="${esc(r.id)}">${esc(t("Наличные чеки"))}</button></div>`;
   function closeDrawer() { drawerDirty = false; drawerRec = null; if (ownEntry()) history.replaceState({ adDup: 1 }, "", location.href); drawerTok = 0; drawerStack.length = 0; drawerBack(); const d = $("#drawer"); if (!d) return; d.classList.remove("show"); d.setAttribute("aria-hidden", "true"); if (!$("#sidebar").classList.contains("open")) $("#scrim").classList.remove("show"); }
   // A small arrow next to a field's label that opens the card of what is picked in it.
@@ -2026,7 +2026,7 @@
               <span class="co-lim-pct num">${pct.toFixed(1)}%</span>
             </div>
             <progress class="co-lim-bar" max="100" value="${Math.min(100, Math.max(0, pct))}"></progress>
-            <div class="co-lim-sub num">${t("Поступления с начала года:")} <b>${money(row.v || 0)} ₴</b> · ${esc(leftTxt)}</div>
+            <div class="co-lim-sub num">${t("Оборот с начала года:")} <b>${money(row.v || 0)} ₴</b> · ${esc(leftTxt)}</div>
             ${cashLine(row)}
           </div>`;
         } else if (row) {
