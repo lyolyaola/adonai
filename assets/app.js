@@ -5208,7 +5208,7 @@
     // ввод строками (assets/cash-fast.js): что ему нужно от журнала
     let fastX = null, waitX = null;
     // ордера сайта, которые ждут такие же из один-эс (assets/cash-wait.js)
-    function wx() { return waitX || !window.adonaiCashWait ? waitX : (waitX = window.adonaiCashWait({ t, esc, money, Api, lang: L.lang, KIND_NAME: CASH_KIND, toast, errText, can, noOf, stamp, refresh, openDrawer, closeDrawer, cell: jgCell, signPad, SIGN_ROLE,
+    function wx() { return waitX || !window.adonaiCashWait ? waitX : (waitX = window.adonaiCashWait({ t, esc, money, Api, lang: L.lang, fix: (o) => { const g = grid(); if (g && g.fix) g.fix(o); }, KIND_NAME: CASH_KIND, toast, errText, can, noOf, stamp, refresh, openDrawer, closeDrawer, cell: jgCell, signPad, SIGN_ROLE,
       curOf: (id) => cur((deskOf(id) || {}).currency || "UAH"), copy: (o) => { const F = fast(); if (F) F.copyOp(o); } })); }
     // водители: чеки и отчёт (assets/cash-day.js)
     let dayX = null, dayW = null, dayRe = null;
