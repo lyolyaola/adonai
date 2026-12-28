@@ -49,7 +49,16 @@ language sql stable set search_path to '' as $$
     select s.*, coalesce('e:' || s.employee_id, 'n:' || app_private.firm_name_key(s.full_name)) as pkey, coalesce(e.full_name, s.full_name) as nm
     from app_private.staff_sheet s left join public.employees e on e.id = s.employee_id
     where s.month >= date_trunc('month', p_from)::date and s.month < p_to
-  )
+  ),
+  -- ключ имени считается один раз на карточку и один раз на продавца, а не на каждую пару
+  ek as materialized (select app_private.firm_name_key(e.full_name) as key, min(e.id) as id, min(e.full_name) as full_name from public.employees e group by 1 having count(*) = 1),
+  k as materialized (
+    select split_part(r.data ->> 'Сотрудник', ':', 2) as who, split_part(r.data ->> 'Склад', ':', 2) as wh, (r.data ->> 'ДатаНачала')::timestamp::date as d0, (r.data ->> 'ДатаОкончания')::timestamp::date as d1
+    from public.onec_raw r
+    where r.meta = 'Документ.НачислениеЗарплатыВРознице' and r.kind = 'doc' and not r.removed and r.data ->> 'Проведен' = 'true'
+      and r.doc_at >= p_from - 7 and r.doc_at < p_to + 45 and coalesce(r.data ->> 'Склад', '') <> ''),
+  kf as materialized (select f.id, f.data ->> 'Наименование' as name, app_private.firm_name_key(f.data ->> 'Наименование') as key from public.onec_raw f
+    where f.meta = 'Справочник.ФизическиеЛица' and f.id in (select x.who from k x))
   select case when e.in_timesheet then 'plant' else coalesce((select min(s.dept) from sh s where s.employee_id = e.id), 'other') end,
          'e:' || e.id, e.id, e.full_name, coalesce(e.position, ''), '', '', 'h', t.day, coalesce(t.hours, 0) + coalesce(t.night, 0)
   from public.timesheet t join public.employees e on e.id = t.employee_id
@@ -61,17 +70,12 @@ language sql stable set search_path to '' as $$
   union all
   select s.dept, s.pkey, s.employee_id, s.nm, s.position, s.place, '', case s.unit when 'none' then 'none' else 'wait' end, null, null from sh s
   union all
-  select 'shops', coalesce('e:' || e.id, 'n:' || app_private.firm_name_key(f.data ->> 'Наименование')), e.id, coalesce(e.full_name, f.data ->> 'Наименование', '—'), 'Продавец',
+  select 'shops', coalesce('e:' || e.id, 'n:' || f.key), e.id, coalesce(e.full_name, f.name, '—'), 'Продавец',
          coalesce(w.data ->> 'Наименование', ''), coalesce(a.data ->> 'Наименование', ''), 'day', g::date, 1
-  from (select r.data ->> 'Сотрудник' as who, r.data ->> 'Склад' as wh, (r.data ->> 'ДатаНачала')::timestamp::date as d0, (r.data ->> 'ДатаОкончания')::timestamp::date as d1
-        from public.onec_raw r
-        where r.meta = 'Документ.НачислениеЗарплатыВРознице' and r.kind = 'doc' and not r.removed and r.data ->> 'Проведен' = 'true'
-          and r.doc_at >= p_from - 7 and r.doc_at < p_to + 45 and coalesce(r.data ->> 'Склад', '') <> '') k
-  join public.onec_raw f on f.meta = 'Справочник.ФизическиеЛица' and f.id = split_part(k.who, ':', 2)
-  left join public.onec_raw w on w.meta = 'Справочник.Склады' and w.id = split_part(k.wh, ':', 2)
+  from k join kf f on f.id = k.who
+  left join public.onec_raw w on w.meta = 'Справочник.Склады' and w.id = k.wh
   left join public.onec_raw a on a.meta = 'Справочник.Склады' and a.id = split_part(w.data ->> 'Родитель', ':', 2)
-  left join lateral (select min(e.id) as id, min(e.full_name) as full_name from public.employees e
-                     where app_private.firm_name_key(e.full_name) = app_private.firm_name_key(f.data ->> 'Наименование') having count(*) = 1) e on true
+  left join ek e on e.key = f.key
   cross join lateral generate_series(greatest(k.d0, p_from)::timestamp, least(k.d1, p_to - 1)::timestamp, interval '1 day') g
   where k.d1 >= k.d0 and k.d1 - k.d0 <= 45 and k.d1 >= p_from and k.d0 < p_to
 $$;
