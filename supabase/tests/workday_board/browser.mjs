@@ -5,6 +5,8 @@ const today = sql("select (now() at time zone 'Europe/Kyiv')::date"), d = today;
 sql(`set session_replication_role = replica; delete from public.user_activity; delete from public.audit_log where user_id is not null; delete from public.employee_1c_links; delete from public.workday_reports; delete from public.office_shifts; delete from public.timesheet; delete from public.onec_raw where meta like 'Документ.%'; update public.app_users set person_id = null where user_id in ('${u("b1")}','${u("c1")}'); delete from public.employees where id between 9501 and 9504; delete from public.persons where id between 9501 and 9504;
  insert into public.user_access(user_id, area, can_view, can_edit) values ('${u("b1")}', 'salary.sheet', true, true) on conflict (user_id, area) do update set can_view = true;`);
 sql(seed({ today, d }));
+// окно «Начать рабочий день» (v257) здесь не проверяем: снимаем его выдуманным людям, иначе оно закрывает страницу
+sql(`update public.app_users set shift_prompt_exempt = true`);
 // вчерашние документы одного человека — для линии по дням
 const more = sql(`select (date '${d}' - date_trunc('week', date '${d}')::date) > 0`) === "t"; if (more) sql(`set session_replication_role = replica; insert into public.onec_raw(meta, id, kind, data, doc_at, removed, at) select 'Документ.ТТН', 'yy'||g, 'doc', '{"Ответственный":"Справочник.Пользователи:l-free"}', '${d} 12:00'::timestamp at time zone 'Europe/Kyiv' - interval '1 day', false, now() from generate_series(1, 3) g;`);
 // ещё люди, чтобы список был длиннее семи строк
