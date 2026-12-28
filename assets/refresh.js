@@ -11,7 +11,7 @@ window.AdonaiRefresh = (() => {
   const DAY = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kyiv" }).format(new Date()), openedOn = DAY(), FLAG = "adonai.refreshed";
   const kept = [], touched = new WeakSet();   // kept — черновики, которые живут в памяти страницы и вне открытого раздела (касса)
   let busy = false;
-  const mark = (e) => { if (e.isTrusted && e.target && e.target.nodeType === 1) touched.add(e.target); };
+  const mark = (e) => { if ((e.isTrusted || e.target && e.target.adPick) && e.target && e.target.nodeType === 1) touched.add(e.target); };
   document.addEventListener("input", mark, true); document.addEventListener("change", mark, true);
 
   // вписано рукой и не записано: поля поиска, дат и отборов не считаются

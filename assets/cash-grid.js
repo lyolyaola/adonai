@@ -328,7 +328,7 @@ window.adonaiCashGrid = (ctx) => {
     tell((n ? T("Перенесено на {d}, строк: {n}. Проверьте и нажмите «Провести».", "Перенесено на {d}, рядків: {n}. Перевірте і натисніть «Провести».", "Moved to {d}: {n}. Check and press «Post».").replace("{d}", dmy(day)).replace("{n}", n) : "") + (stay ? " " + T("Не перенесено: {n}, в этот день у них уже что-то набрано.", "Не перенесено: {n}, цього дня в них уже щось набрано.", "Not moved: {n}.").replace("{n}", stay) : ""), stay ? "w" : "ok");
   }
   // даты таблицы: вид и календарь — assets/date-field.js. Дата с ошибкой: «Провести» этим же нажатием не сработает
-  const DF = window.adonaiDate, dateField = (e, ok) => { if (!e || e.adText) return; DF.field(e, { min: MIN, bad: () => { badAt = Date.now(); } }); e.addEventListener("change", () => ok(e.value)); };
+  const DF = window.adonaiDate, dateField = (e, ok) => { if (!e || e.adText && !e.adOff) return; DF.field(e, { min: MIN, bad: () => { badAt = Date.now(); } }); e.addEventListener("change", () => ok(e.value)); };
   const redates = (x) => $$("[data-rd]", x).forEach((e) => dateField(e, (d) => { if (d && d !== day) goDay(d, [e.dataset.rd]); }));
 
   /* ---------- только посмотреть: касса на главной (assets/cash-home.js) ---------- */

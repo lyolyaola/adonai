@@ -1436,7 +1436,7 @@
     if (Ask) Ask.wire($("#main"), $("#drawerBody"));
     Photos.load();
     root.addEventListener("click", onShellClick);
-    const markDirty = (e) => { if (e.isTrusted && e.target.closest && e.target.closest("#drawerBody") && !e.target.closest("#jfWin") && e.target.matches("input, textarea, select")) drawerDirty = true; };
+    const markDirty = (e) => { if ((e.isTrusted || e.target.adPick) && e.target.closest && e.target.closest("#drawerBody") && !e.target.closest("#jfWin") && e.target.matches("input, textarea, select")) drawerDirty = true; };
     root.addEventListener("input", markDirty); root.addEventListener("change", markDirty);
     root.addEventListener("keydown", onNameKey);
     root.addEventListener("focusout", (e) => { if (e.target.matches("[data-name-in]")) saveName(e.target); });
@@ -5109,7 +5109,7 @@
     }
     /* ---------- отбор и сортировка, как в один-эс (окно — assets/jr-filter.js, считает сервер) ---------- */
     let jrfX = null;
-    const jrf = () => jrfX || (jrfX = window.adonaiJrFilter({ t, esc, money, fmtD, errText, openDrawer, closeDrawer, dates: (b) => $$("input[type=date]", b).forEach((e) => adonaiDate.field(e, { hold: 1, empty: 1 })) }));
+    const jrf = () => jrfX || (jrfX = window.adonaiJrFilter({ t, esc, money, fmtD, errText, openDrawer, closeDrawer }));
     const vals = (field) => async (q) => ((await Api.rpc("cash_flt", { p: { action: "values", field, q } })) || []).map((x) => ({ v: x.v, n: x.n, sub: x.sub || "" }));
     // «ПКО-12» на любом языке → как хранит сервер
     const noKey = (o) => o.doc_no != null ? (o.direction === "in" ? "ПКО-" : "РКО-") + o.doc_no : o.onec_no || o.bank_doc || "";
