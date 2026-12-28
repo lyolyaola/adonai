@@ -4058,6 +4058,26 @@
       list.forEach(load);
     }
 
+    function renderLimitsInto(pane) {
+      if (!pane) return;
+      const c = { id: "dlim-home", type: "limit", q: { dataset: "limits" }, title: t("Приход с начала года по организациям") };
+      pane.innerHTML = `<div class="card hi-lim-card cht-limit fade-in" data-ch="${esc(c.id)}">
+        <div class="hi-lim-head"><div class="ch-t"><b>${esc(c.title)}</b><span class="ch-sub"></span></div></div>
+        <div class="ch-body"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
+      pane.onclick = async (e) => {
+        const g = e.target.closest("[data-tg]");
+        if (g) {
+          g.disabled = true;
+          try { await Api.rpc("app_company_tax_group_set", { p_company: g.dataset.tg, p_group: Number(g.dataset.g) }); toast(t("Группа сохранена")); }
+          catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+          load(c); return;
+        }
+        const r = e.target.closest(".lm-r.ed[data-lm]");
+        if (r) { const box = r.parentNode.querySelector(`[data-lme="${r.dataset.lm}"]`); if (box) box.hidden = !box.hidden; }
+      };
+      load(c);
+    }
+
     function render(main) {
       if (window.adonaiHomeCockpit) {
         window.adonaiHomeCockpit(main, {
@@ -4066,6 +4086,7 @@
           onTaskChanged: () => Tasks.count(),
           // У владельца и директора одна и та же касса первой на главной, без дублирующей вкладки.
           cash: (state.role === "owner" || state.director) && Cash.homeOk() ? { render: Cash.renderHome, refresh: Cash.refreshHome } : null,
+          limitsChart: accView("bank.journal") ? { render: renderLimitsInto } : null,
           metrics: {
             hasMoney: !!window.AdonaiMorning,
             hasCharts: true,
@@ -5237,7 +5258,7 @@
     function renderHome(pane) {
       if (!homeX) {
         const W = window.adonaiCashWait({ t, esc, money, Api }), m = (v) => money(v).replace(/[.,]00$/, "");
-        homeX = window.adonaiCashHome({ esc, lang: L.lang, money: m, isoToday, errText, desks: () => desks, bal: (id) => balHtml(id, false, W, m), fresh: () => Promise.all([loadDesks(), W.load({ from: isoToday(), to: isoToday() })]),
+        homeX = window.adonaiCashHome({ Api, esc, lang: L.lang, money: m, isoToday, errText, desks: () => desks, bal: (id) => balHtml(id, false, W, m), fresh: () => Promise.all([loadDesks(), W.load({ from: isoToday(), to: isoToday() })]),
           look: window.adonaiCashGrid({ esc, money, Api, errText, can: () => false, view: true, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => "", free: () => accView("data.free_text"), depts: () => [], kinds: () => [], fit: () => {}, bal: () => "", refresh: () => {}, findCp: async () => [] }).look });
       }
       return homeX.mount(pane);

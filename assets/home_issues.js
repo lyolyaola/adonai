@@ -90,10 +90,11 @@
         <div class="hi-list" id="hiList">
           <div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>
         </div>
+        ${ctx.limitsChart ? `<div id="hiLimits"></div>` : ""}
       </div>`;
 
       const refBtn = document.getElementById("hiRefresh");
-      if (refBtn) refBtn.onclick = () => { if (ctx.cash) ctx.cash.refresh(); load(); };
+      if (refBtn) refBtn.onclick = () => { if (ctx.cash) ctx.cash.refresh(); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); load(); };
 
       const mBtn = document.getElementById("hiMetricsToggle");
       const mClose = document.getElementById("hiMetricsClose");
@@ -186,7 +187,9 @@
     }
 
     function draw() {
-      const issues = Array.isArray(data.issues) ? data.issues : [];
+      const rawIssues = Array.isArray(data.issues) ? data.issues : [];
+      // По каждому ФОП карточки перелимита на Главной не дублируем — вместо них ниже стоит классический график лимитов ФОП.
+      const issues = rawIssues.filter((x) => !String(x.key || "").startsWith("tax_limit:"));
       const unassigned = issues.filter((x) => !x.task);
       const assigned = issues.filter((x) => !!x.task);
       const urgent = issues.filter((x) => x.sev === "bad" || (x.task && x.task.overdue));
@@ -431,9 +434,10 @@
       };
     }
 
-    main.adFresh = { run: () => { mountedTabs.clear(); if (metricsOpen) mountMetricsTab(metricsTab); return Promise.all([ctx.cash ? ctx.cash.refresh() : null, load()]); } };
+    main.adFresh = { run: () => { mountedTabs.clear(); if (metricsOpen) mountMetricsTab(metricsTab); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); return Promise.all([ctx.cash ? ctx.cash.refresh() : null, load()]); } };
     renderShell();
     if (ctx.cash) ctx.cash.render(document.getElementById("hiCash"));
+    if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits"));
     load();
   };
 })();

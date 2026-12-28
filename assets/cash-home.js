@@ -1,55 +1,372 @@
-// Касса на главной у директора (Оля, 28.12.2026): «такую форму как у кассира, он так привык видеть, и чтоб он отбирал сам кассу, чтоб это всё было очень компактно и не засорено».
-// Только посмотреть: полей для сумм, галочек и «Провести» тут нет. Строки и суммы те же, что в «Черновиках дня» у кассира: их считает cash-grid.js (look).
-// Маршрут — одна строка с итогом, нажатие открывает его точки. Невнесённое бледное, серым с «≈» стоит, сколько обычно в этот день.
+// Кассы на главной у владельца и директора (Оля, 28.12.2026 — Вариант 1):
+// Две главные кассы (Кременчук и Миргород) одна под другой, без выпадающего списка и лишних колонок.
+// Сверху: дата, отдельно остаток Кременчука, отдельно Миргорода и «Всего в кассах».
+// В каждой кассе: название, «На начало» и «На конец», маршруты (раскрываются в точки по нажатию),
+// остальные строки и итог за день — в 4 колонках: Маршрут / точка · Приход · Расход · Комментарий.
 window.adonaiCashHome = (ctx) => {
   "use strict";
-  const { esc, money, isoToday } = ctx, T = (ru, uk, en) => (ctx.lang === "uk" ? uk : ctx.lang === "en" ? en : ru), $ = (s) => document.querySelector(s);
-  const get = (k) => { try { return localStorage.getItem(k) || ""; } catch (_) { return ""; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* забудет, не страшно */ } };
-  const DESK = "adonai.ck.desk", ALL = "adonai.ck.all"; let desk = "", day = isoToday(), V = null, open = new Set(), all = get(ALL) === "1", seq = 0, at = 0;
-  const N = (n) => (Number(n) ? esc(money(n)).replace(/([.,]\d\d)$/, "<i>$1</i>") : ""), cells = (x) => `<td class="s">${N(x.i)}</td><td class="s">${N(x.o)}</td><td class="s g">${N(x.g)}</td>`;
-  const html = () => `<section class="card cg ck fade-in" id="ckBox"><div class="cg-top"><h2 class="cg-h"><a href="#/cash">${esc(T("Касса", "Каса", "Cash desk"))}</a></h2><select id="ckDesk" data-native aria-label="${esc(T("Касса", "Каса", "Desk"))}"></select><input type="date" id="ckDay" value="${day}" max="${isoToday()}" aria-label="${esc(T("Дата", "Дата", "Date"))}"><div class="c-bal" id="ckBal"></div></div>
-    <table class="ck-t"><thead><tr><th class="n"><span>${esc(T("Кто", "Хто", "Who"))}</span><button type="button" class="ck-all" id="ckAll" hidden></button></th><th class="s">${esc(T("Получили", "Отримали", "Received"))}</th><th class="s">${esc(T("Расход", "Видаток", "Out"))}</th><th class="s g">${esc(T("Приход", "Надходження", "In"))}</th><th class="m">${esc(T("Внесено, на что", "Внесено, на що", "Entered, what for"))}</th></tr></thead><tbody id="ckBody"><tr><td class="all"><div class="sk sk-line"></div></td></tr></tbody><tfoot id="ckFoot"></tfoot></table></section>`;
-  const shown = (g) => all || open.has(g.name);
-  function group(g, i) {
-    const on = shown(g), m = g.rows.length, full = g.n > 0 && g.n === m && !g.rest;
-    const c = g.rest ? (g.n ? T("внесено {n}", "внесено {n}", "entered {n}") : "") : T("внесено {n} из {m}", "внесено {n} з {m}", "entered {n} of {m}");
-    return `<tr class="ck-g${full ? " ck-full" : g.n ? "" : " ck-no"}" data-g="${i}"><td class="n"><button type="button" aria-expanded="${on}">${esc(g.name)}</button></td>${cells(g)}<td class="m">${esc(c.replace("{n}", g.n).replace("{m}", m))}</td></tr>`
-      + (on ? g.rows.map((r) => `<tr class="ck-r${r.done ? " ck-done" : " ck-no"}"><td class="n" title="${esc(r.name)}">${esc(r.name)}</td>${!r.hint ? cells(r) : `<td class="s ck-h" title="${esc(T("Обычно в этот день", "Зазвичай цього дня", "Usual for this day"))}">≈ ${N(Math.round(r.hint))}</td><td class="s">${N(r.o)}</td><td class="s g">${N(r.g)}</td>`}<td class="m" title="${esc(r.note)}">${esc(r.note)}</td></tr>`).join("") : "");
+  const { esc, money, isoToday, Api } = ctx;
+  const T = (ru, uk, en) => (ctx.lang === "uk" ? uk : ctx.lang === "en" ? en : ru);
+  const $ = (s) => document.querySelector(s);
+  const get = (k) => { try { return localStorage.getItem(k) || ""; } catch (_) { return ""; } };
+  const put = (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* ignore */ } };
+  const ALL_KEY = "adonai.ck.all";
+
+  let day = isoToday();
+  let mainDesks = [];
+  let extraDesks = [];
+  let views = new Map();     // deskId -> look() result
+  let books = new Map();     // deskId -> { opening, closing }
+  let openGroups = new Map(); // deskId -> Set(groupName)
+  let allExpanded = get(ALL_KEY) === "1";
+  let extraOpen = false;
+  let seq = 0;
+  let at = 0;
+
+  const numFmt = (n) => (Number(n) ? esc(money(n)).replace(/([.,]\d\d)$/, "<i>$1</i>") : "");
+  const moneyFull = (n) => (n == null || Number.isNaN(Number(n))) ? "—" : `${esc(money(Number(n)))} ₴`;
+  const curLabel = (d) => (!d || !d.currency || d.currency === "UAH") ? "₴" : esc(d.currency);
+  const fmtBal = (n, d) => (n == null || Number.isNaN(Number(n))) ? "—" : `${esc(money(Number(n)))} ${curLabel(d)}`;
+
+  const openSetOf = (id) => {
+    if (!openGroups.has(id)) openGroups.set(id, new Set());
+    return openGroups.get(id);
+  };
+  const isGroupOpen = (deskId, gName) => allExpanded || openSetOf(deskId).has(gName);
+
+  function sortDesks(list) {
+    const active = (list || []).filter((d) => d && d.active);
+    const rank = (d) => {
+      const n = String(d.name || "").toLowerCase();
+      if (n.includes("кременч")) return 0;
+      if (n.includes("миргород")) return 1;
+      if (n.includes("инкассат") || n.includes("інкасат")) return 90;
+      return d.is_main ? 2 : 10;
+    };
+    const sorted = [...active].sort((a, b) => rank(a) - rank(b) || String(a.name).localeCompare(String(b.name), "ru"));
+    const main = sorted.filter((d) => rank(d) < 50);
+    const extra = sorted.filter((d) => rank(d) >= 50);
+    if (!main.length && extra.length) return { main: extra, extra: [] };
+    return { main, extra };
   }
+
+  function closingOf(d) {
+    const bk = books.get(d.id);
+    if (bk && bk.closing != null) return Number(bk.closing);
+    return d.balance != null ? Number(d.balance) : null;
+  }
+
+  function openingOf(d) {
+    const bk = books.get(d.id);
+    if (bk && bk.opening != null) return Number(bk.opening);
+    return null;
+  }
+
+  function renderTopChips() {
+    const host = $("#ckChips");
+    if (!host) return;
+    let total = 0;
+    let hasTotal = false;
+    const chips = mainDesks.map((d) => {
+      const cl = closingOf(d);
+      if (cl != null && (!d.currency || d.currency === "UAH")) { total += cl; hasTotal = true; }
+      return `<span class="ck-chip"><span>${esc(d.name)}:</span> <b class="num">${fmtBal(cl, d)}</b></span>`;
+    });
+    if (hasTotal && mainDesks.length > 1) {
+      chips.push(`<span class="ck-chip ck-chip-tot"><span>${esc(T("Всего в кассах:", "Разом у касах:", "Total in desks:"))}</span> <b class="num">${moneyFull(Math.round(total * 100) / 100)}</b></span>`);
+    }
+    host.innerHTML = chips.join("");
+  }
+
+  function renderGroup(deskId, g, idx) {
+    const on = isGroupOpen(deskId, g.name);
+    const m = g.rows.length;
+    const full = g.n > 0 && g.n === m && !g.rest;
+    const note = g.rest
+      ? (g.n ? T("внесено {n}", "внесено {n}", "entered {n}").replace("{n}", g.n) : "")
+      : T("внесено {n} из {m}", "внесено {n} з {m}", "entered {n} of {m}").replace("{n}", g.n).replace("{m}", m);
+    const inVal = Number(g.g) ? `+${numFmt(g.g)}` : "";
+    const outVal = Number(g.o) ? `−${numFmt(g.o)}` : "";
+
+    const headRow = `<tr class="ck-g${full ? " ck-full" : g.n ? "" : " ck-no"}" data-desk="${esc(deskId)}" data-g="${idx}">
+      <td class="n"><button type="button" aria-expanded="${on}">${esc(g.name)}</button></td>
+      <td class="s ck-in">${inVal}</td>
+      <td class="s ck-out">${outVal}</td>
+      <td class="m">${esc(note)}</td>
+    </tr>`;
+
+    if (!on) return headRow;
+
+    const childRows = g.rows.map((r) => {
+      const rIn = r.hint
+        ? `<span class="ck-h" title="${esc(T("Обычно в этот день", "Зазвичай цього дня", "Usual for this day"))}">≈ ${numFmt(Math.round(r.hint))}</span>`
+        : (Number(r.g) ? `+${numFmt(r.g)}` : "");
+      const rOut = Number(r.o) ? `−${numFmt(r.o)}` : "";
+      return `<tr class="ck-r${r.done ? " ck-done" : " ck-no"}">
+        <td class="n" title="${esc(r.name)}">${esc(r.name)}</td>
+        <td class="s ck-in">${rIn}</td>
+        <td class="s ck-out">${rOut}</td>
+        <td class="m" title="${esc(r.note)}">${esc(r.note)}</td>
+      </tr>`;
+    }).join("");
+
+    return headRow + childRows;
+  }
+
+  function renderDeskCard(d) {
+    const v = views.get(d.id);
+    const op = openingOf(d);
+    const cl = closingOf(d);
+    const groups = (v && v.groups) || [];
+    const M = (v && v.moves) || { n: 0, i: 0, o: 0 };
+    const w = v && v.left;
+    const sumOf = (k) => Math.round(groups.reduce((s, g) => s + (Number(g[k]) || 0), 0) * 100) / 100;
+    const sumIn = sumOf("g");
+    const sumOut = sumOf("o");
+
+    let bodyHtml = "";
+    if (!v) {
+      bodyHtml = `<tr><td class="all"><div class="sk sk-line"></div></td></tr>`;
+    } else if (v.error) {
+      bodyHtml = `<tr><td class="all">${esc(v.error)}</td></tr>`;
+    } else if (!groups.length && !M.n) {
+      bodyHtml = `<tr><td class="all">${esc(T("За этот день операций нет.", "За цей день операцій немає.", "No operations for this day."))}</td></tr>`;
+    } else {
+      bodyHtml = groups.map((g, i) => renderGroup(d.id, g, i)).join("");
+    }
+
+    const footHtml = (!v || v.error || (!groups.length && !M.n)) ? "" :
+      (M.n ? `<tr class="ck-mv">
+        <td class="n">${esc(T("Перемещения и банк", "Переміщення і банк", "Transfers & bank"))}</td>
+        <td class="s ck-in">${Number(M.i) ? `+${numFmt(M.i)}` : ""}</td>
+        <td class="s ck-out">${Number(M.o) ? `−${numFmt(M.o)}` : ""}</td>
+        <td class="m">${esc(T("не оборот", "не оборот", "not turnover"))}</td>
+      </tr>` : "")
+      + `<tr class="ck-sum">
+        <td class="n">${esc(T("Итого за день", "Разом за день", "Day total"))}</td>
+        <td class="s ck-in">${sumIn ? `+${numFmt(sumIn)}` : "0"}</td>
+        <td class="s ck-out">${sumOut ? `−${numFmt(sumOut)}` : "0"}</td>
+        <td class="m">${w && w.n && w.sum > 0 ? esc(T("ждём ещё ≈ {s}", "чекаємо ще ≈ {s}", "≈ {s} expected").replace("{s}", money(Math.round(w.sum)))) : ""}</td>
+      </tr>`;
+
+    return `<div class="ck-desk" data-desk-card="${esc(d.id)}">
+      <div class="ck-dh">
+        <div class="ck-dh-l">
+          <a class="ck-dn" href="#/cash">${esc(d.name)}</a>
+        </div>
+        <div class="ck-dh-r num">
+          <span class="ck-b">${esc(T("На начало:", "На початок:", "Start:"))} <b>${fmtBal(op, d)}</b></span>
+          <span class="ck-b ck-b-end">${esc(T("На конец:", "На кінець:", "End:"))} <b>${fmtBal(cl, d)}</b></span>
+        </div>
+      </div>
+      <table class="ck-t">
+        <thead>
+          <tr>
+            <th class="n">${esc(T("Маршрут / точка", "Маршрут / точка", "Route / shop"))}</th>
+            <th class="s">${esc(T("Приход", "Надходження", "In"))}</th>
+            <th class="s">${esc(T("Расход", "Видаток", "Out"))}</th>
+            <th class="m">${esc(T("Комментарий", "Коментар", "Comment"))}</th>
+          </tr>
+        </thead>
+        <tbody>${bodyHtml}</tbody>
+        <tfoot>${footHtml}</tfoot>
+      </table>
+    </div>`;
+  }
+
   function draw() {
-    const b = $("#ckBody"), f = $("#ckFoot"), a = $("#ckAll"); if (!b || !V) return; const G = V.groups, S = (k) => Math.round(G.reduce((s, g) => s + g[k], 0) * 100) / 100, M = V.moves, w = V.left;
-    b.innerHTML = G.length ? G.map(group).join("") : `<tr><td class="all">${esc(T("За этот день ничего нет.", "За цей день нічого немає.", "Nothing for this day."))}</td></tr>`;
-    f.innerHTML = (M.n ? `<tr class="ck-mv"><td class="n">${esc(T("Перемещения и банк", "Переміщення і банк", "Transfers and bank"))}</td><td class="s"></td><td class="s">${N(M.o)}</td><td class="s g">${N(M.i)}</td><td class="m">${esc(T("не оборот", "не оборот", "not turnover"))}</td></tr>` : "")
-      + `<tr class="ck-sum"><td class="n">${esc(T("Итого за день", "Разом за день", "Day total"))}</td><td class="s">${N(S("i")) || 0}</td><td class="s">${N(S("o")) || 0}</td><td class="s g">${N(S("g")) || 0}</td><td class="m">${w && w.n && w.sum > 0 ? esc(T("ждём ещё ≈ {s}", "чекаємо ще ≈ {s}", "≈ {s} still expected").replace("{s}", money(Math.round(w.sum)))) : ""}</td></tr>`;
-    a.hidden = !G.length; a.textContent = all ? T("Свернуть", "Згорнути", "Collapse") : T("Все точки", "Усі точки", "All shops"); a.setAttribute("aria-pressed", String(all));
+    renderTopChips();
+    const listEl = $("#ckDesks");
+    if (listEl) {
+      listEl.innerHTML = mainDesks.map(renderDeskCard).join("");
+    }
+    const allBtn = $("#ckAll");
+    if (allBtn) {
+      const hasAny = mainDesks.some((d) => { const v = views.get(d.id); return v && v.groups && v.groups.length; });
+      allBtn.hidden = !hasAny;
+      allBtn.textContent = allExpanded ? T("Свернуть точки", "Згорнути точки", "Collapse") : T("Все точки", "Усі точки", "All shops");
+      allBtn.setAttribute("aria-pressed", String(allExpanded));
+    }
+    const extraWrap = $("#ckExtra");
+    if (extraWrap) {
+      if (!extraDesks.length) {
+        extraWrap.innerHTML = "";
+        extraWrap.hidden = true;
+      } else {
+        extraWrap.hidden = false;
+        const summary = extraDesks.map((d) => `${d.name}: ${fmtBal(closingOf(d), d)}`).join(" · ");
+        extraWrap.innerHTML = `<details class="ck-other"${extraOpen ? " open" : ""}>
+          <summary>${esc(T("Другие кассы", "Інші каси", "Other desks"))} · <span class="num">${summary}</span></summary>
+          <div class="ck-other-body">${extraOpen ? extraDesks.map(renderDeskCard).join("") : ""}</div>
+        </details>`;
+      }
+    }
   }
-  const fail = (e) => { const b = $("#ckBody"); if (b) { b.innerHTML = `<tr><td class="all">${esc(ctx.errText(e))}</td></tr>`; $("#ckFoot").innerHTML = ""; } };
-  // одна касса, один день; пока грузится другая, прежние цифры бледнеют: чужие суммы за новую кассу не принять
+
+  async function fetchBook(deskId) {
+    if (!Api) return null;
+    try {
+      const b = await Api.rpc("cash_book", { p: { desk: deskId, from: day, to: day } });
+      if (!b) return null;
+      const d0 = Array.isArray(b.days) && b.days[0];
+      return {
+        opening: d0 && d0.opening != null ? d0.opening : b.opening,
+        closing: d0 && d0.closing != null ? d0.closing : b.closing
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
   async function show() {
-    const my = ++seq, box = $("#ckBox"); if (!box || !desk) return; box.classList.add("ck-busy"); let v = null;
-    try { v = await ctx.look(desk, day); } catch (e) { if (my === seq) { V = null; box.classList.remove("ck-busy"); fail(e); } return; }
-    if (my !== seq || !v) return; V = v; at = Date.now(); box.classList.remove("ck-busy"); draw();
+    const my = ++seq;
+    const box = $("#ckBox");
+    if (!box || !mainDesks.length) return;
+    box.classList.add("ck-busy");
+
+    const targets = extraOpen ? [...mainDesks, ...extraDesks] : [...mainDesks];
+
+    // Fetch exact start/end balances for the chosen day in parallel
+    const bookPromises = targets.map((d) => fetchBook(d.id).then((bk) => [d.id, bk]));
+
+    // Fetch look() sequentially because cash-grid.js shares module-level seq state
+    const newViews = new Map(views);
+    for (const d of targets) {
+      if (my !== seq) return;
+      try {
+        const v = await ctx.look(d.id, day);
+        if (my !== seq) return;
+        if (v) newViews.set(d.id, v);
+      } catch (e) {
+        if (my !== seq) return;
+        newViews.set(d.id, { groups: [], moves: { n: 0, i: 0, o: 0 }, left: null, error: ctx.errText(e) });
+      }
+    }
+
+    const bkPairs = await Promise.all(bookPromises);
+    if (my !== seq) return;
+    bkPairs.forEach(([id, bk]) => { if (bk) books.set(id, bk); });
+
+    views = newViews;
+    at = Date.now();
+    box.classList.remove("ck-busy");
+    draw();
   }
-  const bal = () => { const b = $("#ckBal"); if (b) b.innerHTML = desk ? ctx.bal(desk) : ""; };
-  async function load() { if (!$("#ckBox")) return; await Promise.all([ctx.fresh().then(bal, () => {}), show()]); }
+
+  async function load() {
+    if (!$("#ckBox")) return;
+    try { await ctx.fresh(); } catch (_) { /* ignore */ }
+    const s = sortDesks(ctx.desks());
+    mainDesks = s.main;
+    extraDesks = s.extra;
+    if (!mainDesks.length) {
+      const b = $("#ckBox");
+      if (b) b.remove();
+      return;
+    }
+    await show();
+  }
+
+  function html() {
+    return `<section class="card cg ck fade-in" id="ckBox">
+      <div class="ck-top">
+        <div class="ck-top-l">
+          <h2 class="cg-h"><a href="#/cash">${esc(T("Кассы", "Каси", "Cash desks"))}</a></h2>
+          <input type="date" id="ckDay" value="${day}" max="${isoToday()}" aria-label="${esc(T("Дата", "Дата", "Date"))}">
+          <button type="button" class="ck-all" id="ckAll" hidden></button>
+        </div>
+        <div class="ck-chips" id="ckChips"></div>
+      </div>
+      <div class="ck-desks" id="ckDesks">
+        <div class="ck-desk"><div class="sk sk-line"></div></div>
+      </div>
+      <div id="ckExtra" hidden></div>
+    </section>`;
+  }
+
   function wire() {
-    $("#ckDesk").onchange = (e) => { desk = e.target.value; put(DESK, desk); open = new Set(); bal(); show(); };
-    window.adonaiDate.field($("#ckDay"), { min: "2020-01-01" }); $("#ckDay").onchange = (e) => { const d = e.target.value; if (!/^\d{4}-\d\d-\d\d$/.test(d) || d > isoToday()) { e.target.value = day; return; } day = d; show(); };
-    $("#ckAll").onclick = () => { all = !all; open = new Set(); put(ALL, all ? "1" : "0"); draw(); };
-    $("#ckBody").onclick = (e) => {
-      const tr = e.target.closest("tr[data-g]"), g = tr && V && V.groups[Number(tr.dataset.g)]; if (!g) return; const i = tr.dataset.g, key = e.target.tagName === "BUTTON";
-      if (all) { all = false; put(ALL, "0"); open = new Set(V.groups.map((x) => x.name)); } if (open.has(g.name)) open.delete(g.name); else open.add(g.name);
-      draw(); if (key) { const b = $(`#ckBody tr[data-g="${i}"] button`); if (b) b.focus({ preventScroll: true }); }
+    window.adonaiDate.field($("#ckDay"), { min: "2020-01-01" });
+    $("#ckDay").onchange = (e) => {
+      const d = e.target.value;
+      if (!/^\d{4}-\d\d-\d\d$/.test(d) || d > isoToday()) { e.target.value = day; return; }
+      day = d;
+      books = new Map();
+      show();
+    };
+    $("#ckAll").onclick = () => {
+      allExpanded = !allExpanded;
+      openGroups = new Map();
+      put(ALL_KEY, allExpanded ? "1" : "0");
+      draw();
+    };
+    const onDeskClick = (e) => {
+      const tr = e.target.closest("tr[data-g]");
+      if (!tr) return;
+      const deskId = tr.dataset.desk;
+      const idx = Number(tr.dataset.g);
+      const v = views.get(deskId);
+      const g = v && v.groups && v.groups[idx];
+      if (!g) return;
+      const key = e.target.tagName === "BUTTON";
+      if (allExpanded) {
+        allExpanded = false;
+        put(ALL_KEY, "0");
+        mainDesks.concat(extraDesks).forEach((d) => {
+          const dv = views.get(d.id);
+          if (dv && dv.groups) openGroups.set(d.id, new Set(dv.groups.map((x) => x.name)));
+        });
+      }
+      const set = openSetOf(deskId);
+      if (set.has(g.name)) set.delete(g.name); else set.add(g.name);
+      draw();
+      if (key) {
+        const b = $(`tr[data-desk="${CSS.escape(deskId)}"][data-g="${idx}"] button`);
+        if (b) b.focus({ preventScroll: true });
+      }
+    };
+    $("#ckDesks").onclick = onDeskClick;
+    $("#ckExtra").onclick = (e) => {
+      const sum = e.target.closest("summary");
+      if (sum) {
+        const det = sum.parentElement;
+        setTimeout(() => {
+          extraOpen = !!det.open;
+          if (extraOpen && extraDesks.some((d) => !views.has(d.id))) show();
+          else draw();
+        }, 0);
+        return;
+      }
+      onDeskClick(e);
     };
   }
+
   async function mount(pane) {
-    if (!pane) return; day = isoToday(); V = null; open = new Set(); pane.innerHTML = html(); wire(); const box = $("#ckBox");
-    try { await ctx.fresh(); } catch (e) { return fail(e); } if (!box.isConnected) return;
-    const L = ctx.desks().filter((d) => d.active), s = get(DESK); if (!L.length) { box.remove(); return; }
-    desk = (L.find((d) => d.id === s) || L.find((d) => d.is_main) || L[0]).id; $("#ckDesk").innerHTML = L.map((d) => `<option value="${esc(d.id)}"${d.id === desk ? " selected" : ""}>${esc(d.name)}</option>`).join("");
-    bal(); await show();
+    if (!pane) return;
+    day = isoToday();
+    views = new Map();
+    books = new Map();
+    openGroups = new Map();
+    extraOpen = false;
+    pane.innerHTML = html();
+    wire();
+    const box = $("#ckBox");
+    try { await ctx.fresh(); } catch (e) {
+      const el = $("#ckDesks");
+      if (el) el.innerHTML = `<div class="ck-desk ck-err">${esc(ctx.errText(e))}</div>`;
+      return;
+    }
+    if (!box || !box.isConnected) return;
+    const s = sortDesks(ctx.desks());
+    mainDesks = s.main;
+    extraDesks = s.extra;
+    if (!mainDesks.length) { box.remove(); return; }
+    draw();
+    await show();
   }
-  // вернулся на вкладку — цифры свежие сами
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && $("#ckBox") && Date.now() - at > 60000) load(); });
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && $("#ckBox") && Date.now() - at > 60000) load();
+  });
+
   return { mount, load };
 };
