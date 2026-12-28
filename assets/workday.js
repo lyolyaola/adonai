@@ -24,6 +24,61 @@
   const fmtMin = (m, tr) => { m = Number(m) || 0; return m >= 60 ? `${Math.floor(m / 60)} ${tr("ч", "год", "h")} ${m % 60} ${tr("мин", "хв", "m")}` : `${m} ${tr("мин", "хв", "m")}`; };
   const fmtMoney = (v) => Number(v || 0).toLocaleString("uk-UA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ₴";
   const applyBars = (root) => { root.querySelectorAll("[data-wd-h]").forEach((el) => { el.style.height = el.dataset.wdH + "%"; }); };
+  const isMob = () => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") || (window.innerWidth <= 760 && "ontouchstart" in window);
+  const fmtDist = (m, tr) => m == null ? "" : m >= 1000 ? `${(m / 1000).toFixed(1).replace(".", ",")} ${tr("км", "км", "km")}` : `${m} ${tr("м", "м", "m")}`;
+  const mapUrl = (lat, lng) => (lat != null && lng != null) ? `https://www.google.com/maps?q=${Number(lat).toFixed(6)},${Number(lng).toFixed(6)}` : "";
+  function parseCoords(s) {
+    const m = String(s || "").match(/(-?\d{1,2}\.\d{3,})[,\s/]+(-?\d{1,3}\.\d{3,})/);
+    if (!m) return null;
+    const lat = Number(m[1]), lng = Number(m[2]);
+    if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    return { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 };
+  }
+  function getGeo() {
+    const device = isMob() ? "mobile" : "desktop";
+    return new Promise((resolve) => {
+      if (!navigator.geolocation) return resolve({ lat: null, lng: null, acc: null, device, denied: true });
+      let done = false;
+      const fin = (v) => { if (!done) { done = true; resolve(v); } };
+      const tm = setTimeout(() => fin({ lat: null, lng: null, acc: null, device, denied: true }), 12000);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => { clearTimeout(tm); fin({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy || 0), device, denied: false }); },
+        () => { clearTimeout(tm); fin({ lat: null, lng: null, acc: null, device, denied: true }); },
+        { enableHighAccuracy: true, timeout: 11000, maximumAge: 30000 }
+      );
+    });
+  }
+  function geoBadge(status, locName, dist, lat, lng, tr, esc) {
+    if (!status) return "";
+    const u = mapUrl(lat, lng), d = fmtDist(dist, tr);
+    let txt = "";
+    if (status === "office") txt = `📍 ${locName || tr("В офисе", "В офісі", "At office")}${d ? " · " + d : ""}`;
+    else if (status === "outside") txt = `⚠ ${tr("Вне офиса", "Поза офісом", "Outside office")}${d ? " (" + d + (locName ? " " + tr("от", "від", "from") + " " + locName : "") + ")" : ""}`;
+    else if (status === "low_acc") txt = `~ ${tr("Низкая точность", "Низька точність", "Low accuracy")}${d ? " · " + d : ""}`;
+    else if (status === "no_office") txt = `📍 ${tr("Координаты записаны", "Координати записано", "GPS recorded")}`;
+    else txt = `⚠ ${tr("Без геолокации", "Без геолокації", "No GPS")}`;
+    return `<span class="wd-geo ${esc(status)}">${esc(txt)}</span>${u ? ` <a class="wd-map-link" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(tr("Карта ↗", "Карта ↗", "Map ↗"))}</a>` : ""}`;
+  }
+  function renderShiftsList(shifts, tr, esc, allowFix) {
+    if (!shifts || !shifts.length) return "";
+    return `<div class="wd-sh-list">${shifts.map((s) => {
+      const live = !s.ended_at && !s.lost;
+      const dur = s.mins != null ? fmtMin(s.mins, tr) : live ? fmtMin(Math.max(1, Math.round((Date.now() - new Date(s.started_at).getTime()) / 60000)), tr) : "";
+      const head = live
+        ? `🟢 <b>${esc(tr("На работе с ", "На роботі з ", "Working since ") + fmtHM(s.started_at))}</b>${dur ? ` <span class="wd-pos">(${esc(dur)})</span>` : ""}`
+        : s.lost
+          ? `⚠ <b>${esc(tr("Забытая смена с ", "Забута зміна з ", "Unclosed shift ") + fmtDay(s.started_at) + " " + fmtHM(s.started_at))}</b>`
+          : `⏱ <b>${esc(fmtDay(s.started_at))} · ${fmtHM(s.started_at)}–${fmtHM(s.ended_at)}</b>${dur ? ` <span class="wd-pos">(${esc(dur)})</span>` : ""}`;
+      return `<div class="wd-sh-row">
+        <div>${head}</div>
+        <div>
+          ${geoBadge(s.start_geo, s.start_loc, s.start_dist, s.start_lat, s.start_lng, tr, esc)}
+          ${s.end_geo ? ` <span class="wd-pos">→</span> ${geoBadge(s.end_geo, s.end_loc, s.end_dist, s.end_lat, s.end_lng, tr, esc)}` : ""}
+        </div>
+        ${allowFix && s.lost ? `<form class="wd-fix-form" data-wd-fix="${s.id}"><input class="input" type="time" name="tm" value="18:00" required><button type="submit" class="btn btn-sm">${esc(tr("Закрыть", "Закрити", "Close"))}</button></form>` : ""}
+      </div>`;
+    }).join("")}</div>`;
+  }
 
   function renderHours(onecHrs, siteHrs, tr, esc, compact) {
     const oh = onecHrs || {}, sh = siteHrs || {};
@@ -143,7 +198,7 @@
     }
 
     function drawDay(box, d) {
-      const rows = (d && d.rows) || [], emps = (d && d.employees) || [];
+      const rows = (d && d.rows) || [], emps = (d && d.employees) || [], locs = (d && d.locations) || [], reqGeo = !!(d && d.require_office_geo);
       const totDocs = rows.reduce((s, r) => s + (Number(r.onec_docs) || 0), 0);
       const totMin = rows.reduce((s, r) => s + (Number(r.site_min) || 0), 0);
       const totRep = rows.filter((r) => r.report).length;
@@ -155,6 +210,27 @@
           <div class="wd-kpi"><small>${esc(tr("Активное время на сайте", "Активний час на сайті", "Site active time"))}</small><b class="num">${esc(fmtMin(totMin, tr))}</b></div>
           <div class="wd-kpi"><small>${esc(tr("Сдано минутных отчётов", "Здано хвилинних звітів", "Daily reports"))}</small><b class="num">${totRep} / ${rows.length}</b></div>
         </div>
+        <details class="wd-rules"${!locs.length ? " open" : ""}>
+          <summary>📍 ${esc(tr("Офисы и контроль геолокации", "Офіси й контроль геолокації", "Offices & GPS geofence"))} (${locs.length})${reqGeo ? " · 🔒 " + esc(tr("Строгий режим: только из офиса", "Суворий режим: тільки з офісу", "Strict: office only")) : ""}</summary>
+          <div class="field-note">${esc(tr("Добавьте один или несколько офисов: когда сотрудник нажимает «Начать рабочий день», сайт проверит расстояние и покажет, был ли он на работе или дома.", "Додайте один або кілька офісів: коли співробітник натискає «Почати робочий день», сайт перевірить відстань і покаже, чи був він на роботі.", "Add offices so employee shift check-ins verify office presence via GPS."))}</div>
+          ${locs.length ? `<div class="wd-loc-list">${locs.map((l) => `<div class="wd-loc-item">
+            <div><b>${esc(l.name)}</b> <span class="wd-pos">· ${esc(tr("радиус", "радіус", "radius"))} ${l.radius_m} ${esc(tr("м", "м", "m"))}</span></div>
+            <div class="wd-link-row">
+              <a class="wd-map-link" href="${esc(mapUrl(l.lat, l.lng))}" target="_blank" rel="noopener noreferrer">${esc(tr("На карте ↗", "На карті ↗", "Map ↗"))}</a>
+              <button type="button" class="link-btn" data-wd-del-loc="${l.id}">${esc(tr("Удалить", "Видалити", "Delete"))}</button>
+            </div>
+          </div>`).join("")}</div>` : ""}
+          <form class="wd-loc-form" id="wdLocForm">
+            <label>${esc(tr("Название офиса", "Назва офісу", "Office name"))}<input class="input" type="text" name="name" required maxlength="100" placeholder="${esc(tr("Офис Кременчуг", "Офіс Кременчук", "Main office"))}"></label>
+            <label>${esc(tr("Координаты или ссылка Google Карт", "Координати або посилання Google Карт", "Coords or Google Maps URL"))}<input class="input" type="text" name="coords" required placeholder="49.0680, 33.4105"></label>
+            <label>${esc(tr("Радиус, м", "Радіус, м", "Radius, m"))}<input class="input num" type="number" name="rad" min="30" max="5000" value="200"></label>
+            <button type="button" class="btn btn-sm" id="wdMyCoords">📍 ${esc(tr("Взять мою точку", "Взяти мою точку", "Use my GPS"))}</button>
+            <button type="submit" class="btn btn-sm btn-primary">+ ${esc(tr("Добавить", "Додати", "Add"))}</button>
+          </form>
+          <div class="wd-rules-foot">
+            <label class="check-row"><input type="checkbox" id="wdReqGeo"${reqGeo ? " checked" : ""}> ${esc(tr("Запретить начинать рабочий день вне офиса и без геолокации (если выключено — отметка проходит, но светится красным)", "Заборонити починати робочий день поза офісом і без геолокації (якщо вимкнено — відмітка проходить, але світиться червоним)", "Block shift start outside office / without GPS"))}</label>
+          </div>
+        </details>
         ${rows.length ? `<div class="wd-list">${rows.map((r) => {
           const siteRange = r.site_first ? `${fmtHM(r.site_first)}–${fmtHM(r.site_last)}` : "";
           const onecRange = r.onec_first ? `${fmtHM(r.onec_first)}–${fmtHM(r.onec_last)}` : "";
@@ -175,6 +251,7 @@
                   : empSelectHtml(emps, `data-wd-link-1c="${esc(first1c)}" data-wd-link-uid="${esc(r.user_id || "")}"`, "")}
               </div>
             </div>
+            ${renderShiftsList(r.shifts, tr, esc, true)}
             <div class="wd-metrics">
               ${r.site_min || r.site_actions ? `<span class="wd-pill site">💻 ${esc(tr("Сайт", "Сайт", "Site"))}: ${esc(fmtMin(r.site_min, tr))}${siteRange ? " · " + siteRange : ""}${r.site_actions ? " · " + r.site_actions + " " + tr("действ.", "дій", "acts") : ""}</span>` : ""}
               ${r.onec_docs ? `<span class="wd-pill onec">📄 1С: ${r.onec_docs} ${esc(tr("док.", "док.", "docs"))}${onecRange ? " · " + onecRange : ""}</span>` : ""}
@@ -201,6 +278,47 @@
         }).join("")}</div>` : `<div class="card wd-empty">${esc(tr("За этот день активности на сайте и документов в 1С не найдено.", "За цей день активності на сайті та документів у 1С не знайдено.", "No activity found for this day."))}</div>`}`;
 
       applyBars(box);
+      const myBtn = box.querySelector("#wdMyCoords"), lf = box.querySelector("#wdLocForm");
+      if (myBtn && lf) myBtn.onclick = async () => {
+        myBtn.disabled = true; myBtn.textContent = tr("Определяю…", "Визначаю…", "Locating…");
+        const g = await getGeo();
+        myBtn.disabled = false; myBtn.textContent = "📍 " + tr("Взять мою точку", "Взяти мою точку", "Use my GPS");
+        if (g.lat == null) { ctx.toast(tr("Браузер не дал геолокацию — разрешите доступ или вставьте ссылку Google Карт", "Браузер не дав геолокацію — дозвольте доступ або вставте посилання Google Карт", "GPS denied")); return; }
+        lf.elements.coords.value = `${g.lat.toFixed(6)}, ${g.lng.toFixed(6)}`;
+        ctx.toast(tr("Координаты подставлены (точность ", "Координати підставлено (точність ", "GPS captured (±") + (g.acc || 0) + " м)");
+      };
+      if (lf) lf.onsubmit = async (ev) => {
+        ev.preventDefault();
+        const c = parseCoords(lf.elements.coords.value);
+        if (!c) { ctx.toast(tr("Укажите координаты (например 49.0680, 33.4105) или ссылку Google Карт", "Вкажіть координати або посилання Google Карт", "Invalid coordinates")); return; }
+        const btn = lf.querySelector("button[type=submit]"); btn.disabled = true;
+        try {
+          await ctx.Api.rpc("work_location_save", { p: { name: lf.elements.name.value, lat: c.lat, lng: c.lng, radius_m: Number(lf.elements.rad.value || 200) } });
+          ctx.toast(tr("Офис добавлен", "Офіс додано", "Office added"));
+          load();
+        } catch (_) { ctx.toast(tr("Не удалось сохранить офис", "Не вдалося зберегти офіс", "Could not save office")); btn.disabled = false; }
+      };
+      box.querySelectorAll("[data-wd-del-loc]").forEach((b) => {
+        b.onclick = async () => {
+          b.disabled = true;
+          try { await ctx.Api.rpc("work_location_delete", { p: { id: Number(b.dataset.wdDelLoc) } }); ctx.toast(tr("Офис удалён", "Офіс видалено", "Office removed")); load(); }
+          catch (_) { b.disabled = false; }
+        };
+      });
+      const rq = box.querySelector("#wdReqGeo");
+      if (rq) rq.onchange = async () => {
+        rq.disabled = true;
+        try { await ctx.Api.rpc("workday_rules_save", { p: { require_office_geo: rq.checked } }); ctx.toast(rq.checked ? tr("Строгий контроль включён: смена только из офиса", "Суворий контроль увімкнено: зміна тільки з офісу", "Strict mode ON") : tr("Мягкий режим: отметки вне офиса подсвечиваются красным", "М'який режим: відмітки поза офісом підсвічуються червоним", "Soft mode ON")); load(); }
+        catch (_) { rq.checked = !rq.checked; rq.disabled = false; }
+      };
+      box.querySelectorAll("[data-wd-fix]").forEach((f) => {
+        f.onsubmit = async (ev) => {
+          ev.preventDefault();
+          const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
+          try { await ctx.Api.rpc("office_shift_fix", { p: { id: Number(f.dataset.wdFix), end_time: f.elements.tm.value } }); ctx.toast(tr("Смена закрыта и учтена в Табеле", "Зміну закрито й враховано в Табелі", "Shift closed")); load(); }
+          catch (_) { ctx.toast(tr("Не удалось закрыть смену", "Не вдалося закрити зміну", "Could not close shift")); btn.disabled = false; }
+        };
+      });
       box.querySelectorAll("[data-wd-card]").forEach((b) => {
         b.onclick = () => { if (ctx.openEmpCard) ctx.openEmpCard(Number(b.dataset.wdCard)); };
       });
@@ -391,7 +509,7 @@
       try { d = await ctx.Api.rpc("workday_employee_card", { p: { employee_id: empId, day: isoToday(), month: mon + "-01" } }); }
       catch (_) { box.innerHTML = ""; return; }
       if (!box.isConnected || !d) return;
-      const ms = d.month_stats || {}, links = d.onec_links || [], unl = d.unlinked_1c || [], reps = d.reports || [], bons = d.bonuses || [];
+      const ms = d.month_stats || {}, links = d.onec_links || [], unl = d.unlinked_1c || [], reps = d.reports || [], bons = d.bonuses || [], shs = d.shifts || [];
       box.innerHTML = `<div class="wd-embed">
         <div class="wd-embed-head">
           <h3>📸 ${esc(tr("Фотография дня, 1С и премии", "Фотографія дня, 1С і премії", "Workday, 1C & bonuses"))}</h3>
@@ -403,6 +521,7 @@
           <span class="wd-pill">${esc(tr("Отчётов", "Звітів", "Reports"))}: ${ms.reports_cnt || 0}</span>
           <span class="wd-pill rep-ok">${esc(tr("Премия в ЗП", "Премія в ЗП", "Payroll bonus"))}: ${esc(fmtMoney(ms.payroll_bonus || 0))}</span>
         </div>
+        ${renderShiftsList(shs.slice(0, 5), tr, esc, false)}
         ${renderHours(d.day_hours, {}, tr, esc, true)}
         <div class="wd-form-row">
           <span class="wd-pos">${esc(tr("Логин в 1С:", "Логін у 1С:", "1C login:"))} ${links.length ? links.map((l) => `<b>${esc(l.name)}</b> <button type="button" class="link-btn" data-wd-unlink="${esc(l.id)}">✕</button>`).join(" · ") : esc(tr("не привязан", "не прив'язано", "not linked"))}</span>
@@ -450,7 +569,7 @@
   window.adonaiMyWorkday = async function (box, ctx) {
     if (!box) return;
     const tr = trOf(ctx.lang), esc = ctx.esc;
-    let day = isoToday(), mood = "ok";
+    let day = isoToday(), mood = "ok", shiftErr = "";
 
     async function load() {
       box.innerHTML = `<div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`;
@@ -458,10 +577,30 @@
       try { d = await ctx.Api.rpc("workday_my_day", { p: { day } }); }
       catch (_) { box.innerHTML = `<div class="card wd-empty">${esc(tr("Не удалось загрузить данные дня.", "Не вдалося завантажити дані дня.", "Could not load day."))}</div>`; return; }
       if (!box.isConnected || !d) return;
-      const td = d.today || {}, rep = d.report, hist = d.history || [], bons = d.bonuses || [];
+      const td = d.today || {}, rep = d.report, hist = d.history || [], bons = d.bonuses || [], act = d.active_shift, daySh = d.day_shifts || [];
       mood = (rep && rep.mood) || "ok";
+      const actLive = act && !act.lost;
+      const actDur = actLive ? fmtMin(Math.max(1, Math.round((Date.now() - new Date(act.started_at).getTime()) / 60000)), tr) : "";
 
-      box.innerHTML = `<div class="wd-embed">
+      box.innerHTML = `
+      <div class="wd-shift-hero${actLive ? " live" : ""}">
+        <div class="wd-shift-top">
+          <h3>${actLive ? `🟢 ${esc(tr("Вы на работе с ", "Ви на роботі з ", "Working since ") + fmtHM(act.started_at))} (${esc(actDur)})` : `⏱ ${esc(tr("Рабочий день", "Робочий день", "Work shift"))}`}</h3>
+          <div class="wd-shift-acts">
+            ${actLive
+              ? `<button type="button" class="btn btn-primary" id="wdShiftEnd">■ ${esc(tr("Закончить рабочий день", "Закінчити робочий день", "End workday"))}</button>`
+              : `<button type="button" class="btn btn-primary" id="wdShiftStart">▶ ${esc(tr("Начать рабочий день", "Почати робочий день", "Start workday"))}</button>`}
+          </div>
+        </div>
+        ${actLive ? `<div class="wd-shift-note">${geoBadge(act.geo_status, act.loc_name, act.dist_m, act.lat, act.lng, tr, esc)}</div>`
+          : `<div class="wd-shift-note">${esc(d.require_office_geo
+              ? tr("При нажатии сайт проверит вашу геолокацию — начать рабочий день можно только на работе (разрешите браузеру доступ к геолокации). После завершения часы сами попадут в Табель.", "При натисканні сайт перевірить вашу геолокацію — почати робочий день можна тільки на роботі. Після завершення години самі потраплять у Табель.", "GPS is required to start your shift at the office. Closed shifts sync to Timesheet.")
+              : tr("При нажатии сайт запишет время и вашу геолокацию (чтобы подтвердить присутствие на работе). После завершения дня часы автоматически попадут в Табель.", "При натисканні сайт запише час і вашу геолокацію. Після завершення дня години автоматично потраплять у Табель.", "Clicking records your time and GPS location; closed shifts sync to Timesheet."))}</div>`}
+        ${act && act.lost ? `<div class="wd-shift-err">${esc(tr("Прошлая смена не была закрыта вовремя (старше 16 часов) — её закроет руководитель, а вы можете начать новый рабочий день.", "Минула зміна не була закрита вчасно — її закриє керівник, а ви можете почати новий робочий день.", "Previous shift exceeded 16h; manager will close it."))}</div>` : ""}
+        ${shiftErr ? `<div class="wd-shift-err">${esc(shiftErr)}</div>` : ""}
+        ${daySh.length ? `<div class="wd-hist">${renderShiftsList(daySh, tr, esc, false)}</div>` : ""}
+      </div>
+      <div class="wd-embed">
         <div class="wd-embed-head">
           <h3>📝 ${esc(tr("Итог рабочего дня (1 минута)", "Підсумок робочого дня (1 хвилина)", "Daily wrap-up (1 min)"))}</h3>
           <div class="wd-nav">
@@ -503,6 +642,35 @@
           <div>${esc(r.done)}</div>${r.boss_note ? `<div class="wd-boss-ok">${esc(tr("Руководитель: ", "Керівник: ", "Manager: ") + r.boss_note)}</div>` : ""}</div>`).join("")}</div></div>` : ""}`;
 
       applyBars(box);
+      const sb = box.querySelector("#wdShiftStart"), eb = box.querySelector("#wdShiftEnd");
+      if (sb) sb.onclick = async () => {
+        shiftErr = ""; sb.disabled = true; sb.textContent = "📍 " + tr("Определяю геолокацию…", "Визначаю геолокацію…", "Getting GPS…");
+        try {
+          const g = await getGeo();
+          const r = await ctx.Api.rpc("office_shift_start", { p: { lat: g.lat, lng: g.lng, acc: g.acc, device: g.device } });
+          if (r && !r.ok) {
+            if (r.error === "geo_required") shiftErr = tr("Отметка не принята: разрешите браузеру доступ к геолокации и нажмите ещё раз.", "Відмітку не прийнято: дозвольте браузеру доступ до геолокації.", "Please allow GPS access.");
+            else if (r.error === "outside_office") shiftErr = tr("Отметка не принята: вы находитесь в ", "Відмітку не прийнято: ви знаходитесь за ", "Outside office: ") + fmtDist(r.dist_m, tr) + tr(" от ", " від ", " from ") + (r.loc_name || tr("офиса", "офісу", "office")) + tr(". Начать рабочий день можно только на работе.", ". Почати робочий день можна тільки на роботі.", ".");
+            else shiftErr = tr("Не удалось начать рабочий день.", "Не вдалося почати робочий день.", "Could not start shift.");
+          } else {
+            ctx.toast(r && r.geo_status === "office" ? tr("Рабочий день начат (в офисе)", "Робочий день розпочато (в офісі)", "Shift started (at office)") : tr("Рабочий день начат", "Робочий день розпочато", "Shift started"));
+          }
+          load();
+        } catch (_) { ctx.toast(tr("Не получилось начать рабочий день", "Не вийшло почати робочий день", "Failed")); sb.disabled = false; }
+      };
+      if (eb) eb.onclick = async () => {
+        shiftErr = ""; eb.disabled = true; eb.textContent = "📍 " + tr("Фиксирую завершение…", "Фіксую завершення…", "Finishing…");
+        try {
+          const g = await getGeo();
+          const r = await ctx.Api.rpc("office_shift_end", { p: { lat: g.lat, lng: g.lng, acc: g.acc, device: g.device } });
+          if (r && !r.ok && r.error === "shift_too_old") {
+            shiftErr = tr("Смена длится больше 16 часов — её закроет руководитель.", "Зміна триває понад 16 годин — її закриє керівник.", "Shift > 16h, manager will close.");
+          } else {
+            ctx.toast(tr("Рабочий день завершён — часы переданы в Табель!", "Робочий день завершено — години передано в Табель!", "Shift ended — hours sent to Timesheet!"));
+          }
+          load();
+        } catch (_) { ctx.toast(tr("Не получилось завершить день", "Не вийшло завершити день", "Failed")); eb.disabled = false; }
+      };
       box.querySelector("#wdMyPrev").onclick = () => { day = shiftDay(day, -1); load(); };
       box.querySelector("#wdMyNext").onclick = () => { day = shiftDay(day, 1); load(); };
       box.querySelector("#wdMyDate").onchange = (e) => { if (e.target.value) { day = e.target.value; load(); } };

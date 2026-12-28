@@ -91,8 +91,35 @@
 .wd-hist-top{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--text-3);margin-bottom:3px}
 .wd-hist-top b{color:var(--text-1)}
 .wd-empty{padding:20px;text-align:center;color:var(--text-3);font-size:13px}
+/* Офисные смены и геолокация */
+.wd-shift-hero{background:var(--bg-elev);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:12px}
+.wd-shift-hero.live{border-color:var(--in);background:var(--in-soft)}
+.wd-shift-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.wd-shift-top h3{margin:0;font-size:16px}
+.wd-shift-acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.wd-shift-acts .btn{width:auto}
+.wd-shift-note{font-size:12.5px;color:var(--text-2);line-height:1.45}
+.wd-shift-err{margin-top:8px;padding:8px 10px;border-radius:9px;background:var(--out-soft);color:var(--out);font-size:12.5px;font-weight:600}
+.wd-sh-list{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.wd-sh-row{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between;padding:7px 10px;border-radius:10px;background:var(--bg-soft);border:1px solid var(--line);font-size:12.5px}
+.wd-geo{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.wd-geo.office{background:var(--in-soft);color:var(--in)}
+.wd-geo.outside,.wd-geo.denied{background:var(--out-soft);color:var(--out)}
+.wd-geo.low_acc,.wd-geo.no_office{background:var(--warn-soft);color:var(--warn)}
+.wd-map-link{font-size:11.5px;font-weight:600;color:var(--accent-text);text-decoration:none;white-space:nowrap}
+.wd-map-link:hover{text-decoration:underline}
+.wd-loc-list{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.wd-loc-item{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between;padding:7px 10px;border-radius:9px;background:var(--bg-soft);border:1px solid var(--line);font-size:12.5px}
+.wd-loc-form{display:grid;grid-template-columns:minmax(140px,1.2fr) minmax(170px,1.5fr) 90px auto auto;gap:8px;align-items:end;margin-top:8px}
+.wd-loc-form label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:var(--text-2)}
+.wd-loc-form input{height:34px;font-size:13px}
+.wd-loc-form .btn{width:auto;height:34px;font-size:12.5px;white-space:nowrap}
+.wd-fix-form{display:inline-flex;gap:6px;align-items:center}
+.wd-fix-form input{height:28px;font-size:12px;width:96px;padding:0 6px}
+.wd-fix-form .btn{height:28px;font-size:12px;width:auto}
 @media (max-width:760px){
   .wd-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   .wd-hrs{gap:2px}
   .wd-bar{width:5px}
+  .wd-loc-form{grid-template-columns:1fr}
 }
