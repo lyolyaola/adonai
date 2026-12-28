@@ -933,6 +933,7 @@
 
       const eb = box.querySelector("#wdShiftEnd");
       if (eb) eb.onclick = async () => {
+        if (!confirm(tr("Закончить рабочий день сейчас? Время смены будет передано в Табель.", "Закінчити робочий день зараз? Час зміни буде передано в Табель.", "End your workday now? Shift hours will be sent to Timesheet."))) return;
         shiftErr = ""; eb.disabled = true; eb.textContent = "📍 " + tr("Фиксирую завершение…", "Фіксую завершення…", "Finishing…");
         try {
           const g = await getGeo();
@@ -1000,7 +1001,11 @@
       if (hr >= 12 && hr < 18) return tr("Добрый день", "Доброго дня", "Good afternoon");
       return tr("Добрый вечер", "Доброго вечора", "Good evening");
     }
-    function closeGate() { if (gateEl) { gateEl.remove(); gateEl = null; } }
+    function closeGate() {
+      if (gateEl) { gateEl.remove(); gateEl = null; }
+      document.querySelectorAll(".wd-gate-bg").forEach((x) => x.remove());
+    }
+    closeGate();
     function notify() { try { window.dispatchEvent(new CustomEvent("adonai-shift-changed")); } catch (_) {} }
 
     async function doStart(btn, onFail) {
@@ -1029,6 +1034,7 @@
     }
 
     async function doEnd(btn) {
+      if (!confirm(tr("Закончить рабочий день сейчас? Время смены будет передано в Табель.", "Закінчити робочий день зараз? Час зміни буде передано в Табель.", "End your workday now? Shift hours will be sent to Timesheet."))) return;
       if (btn) { btn.disabled = true; btn.textContent = "📍 " + tr("Завершаю…", "Завершую…", "Ending…"); }
       try {
         const g = await getGeo();
