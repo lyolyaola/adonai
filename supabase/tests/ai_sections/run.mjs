@@ -2,7 +2,7 @@
 // PGHOST PGPORT PGDATABASE=ai node --experimental-strip-types run.mjs
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-const { SITE_TOOLS, SITE_PROMPT, can, closedNote } = await import("../../functions/ai/site_tools.ts");
+const { SITE_TOOLS, SITE_PROMPT, can, closedNote, dbFail } = await import("../../functions/ai/site_tools.ts");
 const lit = (s) => "'" + String(s).replace(/'/g, "''") + "'";
 function sql(user, q) { // как PostgREST: роль authenticated, вход человека, только чтение кроме временных таблиц
   const s = `begin; set local role authenticated; select set_config('request.jwt.claim.sub', ${lit(user || "")}, true) \\g /dev/null\n${q};\nrollback;`;
@@ -28,7 +28,7 @@ const C = Object.fromEntries(Object.keys(U).map((u) => [u, ctx(u)]));
 
 // 1. Что предлагается каждому
 t("владельцу — все инструменты", eq(offered(C.owner), SITE_TOOLS.map((x) => x.tool.name)), offered(C.owner));
-t("кассиру — только касса и сдача выручки", eq(offered(C.cashier), ["cash_operations", "cash_handovers"]), offered(C.cashier));
+t("кассиру — только касса и сдача выручки", eq(offered(C.cashier), ["cash_operations", "cash_expected", "cash_handovers"]), offered(C.cashier));
 t("кладовщику — только документы склада", eq(offered(C.store), ["goods_docs", "goods_doc"]), offered(C.store));
 t("молоку — только журнал молока", eq(offered(C.milk), ["milk_intake"]), offered(C.milk));
 t("водителю — ничего (суммы не узнает)", eq(offered(C.driver), []), offered(C.driver));
@@ -56,6 +56,13 @@ r = await run(C.owner, "cash_operations", { ...D, desk: "північ", directio
 r = await run(C.acc, "cash_operations", D); t("касса, бухгалтер: операции чужой организации нет", r.totals.expense === 0 && !/Ромашка/.test(JSON.stringify(r.entries)), r);
 r = await run(C.cashier, "cash_handovers", { ...D, status: "pending" }); t("сдача выручки: ждёт кассу, чужой точки нет", r.n === 1 && r.sum === 60, r);
 r = await run(C.owner, "cash_handovers", D); t("сдача выручки, владелец", r.n === 3 && r.by_point[0].point === "Точка Б", r);
+
+r = await run(C.cashier, "cash_expected", { day: "2026-12-24" }); t("ожидаемые поступления, кассир: только своя касса, помечено как оценка", r.estimate === true && r.desks.length === 1 && !/ЧУЖАКАСА|777|Південь/.test(JSON.stringify(r)), r);
+t("ожидаемые поступления: чужая касса по имени, слишком далёкий день", /not found or not open/.test((await run(C.cashier, "cash_expected", { desk: "Південь" })).error) && /7 days/.test((await run(C.owner, "cash_expected", { day: "2027-02-01" })).error));
+// Отказ и сбой — разные ответы (замечание № 5)
+t("закрыто человеку: «нет доступа»", /^no access/.test(dbFail({ code: "42501", message: "not_allowed" })) && /purpose/.test(dbFail({ code: "42501", message: "not_allowed", details: "purpose" })));
+{ const x = dbFail({ code: "42501", message: "permission denied for table cash_ops", hint: "GRANT SELECT ON public.cash_ops TO authenticated" }); t("сбой сайта: не «нет доступа», не «нет данных», без совета открыть таблицу", /^technical failure/.test(x) && !/^no access|GRANT|cash_ops/.test(x), x); }
+t("слишком долгий запрос назван своим именем, прочие ошибки — своим текстом", /too slow/.test(dbFail({ code: "57014", message: "canceling statement due to statement timeout" })) && dbFail({ message: "bad x amount", hint: "x for cash: desk" }) === "bad x amount (x for cash: desk)");
 
 // 4. Складские документы
 r = await run(C.owner, "goods_docs", { kind: "receipt", ...D }); t("поступления: число и сумма", r.documents === 3 && r.sum === 5655 && r.rows[0].no === "П-3", r);
@@ -91,7 +98,7 @@ r = await run(C.owner, "counterparty_card", { q: "Покупець" }); t("ко�
 t("контрагент: не найден", /no such/.test((await run(C.owner, "counterparty_card", { q: "Невідомий" })).error));
 
 // 7. Только чтение
-t("вызываются только функции чтения", calls.every(([f]) => ["cash_desks_list", "cash_journal", "handover_list", "receipt_filters", "receipt_journal", "receipt_doc", "sales_catalog", "goods_card", "milk_register", "milk_report", "milk_check", "cp_settle"].includes(f))
+t("вызываются только функции чтения", calls.every(([f]) => ["cash_desks_list", "cash_expect", "cash_journal", "handover_list", "receipt_filters", "receipt_journal", "receipt_doc", "sales_catalog", "goods_card", "milk_register", "milk_report", "milk_check", "cp_settle"].includes(f))
   && calls.every(([f, a]) => !["milk_register", "milk_check"].includes(f) || ["page", "list"].includes(a.p.action)), [...new Set(calls.map((x) => x[0]))]);
 r = await run(C.owner, "goods_docs", { kind: "receipt", ...D, q: "'; drop table x; --" }); t("кавычки в запросе безопасны", r.documents === 0, r);
 // 8. Чат сотрудников: новых инструментов нет

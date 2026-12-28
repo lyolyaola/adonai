@@ -26,9 +26,15 @@ const kday = (v: unknown) => (v ? KD.format(new Date(String(v))) : undefined);
 const ktime = (v: unknown) => (v ? KT.format(new Date(String(v))) : undefined);
 export const can = (c: { areas: Record<string, string> }, ...a: string[]) => a.some((x) => Object.hasOwn(c.areas, x));
 
+// Отказ базы — это либо «закрыто человеку», либо сбой самого сайта («permission denied for table …»: функция читает закрытую таблицу). Человек со всеми правами не должен слышать «нет доступа» (замечание № 5).
+export const dbFail = (e: { message: string; code?: string; hint?: string; details?: string }): string =>
+  /permission denied for/.test(e.message) ? "technical failure on the site, not a matter of this person's access and not missing data: say that this report does not open now because of a fault on the site and that it has to be fixed there; offer what other tools give; never advise to change access or tables"
+    : /not_allowed|forbidden|42501/.test(e.message + (e.code || "")) ? (e.details === "purpose" ? "no access: search by payment purpose is closed to this person; the same query without filters.purpose works" : "no access: this data is closed to this person")
+    : /57014|statement timeout/.test(e.message + (e.code || "")) ? "the query was too slow and was stopped, this is not missing data: take a shorter period or a simpler grouping"
+    : e.message + (e.hint ? ` (${e.hint})` : "");
 async function rpc<T>(c: SiteCtx, fn: string, args?: Row): Promise<T> {
   const { data, error } = await c.db.rpc(fn, args);
-  if (error) throw new Error(/not_allowed|forbidden|42501/.test(error.message + (error.code || "")) ? "no access: this data is closed to this person" : error.message);
+  if (error) throw new Error(dbFail(error));
   return data as T;
 }
 // Период: по умолчанию с начала месяца по сегодня.
@@ -117,6 +123,27 @@ export const SITE_TOOLS: SiteTool[] = [
           who: cut(r.counterparty) || cut(r.onec_who) || cut(r.peer_desk), item: cut(r.item_name, 60), purpose: cut(r.purpose, 120), org: cut(r.company, 60), dept: cut(r.onec_dept, 40), by: cut(r.entered_by_name, 40) })),
         more: Math.max(0, num(j.totals?.count) - Math.min(n, rows.length)), page: "Финансы → Касса",
       };
+    },
+  },
+  {
+    areas: ["cash.journal"],
+    tool: {
+      name: "cash_expected",
+      description: "Expected cash receipts for one day (ожидаемые, плановые поступления в кассу): who usually pays that day, how much, and what has already come. An estimate from shipments and the last 6 weeks, not a promise. Today, a past day of this year or up to 7 days ahead; one day per call.",
+      input_schema: { type: "object", properties: { day: { type: "string", description: "YYYY-MM-DD (Kyiv), default today" }, desk: { type: "string", description: "Part of the cash desk's name; default: all desks open to the person" }, limit: { type: "integer", description: "Payers to list per desk, default 15, max 40" } } },
+    },
+    run: async (c, i) => {
+      const day = isDate(i.day) ? i.day : c.today; if (daysBetween(c.today, day) > 7) return { error: "at most 7 days ahead" };
+      const d = await desk(c, i.desk); if ("error" in d) return d;
+      const all = ((await rpc<(Desk & { currency?: string })[]>(c, "cash_desks_list")) || []).filter((k) => k.mine && k.active !== false && (!d.id || k.id === d.id));
+      if (!all.length) return { error: "no cash desk is open to this person" };
+      type E = { total: number; n: number; came: number; left: number; left_n: number; rows: Row[] };
+      const out = await Promise.all(all.slice(0, 8).map(async (k) => {
+        const e = await rpc<E>(c, "cash_expect", { p: { desk: k.id, day } }), rows = [...(e.rows || [])].sort((a, b) => num(b.amount) - num(a.amount)), n = lim(i.limit, 15, 40);
+        return { desk: k.name, currency: k.currency, expected: r2(e.total), payers: num(e.n), already_came: r2(e.came), still_expected: r2(e.left), still_payers: num(e.left_n),
+          list: rows.slice(0, n).map((r) => ({ who: cut(r.counterparty), kind: r.kind === "retail" ? "shop takings" : "buyer", expected: r2(r.amount), basis: r.why === "ship" ? "shipment of that day" : "usual for this weekday", paid: r.paid == null ? undefined : r2(r.paid) })), more: Math.max(0, rows.length - n) };
+      }));
+      return { day, estimate: true, desks: out, page: "Финансы → Касса → черновики дня" };
     },
   },
   {
@@ -328,6 +355,7 @@ export const SITE_TOOLS: SiteTool[] = [
 export const SITE_PROMPT = `
 Cash, warehouses, milk, counterparties (you have only the tools open to this person)
 - cash_operations: single cash entries (ПКО, РКО), balances of the desks at the start and end of a period. cash_handovers: takings handed over by the points.
+- cash_expected: expected receipts of a day («кто сегодня должен заплатить», «плановые поступления»). Always say it is an estimate, and never add it to the money that has come.
 - goods_docs, goods_doc: receipts, sales and returns from 1C, by document. goods: the product catalogue and prices.
 - milk_intake: raw milk by day and supplier. milk_report: by month and year, products made. milk_check: differences with 1C.
 - counterparty_card: contracts, debt and unpaid documents of one counterparty. For «who owes us most» use debts if you have it.

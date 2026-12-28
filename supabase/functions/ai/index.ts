@@ -12,7 +12,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { NAV_LIST, NAV_SOON } from "./nav.ts";
-import { can, closedNote, SITE_PROMPT, SITE_TOOLS, type SiteCtx } from "./site_tools.ts";
+import { can, closedNote, dbFail, SITE_PROMPT, SITE_TOOLS, type SiteCtx } from "./site_tools.ts";
 
 const MODEL = "claude-haiku-5-5"; // invoice photos: forced tool choice needs this model
 const CHAT_MODEL = "claude-sonnet-5-5";
@@ -97,15 +97,15 @@ const Q_DESC =
   "kpi = key figures now (total money, change over 7 days, requests waiting); waterfall = month money flow (start, income, expense, internal moves, end, top expense recipients); " +
   "forecast = balance for the past 30 days and an estimate for the next 30 from the 90-day average; " +
   "limits = income since 1 January by each own company against the yearly single-tax limit of its group (ФОП groups 1, 2, 3; no limit for ТОВ on the general system), without transfers between the company's own accounts, its own cash put in and refunds (money from the other own ФОП/ТОВ counts here, because for the tax it is income); a group not yet confirmed by the accountant is marked ok: false.\n" +
-  "- x = group by. ops: company, account, counterparty, direction (in/out), internal (yes/no). cash: desk, counterparty, direction, person. " +
+  "- x = group by. ops: company, account, counterparty, direction (in/out), internal (yes/no). cash: desk, company, counterparty, direction, person, internal (yes/no). " +
   "requests: status, recipient, person, item, urgent. balances: company, account. Time groups (not balances): day, week, month, quarter, year, weekday (1 = Monday). Leave x out for one total.\n" +
   "- split = a second grouping (for stacked columns or several lines): one additive measure only; the top 6 series, the rest as \"__other\".\n" +
   "- measures (up to 3): ops and cash: income, expense, net, count, avg, max. requests: amount, count, avg, max. balances: balance, count.\n" +
   "- period: " + PERIODS.join(", ") + "; or from and to as YYYY-MM-DD. Default 30d.\n" +
   "- filters: company (part of the name, or tax code), counterparty (part of the name, or code), purpose (text in the payment purpose), direction (in/out), " +
-  "min_amount, status (requests), desk, person, internal: exclude (default: internal moves left out), include, only.\n" +
+  "min_amount, status (requests), desk, person, internal (ops, cash; for cash these are moves between desks and to or from the bank): exclude (default: internal moves left out), include, only.\n" +
   "- top: how many groups for a ranking (default 10, max 50); sort: key, desc (default for groups), asc; compare: true adds the same groups in the previous period.\n" +
-  "Result: rows [{k: group, s: split series, v: [one value per measure]}], rest {n: groups left out, v: their sum}, prev.v {group: value} for compare.";
+  "Result: rows [{k: group, s: split series, v: [one value per measure]}], rest {n: groups left out, v: their sum}, prev.v {group: value} for compare. cash also gives found = how many entries matched: found 0 means there are no entries for this query, say so instead of «0 грн».";
 
 const Q_PROPS = {
   dataset: { type: "string", enum: DATASETS },
@@ -154,9 +154,9 @@ function toSpec(i: Record<string, unknown>): Record<string, unknown> {
 
 async function runQuery(c: Ctx, q: Record<string, unknown>) {
   const need = DATASET_NEEDS[String(q.dataset)] || ["bank"];
-  if (!has(c, ...need)) return { error: "this person cannot see this data" };
+  if (!has(c, ...need)) return { error: "no access: this data is closed to this person" };
   const { data, error } = await c.db.rpc("app_chart_query", { q: { ...q, lang: c.lang } });
-  if (error) return { error: error.message + (error.hint ? ` (${error.hint})` : "") };
+  if (error) return { error: dbFail(error) };
   return data;
 }
 
