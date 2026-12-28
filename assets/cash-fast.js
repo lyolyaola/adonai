@@ -254,18 +254,19 @@ window.adonaiCashFast = (ctx) => {
     if (act.k === "item" && !ITEM_KINDS.includes(r.kind) && !cd(r)) { tell(t("Статья нужна только для оплаты поставщику, зарплаты и прочего расхода."), "w"); return; }
     const td = tdOf(r.id, act.k); if (!td) return; td.classList.add("cf-ed"); td.innerHTML = `<input autocomplete="off" spellcheck="false" maxlength="500">`;
     const i = td.firstChild, k = act.k; i.setAttribute("aria-label", (cols.find((c) => c.k === k) || { n: () => k }).n());
-    if (e === "num") i.inputMode = "decimal"; if (e === "date") { i.type = "date"; i.max = isoToday(); }
-    const cur = e === "num" ? (dir(r) ? (r.out ? "-" : "") + String(r.in || r.out).replace(".", ctx.decimal) : "") : e === "date" ? r.dt : AUTO[k] ? r[AUTO[k]] || "" : k === "who" ? r.cpn || "" : k === "ct" ? ctTxt(r) : k === "item" ? itTxt(r) : (listOf(r, k).find((x) => String(x[0]) === String(r[k] || "")) || [])[1] || "";
-    i.value = ch !== undefined && e !== "date" ? ch : cur;
-    
+    if (e === "num") i.inputMode = "decimal"; if (e === "date") { i.inputMode = "numeric"; i.maxLength = 10; }
+    const cur = e === "num" ? (dir(r) ? (r.out ? "-" : "") + String(r.in || r.out).replace(".", ctx.decimal) : "") : e === "date" ? DF.show(r.dt) : AUTO[k] ? r[AUTO[k]] || "" : k === "who" ? r.cpn || "" : k === "ct" ? ctTxt(r) : k === "item" ? itTxt(r) : (listOf(r, k).find((x) => String(x[0]) === String(r[k] || "")) || [])[1] || "";
+    i.value = ch !== undefined && (e !== "date" || /\d/.test(ch)) ? ch : cur;
     ed = { r, k, e, i, was: cur, at: 0, opts: [], typed: ch !== undefined, req: 0 };
     if (e === "list" || e === "find") { i.setAttribute("role", "combobox"); i.oninput = () => { ed.at = 0; ed.typed = true; sug(); }; sug(); }
-    i.focus(); if (ch === undefined && e !== "date") i.select();
+    i.focus(); if (ch === undefined || (e === "date" && i.value === cur)) i.select();
+    if (e === "date") { const cal = () => DF.open(td, { value: r.dt, min: "2020-01-01", max: isoToday(), pick: (d) => { if (ed && ed.i === i) { i.value = DF.show(d); if (commit()) enterNext(); } } }); i.oninput = () => { ed.typed = true; DF.look(DF.parse(i.value, isoToday())); }; i.onclick = cal; i.addEventListener("keydown", (x) => { DF.key(x); }); if (ch === undefined) cal(); }
     i.onblur = () => setTimeout(() => { if (ed && ed.i === i) { if (commit()) { ed = null; draw(); } else cancel(); } }, 150);
   }
   const unEd = () => { ed = null; hide(); };
   const cancel = () => { unEd(); draw(); };
-  const hide = () => { if (pop) { pop.remove(); pop = null; } };
+  const DF = window.adonaiDate;  // вид даты и календарь: assets/date-field.js
+  const hide = () => { DF.close(); if (pop) { pop.remove(); pop = null; } };
   function show() {
     if (!ed) return; if (!pop) { pop = document.createElement("div"); pop.className = "cf-pop"; pop.setAttribute("role", "listbox"); document.body.appendChild(pop);
       pop.addEventListener("mousedown", (e) => { e.preventDefault(); const b = e.target.closest("[data-o]"); if (b && ed) { ed.at = +b.dataset.o; ed.pick = true; if (commit()) enterNext(); } }); }
@@ -290,7 +291,7 @@ window.adonaiCashFast = (ctx) => {
   function commit() {
     if (!ed) return true; const { r, k, e, i, opts, at, typed, pick } = ed; let v = i.value.trim(), x = r;
     if (e === "num") { const g = signed(v); if (Number.isNaN(g.v)) { tell(t("Сумма пишется цифрами, например 1250,50."), "e"); i.select(); return false; } if (g.v !== (r.in || r.out || 0) || (g.v && g.d && g.d !== dir(r))) x = setVal(r, k, g.v, g.d); }
-    else if (e === "date") { if (!v || v < "2020-01-01" || v > isoToday()) { tell(v > isoToday() ? t("Дата не может быть позже сегодняшней.") : t("Проверьте дату: день, месяц и год целиком."), "e"); return false; } if (v !== r.dt) { r.dt = v; touch(r); } }
+    else if (e === "date") { const s = v; v = DF.parse(s, isoToday()); const x1 = DF.why(s, v, "2020-01-01", isoToday()); if (x1) { tell(x1, "e"); return false; } if (v !== r.dt) { r.dt = v; touch(r); } }
     else if (e === "text") { if (v !== (r[AUTO[k]] || "")) setVal(r, k, v); }
     else if (typed && !v) setVal(r, k, k === "co" ? "none" : "");
     else if (typed || pick) { const o = opts[at]; if (o) { if (String(o[0]) !== String(cv(r, k) || "")) setVal(r, k, k === "who" ? o[0] : String(o[0]), o[3]); } else if (typed) { tell(t("«{v}» нет в справочнике.", { v }), "e"); return false; } }
@@ -374,7 +375,7 @@ window.adonaiCashFast = (ctx) => {
       F.forEach(([k]) => { const e = $("#cfs-" + k); if (!e || e === document.activeElement) return; if (EDIT[k] === "list") e.innerHTML = opts(k); else e.value = val(k); });
       ["item", "ct"].forEach((k) => $("#cfs-" + k).closest(".field").classList.toggle("hidden", noFld(k))); need1();
     };
-    ctx.openDrawer(h()); paintSide(); again1 = again;
+    ctx.openDrawer(h()); DF.field($("#cfs-tm"), { min: "2020-01-01", hold: 1 }); paintSide(); again1 = again;
   }
 
   /* ---------- меню правой кнопки: сначала привычные команды один-эс, отборы ниже отдельным блоком ---------- */

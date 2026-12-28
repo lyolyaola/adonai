@@ -31,11 +31,11 @@ const jobs = {
   },
   async keyboard() {
     const [S, p] = await open([]), n = () => S.log.filter((x) => x.f === 'cash_day' && x.a.p.action === 'load').map((x) => x.a.p.day);
-    await p.focus('#cgDay'); const k = M.slice(5, 7) + M.slice(8, 10) + M.slice(0, 4); await p.keyboard.type(k, { delay: 60 }); await p.keyboard.press('Enter'); await wait(700);
+    await p.focus('#cgDay'); const k = M.slice(8, 10) + M.slice(5, 7) + M.slice(0, 4); await p.keyboard.type(k, { delay: 60 }); await p.keyboard.press('Enter'); await wait(700);
     T('дата с клавиатуры, прошлый месяц: взята целиком', (await v(p, '#cgDay')) === M && new RegExp(ru(M)).test(await txt(p, '#cgOld')), [await v(p, '#cgDay'), await txt(p, '#cgOld')]); T('в 0002 год по дороге не ходили', n().every((d) => d >= '2020'), n());
     await p.click(R(6) + ' [data-k="i"]'); await p.keyboard.type('500'); await post(p); T('прошлый месяц внесён', live(S) === '1:in500@M' && new RegExp('Внесено за ' + ru(M)).test(await txt(p, '#cgSum')), [live(S), await txt(p, '#cgSum')]);
     await p.focus('#cgDay'); await p.keyboard.type(k.slice(0, 4) + '0019'); await p.click(R(8) + ' [data-k="i"]'); await p.keyboard.type('5'); await wait(300); T('год набран не целиком: прежняя дата и слова почему', (await v(p, '#cgDay')) === M && S.log.filter((x) => x.f === 'cash_day').every((x) => !x.a.p.day || x.a.p.day >= '2020'), [await v(p, '#cgDay'), await txt(p, '#cgSum')]);
-    await p.focus('#cgDay'); await p.keyboard.type(k.slice(0, 4) + '0019'); await p.click('#cgPost'); await wait(400); T('дата с ошибкой и сразу «Провести»: ничего не ушло, сказано почему', live(S) === '1:in500@M' && /Проверьте дату/.test(await txt(p, '#cgSum')), [live(S), await txt(p, '#cgSum')]);
+    await p.focus('#cgDay'); await p.keyboard.type(k.slice(0, 4) + '0019'); await p.click('#cgPost'); await wait(400); T('дата с ошибкой и сразу «Провести»: ничего не ушло, сказано почему', live(S) === '1:in500@M' && /Такой даты нет/.test(await txt(p, '.ad-tip')), [live(S), await txt(p, '.ad-tip')]);
     T('ошибок страницы нет', !p.errs.length, p.errs); S.stop();
   },
   async fix() {
@@ -61,8 +61,8 @@ const jobs = {
   },
   async line() {
     const [S, p] = await open([row('in', 1200, shop(4))]); await click(p, '#cwBody tr[data-wt="1"]'); await until(() => p.$('#cwCopy')); await wait(450); await p.click('#cwCopy'); await until(() => p.$('#cfBody tr[data-dr] td[data-k="tm"]')); await wait(500);
-    const c = '#cfBody tr[data-dr] td[data-k="tm"]'; await click(p, c); await until(() => p.$(c + ' input')); const k = Y.slice(5, 7) + Y.slice(8, 10) + Y.slice(0, 4); await p.focus(c + ' input'); await p.keyboard.type(k); await p.keyboard.press('Enter'); await wait(300); await p.$eval('[data-cf-b="post"]', (e) => { e.disabled = false; e.click(); }); await until(() => S.S.wait.length === 2); await wait(900);
-    T('«+ Строка»: внесено вчерашним числом', live(S) === '1:in1200@today 2:in1200@Y', live(S)); T('«+ Строка»: сказано, каким числом, и ордер на виду', new RegExp('Прошлым числом: ' + ru(Y)).test(await txt(p, '#cfMsg')) && !!(await p.$('#cwBody tr.cw-new[data-wt="2"]')), await txt(p, '#cfMsg')); T('ошибок страницы нет', !p.errs.length, p.errs); S.stop();
+    const c = '#cfBody tr[data-dr] td[data-k="tm"]'; await click(p, c); await until(() => p.$(c + ' input')); const k = Y.slice(8, 10) + Y.slice(5, 7) + Y.slice(0, 4); await p.focus(c + ' input'); await p.keyboard.type(k); await p.keyboard.press('Enter'); await wait(300); await p.$eval('[data-cf-b="post"]', (e) => { e.disabled = false; e.click(); }); await until(() => S.S.wait.length === 2); await wait(900);
+    await until(async () => /Прошлым числом/.test(await txt(p, '#cfMsg'))); await wait(200); T('«+ Строка»: внесено вчерашним числом', live(S) === '1:in1200@today 2:in1200@Y', live(S)); T('«+ Строка»: сказано, каким числом, и ордер на виду', new RegExp('Прошлым числом: ' + ru(Y)).test(await txt(p, '#cfMsg')) && !!(await p.$('#cwBody tr.cw-new[data-wt="2"]')), await txt(p, '#cfMsg')); T('ошибок страницы нет', !p.errs.length, p.errs); S.stop();
   },
   async phone() {
     const [S, p] = await open([], { w: 390, h: 800, mobile: true }); await p.tap(R(4) + ' [data-k="i"]'); await p.keyboard.type('900'); await pick(p, '#cgDay', Y); if (out) await p.screenshot({ path: `${out}/37 телефон.png` }); await p.tap('[data-ask="y"]'); await wait(300); await post(p); T('телефон: внесено вчерашним числом', live(S) === '1:in900@Y' && /Внесено за/.test(await txt(p, '#cgSum')), live(S)); T('телефон: по ширине входит', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 0); if (out) await p.screenshot({ path: `${out}/38 телефон внесено.png` }); T('ошибок страницы нет', !p.errs.length, p.errs); S.stop();

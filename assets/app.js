@@ -5076,7 +5076,7 @@
     }
     /* ---------- отбор и сортировка, как в один-эс (окно — assets/jr-filter.js, считает сервер) ---------- */
     let jrfX = null;
-    const jrf = () => jrfX || (jrfX = window.adonaiJrFilter({ t, esc, money, fmtD, errText, openDrawer, closeDrawer }));
+    const jrf = () => jrfX || (jrfX = window.adonaiJrFilter({ t, esc, money, fmtD, errText, openDrawer, closeDrawer, dates: (b) => $$("input[type=date]", b).forEach((e) => adonaiDate.field(e, { hold: 1, empty: 1 })) }));
     const vals = (field) => async (q) => ((await Api.rpc("cash_flt", { p: { action: "values", field, q } })) || []).map((x) => ({ v: x.v, n: x.n, sub: x.sub || "" }));
     // «ПКО-12» на любом языке → как хранит сервер
     const noKey = (o) => o.doc_no != null ? (o.direction === "in" ? "ПКО-" : "РКО-") + o.doc_no : o.onec_no || o.bank_doc || "";
@@ -5577,6 +5577,7 @@
       q.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { const v = q.value.trim(); if (v !== flt.q) { flt.q = v; $("#cReset").classList.remove("hidden"); reload(); } }, 350); };
       $("#cReset").onclick = reset;
       $("#cPer").onchange = (e) => { flt.def = false; setPer(e.target.value); drawFilters(); reload(); };
+      $$("#cDates input[data-dr]").forEach((e) => adonaiDate.field(e, { short: 1, empty: 1 }));
       wireRange("cDates", (k, v) => { flt[k] = v; flt.def = false; flt.period = "custom"; $("#cPer").value = "custom"; const r = $("#cReset"); if (r) r.classList.remove("hidden"); reload(); });
     }
     function reset() {
@@ -6031,7 +6032,8 @@
           <div class="d-actions"><button class="btn btn-primary" type="submit">${o ? t("Сохранить") : inc ? t("Внести приход") : t("Внести расход")}</button></div>
         </form>`);
       // прошлое число видно до записи: на кнопке и у самой даты
-      const past = () => { const v = $("#cfDate").value, on = !o && v >= "2020-01-01" && v < isoToday(); $("#cfDate").classList.toggle("cf-past", on); if (!o) $("#cForm button[type=submit]").textContent = (inc ? t("Внести приход") : t("Внести расход")) + (on ? " " + t("за {d}", { d: v.slice(8, 10) + "." + v.slice(5, 7) }) : ""); };
+      adonaiDate.field($("#cfDate"), { min: "2020-01-01", max: isoToday, hold: 1 }); adonaiDate.field($("#cfTime"), { hold: 1 });
+      const past = () => { const v = $("#cfDate").value, on = !o && v >= "2020-01-01" && v < isoToday(); $("#cfDate").adText.classList.toggle("cf-past", on); if (!o) $("#cForm button[type=submit]").textContent = (inc ? t("Внести приход") : t("Внести расход")) + (on ? " " + t("за {d}", { d: v.slice(8, 10) + "." + v.slice(5, 7) }) : ""); };
       $("#cForm").noValidate = true; $("#cfDate").addEventListener("input", past); past();
       const deskNow = () => ($("#cfDesk") ? $("#cfDesk").value : d0.id);
       // Handovers from the points of this desk: pending ones, and those this order already took.
@@ -6194,7 +6196,7 @@
         if (billsNow.bad) { toast(ERR.bad_bills); return; }
         const amt = num(amtIn.value);
         if (!(amt > 0)) { toast(ERR.bad_amount); amtIn.focus(); return; }
-        const dv = $("#cfDate").value, tv = $("#cfTime").value || "00:00";
+        const dv = $("#cfDate").value, tv = $("#cfTime").value || "00:00"; if ($("#cfTime").adBad) { toast(ERR.bad_time); $("#cfTime").focus(); return; }
         if (!dv || dv < "2020-01-01" || dv > isoToday()) { toast(dv > isoToday() ? t("Дата не может быть позже сегодняшней.") : ERR.bad_time); $("#cfDate").focus(); return; }
         const k = kindNow();
         // Упр: the desk may go below zero, but only after a clear warning
