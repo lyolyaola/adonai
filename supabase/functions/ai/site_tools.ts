@@ -1,4 +1,4 @@
-// Адонай: инструменты помощника по кассе, складским документам, молоку и контрагентам (v14, 24.12.2026, замечание № 4, Оля «Научи помощника»; cash_expected — v16, 28.12.2026, замечание № 5).
+// Адонай: инструменты помощника по кассе, складским документам, молоку и контрагентам (v14, 24.12.2026, замечание № 4, Оля «Научи помощника»; cash_expected — v16, 28.12.2026, замечание № 5; cost_report — 28.12.2026, DONAI-REPORTS-001).
 // Только чтение. Каждый запрос идёт входом самого человека через те же функции базы, что и страницы сайта:
 // права «смотрит», кассы, организации, склады и скрытые реквизиты проверяет база. Проверка прав здесь (areas) — вторая, чтобы не предлагать закрытое.
 // В чате сотрудников этих инструментов нет: ответ там читают все, а у читателей могут быть разные кассы и склады.
@@ -77,6 +77,19 @@ const GROUP: Record<string, ((r: JDoc) => string) | undefined> = {
 type MPage = { total: number; rows: { day?: string; fresh?: boolean; void?: string | null; over?: string | null; cells?: unknown[] }[] };
 const REPEAT = "some deliveries may be written twice, in the table and on the site; both are counted, so the total is not final. Say so; to decide: Молочное сырьё → Сверка с один-эс";
 const cellNum = (v: unknown) => (typeof v === "number" ? v : null);
+
+// ---------- Затраты ----------
+type Cost = { from: string; to: string; cells: { item: number | null; mon: string; sum: number; n: number }[]; items: { id: number; name: string; grp: string; in_costs: boolean }[]; companies: { id: string; name: string }[]; desks: { id: string; name: string }[] };
+const SRC: Record<string, string> = { bank: "Банк", cash: "Касса", adv: "Подотчёт" };
+const costs = async <T>(c: SiteCtx, p: Row): Promise<T> => {
+  try { return await rpc<T>(c, "report_costs", { p }); }
+  catch (e) { throw /timeout|57014|canceling statement/i.test(String((e as Error).message)) ? new Error("the report took too long: ask for a shorter period, for example a month or a quarter") : e; }
+};
+// Часть названия → одна запись; точное совпадение главнее. Не нашлось или нашлось несколько — называем, что есть.
+function pick<T extends { name: string }>(l: T[], q: string, what: string): T | { error: string } {
+  const h = l.filter((x) => same(x.name, q)), one = h.length === 1 ? h[0] : h.find((x) => x.name.toLowerCase() === q.toLowerCase());
+  return one || { error: `${what}: ${h.length ? "several match, ask which one" : "not found or not open to this person"}: ${(h.length ? h : l).slice(0, 40).map((x) => x.name).join(", ") || "none"}` };
+}
 
 // ---------- Контрагенты ----------
 type Cp = { id: number; name: string; code?: string; no_1c?: string; kind?: string; parent_name?: string; ops?: number; income?: number; expense?: number; last_op?: string };
@@ -318,6 +331,51 @@ export const SITE_TOOLS: SiteTool[] = [
     },
   },
   {
+    areas: ["acc.reports"],
+    tool: {
+      name: "cost_report",
+      description: "Costs by item (отчёт «Затраты», расходы по статьям), the same figures as the page Отчёты → Затраты: bank payments without transfers between own accounts, cash paid out, advance reports; groups and items, by month when the period covers several. " +
+        "Goods, raw materials, refunds and money taken by the owner are not costs and come apart (not_costs). Give item to get one item or group and its documents. There is no split by department.",
+      input_schema: { type: "object", properties: { from: dates.from, to: dates.to, company: { type: "string", description: "Part of the organization's name" }, desk: { type: "string", description: "Part of a cash desk's name: only this desk, no bank" },
+        item: { type: "string", description: "Part of the name of a cost item or group, for example Аренда, Топливо, Транспорт" }, without_item: { type: "boolean", description: "Only payments with no cost item yet" },
+        biggest: { type: "boolean", description: "Documents by amount; default newest first" }, limit: { type: "integer", description: "Documents to list with item or without_item, default 15, max 40; 0 = totals only" } } },
+    },
+    run: async (c, i) => {
+      const p = period(c, i, 366); if ("error" in p) return p;
+      const a: Row = { ...p }, qc = clean(i.company), qd = clean(i.desk), f: Row = {};
+      if (qc || qd) { // списки открытых человеку организаций и касс отдаёт сам отчёт; один день — быстро
+        const l = await costs<Cost>(c, { from: p.to, to: p.to });
+        if (qc) { const x = pick(l.companies || [], qc, "organization"); if ("error" in x) return x; a.company = x.id; f.organization = x.name; }
+        if (qd) { const x = pick(l.desks || [], qd, "cash desk"); if ("error" in x) return x; a.desk = x.id; f.desk = x.name; }
+      }
+      const d = await costs<Cost>(c, a), by = new Map(d.items.map((x) => [x.id, x])), isCost = (x: Cost["cells"][0]) => x.item == null || by.get(x.item)?.in_costs !== false;
+      const add = (l: Cost["cells"]) => ({ sum: r2(l.reduce((s, x) => s + num(x.sum), 0)), docs: l.reduce((s, x) => s + num(x.n), 0) });
+      const items = (l: Cost["cells"]) => [...new Set(l.map((x) => x.item))].map((id) => ({ item: cut(id == null ? "Без статьи" : by.get(id)?.name, 60), ...add(l.filter((x) => x.item === id)) })).sort((x, y) => y.sum - x.sum);
+      const months = (l: Cost["cells"]) => { const m = [...new Set(d.cells.map((x) => x.mon))].sort(); return m.length > 1 ? m.map((k) => ({ month: k, sum: add(l.filter((x) => x.mon === k)).sum })) : undefined; };
+      const all = d.cells.filter(isCost), none = all.filter((x) => x.item == null), nn = add(none).sum, tot = add(all).sum, page = "Бухгалтерия и отчёты → Отчёты → Затраты";
+      // Без статьи — часто оплата товара поставщикам: пока статья не выбрана, итог затрат завышен
+      const head = { period: p, ...f, total_costs: tot, warning: nn > tot * 0.2 ? `${Math.round(nn / tot * 100)}% of total_costs has no cost item yet and may be goods, not costs: give the sum with items (${r2(tot - nn)}) and the sum without an item (${nn}) apart, don't call the total the costs` : undefined };
+      const q = clean(i.item);
+      if (q || i.without_item === true) {
+        let key = "none", name = "Без статьи", cells = none;
+        if (i.without_item !== true) {
+          const groups = [...new Set(d.items.filter((x) => x.in_costs).map((x) => x.grp))].map((g) => ({ name: g, key: "g:" + g })), L = [...groups, ...d.items.map((x) => ({ name: x.name, key: String(x.id) }))];
+          const x = pick(L, q, "cost item or group"); if ("error" in x) return x;
+          key = x.key; name = x.name; cells = d.cells.filter((k) => k.item != null && (key.startsWith("g:") ? by.get(k.item)?.in_costs && by.get(k.item)?.grp === name : String(k.item) === key));
+        }
+        const n = i.limit === 0 ? 0 : lim(i.limit, 15, 40), t = add(cells), group = key.startsWith("g:");
+        const rows = n && t.docs ? (await costs<Row[]>(c, { ...a, item: key })) || [] : [];
+        if (i.biggest === true) rows.sort((x, y) => num(y.amount) - num(x.amount));
+        return { ...head, [group ? "group" : "item"]: cut(name, 60), ...t, is_cost: key === "none" || group || by.get(Number(key))?.in_costs !== false, items: group ? items(cells) : undefined, by_month: months(cells),
+          documents: rows.slice(0, n).map((x) => ({ day: kday(x.at), from: SRC[String(x.src)], no: x.onec_no || x.doc || undefined, who: cut(x.who), org: cut(x.company, 60), desk: x.src === "bank" ? undefined : cut(x.place, 60), purpose: cut(x.purpose, 120), amount: r2(x.amount) })),
+          more: Math.max(0, t.docs - Math.min(n, rows.length)), incomplete: i.biggest === true && rows.length >= 500 ? "only the newest 500 documents were compared" : undefined, page };
+      }
+      const grp = [...new Set(all.filter((x) => x.item != null).map((x) => by.get(x.item!)?.grp || "—"))].map((g) => { const l = all.filter((x) => x.item != null && (by.get(x.item)?.grp || "—") === g); return { group: cut(g, 60), ...add(l), items: items(l) }; }).sort((x, y) => y.sum - x.sum);
+      const nc = d.cells.filter((x) => !isCost(x));
+      return { ...head, docs: add(all).docs, groups: grp, without_item: none.length ? add(none) : undefined, by_month: months(all), not_costs: nc.length ? { ...add(nc), items: items(nc) } : undefined, page };
+    },
+  },
+  {
     areas: ["ref.cps"],
     tool: {
       name: "counterparty_card",
@@ -349,17 +407,18 @@ export const SITE_TOOLS: SiteTool[] = [
 
 // Что рассказать модели об этих данных. Общая часть одинакова для всех (кешируется), закрытое — отдельной строкой.
 export const SITE_PROMPT = `
-Cash, warehouses, milk, counterparties (you have only the tools open to this person)
+Cash, warehouses, milk, costs, counterparties (you have only the tools open to this person)
 - cash_operations: single cash entries (ПКО, РКО), balances of the desks at the start and end of a period. cash_handovers: takings handed over by the points. cash_expected: who is expected to pay on a day and how much («кого ждём сегодня в кассе», «кто ещё не заплатил»).
 - goods_docs, goods_doc: receipts, sales and returns from 1C, by document. goods: the product catalogue and prices.
 - milk_intake: raw milk by day and supplier. milk_report: by month and year, products made. milk_check: differences with 1C.
+- cost_report: costs by item («Затраты», «сколько потратили на топливо», «на что уходят деньги»). total_costs includes without_item: name that part apart, its items are not set yet. not_costs is never a cost: don't add it to the total. If the person asks for one department (ГП, Сбыт), say that the report has no split by department and give what there is.
 - counterparty_card: contracts, debt and unpaid documents of one counterparty. For «who owes us most» use debts if you have it.
   «что пришло на склад вчера» → goods_docs receipt for that day, group_by warehouse; «сколько продали за неделю» → goods_docs sale, group_by day; «что в накладной 123» → goods_doc;
   «кто сдал больше всего молока» → milk_intake; «сколько молока в октябре» → milk_report; «сколько в кассе» → cash_desks; «кому выдали из кассы вчера» → cash_operations direction out.
 - Sales documents are goods shipped, not money received: money is the bank and the cash desks. Returns are separate documents: when asked for net sales, take them away and say so.
 
 What the site does not have yet: say it in one line, never estimate it
-- Stock balances (остатки товаров на складах), moves between warehouses, and totals of one product across documents. Offer the documents instead.
+- Stock balances (остатки товаров на складах) and totals of one product across documents. Offer the documents instead. Movement of goods by warehouse for 30 days is on the page Остатки и цены, moves between warehouses on the page Перемещения: you can't read these two pages, send the person there.
 - 1C is still used next to this site, so a figure is as fresh as the last exchange. When a result has last_day, newest_document, last_entry, table_up_to, warning, incomplete or state stale, and the question touches later days, say up to which date the data goes. Missing data is not zero.
 - If a tool says «no access» or a topic is closed to this person, say that they have no access and that Оля gives it; don't hint at what is there, and don't try another tool to get around it.`;
 
