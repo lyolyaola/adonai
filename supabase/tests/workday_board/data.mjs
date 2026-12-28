@@ -16,4 +16,7 @@ insert into public.audit_log(at, user_id, action, section) values (${at(d, "10:0
 insert into public.timesheet(employee_id, day, hours, night) values (9502, '${d}', 8, 4), (9504, '${d}', 7.5, 0);
 insert into public.office_shifts(user_id, employee_id, started_at, ended_at, ended_by) values ('${u("b1")}', 9503, ${at(d, "09:00")}, ${at(d, "17:30")}, 'self');
 insert into public.exchange_1c_log(at, kind, mode, filename, bytes, ok, note) values (${at(d, "19:05")}, 'catalog', 'json', 'тест', 1, true, 'Итог (doc): видов с данными 5, снято 0');
+insert into public.workday_reports(day, user_id, employee_id, done_text, offsite_items, offsite_minutes) values
+ ('${d}', '${u("c1")}', 9501, 'готово', '[{"cat":"calls","mins":40,"note":"секретна нотатка"},{"cat":"trips","mins":60,"note":""},{"cat":"calls","mins":20,"note":""}]', 120),
+ ('${d}', '${u("b1")}', null, 'готово', '[{"cat":"other_apps","mins":45,"note":""}]', 45), ('${d}', '${u("a1")}', null, 'готово', '[]', 0);
 set session_replication_role = origin;`; };
