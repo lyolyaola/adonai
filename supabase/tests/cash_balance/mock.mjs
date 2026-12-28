@@ -16,7 +16,7 @@ export function ops(n = 70) {
 }
 export async function site({ root, br }) {
   const API = fs.readFileSync(path.join(root, 'assets/config.js'), 'utf8').match(/https:\/\/[a-z0-9]+\.supabase\.co/)[0], log = [];
-  const S = { ledger: '1c', wait: [[D1, 'in', 25000], [D1, 'out', 600], [D2, 'in', 1000]], waitFail: false, day: [], sellers: [], spent: [], ...ops(), posted: 0, lastAt: at(1.33) };
+  const S = { ledger: '1c', wait: [[D1, 'in', 25000], [D1, 'out', 600], [D2, 'in', 1000]], waitFail: false, day: [], sellers: [], spent: [], comments: [], ...ops(), posted: 0, lastAt: at(1.33) };
   const mine = (u) => (u.desks || [D1, D2]);
   const waits = () => S.wait.map(([d, dir, amount, x], i) => ({ wait: i + 1, op_at: at(0, 9), direction: dir, kind: dir === 'in' ? 'retail' : 'other_out', amount, desk_id: d, desk_name: d === D1 ? 'Перша каса' : 'Друга каса', counterparty: 'ТТ Лісова 21', purpose: '', onec_dept: 'тт Лісова 21', entered_at: at(0, 9), entered_by_name: 'Касир Тестова', cancelled_at: x ? at(0, 9) : null, signs: [] }));
   const tpl = Array.from({ length: 18 }, (_, i) => ({ side: 'in', key: 'n:ТТ ' + i, counterparty: 'ТТ Вулиця ' + (i + 1), kind: 'retail', item: 'i', dept: 't' + i, dept_name: 'тт Вулиця ' + (i + 1), days: [0, 1, 2, 3, 4, 5, 6] }));
@@ -29,6 +29,7 @@ export async function site({ root, br }) {
     // ордера дня: проведённые в этой пробе (с пятого поля в S.wait лежит, что отправил сайт) и то, что проба положила в S.day сама
     cash_day: (u, { p }) => { const td = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date()); if (p.action === 'contracts') return { on: false }; return { tpl, people: S.people || [], sellers: S.sellers, spent: S.spent, projects: [], ops: p.day && p.day !== td ? [] : [...S.day.filter((o) => (o.desk || D1) === p.desk), ...S.wait.map(([d, dir, amount, x, data], i) => ({ d, x, data, i, dir, amount })).filter((w) => w.d === p.desk && w.data).map((w) => ({ wait: w.i + 1, no: 'А-' + (w.i + 1), op_at: at(0, 9), direction: w.dir, kind: w.data.kind, amount: w.amount, key: String(w.data.cp || '') || null, counterparty: w.data.cpn || '', dept: w.data.dept ? 'тт Вулиця ' + (Number(w.data.dept.slice(1)) + 1) : '', purpose: w.data.purp || '', comment: w.data.cmt || '', point: !!w.data.pt, src: 'wait', cancelled_at: w.x ? at(0, 9) : null, signed: 0 }))] }; },
     cash_routes: () => { if (S.routeFail) throw Error('x'); return { rows: tpl.slice(0, 16).map((x, i) => ({ key: x.key, route: ['2) Берег', '13) Центр', '1) Молодіжний -Водій Тестовий', 'Полтава 1'][i % 4] })) }; },
+    cash_comments: (u, { p }) => { if (S.commentFail) throw Error('x'); return { desk: p.desk, rows: p.desk === D1 ? S.comments : [] }; },
     cash_expect: () => ({ rows: [], n: 0 }),
     cash_fast: (u, { p }) => { if (p.action === 'post') { p.rows.forEach((r) => S.wait.push([r.data.desk, r.data.in ? 'in' : 'out', r.data.in || r.data.out, false, r.data])); S.posted++; return { rows: p.rows.map((r) => ({ id: r.id, ok: true })), wait: p.rows.length, paired: 0 }; } return { depts: [], desks: [], rows: [] }; },
     cash_points_list: () => ({ points: [] }), cash_bank_info: () => ({ accounts: [], pending: [] }), cash_flt: () => [], company_modules_get: () => null
