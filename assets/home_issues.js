@@ -68,11 +68,14 @@
             <div class="hi-sub" id="hiSub">${esc(greeting(tr))}</div>
           </div>
           <div class="hi-head-acts">
+            <button type="button" class="btn hidden hi-wn-pill" id="hiWnBtn">✨ <span>${esc(tr("Что нового", "Що нового", "What’s new"))}</span></button>
             ${mTabs.length ? `<button type="button" class="btn hi-metrics-btn" id="hiMetricsToggle">${I.chart}<span>${esc(tr("Показатели и графики", "Показники й графіки", "Metrics & charts"))}</span></button>` : ""}
             <button type="button" class="btn btn-primary hidden" id="hiNewBtn">${I.plus}<span>${esc(tr("Вопрос", "Питання", "Issue"))}</span></button>
             <button type="button" class="icon-btn" id="hiRefresh" title="${esc(tr("Обновить", "Оновити", "Refresh"))}" aria-label="${esc(tr("Обновить", "Оновити", "Refresh"))}">${I.sync}</button>
           </div>
         </div>
+
+        <section class="hi-wn" id="hiWhatsNew" hidden></section>
 
         ${ctx.cash ? `<div id="hiCash"></div>` : ""}
 
@@ -94,7 +97,7 @@
       </div>`;
 
       const refBtn = document.getElementById("hiRefresh");
-      if (refBtn) refBtn.onclick = () => { if (ctx.cash) ctx.cash.refresh(); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); load(); };
+      if (refBtn) refBtn.onclick = () => { if (ctx.cash) ctx.cash.refresh(); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); loadWhatsNew(); load(); };
 
       const mBtn = document.getElementById("hiMetricsToggle");
       const mClose = document.getElementById("hiMetricsClose");
@@ -434,10 +437,122 @@
       };
     }
 
-    main.adFresh = { run: () => { mountedTabs.clear(); if (metricsOpen) mountMetricsTab(metricsTab); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); return Promise.all([ctx.cash ? ctx.cash.refresh() : null, load()]); } };
+    const WN_SEEN = "adonai.wn.seen";
+    let wnList = [];
+    let wnStale = false;
+
+    const wnGetSeen = () => { try { return localStorage.getItem(WN_SEEN) || ""; } catch (_) { return ""; } };
+    const wnSetSeen = (v) => { try { localStorage.setItem(WN_SEEN, String(v)); } catch (_) { /* ignore */ } };
+    const trimLine = (s, max = 140) => {
+      const x = String(s || "").trim();
+      return x.length > max ? x.slice(0, max - 1).trimEnd() + "…" : x;
+    };
+    const relBullets = (r) => [...(Array.isArray(r.added) ? r.added : []), ...(Array.isArray(r.changed) ? r.changed : [])].map((s) => String(s || "").trim()).filter(Boolean);
+
+    function openReleasesDrawer() {
+      const recent = wnList.slice(-10).reverse();
+      openDrawer(`<div class="hi-wn-drw">
+        <div class="hi-wn-top">
+          <h2>✨ ${esc(tr("Обновления сайта", "Оновлення сайту", "Site updates"))}</h2>
+          <button type="button" class="btn btn-primary btn-sm" id="hiWnDrwReload">↻ ${esc(tr("Обновить интерфейс", "Оновити інтерфейс", "Refresh interface"))}</button>
+        </div>
+        <div class="hi-wn-tip">${esc(tr("Если после обновления что-то выглядит по-старому, нажмите «Обновить интерфейс» (или Ctrl+F5 на компьютере / потяните экран вниз на телефоне).", "Якщо після оновлення щось виглядає по-старому, натисніть «Оновити інтерфейс» (або Ctrl+F5 / потягніть екран вниз на телефоні).", "If anything looks outdated after an update, click Refresh interface (or Ctrl+F5 / pull down on mobile)."))}</div>
+        ${recent.map((r) => {
+          const pts = relBullets(r);
+          return `<div class="hi-wn-item">
+            <div class="hi-wn-ih"><b>v${esc(String(r.v))}</b><span>${esc(fmtDay(String(r.at || "").slice(0, 10), loc))}</span></div>
+            ${pts.length ? `<ul class="hi-wn-list">${pts.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+            ${r.how ? `<div class="hi-wn-how"><b>${esc(tr("Как пользоваться:", "Як користуватись:", "How to use:"))}</b> ${esc(r.how)}</div>` : ""}
+          </div>`;
+        }).join("")}
+      </div>`);
+      const rb = document.getElementById("hiWnDrwReload");
+      if (rb) rb.onclick = () => location.reload();
+    }
+
+    function renderWhatsNew() {
+      const box = document.getElementById("hiWhatsNew");
+      const pill = document.getElementById("hiWnBtn");
+      if (!box || !wnList.length) return;
+
+      const latest = wnList[wnList.length - 1];
+      const latestV = String(latest.v || "");
+      const seen = wnGetSeen();
+      const hidden = !wnStale && seen === latestV;
+
+      if (pill) {
+        pill.classList.toggle("hidden", !hidden);
+        pill.onclick = () => openReleasesDrawer();
+      }
+      if (hidden) { box.hidden = true; box.innerHTML = ""; return; }
+
+      // Collect up to 3 crisp highlights from the most recent release(s) + latest "how to use" tip
+      const points = [];
+      let howTip = "";
+      for (let i = wnList.length - 1; i >= Math.max(0, wnList.length - 3); i--) {
+        const r = wnList[i];
+        if (!howTip && r.how) howTip = String(r.how).trim();
+        for (const p of relBullets(r)) {
+          if (points.length < 3) points.push(trimLine(p, 150));
+        }
+        if (points.length >= 3 && howTip) break;
+      }
+
+      const dayStr = fmtDay(String(latest.at || "").slice(0, 10), loc);
+      box.hidden = false;
+      box.classList.toggle("stale", wnStale);
+      box.innerHTML = `
+        <div class="hi-wn-top">
+          <div class="hi-wn-title">
+            <span>${wnStale ? "🔄 " + esc(tr("Вышла новая версия сайта — обновите интерфейс", "Вийшла нова версія сайту — оновіть інтерфейс", "A new version is available — refresh interface")) : "✨ " + esc(tr("Что нового на сайте", "Що нового на сайті", "What’s new on the site"))}</span>
+            <span class="hi-wn-ver">v${esc(latestV)}${dayStr ? ` · ${esc(dayStr)}` : ""}</span>
+          </div>
+          <div class="hi-wn-acts">
+            <button type="button" class="hi-btn primary" data-wn-reload>↻ ${esc(tr("Обновить интерфейс", "Оновити інтерфейс", "Refresh interface"))}</button>
+            <button type="button" class="hi-btn" data-wn-all>${esc(tr("Все обновления", "Усі оновлення", "All updates"))}</button>
+            ${wnStale ? "" : `<button type="button" class="hi-btn" data-wn-hide title="${esc(tr("Скрыть до следующего обновления", "Сховати до наступного оновлення", "Hide until next update"))}">${esc(tr("Понятно", "Зрозуміло", "Got it"))}</button>`}
+          </div>
+        </div>
+        ${points.length ? `<ul class="hi-wn-list">${points.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+        ${howTip ? `<div class="hi-wn-how"><b>${esc(tr("Как пользоваться:", "Як користуватись:", "How to use:"))}</b> ${esc(howTip)}</div>` : ""}
+        <div class="hi-wn-tip">💡 ${esc(tr("Напоминалка: после обновлений нажимайте «↻ Обновить интерфейс» (или Ctrl+F5 на компьютере / потяните экран вниз на телефоне), чтобы все новые кнопки работали без сбоев.", "Нагадування: після оновлень натискайте «↻ Оновити інтерфейс» (або Ctrl+F5 / потягніть екран вниз на телефоні), щоб нові кнопки працювали коректно.", "Tip: click Refresh interface (or Ctrl+F5 / pull down on mobile) after updates so new features load cleanly."))}</div>`;
+
+      box.onclick = (e) => {
+        if (e.target.closest("[data-wn-reload]")) { location.reload(); return; }
+        if (e.target.closest("[data-wn-all]")) { openReleasesDrawer(); return; }
+        if (e.target.closest("[data-wn-hide]")) { wnSetSeen(latestV); renderWhatsNew(); }
+      };
+    }
+
+    async function loadWhatsNew() {
+      try {
+        const [rRel, rIdx] = await Promise.all([
+          fetch("releases.json?" + Date.now(), { cache: "no-store" }),
+          fetch("index.html?" + Date.now(), { cache: "no-store" }).catch(() => null)
+        ]);
+        if (!main.isConnected || !rRel || !rRel.ok) return;
+        const arr = await rRel.json();
+        if (!Array.isArray(arr) || !arr.length) return;
+        wnList = arr;
+
+        wnStale = false;
+        if (rIdx && rIdx.ok) {
+          const txt = await rIdx.text();
+          const nowMap = new Map([...txt.matchAll(/(?:src|href)="(assets\/[^"?]+)\?v=(\d+)"/g)].map((m) => [m[1], m[2]]));
+          if (nowMap.has("assets/app.js")) {
+            const mine = new Map([...document.querySelectorAll('script[src*="?v="], link[href*="?v="]')].map((x) => (x.getAttribute("src") || x.getAttribute("href")).split("?v=")));
+            wnStale = [...nowMap].some(([f, v]) => mine.get(f) !== v);
+          }
+        }
+        renderWhatsNew();
+      } catch (_) { /* silent: optional banner */ }
+    }
+
+    main.adFresh = { run: () => { mountedTabs.clear(); if (metricsOpen) mountMetricsTab(metricsTab); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); return Promise.all([ctx.cash ? ctx.cash.refresh() : null, loadWhatsNew(), load()]); } };
     renderShell();
     if (ctx.cash) ctx.cash.render(document.getElementById("hiCash"));
     if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits"));
+    loadWhatsNew();
     load();
   };
 })();

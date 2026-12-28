@@ -182,3 +182,32 @@
   .hi-go-btn { width: 100% !important; }
   .hi-metrics-panel { padding: 11px; }
 }
+
+/* Компактное сообщение об обновлениях сайта + напоминалка обновить интерфейс */
+.hi-wn {
+  border-radius: 12px; background: var(--bg-elev);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-left: 3px solid var(--accent);
+  padding: 9px 12px; display: grid; gap: 6px; box-shadow: var(--shadow-sm);
+}
+.hi-wn.stale {
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+  border-left-color: var(--warn);
+}
+.hi-wn[hidden] { display: none !important; }
+.hi-wn-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.hi-wn-title { font-size: 13.5px; font-weight: 700; color: var(--text); display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hi-wn-ver { font-size: 11.5px; font-weight: 600; color: var(--accent-text); background: var(--accent-soft); padding: 1px 7px; border-radius: 999px; }
+.hi-wn.stale .hi-wn-ver { color: var(--warn); background: rgba(255, 255, 255, .65); }
+.hi-wn-acts { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.hi-wn-list { margin: 0; padding-left: 17px; display: grid; gap: 3px; font-size: 12.5px; line-height: 1.4; color: var(--text); }
+.hi-wn-how { font-size: 12.5px; line-height: 1.4; color: var(--text); background: var(--bg-soft); border-radius: 8px; padding: 6px 9px; }
+.hi-wn-how b { color: var(--accent-text); }
+.hi-wn-tip { font-size: 11.8px; line-height: 1.35; color: var(--text-2); }
+.hi-wn-pill { display: inline-flex; align-items: center; gap: 5px; }
+.hi-wn-drw { display: grid; gap: 10px; }
+.hi-wn-item { border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; background: var(--bg-soft); display: grid; gap: 5px; }
+.hi-wn-ih { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; }
+.hi-wn-ih span { font-size: 11.5px; color: var(--text-2); }
+
