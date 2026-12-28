@@ -36,4 +36,11 @@ select pg_temp.t('неверные списки', array[pg_temp.err(pg_temp.redo
 insert into app_private.cash_person_costs select id, null from m; select pg_temp.t('есть чеки водителя — нельзя', pg_temp.err(pg_temp.redo((select jsonb_build_array(id) from m))) = 'wait_costs', 0);
 set t.desk = '00000000-0000-0000-0000-00000000d002'; select pg_temp.t('чужая касса', pg_temp.err(pg_temp.redo((select jsonb_build_array(id) from m))) = 'not_allowed', 0);
 set t.desk = '00000000-0000-0000-0000-00000000d001'; set t.edit = ''; select pg_temp.t('кто только смотрит, не исправит', pg_temp.err(pg_temp.redo((select jsonb_build_array(id) from m))) = 'not_allowed', 0);
+-- прошлым числом: внести и переставить на другой день
+set t.edit = 'cash.journal'; create temp table pr as select (app_private.kyiv_day(now()) - 7)::text wk, (app_private.kyiv_day(now()) - 40)::text mo, (select max(id) from app_private.cash_wait) top;
+select app_private.cash_fast_fn(jsonb_build_object('action', 'post', 'rows', jsonb_build_array(pg_temp.w(41, 'out', 48, jsonb_build_object('kind', 'salary', 'cp', 'n:Продавець', 'dept', 's1', 'dt', (select mo from pr))))));
+select pg_temp.t('внесли прошлым месяцем', (select app_private.kyiv_day(op_at)::text = (select mo from pr) and op_id is null from app_private.cash_wait where id > (select top from pr)), 0);
+select pg_temp.go(pg_temp.redo((select jsonb_build_array(max(id)) from app_private.cash_wait), jsonb_build_array(pg_temp.w(42, 'out', 48, jsonb_build_object('kind', 'salary', 'cp', 'n:Продавець', 'dept', 's1', 'dt', (select wk from pr))))));
+select pg_temp.t('переставили на другой день: прежний зачёркнут, новый один', (select v from z) = 'ok' and (select count(*) = 2 and count(*) filter (where cancelled_at is null) = 1 and bool_and(cancelled_at is not null or app_private.kyiv_day(op_at)::text = (select wk from pr)) from app_private.cash_wait where id > (select top from pr)), (select v from z));
+set t.edit = '';
 select pg_temp.t('права на функции', has_function_privilege('authenticated', 'public.cash_redo(jsonb)', 'execute') and not has_function_privilege('anon', 'public.cash_redo(jsonb)', 'execute') and not has_function_privilege('anon', 'app_private.cash_redo_fn(jsonb)', 'execute'), 0);

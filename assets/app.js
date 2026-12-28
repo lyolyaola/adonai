@@ -5216,9 +5216,15 @@
       kinds: (d) => CASH_KINDS[d].filter(([k]) => !["from_bank", "to_bank", "from_desk", "to_desk", "accountable", "accountable_return"].includes(k)), 
       photo: async () => { const f = await pickFile("image/*"); return f ? smallPhoto(f) : null; }, openWait: (id, re) => { dayRe = re; dayWait().open(id); },
       findCp: async (q) => { const [N, C] = await Promise.all([dayWait().who(q), Api.rpc("spend_recipients", { q })]); return [...N, ...(C || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; } }))).render(main, inside);
+    // внесли прошлым числом: показать ордер в журнале. Его не видно из-за отбора или периода — открываем журнал за этот день
+    async function showDay(d, id) {
+      const at = () => $(`#cwBody tr[data-wt="${Number(id)}"]`);
+      if (!at()) { dropAll(); flt.def = false; setPer("custom"); flt.from = flt.to = d; drawFilters(); await reload(); }
+      const e = at() || $("#cwBody"); if (e) e.scrollIntoView({ block: "center" });
+    }
     // черновики дня в журнале (assets/cash-grid.js): кто, приход, расход
     let gridX = null;
-    const grid = () => isBook() || !window.adonaiCashGrid ? null : gridX || (gridX = window.adonaiCashGrid({ esc, money, Api, errText, can, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => desk, fit: () => jgFit(), bal: (id) => balHtml(id), refresh, free: () => accView("data.free_text"), depts: () => fast() ? fast().depts() : [],
+    const grid = () => isBook() || !window.adonaiCashGrid ? null : gridX || (gridX = window.adonaiCashGrid({ esc, money, Api, errText, can, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => desk, fit: () => jgFit(), bal: (id) => balHtml(id), refresh, fresh: (ids) => { if (wx()) wx().fresh(ids); }, showDay, free: () => accView("data.free_text"), depts: () => fast() ? fast().depts() : [],
       kinds: (d) => CASH_KINDS[d].filter(([k]) => !["from_bank", "to_bank", "from_desk", "to_desk"].includes(k)),
       findCp: async (q) => { const [N, C] = await Promise.all([wx() ? wx().who(q) : [], Api.rpc("spend_recipients", { q })]); return [...N, ...(C || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; } }));
     // касса на главной у директора (Оля, 28.12.2026: «на главную поставить такую форму как у кассира… чтоб он отбирал сам кассу»): assets/cash-home.js.
@@ -5237,6 +5243,7 @@
       t, esc, money, Api, KINDS: CASH_KINDS, KIND_NAME: CASH_KIND, isoToday, fmtD, decimal: L.decimal, errText, can, noOf, refresh, miniSug, openForm, openOp, copyOp, cancelOp, anyFlt, valFilter, linkFilter,
       day: (x) => kyiv(x).d, ctName, desks: () => desks, companies: () => companies, items: () => items || [], itemName, oneDesk: () => desk, ops: () => (data && data.rows) || [], copyable,
       accFix: (k) => ACC_FIX[k] ? ACC_FIX[k]() : "", openDrawer, closeDrawer: (force) => { if (force) drawerDirty = false; closeDrawer(); }, drawerOpen: () => $("#drawer").classList.contains("show"), menuOpen: cmenuOpen,
+      fresh: (ids) => { if (wx()) wx().fresh(ids); },
       findCp: async (q, in1c) => { const [N, L] = await Promise.all([in1c && wx() ? wx().who(q) : [], Api.rpc("spend_recipients", { q })]); return [...N, ...(L || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; },
       history: () => fltHist.map((h) => ({ label: h.label, run: () => { dropAll(); Object.assign(flt, JSON.parse(h.s)); if (flt.c.some((x) => x.f === "link" || x.f === "own")) { flt.def = false; setPer("all"); } drawFilters(); reload(); } })),
       fit: () => jgFit(), ownTxt, ownFlt: () => { dropAll(); flt.c = [{ f: "own", op: "in", v: ["1"], n: [t("есть")] }]; flt.def = false; setPer("all"); drawFilters(); reload(); },
@@ -5987,7 +5994,7 @@
       const f = o || src || null;
       const d0 = o ? deskOf(o.desk_id) || allDesks.find((x) => x.id === o.desk_id) || data.desk : (src && desks.find((x) => x.id === src.desk_id && x.active)) || deskOf() || desks.find((x) => x.active);
       if (!d0) { if (accView("ref.desks")) location.hash = "#/desks"; else toast(t("Нет доступной кассы.")); return; }
-      const now = kyiv(o ? o.op_at : Date.now());
+      const now = kyiv(o ? o.op_at : Date.now()), gd = !o && grid() && grid().day ? grid().day() : ""; if (gd) now.d = gd;  // в таблице открыт прошлый день — и ордер за него
       const act = desks.filter((x) => x.active);
       const coSel = f ? f.company_id || "" : d0.company_id || "";
       // «Перемещение в другую кассу» goes with the РКО, as in 1С; the ПКО in the other desk is made by itself
@@ -5996,7 +6003,7 @@
         : CASH_KINDS.out.flatMap((x) => x[0] === "to_bank" && !o && canMove ? [x, ["to_desk", CASH_KIND.to_desk]] : [x]);
       const k0 = o ? o.kind : src ? src.kind : kind0 || (inc ? "retail" : "supplier");
       // Оля, 24.12.2026: ордер целиком виден без прокрутки, поля по два в строке; дата и время мелко, в одной ячейке у названия
-      const dt = `<span class="cf-dt"><input class="input" type="date" id="cfDate" value="${esc(now.d)}" aria-label="${esc(t("Дата"))}"><input class="input" type="time" id="cfTime" value="${esc(now.tm)}" aria-label="${esc(t("Время"))}"></span>`;
+      const dt = `<span class="cf-dt"><input class="input" type="date" id="cfDate" min="2020-01-01" value="${esc(now.d)}" aria-label="${esc(t("Дата"))}"><input class="input" type="time" id="cfTime" value="${esc(now.tm)}" aria-label="${esc(t("Время"))}"></span>`;
       openDrawer(`<form id="cForm" class="cf cf-c" autocomplete="off">
           <div class="cf-top"><h2 class="d-title">${o ? esc(noOf(o)) + " · " + (inc ? t("ПКО") : t("РКО")) : inc ? t("Приходный кассовый ордер") : t("Расходный кассовый ордер")}</h2>${dt}</div>
           ${src ? `<div class="field-note cf-copy">${esc(t("Копия {no}: проверьте сумму и назначение. Дата сегодня, номер будет новый.", { no: src.copy_of || "" }))}</div>` : ""}
@@ -6020,6 +6027,9 @@
           ${o && o.signs && o.signs.length ? `<div class="field-note cf-diff bad">${esc(t("Ордер подписан. После изменения подписи сбросятся, и его нужно будет подписать заново."))}</div>` : ""}
           <div class="d-actions"><button class="btn btn-primary" type="submit">${o ? t("Сохранить") : inc ? t("Внести приход") : t("Внести расход")}</button></div>
         </form>`);
+      // прошлое число видно до записи: на кнопке и у самой даты
+      const past = () => { const v = $("#cfDate").value, on = !o && v >= "2020-01-01" && v < isoToday(); $("#cfDate").classList.toggle("cf-past", on); if (!o) $("#cForm button[type=submit]").textContent = (inc ? t("Внести приход") : t("Внести расход")) + (on ? " " + t("за {d}", { d: v.slice(8, 10) + "." + v.slice(5, 7) }) : ""); };
+      $("#cForm").noValidate = true; $("#cfDate").addEventListener("input", past); past();
       const deskNow = () => ($("#cfDesk") ? $("#cfDesk").value : d0.id);
       // Handovers from the points of this desk: pending ones, and those this order already took.
       let hos = [], picked = new Set(), auto = null;
@@ -6182,7 +6192,7 @@
         const amt = num(amtIn.value);
         if (!(amt > 0)) { toast(ERR.bad_amount); amtIn.focus(); return; }
         const dv = $("#cfDate").value, tv = $("#cfTime").value || "00:00";
-        if (!dv) { toast(ERR.bad_time); return; }
+        if (!dv || dv < "2020-01-01" || dv > isoToday()) { toast(dv > isoToday() ? t("Дата не может быть позже сегодняшней.") : ERR.bad_time); $("#cfDate").focus(); return; }
         const k = kindNow();
         // Упр: the desk may go below zero, but only after a clear warning
         if (dir === "out") {
@@ -6247,7 +6257,8 @@
             const lost = [p.handovers.length ? t("сдачи точек") : "", p.advance && p.advance.length ? t("авансовый отчёт") : "", Object.keys(p.bills || {}).length ? t("купюры") : ""].filter(Boolean);
             if (lost.length && !confirm(t("Эту кассу ведёт один-эс. Ордер будет ждать такой же оттуда, а {x} в нём не сохранятся. Записать?", { x: lost.join(", ") }))) { b.disabled = false; return; }
             const w = await Api.rpc("cash_wait", { p: { action: "add", key: p.key || "", desk_id: p.desk_id, direction: p.direction, kind: p.kind, amount: p.amount, op_at: p.op_at, counterparty_id: p.counterparty_id, counterparty_name: p.counterparty_name, company_id: p.company_id, purpose: p.purpose, item: p.item, ...("contract_1c" in p ? { contract_1c: p.contract_1c } : {}), ...("item_1c" in p ? { item_1c: p.item_1c } : {}), ...(p.split && p.split.length ? { split: p.split } : {}) } });
-            closeDrawer(); toast(w.op ? t("Такой ордер уже есть в один-эс: слит в одну строку") : t("Записано, ждёт такой же ордер из один-эс")); await refresh(); return;
+            const old = dv < isoToday(); if (old) wx().fresh([w.wait]);
+            closeDrawer(); toast(w.op ? t("Такой ордер уже есть в один-эс: слит в одну строку") : old ? t("Внесено за {d}: {no}. Ждёт такой же ордер из один-эс", { d: dv.split("-").reverse().join("."), no: "А-" + w.wait }) : t("Записано, ждёт такой же ордер из один-эс")); await refresh(); if (old && !w.op) showDay(dv, w.wait); return;
           }
           if (res === null) { b.disabled = false; return; }
           const id = Number(res);
