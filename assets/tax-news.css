@@ -1,0 +1,39 @@
+/* Verified tax legislation: responsive, consistent with accounting cards. */
+.tn-page { max-width: 1100px; margin: 0 auto; }
+.tn-header { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:16px; }
+.tn-header h1 { margin:0 0 4px; }
+.tn-header p { margin:0; }
+.tn-header .btn, .tn-actions .btn, .tn-filters .btn { width:auto; flex:0 0 auto; white-space:normal; }
+.tn-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-bottom:16px; }
+.tn-stats > div { display:flex; flex-direction:column; gap:6px; padding:14px; border:1px solid var(--line); border-radius:14px; background:var(--surf); }
+.tn-stats span { font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
+.tn-stats strong { font-size:25px; font-variant-numeric:tabular-nums; }
+.tn-filters { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px; }
+.tn-list { display:grid; gap:12px; }
+.tn-card { min-width:0; border:1px solid var(--line); border-radius:16px; padding:16px; background:var(--surf); overflow-wrap:anywhere; }
+.tn-card-head { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; font-size:12px; }
+.tn-tags { display:flex; flex-wrap:wrap; gap:6px; }
+.tn-tag { display:inline-flex; align-items:center; padding:4px 9px; border-radius:999px; font-weight:650; font-size:12px; line-height:1.35; }
+.tn-urgent { background:#fef2f2; color:#991b1b; }
+.tn-important,.tn-future { background:#fffbeb; color:#92400e; }
+.tn-current,.tn-open { background:var(--bg); color:var(--ink); border:1px solid var(--line); }
+.tn-done { background:#ecfdf5; color:#065f46; }
+.tn-card h2 { margin:10px 0 4px; font-size:18px; line-height:1.35; }
+.tn-act { margin:0 0 12px; font-size:12px; }
+.tn-comparison { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.tn-comparison > div { background:var(--bg); padding:12px; border-radius:10px; }
+.tn-label,.tn-field dt { color:var(--muted); font-size:12px; font-weight:650; }
+.tn-comparison p { margin:5px 0 0; white-space:pre-wrap; }
+.tn-details { display:grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr); gap:12px 18px; margin:14px 0; }
+.tn-field dd { margin:4px 0 0; white-space:pre-wrap; }
+.tn-last { background:var(--bg); border-radius:10px; padding:10px 12px; font-size:13px; margin-bottom:10px; }
+.tn-last p,.tn-history p { margin:5px 0 0; white-space:pre-wrap; }
+.tn-history { padding:8px 0 12px; font-size:13px; }
+.tn-history summary { cursor:pointer; color:var(--muted); }
+.tn-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.tn-form { padding:12px; margin-top:12px; border:1px solid var(--line); border-radius:10px; }
+.tn-form[hidden] { display:none !important; }
+.tn-form label { display:flex; flex-direction:column; gap:8px; margin-bottom:6px; }
+.tn-form textarea { width:100%; min-height:88px; resize:vertical; }
+.tn-empty { border:1px dashed var(--line); color:var(--muted); border-radius:14px; padding:24px; text-align:center; }
+@media(max-width:540px) { .tn-card { padding:12px; } .tn-comparison,.tn-details { grid-template-columns:minmax(0,1fr); } .tn-stats { gap:6px; } .tn-stats>div { padding:10px 8px; } .tn-stats strong { font-size:22px; } }
