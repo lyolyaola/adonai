@@ -164,7 +164,7 @@ window.adonaiCashFast = (ctx) => {
   const body = () => rows.filter((r) => used(r) || r.show).map(tr).join("");
   const html = (c) => { cols = c; return ctx.can() ? `<tbody id="cfBody">${body()}</tbody>` : ""; };
   // перерисовать только черновики; открытую правку не трогаем
-  function draw() { if (ed) return tools(); const b = $("#cfBody"); if (b) b.innerHTML = body(); marks(); tools(); say(); }
+  function draw() { if (ed) return tools(); const b = $("#cfBody"); if (b) b.innerHTML = body(); ctx.fit(); marks(); tools(); say(); }
   function paint(r) { if (ed && ed.r === r) return; const e = $(`#cfBody tr[data-dr="${r.id}"]`); if (e) { const x = document.createElement("tbody"); x.innerHTML = tr(r); e.replaceWith(x.firstElementChild); } tools(); }
   const marks = () => { $$("#cGrid tr[data-op]").forEach((e) => { const on = !!act && act.id === "o" + e.dataset.op; e.classList.toggle("jg-sel", on); $$("td.cf-act", e).forEach((x) => x.classList.remove("cf-act")); if (on) { const c = $(`td[data-k="${act.k}"]`, e); if (c) c.classList.add("cf-act"); } }); };
 

@@ -131,7 +131,7 @@ window.adonaiCashGrid = (ctx) => {
   const more = (r, c) => `<td class="d">${inp(r.key, "d", deptOf(r, c).name, r.name + ", " + H.d, { txt: 1, ph: small() ? H.d : "" })}</td><td class="j"><select data-r="${esc(r.key)}" data-k="j" data-native${ahead() ? " disabled" : ""} aria-label="${esc(r.name + ", " + H.j)}"><option value="">${small() ? esc(H.j) : ""}</option>${(D.projects || []).map((x) => `<option value="${esc(x.id)}"${x.id === c.j ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></td>${ctx.free() ? `<td class="m">${inp(r.key, "m", c.m, r.name + ", " + H.m, { txt: 1, max: 500, ph: small() ? H.m : r.point && c.k === "point" ? T("За что", "За що", "What for") : "" })}</td>` : ""}`;
   const xHtml = (r, e) => { const h = extra(r), w = late(r); return (h ? `<div class="cg-x">${h}</div>` : "") + lines(r) + (w ? `<div class="cg-x cg-late">${esc(w)}</div>` : "") + (e ? `<div class="cg-x"><b class="cg-err">${esc(e)}</b></div>` : ""); };
   const newRow = (n) => `<tr class="cg-r cg-new"><td class="n">${inp("+" + n, "n", "", T("Ещё кто", "Ще хто", "Who else"), { txt: 1, ph: T("Ещё кто", "Ще хто", "Who else") })}</td><td class="s"></td><td class="s"></td><td class="s g"></td><td class="d"></td><td class="j"></td>${ctx.free() ? `<td class="m"></td>` : ""}<td class="x"></td></tr>`;
-  const html = () => ctx.can() ? `<section class="card cg fade-in" id="cgBox"><div class="cg-top"><h2 class="cg-h">${esc(T("Черновики дня: приход и расход", "Чернетки дня: надходження і видаток", "Drafts of the day: in and out"))}</h2><select id="cgDesk" data-native aria-label="${esc(T("Касса", "Каса", "Desk"))}"></select><input type="date" id="cgDay" value="${day}" max="${addDays(isoToday(), 7)}" aria-label="${esc(T("Дата", "Дата", "Date"))}"></div>
+  const html = () => ctx.can() ? `<section class="card cg fade-in" id="cgBox"><div class="cg-top"><h2 class="cg-h">${esc(T("Черновики дня: приход и расход", "Чернетки дня: надходження і видаток", "Drafts of the day: in and out"))}</h2><select id="cgDesk" data-native aria-label="${esc(T("Касса", "Каса", "Desk"))}"></select><input type="date" id="cgDay" value="${day}" max="${addDays(isoToday(), 7)}" aria-label="${esc(T("Дата", "Дата", "Date"))}"><div class="c-bal" id="cgBal"></div></div>
       <div class="cg-scr"><table class="cg-t${ctx.free() ? "" : " cg-nom"}"><thead><tr><th class="n">${esc(T("Кто", "Хто", "Who"))}</th><th class="s">${esc(T("Получили", "Отримали", "Received"))}</th><th class="s">${esc(T("Расход", "Видаток", "Out"))}</th><th class="s g">${esc(IN)}</th><th class="d">${esc(H.d)}</th><th class="j">${esc(H.j)}</th>${ctx.free() ? `<th class="m">${esc(H.m)}</th>` : ""}</tr></thead><tbody id="cgBody"><tr><td class="all"><div class="sk sk-line"></div></td></tr></tbody></table></div>
       <div class="cg-bot"><div class="cg-l"><div id="cgExp"></div><span id="cgSum" role="status" aria-live="polite"></span></div><button type="button" class="btn btn-primary" id="cgPost" disabled>${esc(T("Провести", "Провести", "Post"))}</button></div></section>` : "";
   const field = (key, k, n) => $$("#cgBody [data-k]").find((e) => e.dataset.r === key && e.dataset.k === k && (e.dataset.n || "") === String(n || ""));
@@ -153,6 +153,7 @@ window.adonaiCashGrid = (ctx) => {
     b.disabled = busy || !any; m.className = ask ? "w" : note ? note.c : "";
     m.innerHTML = ask ? `${esc(ask.q)} <button type="button" class="btn btn-sm" data-ask="y">${esc(T("Да", "Так", "Yes"))}</button> <button type="button" class="btn btn-sm" data-ask="n">${esc(T("Нет", "Ні", "No"))}</button>` : note ? esc(note.x) : `${esc(T("Получили", "Отримали", "Received"))} <b class="num">${F(i)}</b>, ${esc(T("расход", "видаток", "out"))} <b class="num">${F(o)}</b>, ${esc(T("приход", "надходження", "in"))} <b class="num">${F(g)}</b>. ${esc(T("В кассу", "У касу", "To the desk"))} <b class="num">${(r2(g - o) > 0 ? "+" : "") + F(r2(g - o))}</b>`;
   }
+  const bal = () => { const b = $("#cgBal"); if (b) b.innerHTML = desk ? ctx.bal(desk) : ""; };  // остаток выбранной кассы: считает и рисует журнал (app.js, balHtml)
   const tell = (x, c) => { note = x ? { x, c: c || "ok" } : null; sum(); };
 
   /* ---------- загрузка ---------- */
@@ -166,7 +167,7 @@ window.adonaiCashGrid = (ctx) => {
     if (!L.some((d) => d.id === desk) || one) desk = (L.find((d) => d.id === (one || s)) || L.find((d) => d.is_main) || L[0] || {}).id || "";
     if (day > isoToday() || !dirty()) day = isoToday(); $("#cgDay").value = day; $("#cgDay").max = addDays(isoToday(), 7);
     $("#cgDesk").innerHTML = L.map((d) => `<option value="${esc(d.id)}"${d.id === desk ? " selected" : ""}>${esc(d.name)}</option>`).join("");
-    wire(box); await load();
+    bal(); wire(box); await load();
   }
 
   /* ---------- проведение ---------- */
@@ -268,7 +269,7 @@ window.adonaiCashGrid = (ctx) => {
   function norm(e) { if (!e.dataset || !["i", "o"].includes(e.dataset.k)) return; const v = num(e.value); if (v > 0 && /[+\-]/.test(e.value.trim().slice(1))) { e.value = dec(v); onInput({ target: e }); } }
   function wire(box) {
     const b = $("#cgBody");
-    $("#cgDesk").onchange = (e) => { desk = e.target.value; try { localStorage.setItem("adonai.cg.desk", desk); } catch (_) { /* забудет, не страшно */ } hide(); tell(); load(); };
+    $("#cgDesk").onchange = (e) => { desk = e.target.value; try { localStorage.setItem("adonai.cg.desk", desk); } catch (_) { /* забудет, не страшно */ } hide(); tell(); bal(); load(); };
     $("#cgDay").onchange = (e) => { const d = e.target.value; if (!/^\d{4}-\d\d-\d\d$/.test(d) || d > addDays(isoToday(), 7)) { e.target.value = day; return; } day = d; hide(); tell(); load(); };
     $("#cgPost").onclick = () => post(); $("#cgSum").onclick = (e) => { const x = e.target.closest("[data-ask]"); if (!x || !ask) return; const f = ask.f; ask = null; if (x.dataset.ask === "y") f(); else sum(); };
     b.addEventListener("input", onInput); b.addEventListener("keydown", onKey); b.addEventListener("focusout", (e) => { norm(e.target); setTimeout(() => { if (sug && document.activeElement !== sug.e) hide(); }, 120); });
@@ -280,5 +281,5 @@ window.adonaiCashGrid = (ctx) => {
       if (l) { const r = rowOf(l.dataset.row), c = cell(r.key); c.e = (c.e || []).filter((_, i) => i !== l.dataset.less - 1); c.err = ""; c.chk = 0; side(r); return sum(); }
       const x = e.target.closest("[data-seg]"); if (!x) return; const n = x.dataset.n, r = rowOf(x.dataset.seg), row = cell(r.key), c = n ? (row.e || [])[n - 1] : row; if (!c) return; if (c.k !== x.dataset.v) { c.k = x.dataset.v; c.p = ""; c.cp = ""; c.oct = ""; const s = c.k === "salary" && D.sellers.filter((z) => nm(z.dept) === nm(r.dn)); if (s && s.length === 1) { c.p = s[0].counterparty; c.cp = s[0].key; } } row.err = ""; row.chk = 0; side(r); const f = field(r.key, c.k === "point" ? (ctx.free() ? "m" : "c") : "p", n); if (f) to(f); });
   }
-  return { html, mount, dirty, load: () => (D && $("#cgBody") ? load() : null) };
+  return { html, mount, dirty, bal, load: () => (D && $("#cgBody") ? load() : null) };
 };

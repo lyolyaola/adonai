@@ -7,11 +7,16 @@ window.adonaiCashWait = (ctx) => {
   const MANY = 8; let rows = [], pairs = new Map(), all = false, seq = 0;
   const asOp = (w) => ({ ...w, id: "w" + w.wait, edited_at: null, acc: "mgmt" });
   const dmy = (at) => ctx.stamp(at);
+  let tot = null;  // сколько ждёт по каждой кассе на сегодня, какие бы даты и отборы ни стояли в журнале; null — не узнали
+  const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kyiv" }).format(new Date());
   async function load(p) {
-    const my = ++seq; let r = null;
-    try { r = await Api.rpc("cash_wait", { p: { action: "list", from: p.from || "", to: p.to || "", desks: p.desk ? [p.desk] : p.desks || [] } }); } catch (_) { r = null; }  // журнал работает и без этого списка
+    const my = ++seq, d = today(), ask = (x) => Api.rpc("cash_wait", { p: { action: "list", ...x } }).catch(() => null);  // журнал работает и без этого списка
+    const [r, z] = await Promise.all([ask({ from: p.from || "", to: p.to || "", desks: p.desk ? [p.desk] : p.desks || [] }), p.desk || (p.desks || []).length || p.to && p.to < d ? ask({ from: d, to: d, desks: [] }) : null]);
     if (my !== seq) return; rows = ((r && r.rows) || []).map(asOp); pairs = new Map(((r && r.pairs) || []).map((x) => [Number(x.op), x]));
+    const L = p.desk || (p.desks || []).length || p.to && p.to < d ? z && z.rows : r && r.rows; tot = L ? new Map() : null;
+    (L || []).filter((o) => !o.cancelled_at).forEach((o) => { const s = waits(o.desk_id); s[o.direction] = Math.round((s[o.direction] + Number(o.amount)) * 100) / 100; s.n++; tot.set(o.desk_id, s); });
   }
+  const waits = (id) => tot && (tot.get(id) || { in: 0, out: 0, n: 0 });
   const pairOf = (o) => pairs.get(Number(o.id)) || null;
   // откуда ордер: один-эс, сайт или оба
   const source = (o) => {
@@ -92,5 +97,5 @@ window.adonaiCashWait = (ctx) => {
   // магазины и люди, которых один-эс пишет без карточки контрагента
   const KIND = { retail: "shop", accountable: "person", accountable_return: "person", salary: "person" };
   const who = async (q) => { try { return ((await Api.rpc("cash_wait", { p: { action: "who", q } })) || []).map((x) => ({ id: "n:" + x.name, name: x.name, kind: KIND[x.kind] || "", sub: t("из один-эс") })); } catch (_) { return []; } };
-  return { load, html, wire, open, source, box, wireBox, who, pairOf, rows: () => rows };
+  return { waits, load, html, wire, open, source, box, wireBox, who, pairOf, rows: () => rows };
 };

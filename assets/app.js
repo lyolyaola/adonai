@@ -4765,7 +4765,7 @@
     const flt = { def: true, period: "today", from: "", to: "", dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [], c: [], sort: [] };
     // one chosen desk works as «this desk» (its currency, its new orders); several, or none, is the whole journal
     const syncDesk = () => { desk = flt.desks.length === 1 ? flt.desks[0] : ""; };
-    let desks = [], allDesks = [], desk = "", data = null, rid = 0, companies = [], points = [], bank = { accounts: [], pending: [] };
+    let desks = [], allDesks = [], desksAt = 0, desk = "", data = null, rid = 0, companies = [], points = [], bank = { accounts: [], pending: [] };
     const range = (p) => {
       const td = isoToday(), m1 = td.slice(0, 7) + "-01";
       return p === "today" ? [td, td] : p === "7d" ? [addDays(td, -6), td] : p === "month" ? [m1, td]
@@ -4885,6 +4885,19 @@
       const res = await Api.rpc("cash_desks_list");
       allDesks = Array.isArray(res) ? res : [];
       desks = allDesks.filter((d) => d.mine !== false);  // other desks come by name only, for «Перемещение»
+      desksAt = Date.now();
+    }
+    // «Где остаток денег? Самое главное» (Оля, 28.12.2026): крупно, рядом с выбором кассы. Правило прежнее: внесённое на сайте в остаток
+    // не входит, пока не придёт пара из один-эс, поэтому рядом стоит, сколько ждёт и сколько будет вместе. Считает сервер (cash_desks_list, cash_wait).
+    function balHtml(id, named) {
+      const d = desks.find((x) => x.id === id); if (!d || d.balance == null) return "";
+      const one = d.ledger === "1c", c = esc(cur(d.currency)), w = one && wx() ? wx().waits(id) : null, n = (v) => `<b class="num">${money(v)}</b>`, last = one && d.last_op_at ? stamp(d.last_op_at) : "";
+      return `<span class="bal-i">${named ? `<i>${esc(d.name)}</i> ` : ""}<span class="bal-m"${last ? ` title="${esc(t("Последний ордер из один-эс: {at}", { at: last }))}"` : ""}>${esc(one ? t("Остаток по 1С") : t("Остаток"))} ${n(d.balance)} ${c}${last ? ` <i>${esc(t("на {d}", { d: last.slice(0, 5) }))}</i>` : ""}</span>${w && w.n ? `<span class="bal-w" title="${esc(t("Внесено на сайте. В остаток войдёт, когда такой же ордер придёт из один-эс"))}">${esc(t("ждёт 1С"))}${w.in ? ` <b class="num in-text">+${money(w.in)}</b>` : ""}${w.out ? ` <b class="num out-text">−${money(w.out)}</b>` : ""}</span><span class="bal-t">${esc(t("вместе"))} ${n(Number(d.balance) + w.in - w.out)} ${c}</span>` : ""}</span>`;
+    }
+    // у того, кто вносит, остаток стоит в шапке черновиков (cash-grid.js); у того, кто только смотрит, — строкой под заголовком
+    function drawBal() {
+      if (grid()) grid().bal();
+      const b = $("#cBal"); if (b) b.innerHTML = desks.filter((d) => d.active && (!desk || d.id === desk)).map((d) => balHtml(d.id, true)).join("");
     }
     async function loadPoints() {
       try { const r = await Api.rpc("cash_points_list"); points = (r && r.points) || []; } catch (_) { points = []; }
@@ -4924,11 +4937,11 @@
       if (isBook()) return loadBook();
       // пока грузятся новые даты, старые строки бледнеют: не спутать вчерашние строки с новым периодом
       const lb = $("#cList"); if (lb) lb.classList.add("jg-busy");
-      try { const [ok] = await Promise.all([load(), loadBank()]); if (!ok) return; } catch (e) { data = null; toast(errText(e)); }
+      try { const [ok] = await Promise.all([load(), loadBank(), Date.now() - desksAt > 3000 ? loadDesks().catch(() => {}) : null]); if (!ok) return; } catch (e) { data = null; toast(errText(e)); }
       if (!$("#cList")) return;  // ушли со страницы, пока ждали ответ
       if (lb) lb.classList.remove("jg-busy");
       fltRemember();
-      drawHead(); drawBank(); drawList();
+      drawHead(); drawBal(); drawBank(); drawList();
       if (openAfter) { const id = openAfter; openAfter = null; openOp(id); }
     }
     // «Не оприходовано из банка»: cash taken out of (or paid into) a bank account that no desk has yet.
@@ -5203,7 +5216,7 @@
       findCp: async (q) => { const [N, C] = await Promise.all([dayWait().who(q), Api.rpc("spend_recipients", { q })]); return [...N, ...(C || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; } }))).render(main, inside);
     // черновики дня в журнале (assets/cash-grid.js): кто, приход, расход
     let gridX = null;
-    const grid = () => isBook() || !window.adonaiCashGrid ? null : gridX || (gridX = window.adonaiCashGrid({ esc, money, Api, errText, can, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => desk, fit: () => jgFit(), refresh, free: () => accView("data.free_text"), depts: () => fast() ? fast().depts() : [],
+    const grid = () => isBook() || !window.adonaiCashGrid ? null : gridX || (gridX = window.adonaiCashGrid({ esc, money, Api, errText, can, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => desk, fit: () => jgFit(), bal: (id) => balHtml(id), refresh, free: () => accView("data.free_text"), depts: () => fast() ? fast().depts() : [],
       kinds: (d) => CASH_KINDS[d].filter(([k]) => !["from_bank", "to_bank", "from_desk", "to_desk"].includes(k)),
       findCp: async (q) => { const [N, C] = await Promise.all([wx() ? wx().who(q) : [], Api.rpc("spend_recipients", { q })]); return [...N, ...(C || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; } }));
     const fast = () => isBook() || !window.adonaiCashFast ? null : fastX || (fastX = window.adonaiCashFast({
@@ -5304,42 +5317,72 @@
         return;
       }
       const cfg = jgCfg(), cols = jgCols(cfg);
-      const sum = cols.reduce((a, c) => a + jgW(cfg, c), 0) + jgTail();
       let body = rows.map((o) => jgRow(o, cols)).join("");  // без строк по дням: место дороже, остаток виден в колонке (Оля, 24.12.2026)
       const tt = data.totals || {}, c = esc(cur(dCur()));
       if (!rows.length) body = `<tr class="jg-day"><td colspan="${cols.length + 1}"><span>${esc(on ? t("Нет записей по этим отборам.") : t("За {p} документов нет", { p: perName() }))}</span>${on ? ` <button type="button" class="link-btn" data-reset>${esc(t("Сбросить"))}</button>` : ""}</td></tr>`;
       const dr = F && F.sums();
       const foot = [
         `<span>${esc(nf0.format(Number(tt.count) || rows.length))} ${esc(pl("документ|документа|документов", Number(tt.count) || rows.length))}</span>`,
-        !data.filtered && data.opening != null ? `<span>${esc(t("На начало"))} <b class="num">${money(data.opening)}</b></span>` : "",
+        !data.filtered && data.opening != null ? `<span>${esc(t("Остаток на начало"))} <b class="num">${money(data.opening)}</b></span>` : "",
         `<span>${esc(t("Приход"))} <b class="num in-text">+${money(tt.income || 0)}</b></span>`,
         `<span>${esc(t("Расход"))} <b class="num out-text">−${money(tt.expense || 0)}</b></span>`,
         Number(tt.moves_in) || Number(tt.moves_out) ? `<span class="faint" title="${esc(t("Перемещения и банк: не оборот"))}">${esc(t("перемещения"))} <b class="num">+${money(tt.moves_in || 0)} / −${money(tt.moves_out || 0)}</b></span>` : "",
-        !data.filtered && data.closing != null ? `<span>${esc(t("На конец"))} <b class="num">${money(data.closing)}</b> ${c}</span>` : "",
+        !data.filtered && data.closing != null ? `<span class="jg-end">${esc(t("Остаток на конец"))}${!desk && desks.length > 1 ? " (" + esc(t("все кассы")) + ")" : ""} <b class="num">${money(data.closing)}</b> ${c}</span>` : "",
         dr ? `<span>${esc(t("Не проведено строк: {n}", { n: dr.n }))} <b class="num">${money(dr.s)}</b></span>` : "",
         rows.length >= 500 ? `<span class="faint cj-more">${esc(flt.sort.length ? t("Показаны первые 500 записей в выбранном порядке. Сузьте отбор, чтобы увидеть остальные.") : t("Показаны последние 500 записей. Сузьте период, чтобы увидеть остальные."))}</span>` : ""
       ].filter(Boolean).join("");
       box.innerHTML = `<div class="card jg-card">
         <div class="jg-wrap" id="cGrid"><table class="jg">
           <colgroup>${cols.map((col) => `<col data-k="${col.k}">`).join("")}<col></colgroup>
-          <thead><tr>${cols.map((col) => `<th class="${col.al ? "jg-" + col.al : ""}" data-k="${col.k}" draggable="true" title="${esc((col.tip ? col.tip() + ". " : "") + t("Потяните заголовок, чтобы переставить колонку, а его край — чтобы изменить ширину"))}">${esc(col.n())}${flt.sort.filter((x) => x.f === col.k).map((x) => `<b class="jg-ar">${x.d === "d" ? "↓" : "↑"}</b>`).join("")}<span class="jg-rs" data-rs="${col.k}"></span></th>`).join("")}<th class="jg-fill"></th></tr></thead>
+          <thead><tr>${cols.map((col) => `<th class="${col.al ? "jg-" + col.al : ""}" data-k="${col.k}" draggable="true" title="${esc((col.tip ? col.tip() : col.n()) + ". " + t("Потяните заголовок, чтобы переставить колонку, а его край — чтобы изменить ширину"))}">${esc(col.n())}${flt.sort.filter((x) => x.f === col.k).map((x) => `<b class="jg-ar">${x.d === "d" ? "↓" : "↑"}</b>`).join("")}<span class="jg-rs" data-rs="${col.k}"></span></th>`).join("")}<th class="jg-fill"></th></tr></thead>
           ${F ? F.html(cols) : ""}${wx() && !isBook() ? wx().html(cols, anyFlt()) : ""}<tbody>${body}</tbody>
         </table></div>
         <div class="jg-bar"><div class="jg-tot">${foot}</div>
           <span class="fadd"><button type="button" class="link-btn jg-colbtn" id="cCols" aria-haspopup="true">${esc(t("Колонки"))}</button></span></div>
       </div>`;
-      // widths go in through the style property: the site's rules do not allow style="" in the page text
-      cols.forEach((col) => { const el = $(`col[data-k="${col.k}"]`, box); if (el) el.style.width = jgW(cfg, col) + "px"; });
-      $(".jg", box).style.width = `max(100%, ${sum}px)`;
+      jgWidths();
       jgWire(box, cfg);
       const rs = $("[data-reset]", box); if (rs) rs.onclick = reset;
       if (F) F.wire();
       if (wx()) wx().wire(drawList);
       jgFit();
     }
+    // «сильно расширено… более компактно по горизонтали» (Оля, 28.12.2026): колонка шириной по своему тексту, пустая — узкая, а если всё
+    // вместе не входит в окно, ужимаются длинные тексты (целиком они в подсказке). Ширину, которую человек поставил сам, не трогаем.
+    // Меньше этого колонка с текстом не ужимается; остальные (дата, суммы, номера, касса) всегда видны целиком.
+    const JG_MIN = { who: 112, kind: 64, ct: 56, purpose: 84, comment: 64, co: 46, item: 64, dept: 64, pays: 50, pers: 50, whos: 58, note: 58 };
+    let jgCx = null, jgSeen = "";
+    const jgMode = (w) => w.clientWidth + ($("#cfBody tr") ? "+" : "");  // «+» — открыта строка ввода: в узкую ячейку писать неудобно
+    function jgWidths() {
+      const w = $("#cGrid"), tbl = w && $(".jg", w); if (!tbl || !$("col[data-k]", tbl)) return;
+      const cfg = jgCfg(), cols = jgCols(cfg), W = {}, ed = !!$("#cfBody tr"); jgSeen = jgMode(w);
+      if (jgPhone()) cols.forEach((c) => { W[c.k] = jgW(cfg, c); });
+      else {
+        jgCx = jgCx || document.createElement("canvas").getContext("2d"); const ff = getComputedStyle(tbl).fontFamily;
+        const px = (s, f) => { jgCx.font = f + " " + ff; return jgCx.measureText(s.replace(/\d/g, "0")).width; }, H = {}, C = {};
+        cols.forEach((c) => { H[c.k] = Math.ceil(px(c.n(), "700 11.5px")) + 13 + (flt.sort.some((x) => x.f === c.k) ? 12 : 0); C[c.k] = []; });
+        $$("tr[data-op], tr[data-wt], tr[data-dr]", tbl).slice(0, 150).forEach((tr) => { for (const td of tr.children) { const s = td.dataset.k && td.textContent.trim(); if (s) C[td.dataset.k].push(Math.ceil(px(s, "600 12.5px")) + (td.dataset.k === "src" ? 26 : td.dataset.k === "no" ? 18 : 13)); } });
+        const own = cols.filter((c) => Number(cfg.w[c.k])), auto = cols.filter((c) => !Number(cfg.w[c.k])), low = {}, top = {};
+        own.forEach((c) => { W[c.k] = jgW(cfg, c); });
+        auto.forEach((c) => {
+          const L = C[c.k].sort((a, b) => a - b), max = L[L.length - 1] || 0, m = JG_MIN[c.k];
+          if (!m) { W[c.k] = low[c.k] = top[c.k] = Math.max(Math.min(H[c.k], c.al === "c" ? 26 : c.k === "doc" ? 42 : 60), Math.min(max, 170)); return; }
+          if (!max && !ed) { W[c.k] = top[c.k] = Math.min(H[c.k], 58); low[c.k] = 34; return; }          // во всех строках пусто
+          const floor = ed ? Math.max(m, 84) : m; low[c.k] = Math.min(floor, Math.max(max, ed ? floor : 40)); top[c.k] = Math.max(low[c.k], Math.min(max, 280));
+          W[c.k] = Math.max(low[c.k], Math.min(L[Math.floor(L.length * .85)] || 0, c.w));                 // одна длинная строка колонку не растягивает
+        });
+        // место, которое осталось или которого не хватает, делят колонки с текстом
+        const free = w.clientWidth - jgTail() - cols.reduce((a, c) => a + W[c.k], 0), to = free < 0 ? low : top, room = auto.reduce((a, c) => a + Math.abs(to[c.k] - W[c.k]), 0), k = room ? Math.min(1, Math.abs(free) / room) : 0;
+        auto.forEach((c) => { W[c.k] = Math.floor(W[c.k] + (to[c.k] - W[c.k]) * k); });
+      }
+      // widths go in through the style property: the site's rules do not allow style="" in the page text
+      cols.forEach((c) => { const el = $(`col[data-k="${c.k}"]`, tbl); if (el) el.style.width = W[c.k] + "px"; });
+      tbl.style.width = `max(100%, ${cols.reduce((a, c) => a + W[c.k], 0) + jgTail()}px)`;
+    }
     // the table takes the rest of the window, as a 1С journal; the page itself does not scroll past it
     function jgFit() {
       const w = $("#cGrid"); if (!w) return;
+      if (!isBook() && jgSeen !== jgMode(w) && !$(".jg-sizing", w)) jgWidths();
       const bar = w.nextElementSibling, top = w.getBoundingClientRect().top + (window.scrollY || 0);
       const small = innerWidth <= 640;
       const h = Math.round(innerHeight - top - (bar ? bar.offsetHeight : 0) - (small ? 12 : 20));
@@ -5542,7 +5585,7 @@
         </div>
         <div id="cPend"></div>
         <div id="cBank"></div>
-        ${grid() ? grid().html() : ""}
+        ${grid() && c ? grid().html() : `<div class="c-bal" id="cBal"></div>`}
         <div class="r-flt fade-in" id="cFlt"></div>
         ${fast() ? fast().bar() : ""}
         <div id="cList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
