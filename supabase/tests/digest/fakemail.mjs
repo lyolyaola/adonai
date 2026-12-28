@@ -28,7 +28,7 @@ export async function fakemail(plan = {}, USER_ = USER) {
         else if (/^DATA/.test(l)) { if (/^354/.test(put("data", "354 Go ahead"))) data = true; }
         else c.write("502 5.5.1 Unrecognized\r\n"); } });
   });
-  srv.on("tlsClientError", () => {}); await new Promise((r) => srv.listen(0, "localhost", r));
+  srv.on("tlsClientError", () => {}); await new Promise((r) => srv.listen(0, "127.0.0.1", r));
   return { mail: { host: "localhost", port: srv.address().port, ca, timeout: 700 }, certFile: d + "/ca", box, log, logins: () => logins, cut: () => conns.forEach((c) => c.destroy()), close: () => { conns.forEach((c) => c.destroy()); srv.close(); } };
 }
 // разбор письма так, как его увидит почтовая программа
