@@ -1574,6 +1574,11 @@
     return true;
   }
   const closeTop = () => { if (!popDrawer()) closeDrawer(); };
+  // Наличные чеки в обороте ФОП (assets/fop-cash.js): окно загрузки и подпись «банк, наличные, за какие дни»
+  const openFopCash = (id, changed) => window.FopCash.open({ Api, esc, openDrawer, toast, isoToday, lang: L.lang, changed }, id || null);
+  const cashParts = (r) => { const n = (v) => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }).format(Number(v) || 0), d = (x) => String(x).slice(8, 10) + "." + String(x).slice(5, 7);
+    return t("банк {b} ₴, ", { b: n(r.bank) }) + (r.cash === null ? t("наличные чеки не загружены") : t("наличные чеки {c} ₴ за {f}–{e}", { c: n(r.cash), f: d(r.cash_from), e: d(r.cash_to) }) + ((r.miss || []).length ? t(", не за все месяцы") : "")); };
+  const cashLine = (r) => r.cash === undefined || r.cash === null && !(r.miss || []).length ? "" : `<div class="co-lim-sub">${esc(cashParts(r).replace(/^./, (x) => x.toUpperCase()))} <button type="button" class="link-btn" data-fopcash="${esc(r.id)}">${esc(t("Наличные чеки"))}</button></div>`;
   function closeDrawer() { drawerDirty = false; drawerRec = null; if (ownEntry()) history.replaceState({ adDup: 1 }, "", location.href); drawerTok = 0; drawerStack.length = 0; drawerBack(); const d = $("#drawer"); if (!d) return; d.classList.remove("show"); d.setAttribute("aria-hidden", "true"); if (!$("#sidebar").classList.contains("open")) $("#scrim").classList.remove("show"); }
   // A small arrow next to a field's label that opens the card of what is picked in it.
   const openBtn = (id) => `<button type="button" class="fld-open hidden" id="${id}" title="${esc(t("Открыть карточку"))}" aria-label="${esc(t("Открыть карточку"))}">${I.open}</button>`;
@@ -2022,6 +2027,7 @@
             </div>
             <progress class="co-lim-bar" max="100" value="${Math.min(100, Math.max(0, pct))}"></progress>
             <div class="co-lim-sub num">${t("Поступления с начала года:")} <b>${money(row.v || 0)} ₴</b> · ${esc(leftTxt)}</div>
+            ${cashLine(row)}
           </div>`;
         } else if (row) {
           limHtml = `<div class="co-lim-box">
@@ -2046,6 +2052,8 @@
         </div>`;
         const opsBtn = $("#coRepOps", box);
         if (opsBtn) opsBtn.onclick = () => { if (jAcc) { jAcc = ""; jClear(); } jf.cos = [code]; jf.accs = []; };
+        const fcBtn = $("[data-fopcash]", box);
+        if (fcBtn) fcBtn.onclick = () => openFopCash(fcBtn.dataset.fopcash, () => { if (box.isConnected) loadCoReport(code); });
         const cardBtn = $("#coRepCard", box);
         if (cardBtn && co.id) cardBtn.onclick = () => Cps.peekCompany(co.id);
       } catch (_) { /* optional summary */ }
@@ -3897,14 +3905,15 @@
       const G = [[1, t("1 группа")], [2, t("2 группа")], [3, t("3 группа")], [0, t("без лимита")]];
       return `<div class="lm">${rows.map((r) => {
           const pct = Number(r.pct), lvl = !r.lim ? "free" : pct >= 95 ? "bad" : pct >= 80 ? "warn" : "ok", unsure = r.lim && !r.ok;
-          const tip = `${r.k}: ${whole(r.v)} ₴` + (r.lim ? ` · ${Math.round(pct)}% ${t("лимита")} ${whole(r.lim)} ₴ (${t("{g} группа", { g: r.g })}${unsure ? ", " + t("уточнить") : ""})` : ` · ${t("без лимита")}`);
+          const part = r.cash !== undefined && (r.cash !== null || (r.miss || []).length), more = (r.miss || []).length > 0, cashW = Number(r.cash) > 0 ? Number(r.cash) / max * 100 : 0;
+          const tip = `${r.k}: ${whole(r.v)} ₴` + (part ? ` (${cashParts(r)})` : "") + (r.lim ? ` · ${Math.round(pct)}% ${t("лимита")} ${whole(r.lim)} ₴ (${t("{g} группа", { g: r.g })}${unsure ? ", " + t("уточнить") : ""})` : ` · ${t("без лимита")}`);
           return `<div class="lm-r${d.edit ? " ed" : ""}" data-lm="${esc(r.id)}" title="${esc(tip)}">
             <span class="lm-n">${esc(String(r.k).replace(/^(ФОП|ТОВ)[, ]+/i, ""))}${unsure ? `<sup>?</sup>` : ""}</span>
-            <span class="lm-b"><i class="${lvl}" data-s="width:${Math.max(0.5, (Number(r.v) || 0) / max * 100).toFixed(1)}%"></i></span>
-            <b class="num ${lvl}">${esc(mln(r.v))}</b></div>
+            <span class="lm-b"><i class="${lvl}" data-s="width:${Math.max(0.5, (Number(r.v) || 0) / max * 100 - cashW).toFixed(1)}%"></i>${cashW ? `<i class="cash" data-s="left:${((Number(r.v) || 0) / max * 100 - cashW).toFixed(1)}%;width:${cashW.toFixed(1)}%"></i>` : ""}</span>
+            <b class="num ${lvl}">${esc(mln(r.v))}${more ? "+" : ""}</b></div>
             ${d.edit ? `<div class="lm-ed" data-lme="${esc(r.id)}" hidden>${G.map(([g, n]) => `<button type="button" class="chip${(Number(r.g) || 0) === g && (r.ok || !r.lim) ? " on" : ""}" data-tg="${esc(r.id)}" data-g="${g}">${esc(n)}</button>`).join("")}</div>` : ""}`;
         }).join("")}</div>
-        <div class="fc-note">${esc(t("Жёлтый — 80% лимита, красный — 95%."))}${d.edit ? " " + esc(t("Нажмите строку, чтобы указать группу.")) : ""}</div>`;
+        <div class="fc-note">${esc(t("Жёлтый — 80% лимита, красный — 95%."))}${d.edit ? " " + esc(t("Нажмите строку, чтобы указать группу.")) : ""}${rows.some((r) => (r.miss || []).length) ? " " + esc(t("Знак + — не все наличные чеки загружены, на деле больше.")) : ""}${d.cash_ok ? ` <button type="button" class="link-btn lm-cash" data-fopcash>${esc(t("Наличные чеки: загружены у {n} из {m} ФОП", { n: rows.filter((r) => r.miss && !r.miss.length).length, m: rows.filter((r) => r.miss).length }))}</button>` : ""}</div>`;
     }
     function drawQ(c, d) {
       if (!d) return empty();
@@ -4044,6 +4053,8 @@
         if (e.target.closest("#chReset")) save(null, t("Стандартные графики вернулись"));
       };
       host.addEventListener("click", async (e) => {
+        const fc = e.target.closest("[data-fopcash]");
+        if (fc) { const c = list.find((x) => x.id === (fc.closest("[data-ch]") || {}).dataset?.ch); openFopCash(null, () => { if (c) load(c); }); return; }
         const g = e.target.closest("[data-tg]");
         if (g) {
           const c = list.find((x) => x.id === (g.closest("[data-ch]") || {}).dataset?.ch);
@@ -4065,6 +4076,7 @@
         <div class="hi-lim-head"><div class="ch-t"><b>${esc(c.title)}</b><span class="ch-sub"></span></div></div>
         <div class="ch-body"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
       pane.onclick = async (e) => {
+        if (e.target.closest("[data-fopcash]")) { openFopCash(null, () => load(c)); return; }
         const g = e.target.closest("[data-tg]");
         if (g) {
           g.disabled = true;

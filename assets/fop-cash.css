@@ -1,0 +1,15 @@
+/* Наличные чеки ФОП: окно и подписи у лимита */
+.drawer:has(.fcz) { width: min(560px, calc(100vw - 24px)); }
+.fcz { display: grid; gap: 8px; } .fcz-h { margin: 0; font-size: 18px; } .fcz-body { display: grid; gap: 8px; min-width: 0; }
+.fcz-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; } .fcz-y { display: inline-flex; gap: 4px; } .fcz-up { cursor: pointer; }
+.fcz-how { font-size: 12.5px; color: var(--text-2); } .fcz-how summary { cursor: pointer; } .fcz-how ol { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 2px; }
+.fcz-t { width: 100%; border-collapse: collapse; font-size: 12.5px; table-layout: fixed; } .fcz-t th { font-size: 11px; font-weight: 600; color: var(--text-3); text-align: right; padding: 2px 4px; } .fcz-t th:first-child, .fcz-t td:first-child { text-align: left; width: 32%; }
+.fcz-t th:last-child, .fcz-t .fcz-r td:last-child { width: 46px; } .fcz-t td { padding: 3px 4px; border-top: 1px solid var(--line); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fcz-r { cursor: pointer; } .fcz-r:hover, .fcz-r.on { background: var(--bg-hover); } .fcz-t .bad { color: var(--out); font-weight: 700; } .fcz-t .warn { color: var(--warn); font-weight: 700; }
+.fcz-t .fcz-m td { border-top: 0; padding: 0 4px 3px; font-size: 11px; color: var(--warn); text-align: left; } .fcz-t .fcz-d td { border-top: 0; padding: 0 4px 6px; text-align: left; }
+.fcz-d div { display: grid; grid-template-columns: 82px 1fr auto auto; gap: 8px; font-size: 12px; align-items: baseline; } .fcz-d div.muted { display: block; } .fcz-pt { overflow: hidden; text-overflow: ellipsis; } .fcz-pt i { font-style: normal; font-weight: 500; }
+.fcz-t tfoot td { border-top: 2px solid var(--line); font-weight: 600; }
+.fcz-files { display: grid; gap: 5px; margin-bottom: 8px; } .fcz-f { display: grid; gap: 3px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 9px; } .fcz-f.bad { border-color: color-mix(in srgb, var(--out) 45%, transparent); }
+.fcz-f1 { display: flex; gap: 10px; align-items: baseline; font-size: 12.5px; } .fcz-f1 b { flex: none; white-space: nowrap; } .fcz-f1 > span:not(.num) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fcz-f1 .num { margin-left: auto; white-space: nowrap; } .fcz-f small { font-size: 11.5px; color: var(--text-2); } .fcz-f small:empty { display: none; } .fcz-f.bad small { color: var(--out); }
+.lm-b i.cash { background: repeating-linear-gradient(45deg, var(--accent) 0 3px, transparent 3px 5px); border-radius: 0 4px 4px 0; } .lm-cash { font-size: 11.5px; }
+@media (max-width: 640px) { .fcz-t { font-size: 11.5px; } .fcz-t td, .fcz-t th { padding: 3px 2px; } .fcz-t th:first-child, .fcz-t td:first-child { width: 29%; } .fcz-d div { grid-template-columns: 74px 1fr auto auto; gap: 5px; } }
