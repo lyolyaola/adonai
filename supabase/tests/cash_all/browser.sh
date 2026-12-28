@@ -9,7 +9,7 @@ for m in 20261227_cash_rows 20261227_cash_rows_own 20261228_cash_advances_1c 202
 pg -d "${db}_full" -f "$root/supabase/migrations/20261230_cash_z_point_1c.sql" >/dev/null || exit 1  # ставится последней, после черновиков в журнале
 pg -d "${db}_full" -f "$root/supabase/migrations/20261231_cash_1c_flags.sql" >/dev/null || exit 1
 pg -d "${db}_full" -f "$root/supabase/migrations/20261231_cash_expect.sql" >/dev/null || exit 1
-for m in 20261231_cash_z_bills 20261231_cash_z_comments 20261231_cash_z_depts 20261231_cash_z_routes 20261231_cash_zz_bills_1c; do pg -d "${db}_full" -f "$root/supabase/migrations/$m.sql" >/dev/null || exit 1; done
+for m in 20261231_cash_z_bills 20261231_cash_z_comments 20261231_cash_z_depts 20261231_cash_z_routes 20261231_cash_z_redo 20261231_cash_zz_bills_1c; do pg -d "${db}_full" -f "$root/supabase/migrations/$m.sql" >/dev/null || exit 1; done
 base() { local b="${db}_$1"; shift; pg -d postgres -c "create database $b template ${db}_full"; for s in "$@"; do pg -d "$b" -f "$T/$s" >/dev/null; done; pg -At -d "$b" -c 'select app_private.settle_run()' >/dev/null 2>&1; }
 base fa cash_fast/seed.sql; base fb cash_fast/seed.sql cash_fast/seed_ui.sql; base f cash_fast/seed.sql journal_filters/seed.sql; base c cash_to_1c/seed.sql; base s cash_to_1c/seed.sql cash_split/seed.sql; base p cash_to_1c/seed.sql cash_point/seed.sql
 B() { # B <подпись> <база-образец> <набор> [часть]

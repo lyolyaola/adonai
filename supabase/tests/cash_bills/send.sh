@@ -8,7 +8,7 @@ S() { echo "$sig" | pg "-At -d $1"; }
 docs="select md5(string_agg(o.id || app_private.cash_1c_doc(o.id)::text, '|' order by o.id)) || ' ' || count(*) from public.cash_ops o where o.onec_id is null and o.cancelled_at is null"
 new="$m/20261231_cash_zz_bills_1c.sql"; back="$root/ops/cash_bills_1c/rollback.sql"
 pg "-d postgres -c 'create database $db template ${TPL:-cashtpl}'"; bash "$here/../cash_table/base.sh" "$db"
-for x in 20261230_cash_table 20261230_cash_z_point_1c 20261231_cash_expect 20261231_cash_z_bills 20261231_cash_z_comments 20261231_cash_z_depts 20261231_cash_z_routes 20261231_cash_1c_flags; do pg "-d $db -f $m/$x.sql" >/dev/null || { echo "FAIL | $x не встала"; exit 1; }; done
+for x in 20261230_cash_table 20261230_cash_z_point_1c 20261231_cash_expect 20261231_cash_z_bills 20261231_cash_z_comments 20261231_cash_z_depts 20261231_cash_z_routes 20261231_cash_z_redo 20261231_cash_1c_flags; do pg "-d $db -f $m/$x.sql" >/dev/null || { echo "FAIL | $x не встала"; exit 1; }; done
 pg "-d postgres -c 'create database ${db}_old template $db'"; a=$(S "$db"); pg "-d $db -f $new" >/dev/null || { echo 'FAIL | миграция не встала'; exit 1; }; b=$(S "$db"); pg "-d $db -f $new" >/dev/null
 [ "$b" = "$(S "$db")" ] && echo 'PASS | накладные: миграция повторяется без изменений' || { echo 'FAIL | повтор'; rc=1; }
 pg "-d postgres -c 'create database ${db}_rb template $db'"; pg "-d ${db}_rb -f $back -f $back" >/dev/null; [ "$a" = "$(S "${db}_rb")" ] && echo 'PASS | накладные: откат возвращает ровно прежние функции' || { echo 'FAIL | откат'; rc=1; }
