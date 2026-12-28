@@ -323,20 +323,24 @@
           <input type="date" id="wdDate" value="${esc(day)}" aria-label="${esc(tr("Дата", "Дата", "Date"))}">
           <button type="button" id="wdNext" aria-label="${esc(tr("Следующий день", "Наступний день", "Next"))}">›</button>
         </div>
-        ${day !== isoToday() ? `<button type="button" class="btn btn-sm" id="wdToday">${esc(tr("Сегодня", "Сьогодні", "Today"))}</button>` : ""}`;
+        ${day !== isoToday() ? `<button type="button" class="btn btn-sm" id="wdToday">${esc(tr("Сегодня", "Сьогодні", "Today"))}</button>` : ""}
+        ${ctx.askAi ? `<button type="button" class="btn btn-sm" id="wdAskAi">✨ ${esc(tr("Разбор с Donai", "Розбір із Donai", "Analyze with Donai"))}</button>` : ""}`;
         box.querySelector("#wdPrev").onclick = () => { day = shiftDay(day, -1); renderHeadActs(); load(); };
         box.querySelector("#wdNext").onclick = () => { day = shiftDay(day, 1); renderHeadActs(); load(); };
         box.querySelector("#wdDate").onchange = (e) => { if (e.target.value) { day = e.target.value; renderHeadActs(); load(); } };
         const td = box.querySelector("#wdToday"); if (td) td.onclick = () => { day = isoToday(); renderHeadActs(); load(); };
+        const aiB = box.querySelector("#wdAskAi"); if (aiB) aiB.onclick = () => ctx.askAi(tr(`Разбери Фотографию дня команды за ${fmtDay(day)}: по каждому сотруднику свяжи профиль должности, смену с геолокацией, работу на сайте и в 1С, работу вне сайта и отчёт. Покажи, у кого всё логично, а где есть разрывы или вопросы.`, `Розбери Фотографію дня команди за ${fmtDay(day)}: по кожному співробітнику зв'яжи профіль посади, зміну з геолокацією, роботу на сайті та в 1С, роботу поза сайтом і звіт.`, `Analyze the team's workday photo for ${fmtDay(day)}: connect role profile, shift & GPS, site/1C, offsite work and wrap-up.`));
       } else {
         box.innerHTML = `<div class="wd-nav">
           <button type="button" id="wdMPrev" aria-label="${esc(tr("Прошлый месяц", "Минулий місяць", "Prev"))}">‹</button>
           <span class="wd-mon-lbl">${esc(fmtMon(mon, ctx.lang))}</span>
           <button type="button" id="wdMNext" aria-label="${esc(tr("Следующий месяц", "Наступний місяць", "Next"))}">›</button>
         </div>
+        ${ctx.askAi ? `<button type="button" class="btn btn-sm" id="wdAskAiM">✨ ${esc(tr("Разбор месяца с Donai", "Розбір місяця з Donai", "Analyze month"))}</button>` : ""}
         <a class="btn btn-sm" href="#/paysheet">${esc(tr("Открыть Ведомость ЗП →", "Відкрити Відомість ЗП →", "Open Payroll →"))}</a>`;
         box.querySelector("#wdMPrev").onclick = () => { mon = shiftMon(mon, -1); renderHeadActs(); load(); };
         box.querySelector("#wdMNext").onclick = () => { mon = shiftMon(mon, 1); renderHeadActs(); load(); };
+        const aiM = box.querySelector("#wdAskAiM"); if (aiM) aiM.onclick = () => ctx.askAi(tr(`Разбери загрузку команды за ${fmtMon(mon, ctx.lang)}: свяжи профили должностей, отработанные часы, 1С, сайт, работу вне сайта и отчёты. Кто как реально загружен и на что обратить внимание перед начислением премий?`, `Розбери завантаження команди за ${fmtMon(mon, ctx.lang)}: профілі посад, години, 1С, сайт, роботу поза сайтом і звіти.`, `Analyze team workload for ${fmtMon(mon, ctx.lang)} across profiles, shifts, 1C, site and offsite work.`));
       }
     }
 
@@ -966,7 +970,15 @@
           load();
         } catch (_) { ctx.toast(tr("Напишите хотя бы пару слов в первом поле", "Напишіть хоча б кілька слів у першому полі", "Please write what you did")); btn.disabled = false; }
       };
-      if (H && mf) H.mount({ box, form: mf, day, report: rep, tr, esc, goDay: (d) => { day = d; load(); } });
+      if (H && mf) H.mount({
+        box, form: mf, day, report: rep, tr, esc,
+        goDay: (d) => { day = d; load(); },
+        setOffsite: (items) => {
+          if (!Array.isArray(items) || !items.length) return;
+          offItems = items.slice(0, 10).map((x) => ({ cat: x.cat, mins: Math.max(5, Math.min(720, Number(x.mins) || 60)), note: String(x.note || "").slice(0, 200) }));
+          renderOffRows();
+        }
+      });
     }
     return load();
   };

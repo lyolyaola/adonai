@@ -9,7 +9,7 @@
   const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: KYIV }).format(new Date());
   const show = (iso) => String(iso || "").split("-").reverse().join("."), okDay = (d) => /^\d{4}-\d\d-\d\d$/.test(d || "");
   const uid = () => (wired && wired.uid && wired.uid()) || "anon", key = (day) => `adonai.wd.${uid()}.${day}`;
-  function read(day) { let d = null; try { d = JSON.parse(sessionStorage.getItem(key(day)) || "null"); } catch (_) { d = mem.get(key(day)); } d = d && typeof d === "object" ? d : {}; return { v: d.v || {}, ai: d.ai || {}, pend: d.pend || {}, offer: d.offer || {} }; }
+  function read(day) { let d = null; try { d = JSON.parse(sessionStorage.getItem(key(day)) || "null"); } catch (_) { d = mem.get(key(day)); } d = d && typeof d === "object" ? d : {}; return { v: d.v || {}, ai: d.ai || {}, pend: d.pend || {}, offer: d.offer || {}, pendOff: Array.isArray(d.pendOff) ? d.pendOff : null }; }
   function write(day, d) { mem.set(key(day), d); try { sessionStorage.setItem(key(day), JSON.stringify(d)); } catch (_) { /* останется в памяти страницы */ } }
   function clear(day) { mem.delete(key(day)); try { sessionStorage.removeItem(key(day)); } catch (_) { /* нечего убирать */ } }
   const live = () => cur && cur.form.isConnected ? cur : null;
@@ -25,11 +25,16 @@
       if (!own(d, f, v) || v.trim() === x) { el.value = x; d.ai[f] = x; d.v[f] = x; delete d.offer[f]; } else if (x) d.offer[f] = x;
       delete d.pend[f];
     }
+    if (d.pendOff && d.pendOff.length && typeof c.setOffsite === "function") {
+      c.setOffsite(d.pendOff);
+      d.pendOff = null;
+    }
     write(c.day, d); draw(c);
   }
   function fill(t) {
     if (!t || !okDay(t.day)) return null; const d = read(t.day);
     for (const f of F) if (typeof t[f] === "string") d.pend[f] = tidy(f, t[f]);
+    if (Array.isArray(t.offsite_items) && t.offsite_items.length) d.pendOff = t.offsite_items.slice(0, 10);
     write(t.day, d); const c = live(); if (c && c.day === t.day) apply(c); return { day: t.day };
   }
   function state() {

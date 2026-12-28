@@ -15,7 +15,7 @@ import Anthropic from "npm:@anthropic-ai/sdk";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { NAV_LIST, NAV_SOON } from "./nav.ts";
 import { can, closedNote, SITE_PROMPT, SITE_TOOLS, type SiteCtx } from "./site_tools.ts";
-import { type DayForm, dayForm, WORKDAY_PROMPT, WORKDAY_TOOLS } from "./workday.ts";
+import { type DayForm, dayForm, WORKDAY_MANAGER_TOOLS, WORKDAY_PROMPT, WORKDAY_TOOLS } from "./workday.ts";
 
 const MODEL = "claude-haiku-5-5"; // invoice photos: forced tool choice needs this model
 const CHAT_MODEL = "claude-sonnet-5-5";
@@ -64,7 +64,7 @@ const toIso = (v: unknown) => {
 };
 const lim = (n: unknown, d: number, max: number) => Math.max(1, Math.min(max, Number.isFinite(Number(n)) ? Math.floor(Number(n)) : d));
 
-type Ctx = { db: SupabaseClient; sections: string[]; areas: Record<string, string>; today: string; page: string; section: string; device: string; lang: string; shared?: boolean; saved?: number; charts?: unknown[]; added?: number; form?: DayForm | null; workday?: Record<string, string> };
+type Ctx = { db: SupabaseClient; sections: string[]; areas: Record<string, string>; today: string; page: string; section: string; device: string; lang: string; shared?: boolean; saved?: number; charts?: unknown[]; added?: number; form?: DayForm | null; workday?: Record<string, unknown> };
 // "*" marks a tool that every signed-in person has.
 const has = (c: Ctx, ...s: string[]) => s.some((x) => x === "*" || c.sections.includes(x));
 
@@ -569,6 +569,8 @@ for (const t of SITE_TOOLS) {
 
 // The person's own day («Итог дня»): for everyone signed in; "*" keeps both tools out of the staff chat.
 for (const t of WORKDAY_TOOLS) TOOLS.push({ section: ["*"], tool: t.tool as unknown as Anthropic.Tool, run: (c, i) => t.run(c, i) });
+// Manager logical workday analysis («Фотография дня»): personal chat only, gated by salary section + Postgres wd_can_manage().
+for (const t of WORKDAY_MANAGER_TOOLS) TOOLS.push({ section: t.section, tool: t.tool as unknown as Anthropic.Tool, run: (c, i) => t.run(c, i) });
 
 const FILL_TOOL: Anthropic.Tool = {
   name: "fill_request",
