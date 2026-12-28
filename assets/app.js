@@ -259,7 +259,8 @@
     ]},
     { title: t("Автопарк и логистика"), mod: "fleet", items: [
       { id: "fleet", name: t("Автопарк"), icon: "truck", ready: true, perm: ["fleet"] },
-      { id: "trips", name: t("Путевые листы"), icon: "route", ready: true, perm: ["fleet"] }
+      { id: "trips", name: t("Путевые листы"), icon: "route", ready: true, perm: ["fleet"] },
+      { id: "crews", name: L.lang === "uk" ? "Екіпажі" : L.lang === "en" ? "Crews" : "Экипажи", icon: "users", ready: true, perm: ["fleet", "cash", "salary"] }
     ]},
     { title: t("Производство"), mod: "production", items: [
       { id: "lab", name: L.lang==="uk"?"Замір жирності":L.lang==="en"?"Milk fat test":"Замер жирности", icon: "factory", ready:true, perm: [] },
@@ -1912,6 +1913,7 @@
     if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, route: () => state.route });
     if (id === "staff") return Pay.renderStaff(main);
     if (id === "workday") return window.adonaiWorkday(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, openEmpCard: (eid) => Pay.openCard(eid), askAi: (txt) => Ai.ask(txt) });
+    if (id === "crews") return window.adonaiCrews(main, { Api, esc, toast, lang: L.lang });
     if (id === "payroll") return Pay.render(main);
     if (id === "paysheet") return Pay.renderSheet(main);
     if (id === "privpay") return Pay.renderBank(main);
