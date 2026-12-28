@@ -4112,6 +4112,8 @@
           // У владельца и директора одна и та же касса первой на главной, без дублирующей вкладки.
           cash: (state.role === "owner" || state.director) && Cash.homeOk() ? { render: Cash.renderHome, refresh: Cash.refreshHome } : null,
           limitsChart: accView("bank.journal") ? { render: renderLimitsInto } : null,
+          // «Кто сколько работает»: тот же круг людей, что у раздела «Фотография дня»; сервер проверяет сам
+          team: window.adonaiTeamBoard && canSee(state.role, "workday") ? { render: (el, force) => window.adonaiTeamBoard(el, { Api, esc, lang: L.lang, force, me: () => Api.user && Api.user.id, openEmpCard: (eid) => Pay.openCard(eid) }) } : null,
           metrics: {
             hasMoney: !!window.AdonaiMorning,
             hasCharts: true,

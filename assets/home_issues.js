@@ -89,6 +89,8 @@
           ${mTabs.map(([id]) => `<div class="hi-mp-pane" id="hiPane-${id}"${id === metricsTab ? "" : " hidden"}></div>`).join("")}
         </section>` : ""}
 
+        ${ctx.team ? `<div id="hiTeam"></div>` : ""}
+
         <div class="hi-bar" id="hiBar"></div>
         <div class="hi-list" id="hiList">
           <div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>
@@ -97,7 +99,7 @@
       </div>`;
 
       const refBtn = document.getElementById("hiRefresh");
-      if (refBtn) refBtn.onclick = () => { if (ctx.cash) ctx.cash.refresh(); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); loadWhatsNew(); load(); };
+      if (refBtn) refBtn.onclick = () => { if (ctx.cash) ctx.cash.refresh(); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); loadWhatsNew(); load().then(() => drawTeam(true)); };
 
       const mBtn = document.getElementById("hiMetricsToggle");
       const mClose = document.getElementById("hiMetricsClose");
@@ -128,6 +130,12 @@
 
       const newBtn = document.getElementById("hiNewBtn");
       if (newBtn) newBtn.onclick = openCustomIssueDrawer;
+    }
+
+    // Люди и их работа считаются последними, после вопросов: Главная от этого не ждёт
+    function drawTeam(force) {
+      const el = document.getElementById("hiTeam");
+      if (ctx.team && el && main.isConnected) ctx.team.render(el, force);
     }
 
     function mountMetricsTab(id) {
@@ -548,11 +556,11 @@
       } catch (_) { /* silent: optional banner */ }
     }
 
-    main.adFresh = { run: () => { mountedTabs.clear(); if (metricsOpen) mountMetricsTab(metricsTab); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); return Promise.all([ctx.cash ? ctx.cash.refresh() : null, loadWhatsNew(), load()]); } };
+    main.adFresh = { run: () => { mountedTabs.clear(); if (metricsOpen) mountMetricsTab(metricsTab); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); return Promise.all([ctx.cash ? ctx.cash.refresh() : null, loadWhatsNew(), load().then(() => { drawTeam(true); })]); } };
     renderShell();
     if (ctx.cash) ctx.cash.render(document.getElementById("hiCash"));
     if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits"));
     loadWhatsNew();
-    load();
+    load().then(() => drawTeam(false));
   };
 })();

@@ -126,6 +126,16 @@
     const tr = trOf(ctx.lang), esc = ctx.esc;
     let tab = "day", day = isoToday(), mon = day.slice(0, 7), seq = 0;
     let dayData = null, monData = null;
+    // переход с Главной («Кто сколько работает»): #/workday?d=2026-12-23&who=… или ?m=2026-12&who=…
+    const link = new URLSearchParams((location.hash.split("?")[1]) || "");
+    let who = link.get("who") || "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(link.get("d") || "") && link.get("d") <= day) { day = link.get("d"); mon = day.slice(0, 7); }
+    else if (/^\d{4}-\d{2}$/.test(link.get("m") || "") && link.get("m") <= mon) { mon = link.get("m"); tab = "month"; }
+    function pickWho(box) {
+      if (!who) return;
+      const el = [...box.querySelectorAll("[data-wd-key]")].find((x) => x.dataset.wdKey === who); who = "";
+      if (el) { el.classList.add("wd-pick"); el.scrollIntoView({ block: "center" }); }
+    }
 
     function shell() {
       main.innerHTML = `<div class="wd fade-in">
@@ -179,11 +189,11 @@
         if (tab === "day") {
           dayData = await ctx.Api.rpc("workday_day", { p: { day } });
           if (my !== seq || !box.isConnected) return;
-          drawDay(box, dayData);
+          drawDay(box, dayData); pickWho(box);
         } else {
           monData = await ctx.Api.rpc("workday_month", { p: { month: mon + "-01" } });
           if (my !== seq || !box.isConnected) return;
-          drawMonth(box, monData);
+          drawMonth(box, monData); pickWho(box);
         }
       } catch (_) {
         if (my === seq && box.isConnected) box.innerHTML = `<div class="card wd-empty">${esc(tr("Не удалось загрузить Фотографию дня. Попробуйте обновить.", "Не вдалося завантажити Фотографію дня. Спробуйте оновити.", "Failed to load Workday photo."))}</div>`;
@@ -237,7 +247,7 @@
           const first1c = (r.onec_users && r.onec_users[0]) ? r.onec_users[0].id : "";
           const rep = r.report;
           const moodLbl = rep && MOODS[rep.mood] ? MOODS[rep.mood][ctx.lang === "uk" ? 1 : ctx.lang === "en" ? 2 : 0] : "";
-          return `<div class="wd-card">
+          return `<div class="wd-card" data-wd-key="${esc(r.key || "")}">
             <div class="wd-card-top">
               <div class="wd-who">
                 <div class="wd-who-row">
@@ -438,7 +448,7 @@
               <th class="num">${esc(tr("В ведомости ЗП", "У відомості ЗП", "In Payroll"))}</th>
               <th></th>
             </tr>
-            ${rows.map((r, i) => `<tr>
+            ${rows.map((r, i) => `<tr data-wd-key="${esc(r.key || "")}">
               <td>
                 <b>${esc(r.name)}</b>
                 ${r.position ? `<div class="wd-pos">${esc(r.position)}</div>` : ""}
