@@ -5,10 +5,10 @@ const psql = (q, db = DB) => execFileSync("psql", ["-XAtq", "-v", "ON_ERROR_STOP
 const as = (who, q) => { try { return { data: JSON.parse(psql(`begin; select set_config('request.jwt.claims', '{"sub":"${u(who)}","role":"authenticated","aal":"aal2"}', true), set_config('request.jwt.claim.sub', '${u(who)}', true) \\g /dev/null\nset local role authenticated;\n${q};\nrollback;`) || "null") }; }
   catch (e) { const m = String(e.stderr || e).match(/ERROR:\s+(\w+): (.*)/); return { error: `${m?.[1]} ${m?.[2] || String(e.stderr || e).slice(0, 200)}` }; } };
 let n = 0, bad = 0; const T = (name, got, want = true) => { const ok = JSON.stringify(got) === JSON.stringify(want); n++; if (!ok) bad++; console.log(`${ok ? "PASS" : "FAIL"} | ${name}${ok ? "" : ` | ${JSON.stringify(got)?.slice(0, 700)}, ждали ${JSON.stringify(want)}`}`); };
-const MIG = fs.readFileSync(new URL("migrations/20261229000500_workday_board.sql", root), "utf8"), BACK = fs.readFileSync(new URL("ops/workday_board/rollback.sql", root), "utf8");
+const MIG = fs.readFileSync(new URL("migrations/20261229031500_workday_board_days.sql", root), "utf8"), BACK = fs.readFileSync(new URL("ops/workday_board_days/rollback.sql", root), "utf8");
 const sig = () => psql("select md5(string_agg(x, '|' order by x)) from (select n.nspname||p.proname||pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private') and p.prokind='f') q");
 psql(`create database ${DB} template ${TPL}`, "postgres");
-psql(BACK); const clean = sig(); psql(MIG); psql(MIG); T("миграция ставится дважды", sig() !== clean); psql(BACK); T("откат возвращает прежние функции", sig(), clean); psql(MIG);
+psql(BACK); const clean = sig(); psql(MIG); psql(MIG); T("миграция ставится дважды", sig() !== clean); psql(BACK); T("откат возвращает прежние функции", sig(), clean); T("откат: функция v254 слово в слово", psql("select md5(prosrc) from pg_proc where oid = 'public.workday_board(jsonb)'::regprocedure"), "d947e5b83a6b8058b540d49cf39b1c12"); psql(MIG);
 T("права: только вошедшим", psql("select has_function_privilege('authenticated','public.workday_board(jsonb)','execute')::int||''||has_function_privilege('anon','public.workday_board(jsonb)','execute')::int"), "10");
 
 // a1 владелец, b1 «Зарплата», c1 кассир (два логина 1С: свой и коллеги), d1 директор без зарплаты, d2 директор с зарплатой, e2 без прав, f1 «Пользователи», e1 отключён
@@ -39,7 +39,19 @@ T("время выгрузки 1С и начало учёта сайта", [new 
 const photo = as("a1", `select public.workday_day('{"day":"${D}"}'::jsonb)`).data, mon = as("a1", `select public.workday_month('{"month":"2026-11-01"}'::jsonb)`).data, mb = board("a1", "month").data;
 const small = (L, a) => L.map((r) => a.map((k) => r[k] ?? 0)).sort((x, y) => String(x[0]).localeCompare(y[0]));
 T("день сходится с «Фотографией дня»", small(day.rows.filter((r) => r.docs || r.site_min || r.key === O), ["key", "name", "docs", "site_min", "site_acts"]), small(photo.rows, ["key", "name", "onec_docs", "site_min", "site_actions"]));
-T("месяц сходится с «Месяцем»", small(mb.rows.filter((r) => r.docs || r.site_min), ["key", "name", "docs", "site_min"]), small(mon.rows, ["key", "name", "onec_docs", "site_min"]));
+T("месяц сходится с «Месяцем»", small(mb.rows.filter((r) => r.docs || r.site_min || r.off_min), ["key", "name", "docs", "site_min"]), small(mon.rows, ["key", "name", "onec_docs", "site_min"]));
+T("месяц: работа вне сайта та же", small(mb.rows.filter((r) => r.off_min), ["key", "off_min"]), small(mon.rows.filter((r) => r.offsite_min), ["key", "offsite_min"]));
+T("вне сайта: минуты, дни, по видам", f(row(day, G), "off_min", "off_days", "off_cats"), [120, 1, { calls: 60, trips: 60 }]);
+T("вне сайта к часам не прибавляется", [f(row(day, O), "off_min", "h_min"), f(row(day, G), "h_min")], [[45, 510], [null]]);
+T("ничего не вписал: ноль", f(row(day, A), "off_min", "off_days", "off_cats"), [0, 0, {}]);
+T("заметки человека и гео-точки не отдаются", /нотатка|"lat"|"lng"|geo|route/i.test(JSON.stringify(mb)), false);
+// по дням
+T("за день линии нет", (day.rows || []).every((r) => !Object.keys(r.days).length), true);
+{ const g = row(mb, G).days, i = 10; T("месяц по дням: 30 дней, цифра в своём дне", [g.docs.length, g.docs[i], g.site[i], g.off[i], g.docs.reduce((a, b) => a + b, 0)], [30, 4, 42, 120, 4]);
+  T("нет часов — показателя нет; у Табеля пустые дни пустые", ["h" in g, row(mb, F).days.h[i], row(mb, F).days.h[0], "site" in row(mb, F).days], [false, 720, null, false]);
+  const sum = (L) => (L || []).reduce((a, b) => a + (b || 0), 0); T("сумма дней равна итогу у всех", mb.rows.filter((r) => sum(r.days.docs) !== r.docs || sum(r.days.site) !== r.site_min || sum(r.days.off) !== r.off_min || sum(r.days.h) !== (r.h_min || 0)).map((r) => r.key), []);
+  T("неделя: семь дней", [row(board("a1", "week").data, X).days.docs], [[0, 0, 9, 0, 0, 0, 0]]);
+  const cur = board("a1", "month", today).data, len = Number(today.slice(8)); T("текущий месяц: дни только до сегодня", cur.rows.every((r) => Object.values(r.days).every((L) => L.length === len)), true); }
 T("границы: неделя с понедельника, месяц целиком", [f(board("a1", "week").data, "from", "to"), f(mb, "from", "to")], [["2026-11-09", "2026-11-15"], ["2026-11-01", "2026-11-30"]]);
 T("пустой период", [board("a1", "day", "2025-03-03").data?.rows], [[]]);
 T("чужой период не принят", board("a1", "year").error, "22023 bad_period");
