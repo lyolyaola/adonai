@@ -4971,9 +4971,16 @@
       const [res] = await Promise.all([Api.rpc("cash_journal", { p }), wx() ? wx().load(p) : null]);
       if (my !== rid) return false;
       data = res; companies = (res && res.companies) || companies;
-      await Promise.all([x1c().marks(data && data.rows), notes().load(((data && data.rows) || []).map((o) => o.id))]);
-      if (my !== rid) return false;
+      // пояснения из один-эс журнал не держат: не успели — допишутся в уже показанные строки
+      let late = false; const nl = notes().load(((data && data.rows) || []).map((o) => o.id));
+      await Promise.all([x1c().marks(data && data.rows), Promise.race([nl, new Promise((r) => setTimeout(() => { late = true; r(); }, 700))])]);
+      if (late) nl.then((ok) => { if (ok && my === rid) lateNotes(); });
       return my === rid;
+    }
+    function lateNotes() {
+      const M = new Map(((data && data.rows) || []).map((o) => [String(o.id), o])); let n = 0;
+      $$("#cList tr[data-op]").forEach((tr) => { const o = M.get(tr.dataset.op), td = $('td[data-k="comment"]', tr); if (!o || !td || $("input, textarea", td) || !notes().of(o)) return; const [h, x] = jgCell(o, "comment"); td.innerHTML = h; td.title = x; n++; });
+      if (n) jgWidths();
     }
     async function loadBank() { try { const r = await Api.rpc("cash_bank_info"); bank = { accounts: (r && r.accounts) || [], pending: (r && r.pending) || [] }; } catch (_) { bank = { accounts: bank.accounts, pending: [] }; } }
     async function reload() {
