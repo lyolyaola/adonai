@@ -1,0 +1,80 @@
+/* Экипажи и ведомость грузчиков (assets/crews.css). Строгий CSP: без inline style="" */
+.cr{max-width:1280px;margin:0 auto}
+.cr-head{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;margin-bottom:12px}
+.cr-head .page-title{font-size:22px;margin:0}
+.cr-sub{font-size:12.5px;color:var(--text-3);margin-top:2px}
+.cr-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.cr-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.cr-kpi{background:var(--bg-elev);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.cr-kpi small{display:block;font-size:11.5px;color:var(--text-3);margin-bottom:2px}
+.cr-kpi b{font-size:19px;font-weight:800;color:var(--text-1)}
+.cr-kpi.ok b{color:var(--in)}
+.cr-kpi.warn b{color:var(--warn)}
+.cr-cashbar{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;background:var(--bg-elev);border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin-bottom:12px}
+.cr-cashbar-l,.cr-cashbar-r{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cr-cashbar select{height:34px;font-size:13px;min-width:180px}
+.cr-cashbar .btn{width:auto;height:34px;font-size:12.5px}
+.cr-list{display:flex;flex-direction:column;gap:10px}
+.cr-card{background:var(--bg-elev);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.cr-card.paid{border-color:color-mix(in srgb,var(--in) 45%,var(--line))}
+.cr-card.mine{border-color:var(--accent)}
+.cr-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-bottom:10px}
+.cr-drv{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.cr-drv b{font-size:15.5px;color:var(--text-1)}
+.cr-role{font-size:12px;color:var(--text-3)}
+.cr-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.cr-badge.paid{background:var(--in-soft);color:var(--in)}
+.cr-badge.due{background:var(--warn-soft);color:var(--warn)}
+.cr-badge.none{background:var(--bg-soft);color:var(--text-3)}
+.cr-badge.new{background:var(--accent-soft);color:var(--accent-text)}
+.cr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 12px;align-items:start}
+.cr-fld{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--text-2)}
+.cr-fld .input,.cr-fld .select{height:34px;font-size:13px}
+.cr-chips{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.cr-chip{border:1px solid var(--line);background:var(--bg-soft);color:var(--text-2);border-radius:8px;padding:4px 9px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;line-height:1.2}
+.cr-chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.cr-chip.off.on{background:var(--out);border-color:var(--out);color:#fff}
+.cr-num-sm{width:66px;height:30px;font-size:12.5px;padding:0 6px}
+.cr-pay-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.cr-pay-inp{width:96px;height:34px;font-size:13px;font-weight:700}
+.cr-foot{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}
+.cr-foot-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cr-foot-acts .btn{width:auto;height:33px;font-size:12.5px}
+.cr-meta{font-size:12px;color:var(--text-3)}
+.cr-1c-note{margin-top:12px;padding:9px 12px;border-radius:10px;background:var(--bg-soft);border:1px solid var(--line);font-size:12.5px;color:var(--text-2);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+/* Табель месяца (как на бумажном листе 1..31) */
+.cr-sheet-wrap{background:var(--bg-elev);border:1px solid var(--line);border-radius:14px;overflow-x:auto;margin-bottom:12px}
+.cr-sheet{width:100%;border-collapse:collapse;font-size:12px}
+.cr-sheet th,.cr-sheet td{border:1px solid var(--line);padding:4px 5px;text-align:center;white-space:nowrap}
+.cr-sheet th{background:var(--bg-soft);font-weight:700;color:var(--text-2);font-size:11px}
+.cr-sheet th.sun,.cr-sheet td.sun{background:color-mix(in srgb,var(--out) 13%,var(--bg-elev))}
+.cr-sheet .cr-col-name{text-align:left;padding:4px 8px;min-width:155px;position:sticky;left:0;background:var(--bg-elev);z-index:2;font-weight:700}
+.cr-sheet th.cr-col-name{background:var(--bg-soft);z-index:3}
+.cr-sheet .cr-col-role{text-align:left;padding:4px 7px;color:var(--text-3);font-size:11px;min-width:115px}
+.cr-sheet tr.ldr-row td{background:color-mix(in srgb,var(--bg-soft) 55%,var(--bg-elev))}
+.cr-sheet tr.ldr-row td.sun{background:color-mix(in srgb,var(--out) 15%,var(--bg-soft))}
+.cr-sheet tr.ldr-row td.cr-col-name{font-weight:600;color:var(--text-2);background:color-mix(in srgb,var(--bg-soft) 55%,var(--bg-elev))}
+.cr-cell-btn{border:0;background:transparent;font:inherit;font-weight:700;color:inherit;width:100%;min-width:24px;height:24px;cursor:pointer;border-radius:4px;padding:0 2px}
+.cr-cell-btn:hover{background:var(--accent-soft);color:var(--accent-text)}
+.cr-cell-btn.over{color:var(--accent-text)}
+.cr-cell-btn.off{color:var(--out);font-weight:800}
+.cr-cell-btn.paid{color:var(--in)}
+.cr-cell-btn.custom{text-decoration:underline dotted}
+.cr-box{background:var(--bg-elev);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:12px}
+.cr-box h3{margin:0 0 8px;font-size:15px}
+.cr-sub-row{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 9px;border-radius:8px;background:var(--bg-soft);border:1px solid var(--line);font-size:12.5px;margin-top:5px}
+.cr-roster-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 10px;align-items:end}
+.cr-roster-form .btn{width:auto;height:34px}
+.cr-print-only{display:none}
+@media (max-width:760px){
+  .cr-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cr-grid{grid-template-columns:1fr}
+}
+@media print{
+  .sidebar,.topbar,.wd-sbar-host,.ai-float,.cr-tabs,.cr-cashbar,.cr-list,.cr-1c-note,.cr-head .wd-nav,.cr-no-print{display:none!important}
+  .cr-print-only{display:block!important}
+  .cr-print-tbl{width:100%;border-collapse:collapse;font-size:12px;margin-top:12px}
+  .cr-print-tbl th,.cr-print-tbl td{border:1px solid #333;padding:6px 8px;text-align:left}
+  .cr-print-tbl th{background:#f0f0f0}
+  .cr-print-tbl .num{text-align:right}
+}
