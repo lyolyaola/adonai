@@ -104,7 +104,12 @@
     return session.access_token;
   }
 
-  async function request(path, { method = "GET", query, body, range, count, prefer } = {}, retried) {
+  // «Обновить» ждёт, пока допишется начатое: сначала запись, потом свежие данные
+  let going = 0, lost = 0;   // lost — сколько запросов пропало: нет связи или сервер не ответил
+  async function request(path, opts, retried) { going++; try { return await send(path, opts, retried); } catch (e) { if (!(e.status < 500)) lost++; throw e; } finally { going--; } }
+  async function idle(ms) { const end = Date.now() + ms; await new Promise((r) => setTimeout(r, 30)); while (going && Date.now() < end) await new Promise((r) => setTimeout(r, 40)); }
+
+  async function send(path, { method = "GET", query, body, range, count, prefer } = {}, retried) {
     const url = new URL(CFG.supabaseUrl + "/rest/v1/" + path);
     if (query) for (const [k, v] of query) url.searchParams.append(k, v);
     const headers = {
@@ -262,6 +267,8 @@
       return true;
     },
     select,
+    idle,
+    lost: () => lost,
     all,
     insert: async (table, body) => (await request(table, { method: "POST", body, prefer: "return=representation" })).data,
     addContract: body => request("partner_contracts",{method:"POST",body,prefer:"return=representation"}),

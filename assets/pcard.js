@@ -178,6 +178,7 @@
     $("#pcInp").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) open(f); };
 
     /* ---------- журнал: внесённое с карты и платёжки один-эс по этой карте ---------- */
+    main.adFresh = { safe: true, dirty: () => !!S, run: async () => { if (!S) await journal(); } };   // разобранная выписка остаётся на экране
     async function journal() {
       const my = ++rid; S = null; $("#pcBody").innerHTML = `<div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`;
       try { const r = await load(per.from, per.to); if (my !== rid || !alive()) return; D = r;

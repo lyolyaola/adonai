@@ -305,6 +305,7 @@
 
   window.adonaiSecurity = async function (main, opts) {
     ctx = { main, ...opts };
+    main.adFresh = { run: async () => { await load(); draw(); } };
     clearInterval(timer);
     main.innerHTML = `<div class="page-head fade-in sec-head"><div><h1 class="page-title">${tr("Безопасность", "Безпека", "Security")}</h1>
         <div class="page-sub">${tr("Сайт сам следит за входами, базой, GitHub и Приватом и сообщает о подозрительном", "Сайт сам стежить за входами, базою, GitHub і Приватом і повідомляє про підозріле", "The site watches sign-ins, the database, GitHub and Privat")}</div></div>

@@ -157,7 +157,7 @@ window.adonaiCashDay = (ctx) => {
     if (D.ledger !== "1c") { $$("#cdMain input, #cdMain button").forEach((e) => { e.disabled = true; }); say(T("Эту кассу уже ведёт Адонай: пока вносите её ордера в журнале.", "Цю касу вже веде Адонай: поки вносьте її ордери в журналі.", "This desk is kept in Adonai: use the journal for now."), "w"); }
   }
   async function render(main, inside) {
-    embed = !!inside; main.innerHTML = shell(); tabs(main);
+    embed = !!inside; main.innerHTML = shell(); tabs(main); const pg = document.getElementById("main"); if (pg) pg.adFresh = { dirty: () => false };
     try { await ctx.loadDesks(); } catch (e) { toast(errT(e)); }
     const ds = ctx.desks().filter((d) => d.active); if (!$(".cd-tab", main)) return;
     if (!ds.some((d) => d.id === desk)) { let s = ""; try { s = localStorage.getItem("cd.desk") || ""; } catch (_) { s = ""; } const one = ctx.oneDesk(); desk = (ds.find((d) => d.id === (one || s)) || ds.find((d) => d.is_main) || ds[0] || {}).id || ""; }
@@ -332,5 +332,6 @@ window.adonaiCashDay = (ctx) => {
       <div class="cd-scr"><table class="cd-t cd-rep2"><thead><tr><th class="d">${esc(T("Дата", "Дата", "Date"))}</th><th class="n">${esc(T("Взял и вернул", "Взяв і повернув", "Took and returned"))}</th><th class="s">${esc(T("Сумма", "Сума", "Sum"))}</th><th class="s">${esc(T("Отчитался", "Відзвітував", "Reported"))}</th></tr></thead><tbody>${(r.orders || []).map((x) => `<tr><td class="d">${esc(ctx.stamp(x.at).slice(0, 5))}</td><td class="n">${esc((x.kind === "accountable" ? T("Взял", "Взяв", "Took") : x.kind === "supplier" ? T("Заплатил поставщику", "Заплатив постачальнику", "Paid supplier") : T("Вернул", "Повернув", "Returned")) + " · " + (x.no || ""))}</td><td class="s">${F(Number(x.amount))}</td><td class="s">${x.rep === null || x.rep === undefined ? "" : F(Number(x.rep))}</td></tr>`).join("") || `<tr><td colspan="4" class="faint">${esc(T("Ордеров за эти дни нет.", "Ордерів за ці дні немає.", "No orders."))}</td></tr>`}</tbody></table></div></div>`;
     b.onclick = async (e) => { const x = e.target.closest("[data-ph]"); if (!x) return; try { const q = await Api.rpc("cash_day", { p: { action: "photo", desk, id: Number(x.dataset.ph) } }); if (q && q.image) ctx.showPhoto(q.image); } catch (y) { toast(errT(y)); } }; b.scrollIntoView({ block: "nearest" });
   }
+  if (window.AdonaiRefresh) window.AdonaiRefresh.keep(ch);
   return { render, dirty: ch };
 };

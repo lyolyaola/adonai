@@ -53,6 +53,7 @@
       if (metrics && metrics.hasCharts) list.push(["charts", tr("Графики", "Графіки", "Charts")]);
       if (metrics && metrics.hasMilk) list.push(["milk", tr("Анализ молока", "Аналіз молока", "Milk analysis")]);
       if (metrics && metrics.hasReview) list.push(["review", tr("Контроль платежей", "Контроль платежів", "Payment review")]);
+      if (metrics && metrics.hasCash) list.push(["cash", tr("Касса, как у директора", "Каса, як у директора", "Cash, director's view")]);
       return list;
     }
 
@@ -73,6 +74,8 @@
           </div>
         </div>
 
+        ${ctx.cash ? `<div id="hiCash"></div>` : ""}
+
         ${mTabs.length ? `<section class="hi-metrics-panel" id="hiMetricsPanel" hidden>
           <div class="hi-mp-top">
             <div class="hi-mp-tabs" id="hiMpTabs">
@@ -90,7 +93,7 @@
       </div>`;
 
       const refBtn = document.getElementById("hiRefresh");
-      if (refBtn) refBtn.onclick = () => load();
+      if (refBtn) refBtn.onclick = () => { if (ctx.cash) ctx.cash.refresh(); load(); };
 
       const mBtn = document.getElementById("hiMetricsToggle");
       const mClose = document.getElementById("hiMetricsClose");
@@ -132,6 +135,7 @@
       else if (id === "charts" && metrics.renderCharts) metrics.renderCharts(pane);
       else if (id === "milk" && metrics.renderMilk) metrics.renderMilk(pane);
       else if (id === "review" && metrics.renderReview) metrics.renderReview(pane);
+      else if (id === "cash" && metrics.renderCash) metrics.renderCash(pane);
     }
 
     async function load() {
@@ -427,7 +431,9 @@
       };
     }
 
+    main.adFresh = { run: () => { mountedTabs.clear(); if (metricsOpen) mountMetricsTab(metricsTab); return Promise.all([ctx.cash ? ctx.cash.refresh() : null, load()]); } };
     renderShell();
+    if (ctx.cash) ctx.cash.render(document.getElementById("hiCash"));
     load();
   };
 })();

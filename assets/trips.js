@@ -34,6 +34,7 @@ window.adonaiTrips = async function (main, { day, Api, esc, money, isoToday, lan
   const CHV = [["ok", t("Норма", "Норма", "OK")], ["warn", t("Замечание", "Зауваження", "Issue")], ["danger", t("Опасно", "Небезпечно", "Danger")]];
   const errText = (e) => { const m = String(e && e.message || e); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : t("Не сохранено. Проверьте интернет.", "Не збережено. Перевірте інтернет.", "Not saved. Check the connection."); };
   let D = null;
+  main.adFresh = { run: load };
   // Сколько ещё под отчётом у экспедитора (выдано − вернул − отчитался), из кассы Адоная и один-эс.
   const PAY = { cash: t("из выручки", "з виручки", "from collected cash"), advance: t("из подотчёта", "з підзвіту", "from advance"), card: t("картой фирмы", "карткою фірми", "company card") };
   const balLine = () => {
@@ -298,6 +299,7 @@ window.adonaiTrips = async function (main, { day, Api, esc, money, isoToday, lan
         <span class="fl-num">${money(s.to_hand)}<small>${t("в кассу", "в касу", "to desk")}</small></span><span class="fl-st st-${esc(s.status)}">${esc(STAT(s))}</span></button>`).join("")
         || `<p class="fl-empty">${esc(todo.checked ? t("Все путевые листы приняты", "Усі подорожні листи прийнято", "All trip sheets accepted") : t("За этот день путевых листов нет", "За цей день подорожніх листів немає", "No trip sheets this day"))}</p>`;
     };
+    main.adFresh = { run: draw, dirty: () => false };
     inp.onchange = draw; todo.onchange = draw; await draw();
     list.onclick = async (e) => {
       const b = e.target.closest("[data-sh]"); if (!b) return;

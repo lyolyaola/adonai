@@ -191,6 +191,7 @@ window.renderLedger = async function(main,{Api,esc:E,money,isoToday,fmtD,lang}){
  ({osv,grid,book,analysis,docs,card:docs,plan,contracts,checks})[tab]()+'</div>'+
  (['plan','checks','contracts'].includes(tab)?'':warn(T('Гривны · банк и касса · документы «Бух и Упр». Сальдо рассчитано по загруженным проводкам.','Гривні · банк і каса · документи «Бух і Упр». Сальдо за завантаженими проведеннями.','UAH · bank and cash · dual-ledger entries only. Balances use imported postings.')));
  }
+ main.adFresh={run:()=>load(true)};
  async function load(fresh=false){
  const ticket=++version;
  const wait=document.createElement('p');wait.className='ldnote';wait.textContent=T('Загрузка…','Завантаження…','Loading…');root.replaceChildren(wait);

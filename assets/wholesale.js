@@ -43,6 +43,7 @@
     const bodyEl = main.querySelector("[data-ws-body]");
     const refBtn = main.querySelector("[data-ws-refresh]");
 
+    main.adFresh = { run: load, dirty: () => false };
     async function load() {
       const id = ++seq;
       bodyEl.innerHTML = `<div class="skel"></div>`;
@@ -293,6 +294,7 @@
       };
     }
 
+    main.adFresh = { run: load, dirty: () => false };
     async function load() {
       bodyEl.innerHTML = `<div class="skel"></div>`;
       try {

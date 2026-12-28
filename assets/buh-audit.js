@@ -1976,6 +1976,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
     }
   };
 
+  main.adFresh = { run: () => load(false), dirty: () => false };
   async function load(showSkel = true) {
     if (showSkel) bodyEl.innerHTML = `<div class="skel"></div>`;
     try {

@@ -39,6 +39,7 @@ window.adonaiOrders = async function (main, { day, Api, esc, money, isoToday, la
     <button class="btn btn-primary so-new" data-new>+ ${t("Новый заказ", "Нове замовлення", "New order")}</button></div></div>
     <div class="so-body"></div></section>`;
   const root = main.querySelector(".so"), body = root.querySelector(".so-body");
+  if (view !== "hooks") main.adFresh = { dirty: () => false, run: () => (mode === "agents" ? renderAgents() : load()) };
   const setMode = (m) => { mode = m; root.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === m)); root.querySelector("[data-new]").classList.toggle("hidden", m !== "list"); if (m === "agents") root.querySelector(".so-mode").classList.remove("hidden"); m === "agents" ? renderAgents() : renderList(); };
 
   function renderList() {
@@ -232,6 +233,7 @@ window.adonaiOrders = async function (main, { day, Api, esc, money, isoToday, la
         return `${head}<button class="so-row so-r2${x.active ? "" : " off"}" data-gid="${x.id}"><span><b>${esc(x.name)}</b><small>${esc([x.no ? "№ " + x.no : "", x.article, x.unit].filter(Boolean).join(" · "))}</small></span></button>`; }).join("")
         || `<p class="so-empty">${t("Товаров пока нет: перенесём их из один-эс.", "Товарів поки немає: перенесемо їх з 1С.", "No items yet: they will come from 1C.")}</p>`; };
     q.oninput = draw; draw();
+    if (r.isConnected) main.adFresh = { dirty: () => false, run: async () => { g = await loadCatalog(true); draw(); } };
     // Карточку видят все, у кого есть «Номенклатура»; товар из один-эс меняется только в один-эс (обмен всё равно перепишет).
     r.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; if (b.hasAttribute("data-x1c")) return exchangeForm();
       if (b.dataset.gid) return goodsCard(+b.dataset.gid); if (manage && b.hasAttribute("data-gnew")) goodsForm(null); };

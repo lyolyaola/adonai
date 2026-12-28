@@ -135,7 +135,7 @@ window.adonaiCashFast = (ctx) => {
   const listOf = (r, k) => k === "desk" ? ctx.desks().filter((d) => d.active).map((d) => [d.id, d.name, (deskRef(d.id) || {}).ledger === "1c" ? t("ведётся в один-эс") : d.company || ""])
     : k === "kind" ? (dir(r) === "out" ? ["out", "in"] : ["in", "out"]).flatMap((d) => kindsOf(d).map((x) => [x[0], x[1], d === "in" ? t("приход") : t("расход")]))
     : k === "co" ? [["none", t("МК"), ""], ...ctx.companies().map((c) => [c.id, c.name, ""])]
-    : k === "dept" ? [["", t("без подразделения"), ""], ...((refs && refs.depts) || []).map((d) => [d.id, d.name, ""])]
+    : k === "dept" ? [["", t("без подразделения"), ""], ...(window.adonaiDeptTree ? window.adonaiDeptTree((refs && refs.depts) || []) : (refs && refs.depts) || []).map((d) => [d.id, d.name, d.sub || "", d.l || 0])]  // по группам, как в один-эс
     : k === "ct" ? (cd(r) ? cd(r).contracts.map((c) => [c.id, c.name || c.code, [c.code !== c.name ? c.code : "", c.id === cd(r).def ? t("основной") : ""].filter(Boolean).join(" · ")]) : [])
     : cd(r) ? [["-", t("без статьи"), ""], ...cd(r).items.map((i) => [i.id, i.name, ""])]
     : [["", t("без статьи"), ""], ...ctx.items().filter((i) => i.active).map((i) => [String(i.id), ctx.itemName(i), ""])];
@@ -164,7 +164,7 @@ window.adonaiCashFast = (ctx) => {
   const body = () => rows.filter((r) => used(r) || r.show).map(tr).join("");
   const html = (c) => { cols = c; return ctx.can() ? `<tbody id="cfBody">${body()}</tbody>` : ""; };
   // перерисовать только черновики; открытую правку не трогаем
-  function draw() { if (ed) return tools(); const b = $("#cfBody"); if (b) b.innerHTML = body(); marks(); tools(); say(); }
+  function draw() { if (ed) return tools(); const b = $("#cfBody"); if (b) b.innerHTML = body(); ctx.fit(); marks(); tools(); say(); }
   function paint(r) { if (ed && ed.r === r) return; const e = $(`#cfBody tr[data-dr="${r.id}"]`); if (e) { const x = document.createElement("tbody"); x.innerHTML = tr(r); e.replaceWith(x.firstElementChild); } tools(); }
   const marks = () => { $$("#cGrid tr[data-op]").forEach((e) => { const on = !!act && act.id === "o" + e.dataset.op; e.classList.toggle("jg-sel", on); $$("td.cf-act", e).forEach((x) => x.classList.remove("cf-act")); if (on) { const c = $(`td[data-k="${act.k}"]`, e); if (c) c.classList.add("cf-act"); } }); };
 
@@ -275,7 +275,7 @@ window.adonaiCashFast = (ctx) => {
   }
   function sug() {
     const q = ed.typed ? ed.i.value.trim() : "", me = ed;
-    if (ed.e === "list") { const n = q.toLowerCase(); ed.opts = listOf(ed.r, ed.k).filter((o) => !n || o[1].toLowerCase().includes(n)).slice(0, 60); if (!ed.typed) ed.at = Math.max(0, ed.opts.findIndex((o) => String(o[0]) === String(cv(ed.r, ed.k) || ""))); show(); return; }
+    if (ed.e === "list") { const n = q.toLowerCase(); ed.opts = listOf(ed.r, ed.k).filter((o) => !n || o[1].toLowerCase().includes(n) || (ed.k === "dept" && o[2].toLowerCase().includes(n))).sort((a, b) => (n && ed.k === "dept" ? !a[1].toLowerCase().includes(n) - !b[1].toLowerCase().includes(n) : 0)).slice(0, ed.k === "dept" ? 300 : 60); if (!ed.typed) ed.at = Math.max(0, ed.opts.findIndex((o) => String(o[0]) === String(cv(ed.r, ed.k) || ""))); show(); return; }
     const my = ++ed.req; clearTimeout(ed.tm);
     ed.wait = new Promise((done) => { me.tm = setTimeout(async () => {
       let L = null; try { L = await ctx.findCp(q, in1c(me.r)); } catch (_) { L = null; }
@@ -346,7 +346,7 @@ window.adonaiCashFast = (ctx) => {
     const val = (k) => k === "tm" ? r.dt : k === "who" ? r.cpn || "" : AUTO[k] ? r[AUTO[k]] || "" : r.in || r.out ? String(r.in || r.out).replace(".", ctx.decimal) : "";
     // на телефонной цифровой клавиатуре минуса нет, поэтому рядом с суммой две кнопки
     const seg = () => ["in", "out"].map((d) => `<button type="button" data-d="${d}" class="${(dir(r) || sd) === d ? "on" : ""}">${esc(d === "in" ? t("Приход") : t("Расход"))}</button>`).join(""); let sd = dir(r) || "in", touched = false;
-    const opts = (k) => (cv(r, k) ? [] : [["", t("Выберите"), ""]]).concat(listOf(r, k).filter((o) => o[0] !== "" || r[k])).map((o) => `<option value="${esc(o[0])}"${String(o[0]) === String(cv(r, k) || "") ? " selected" : ""}>${esc(o[1])}</option>`).join("");
+    const opts = (k) => (cv(r, k) ? [] : [["", t("Выберите"), ""]]).concat(listOf(r, k).filter((o) => o[0] !== "" || r[k])).map((o) => `<option value="${esc(o[0])}"${String(o[0]) === String(cv(r, k) || "") ? " selected" : ""}>${"\u2003".repeat(o[3] || 0)}${esc(o[1])}</option>`).join("");
     const noFld = (k) => k === "item" ? !ITEM_KINDS.includes(r.kind) && !cd(r) : k === "ct" && !cd(r);
     const h = () => `<h2 class="d-title">${esc(t("Новая строка"))}</h2><form class="cf" id="cfSide" autocomplete="off">${F.map(([k, n]) => `<div class="field${noFld(k) ? " hidden" : ""}"><label for="cfs-${k}">${esc(n)}</label>${EDIT[k] === "list" ? `<select class="select input" id="cfs-${k}" data-s="${k}" data-native>${opts(k)}</select>`
       : `<div class="${k === "sum" ? "cf-sum" : "cp-pick"}"><input class="input${EDIT[k] === "num" ? " num" : ""}" id="cfs-${k}" data-s="${k}" ${k === "tm" ? `type="date" max="${isoToday()}"` : EDIT[k] === "num" ? `inputmode="decimal"` : `maxlength="500"`} value="${esc(val(k))}">${k === "sum" ? `<div class="seg seg-sm" id="cfsDir">${seg()}</div>` : ""}</div>`}</div>`).join("")}<p class="cf-msg" id="cfSideMsg"></p><div class="d-actions"><button class="btn btn-primary" type="submit">${esc(t("Готово"))}</button><button class="btn" type="button" data-x>${esc(t("Удалить"))}</button></div></form>`;
@@ -418,7 +418,7 @@ window.adonaiCashFast = (ctx) => {
         else if (r) { if (k === "org") { r.co = conflict(r).company_id; delete r.auto.co; } else if (k === "flip") setVal(r, "sum", r.in || r.out, r.in ? "out" : "in"); else r.okorg = 1; touch(r); draw(); focus(); }
       };
     }
-    if (!wired) { wired = true; document.addEventListener("keydown", keys); addEventListener("pagehide", () => { if (dirty.size) flush(); }); addEventListener("beforeunload", (e) => { if (dirty.size && saveBad) { e.preventDefault(); e.returnValue = ""; } }); }
+    if (!wired) { wired = true; if (window.AdonaiRefresh) window.AdonaiRefresh.keep(() => !!dirty.size && saveBad); document.addEventListener("keydown", keys); addEventListener("pagehide", () => { if (dirty.size) flush(); }); addEventListener("beforeunload", (e) => { if (dirty.size && saveBad) { e.preventDefault(); e.returnValue = ""; } }); }
     marks(); tools(); say();
     // журнал дозагрузился, пока человек печатал: возвращаем ту же ячейку с тем же текстом
     const w = keep; keep = null;
