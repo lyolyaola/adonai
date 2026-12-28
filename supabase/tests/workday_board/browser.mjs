@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process"; import { devices } from "/opt/runner/node_modules/playwright/index.mjs"; import { T, OUT, login, hosts, done } from "/qa/tests/lib.mjs"; import { u, EMP, seed } from "./data.mjs";
 const sql = (q) => { const r = spawnSync("psql", ["-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-d", "postgres"], { input: q, encoding: "utf8" }); if (r.status) throw Error(r.stderr); return r.stdout.trim(); };
 const today = sql("select (now() at time zone 'Europe/Kyiv')::date"), d = today;
-sql(`set session_replication_role = replica; delete from public.user_activity; delete from public.office_shifts; delete from public.timesheet; delete from public.onec_raw where meta like 'Документ.%'; update public.app_users set person_id = null where user_id in ('${u("b1")}','${u("c1")}'); delete from public.employees where id between 9501 and 9503; delete from public.persons where id between 9501 and 9503;
+sql(`set session_replication_role = replica; delete from public.user_activity; delete from public.office_shifts; delete from public.timesheet; delete from public.onec_raw where meta like 'Документ.%'; update public.app_users set person_id = null where user_id in ('${u("b1")}','${u("c1")}'); delete from public.employees where id between 9501 and 9504; delete from public.persons where id between 9501 and 9504;
  insert into public.user_access(user_id, area, can_view, can_edit) values ('${u("b1")}', 'salary.sheet', true, true) on conflict (user_id, area) do update set can_view = true;`);
 sql(seed({ today, d }));
 // ещё люди, чтобы список был длиннее семи строк
@@ -16,8 +16,8 @@ const names = (pg) => pg.$$eval(".tb-r .tb-p b", (L) => L.map((x) => x.textConte
   T("месяц, по документам, сверху больше", [await txt(pg, ".tb-per .on"), await txt(pg, ".tb-h .on"), (await names(pg)).slice(0, 2)], ["Месяц", "Документы 1С ↓", ["Оператор 1", "Оператор 2"]]);
   T("семь строк и «Показать всех»", [(await names(pg)).length, /^Показать всех \(\d+\)$/.test(await txt(pg, ".tb-more"))], [7, true]);
   await pg.click(".tb-more"); T("все люди, Гаврило один", [(await names(pg)).length > 7, (await names(pg)).filter((x) => /Гаврило/.test(x)).length, (await names(pg)).some((x) => /Оксана/.test(x))], [true, 1, false]);
-  const G = `[data-tb="e:${EMP.dima}"]`; T("видно, под чьим логином документы", /1С: Гаврило Т\., Оксана Т\./.test(await txt(pg, G)), true);
-  T("нет отметок — сказано словами", await txt(pg, `${G} .tb-h b`), "нет отметок"); T("часы из Табеля", await txt(pg, `[data-tb="e:${EMP.plant}"] .tb-h b`), "12 ч"); T("сайт: минуты и действия", [await txt(pg, `${G} .tb-site b`), await txt(pg, `${G} .tb-site em`)], ["42 мин", "2 действ."]);
+  const G = `[data-tb="e:${EMP.dima}"]`; T("видно, под чьим логином документы", /Оператор · 1С: Оксана Т\./.test(await txt(pg, G)), true);
+  T("нет отметок — сказано словами", await txt(pg, `${G} .tb-k-h`), "нет отметок 2 ч в 1С"); T("часы из Табеля", await txt(pg, `[data-tb="e:${EMP.plant}"] .tb-k-h b`), "12 ч"); T("сайт: минуты и действия", [await txt(pg, `${G} .tb-k-site b`), await txt(pg, `${G} .tb-k-site em`)], ["42 мин", "2 действ."]);
   T("видно, на какое время данные", /^1С: выгрузка 19:05 · сайт: \d\d:\d\d$/.test(await txt(pg, ".tb-as")), true);
   T("порядок и смысл объяснены", /Порядок: по столбцу «Документы 1С».*Работа у всех разная/.test(await txt(pg, ".tb-note")), true);
   await pg.locator(".tb").scrollIntoViewIfNeeded(); await pg.locator(".tb").screenshot({ path: OUT + "/кто сколько работает — компьютер.png" });
@@ -31,7 +31,9 @@ const names = (pg) => pg.$$eval(".tb-r .tb-p b", (L) => L.map((x) => x.textConte
   T("строка открывает человека в «Фотографии дня»", [/Гаврило Тестовий/.test(await txt(pg, ".wd-pick")), await pg.inputValue("#wdDate"), await pg.locator(".wd-pick").count()], [true, d, 1]);
   T("там те же документы", /1С: 4 док\./.test(await txt(pg, ".wd-pick")), true); await pg.screenshot({ path: OUT + "/кто сколько работает — переход.png" });
   await pg.goBack(); await pg.waitForSelector(".tb-r"); T("выбор периода и столбца запомнен", [await txt(pg, ".tb-per .on"), await txt(pg, ".tb-h .on")], ["День", "На сайте ↓"]);
-  await pg.click('[data-tb-p="month"]'); await pg.waitForSelector(".tb-r"); if (!(await pg.locator(G).count())) await pg.click(".tb-more"); await pg.click(G); await pg.waitForSelector("tr.wd-pick", { timeout: 20000 }); T("из месяца — строка месяца", /Гаврило Тестовий 4/.test(await txt(pg, "tr.wd-pick")), true);
+  await pg.click('[data-tb-p="month"]'); await pg.waitForSelector(".tb-r"); if (!(await pg.locator(G).count())) await pg.click(".tb-more"); await pg.click(G); await pg.waitForSelector("tr.wd-pick", { timeout: 20000 }); T("из месяца — строка месяца", /Гаврило Тестовий.* 4 \/ 1 дн/.test(await txt(pg, "tr.wd-pick")), true);
+  await pg.goBack(); await pg.waitForSelector(".tb-r"); T("полосы одной дорожки", await pg.$$eval(".tb-k-docs .tb-bar", (L) => new Set(L.map((x) => Math.round(x.getBoundingClientRect().width))).size), 1);
+  await pg.click('[data-tb-s="h"]'); await pg.click(`[data-tb="e:${EMP.sheet}"]`); await pg.waitForSelector("#stForm", { timeout: 20000 }); T("человек только из Табеля открывает карточку сотрудника", await txt(pg, ".d-title"), "Табель Тестовий");
   T("ошибок страницы нет, владелец", pg.errs, []); await pg.context().close();
 }
 { // «Зарплата» видит
