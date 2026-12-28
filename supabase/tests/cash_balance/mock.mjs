@@ -35,7 +35,7 @@ export async function site({ root, br }) {
     home_issues: () => ({ day: at(0).slice(0, 10), can_assign: false, people: [], issues: [] }),
     cash_bills: (u, { p }) => { if (S.billFail) throw Error('x'); return { contracts: [{ id: 'c1', name: 'Основний' }], docs: S.docs[p.cp] || [], hidden: 0 }; },
     cash_expect: (u, { p }) => (S.expect && S.expect[p.desk]) || { rows: [], n: 0 },
-    cash_fast: (u, { p }) => { if (p.action === 'post') { p.rows.forEach((r) => S.wait.push([r.data.desk, r.data.in ? 'in' : 'out', r.data.in || r.data.out, false, r.data])); S.posted++; return { rows: p.rows.map((r) => ({ id: r.id, ok: true })), wait: p.rows.length, paired: 0 }; } return { depts: [], desks: [], rows: [] }; },
+    cash_fast: (u, { p }) => { if (p.action === 'post') { p.rows.forEach((r) => S.wait.push([r.data.desk, r.data.in ? 'in' : 'out', r.data.in || r.data.out, false, r.data])); S.posted++; return { rows: p.rows.map((r) => ({ id: r.id, ok: true })), wait: p.rows.length, paired: 0 }; } return { depts: S.depts || [], desks: [], rows: [] }; },
     cash_points_list: () => ({ points: [] }), cash_bank_info: () => ({ accounts: [], pending: [] }), cash_flt: () => [], company_modules_get: () => null
   };
   const srv = http.createServer((q, r) => { const f = path.join(root, decodeURIComponent(q.url.split(/[?#]/)[0])); if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', TYPE[path.extname(f)] || 'application/octet-stream'); r.end(fs.readFileSync(f)); });

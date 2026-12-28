@@ -203,7 +203,7 @@ window.adonaiCashGrid = (ctx) => {
   // внесённая строка, к которой ничего не дописывают: подразделение и комментарий — просто текст
   const quiet = (r, c) => !!r.ro || (r.done && !keep(c) && !(c.e || []).length && !c.pin), said = (r) => [...new Set([...r.P.ins, ...r.P.os].flatMap((o) => [billTxt(o), String(o.comment || "").trim()]).filter(Boolean))].join("; ");
   const more = (r, c) => (quiet(r, c) ? `<td class="d v">${esc(((r.P.ins[0] || r.P.os[0] || {}).dept) || r.dn || "")}</td><td class="j v"></td>${ctx.free() ? `<td class="m v" title="${esc(said(r))}">${esc(said(r))}</td>` : ""}`
-    : `<td class="d">${inp(r.key, "d", deptOf(r, c).name, r.name + ", " + H.d, { txt: 1, ph: small() ? H.d : "" })}</td><td class="j"><select data-r="${esc(r.key)}" data-k="j" data-native${ahead() ? " disabled" : ""} aria-label="${esc(r.name + ", " + H.j)}"><option value="">${small() ? esc(H.j) : ""}</option>${(D.projects || []).map((x) => `<option value="${esc(x.id)}"${x.id === c.j ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></td>${ctx.free() ? `<td class="m">${inp(r.key, "m", c.m, r.name + ", " + H.m, { txt: 1, max: 500, ph: small() ? H.m : "" })}</td>` : ""}`);
+    : `<td class="d">${inp(r.key, "d", deptOf(r, c).name, r.name + ", " + H.d, { txt: 1, ph: small() ? H.d : "" })}${ahead() ? "" : `<button type="button" class="cg-dd" tabindex="-1" data-dd="${esc(r.key)}" aria-label="${esc(r.name + ", " + H.d + ": " + T("список", "список", "list"))}"></button>`}</td><td class="j"><select data-r="${esc(r.key)}" data-k="j" data-native${ahead() ? " disabled" : ""} aria-label="${esc(r.name + ", " + H.j)}"><option value="">${small() ? esc(H.j) : ""}</option>${(D.projects || []).map((x) => `<option value="${esc(x.id)}"${x.id === c.j ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></td>${ctx.free() ? `<td class="m">${inp(r.key, "m", c.m, r.name + ", " + H.m, { txt: 1, max: 500, ph: small() ? H.m : "" })}</td>` : ""}`);
   const xHtml = (r, e) => { const c = st().c[r.key] || {}, h = extra(r), w = late(r), a = already(r, c); return (h ? `<div class="cg-x">${h}</div>` : "") + (a ? `<div class="cg-x cg-m">${esc(a)}</div>` : "") + billHtml(r, c) + lines(r) + (w ? `<div class="cg-x cg-late">${esc(w)}</div>` : "") + (e ? `<div class="cg-x"><b class="cg-err">${esc(e)}</b></div>` : ""); };
   const newRow = (n) => `<tr class="cg-r cg-new"><td class="n">${inp("+" + n, "n", "", T("Ещё кто", "Ще хто", "Who else"), { txt: 1, ph: T("Ещё кто", "Ще хто", "Who else") })}</td><td class="s"></td><td class="s"></td><td class="s g"></td><td class="d"></td><td class="j"></td>${ctx.free() ? `<td class="m"></td>` : ""}<td class="x"></td></tr>`;
   const html = () => ctx.can() ? `<section class="card cg fade-in" id="cgBox"><div class="cg-top"><h2 class="cg-h">${esc(T("Черновики дня: приход и расход", "Чернетки дня: надходження і видаток", "Drafts of the day: in and out"))}</h2><select id="cgDesk" data-native aria-label="${esc(T("Касса", "Каса", "Desk"))}"></select><input type="date" id="cgDay" value="${day}" max="${addDays(isoToday(), 7)}" aria-label="${esc(T("Дата", "Дата", "Date"))}"><select id="cgSort" data-native hidden aria-label="${esc(T("Порядок строк", "Порядок рядків", "Row order"))}">${[["route", T("По маршрутам", "За маршрутами", "By route")], ["name", T("По алфавиту", "За абеткою", "By name")]].map(([k, n]) => `<option value="${k}"${k === order ? " selected" : ""}>${esc(n)}</option>`).join("")}</select><div class="c-bal" id="cgBal"></div></div>
@@ -331,9 +331,30 @@ window.adonaiCashGrid = (ctx) => {
   function show(e, L, choose, soft) {
     hide(); if (!L.length || !e.isConnected) return; sug = { e, L, at: soft ? -1 : 0, choose }; pop = document.createElement("div"); pop.className = "cf-pop"; pop.setAttribute("role", "listbox"); document.body.appendChild(pop);
     pop.innerHTML = L.map((o, i) => `<button type="button" tabindex="-1" role="option" data-o="${i}" class="${i || soft ? "" : "on"}"><span>${esc(o.name)}</span><i>${esc(o.sub || "")}</i></button>`).join("");
-    const a = e.getBoundingClientRect(); pop.style.minWidth = Math.max(230, a.width) + "px"; pop.style.left = Math.max(6, Math.min(a.left, innerWidth - pop.offsetWidth - 6)) + "px"; pop.style.top = (a.bottom + pop.offsetHeight + 8 > innerHeight && a.top > pop.offsetHeight + 8 ? a.top - pop.offsetHeight - 2 : a.bottom + 2) + "px";
+    pos(e);
     pop.onmousedown = (x) => { x.preventDefault(); const b = x.target.closest("[data-o]"); if (b) choose(L[+b.dataset.o]); };
   }
+  function pos(e) {
+    const a = e.getBoundingClientRect(); pop.style.minWidth = Math.max(230, a.width) + "px"; pop.style.left = Math.max(6, Math.min(a.left, innerWidth - pop.offsetWidth - 6)) + "px"; pop.style.top = (a.bottom + pop.offsetHeight + 8 > innerHeight && a.top > pop.offsetHeight + 8 ? a.top - pop.offsetHeight - 2 : a.bottom + 2) + "px";
+  }
+  /* ---------- подразделения списком по группам, как в один-эс ---------- */
+  const dtree = () => (window.adonaiDeptTree ? window.adonaiDeptTree(depts()) : depts().map((d) => ({ ...d, l: 0, kids: 0, sub: "", ups: [] })));
+  // выбрали: пишем в строку; курсор был в поле — идём дальше, список открыли стрелкой на телефоне — клавиатуру не вызываем
+  function deptSet(r, e, d) { hide(); const c = cell(r.key); c.d = d.name; c.di = d.id; c.err = ""; if (e.isConnected) e.value = d.name; side(r); sum(); if (document.activeElement === e) to(field(r.key, ctx.free() ? "m" : "j")); }
+  function dtOpen(r, e) {
+    const A = dtree(); if (!A.length || !r || busy) return; const now = deptOf(r, st().c[r.key]).id || "", open = new Set((A.find((d) => d.id === now) || { ups: [] }).ups); let on = now;
+    const none = now ? [{ id: "", name: "", l: 0, none: T("Без подразделения", "Без підрозділу", "No department") }] : [];
+    hide(); pop = document.createElement("div"); pop.className = "cf-pop cg-dt"; pop.setAttribute("role", "listbox"); document.body.appendChild(pop);
+    const re = () => {
+      const L = [...none, ...A.filter((d) => d.ups.every((u) => open.has(u)))], top = pop.scrollTop, at = on === null ? -1 : L.findIndex((d) => d.id === on && !(d.none && !now)); sug = { e, L, at, choose: (d) => deptSet(r, e, d), tree: (k) => { const d = L[sug.at]; if (!d || !d.kids || open.has(d.id) === (k > 0)) return; flip(d.id); } };
+      pop.innerHTML = L.map((d, i) => `<button type="button" tabindex="-1" role="option" data-o="${i}" class="cg-l${Math.min(d.l, 4)}${i === at ? " on" : ""}${d.id && d.id === now ? " now" : ""}"${d.id === now ? ' aria-selected="true"' : ""}>${d.kids ? `<b data-t="${esc(d.id)}" title="${esc(open.has(d.id) ? T("Свернуть", "Згорнути", "Collapse") : T("Развернуть", "Розгорнути", "Expand"))}">${open.has(d.id) ? "▾" : "▸"}</b>` : "<b></b>"}<span>${esc(d.none || d.name)}</span>${d.kids ? `<i>${d.kids}</i>` : ""}</button>`).join(""); pop.scrollTop = top;
+    };
+    const flip = (id) => { if (open.has(id)) open.delete(id); else open.add(id); on = id; re(); pos(e); };
+    re(); pos(e); const b = $(".now", pop); if (b) pop.scrollTop = Math.max(0, b.offsetTop - 90);
+    pop.onmousedown = (x) => { x.preventDefault(); const t = x.target.closest("[data-t]"), b1 = x.target.closest("[data-o]"); if (t) return flip(t.dataset.t); if (b1) sug.choose(sug.L[+b1.dataset.o]); };
+  }
+  // список открыт, а курсора в поле нет (телефон): закрываем нажатием мимо
+  document.addEventListener("pointerdown", (x) => { if (sug && sug.tree && !pop.contains(x.target) && x.target !== sug.e && !x.target.closest("[data-dd]")) hide(); });
   let qn = 0, qt = null;
   const find = (e, near, f) => { const q = e.value.trim(), my = ++qn; clearTimeout(qt); if (!q) return hide(); show(e, near, f); qt = setTimeout(async () => { let L = []; try { L = await ctx.findCp(q); } catch (_) { L = []; } if (my !== qn || !e.isConnected || document.activeElement !== e) return; const seen = new Set(near.map((x) => nm(x.name))); show(e, [...near, ...(L || []).filter((c) => !seen.has(nm(c.name))).slice(0, 30)], f); }, 180); };
   const KN = { 0: T("точка", "точка", "shop"), 1: "", 2: "", 3: T("водитель, подотчёт", "водій, підзвіт", "advance") };
@@ -377,7 +398,9 @@ window.adonaiCashGrid = (ctx) => {
     if (n && k !== "p") { typed(r); sum(); return k === "m" ? words(e.target) : undefined; }
     if (k === "m") return words(e.target);
     if (k === "i" || k === "o") { const x = $("td.x", trOf(key)); if (r.point && (c.e || []).length) typed(r); else if (!!x.firstChild !== !!(extra(r) || already(r, c)) || k === "o" || buyer(r, c)) side(r); else mark(r); return sum(); }
-    if (k === "d") { c.di = ""; const q = nm(v); return show(e.target, q ? depts().filter((d) => nm(d.name).includes(q)).sort((a, b) => (nm(b.name).startsWith(q) ? 1 : 0) - (nm(a.name).startsWith(q) ? 1 : 0)).slice(0, 12) : [], (d) => { hide(); c.d = d.name; c.di = d.id; e.target.value = d.name; side(r); to(field(key, ctx.free() ? "m" : "j")); }); }
+    if (k === "d") { c.di = ""; const q = nm(v); if (!q) return dtOpen(r, e.target);
+      // сначала подходящие сами, потом те, у кого подходит группа; рядом стоит группа
+      const w = (d) => (nm(d.name).startsWith(q) ? 0 : nm(d.name).includes(q) ? 1 : 2), L = dtree().filter((d) => w(d) < 2 || nm(d.sub).includes(q)); return show(e.target, L.map((d, i) => [w(d), i, d]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 40).map((x) => x[2]), (d) => deptSet(r, e.target, d)); }
     if (k === "p") { c.cp = ""; c.g = 0; typed(r); sum(); const set = (o) => { hide(); c.p = o.name; c.cp = String(o.id); side(r); sum(); to(field(key, ctx.free() ? "m" : "o", n)); };
       if (c.k === "salary") { const seen = new Set(), L = [...D.sellers.filter((s) => nm(s.dept) === nm(r.dn)), ...D.sellers.filter((s) => nm(s.dept) !== nm(r.dn))].filter((s) => nm(s.counterparty).includes(nm(v)) && !seen.has(s.key) && seen.add(s.key)).slice(0, 12).map((s) => ({ name: s.counterparty, id: s.key, sub: s.dept })); return find(e.target, L, set); }
       return find(e.target, [], set); }
@@ -405,9 +428,11 @@ window.adonaiCashGrid = (ctx) => {
     if (e.isComposing) return; if (e.target.dataset.open) return outKey(e); const t0 = e.target, { r: key, k, n } = t0.dataset; if (!key) return;
     if (sug && sug.e === t0) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sug.at = e.key === "ArrowDown" ? (sug.at + 1) % sug.L.length : (sug.at < 1 ? sug.L.length : sug.at) - 1; $$("button", pop).forEach((b, i) => { b.classList.toggle("on", i === sug.at); if (i === sug.at) b.scrollIntoView({ block: "nearest" }); }); return; }
+      if (sug.tree && (e.key === "ArrowRight" || e.key === "ArrowLeft") && sug.at >= 0) { e.preventDefault(); return sug.tree(e.key === "ArrowRight" ? 1 : -1); }
       if (e.key === "Enter") { if (sug.at >= 0) { e.preventDefault(); return sug.choose(sug.L[sug.at]); } hide(); } if (e.key === "Escape") { e.preventDefault(); return hide(); }
     }
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); return post(); }
+    if (k === "d" && e.altKey && e.key === "ArrowDown") { e.preventDefault(); return dtOpen(rowOf(key), t0); }
     if (k === "bq") {  // номер с бумажной накладной и Enter: отмечена
       const r = rowOf(key), c = r && cell(key); if (e.key === "Escape") return t0.blur(); if (e.key !== "Enter" || !c || !c.b) return; e.preventDefault(); const X1 = bills(r, c), d = BL.pickOne(X1, c.b); if (!d) return; c.b.q = t0.value = ""; return billFlip(r, BL.id(d), true);
     }
@@ -439,11 +464,13 @@ window.adonaiCashGrid = (ctx) => {
     $("#cgPost").onclick = () => post(); $("#cgSum").onclick = (e) => { const x = e.target.closest("[data-ask]"); if (!x || !ask) return; const f = ask.f; ask = null; if (x.dataset.ask === "y") f(); else sum(); };
     b.addEventListener("input", onInput); b.addEventListener("keydown", onKey); b.addEventListener("focusout", (e) => { norm(e.target); const q = e.target.dataset && e.target.closest("td.x") && (e.target.closest("tr[data-row]") || {}).dataset; if (q) setTimeout(() => prune(q.row), 0); setTimeout(() => { if (sug && document.activeElement !== sug.e) hide(); }, 120); });
     // кнопки в строке расхода не уводят курсор из поля: строка не закроется раньше нажатия
-    b.addEventListener("mousedown", (e) => { if (e.target.closest("td.x button")) e.preventDefault(); });
+    b.addEventListener("mousedown", (e) => { if (e.target.closest("td.x button, .cg-dd")) e.preventDefault(); });
     b.addEventListener("focusin", (e) => { const q = e.target.dataset.open, w = e.relatedTarget; if (q && !held && w && w.dataset && w.dataset.r === q && w.dataset.k === "i") return void setTimeout(() => { if (document.activeElement === e.target) openE(rowOf(q)); }, 0); if (e.target.dataset.k === "m") return words(e.target); if (e.target.dataset && e.target.dataset.k === "p" && !e.target.value) onInput({ target: e.target }); });
     b.addEventListener("change", (e) => { const bd = e.target.dataset.bd; if (bd) { const r = rowOf(e.target.closest("[data-bill]").dataset.bill); return r && !busy ? billFlip(r, bd, e.target.checked) : undefined; } if (e.target.tagName !== "SELECT") return; const r = rowOf(e.target.dataset.r); if (!r) return; const n = e.target.dataset.n, row = cell(r.key), c = n ? (row.e || [])[n - 1] : row, k = e.target.dataset.k; if (!c) return; c[k] = e.target.value; if (k === "j") return; row.err = ""; row.chk = 0; if (k === "ik") { c.ask_i = 1; c.ict = ""; c.b = null; } if (k === "ok") { c.ask_o = 1; c.oct = ""; } side(r); });
     b.addEventListener("click", (e) => {
-      if (busy) return; if (note && note.c === "e") tell(); const bo = e.target.closest("[data-bills]"), bm = e.target.closest("[data-bm]");
+      if (busy) return; if (note && note.c === "e") tell(); const dd = e.target.closest("[data-dd]"), di = e.target.dataset.k === "d" && !e.target.disabled ? e.target : null;
+      if (dd || (di && !small() && !(sug && sug.e === di))) { const r = rowOf(dd ? dd.dataset.dd : di.dataset.r), f = r && field(r.key, "d"); if (!f) return; if (dd && sug && sug.e === f && sug.tree) return hide(); if (!small()) { f.focus(); f.select(); } return dtOpen(r, f); }
+      const bo = e.target.closest("[data-bills]"), bm = e.target.closest("[data-bm]");
       if (bo) { const r = rowOf(bo.dataset.bills), c = cell(r.key); if (!c.b) c.b = BL.blank(); side(r); return to(field(r.key, "bq")); } if (bm) { const r = rowOf(bm.closest("[data-bill]").dataset.bill), c = cell(r.key); c.b.all = 1; return billDraw(r); }
       const tk = e.target.closest("[data-take]"); if (tk) return void take(rowOf(tk.dataset.take)); const m = e.target.closest("[data-more]"), l = e.target.closest("[data-less]");
       const op = e.target.closest("[data-open]"); if (op) return openE(rowOf(op.dataset.open)); if (m) return openE(rowOf(m.dataset.more), 1);
