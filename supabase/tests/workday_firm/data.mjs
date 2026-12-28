@@ -1,7 +1,7 @@
 // Выдуманные люди для «Подразделений». Возвращает SQL; d — день внутри месяца, prev — день прошлого месяца.
 export const u = (x) => `00000000-0000-0000-0000-0000000000${x}`;
 export const seed = ({ d, prev }) => {
-  const m = d.slice(0, 8) + "01", day = Number(d.slice(8)), marks = (o) => Array.from({ length: 31 }, (_, i) => o[i + 1] || ".").join("");
+  const m = d.slice(0, 8) + "01", day = Number(d.slice(8)), marks = (o) => Array.from({ length: new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7), 0)).getUTCDate() }, (_, i) => o[i + 1] || ".").join("");
   const rows = [["Офис", "accounting", "Бухгалтер Тестова", "Бухгалтер", "none", ""], ["Маршрут А", "retail", "Водій Тестовий", "Экспедитор", "h", marks({ [day]: "8", 1: day === 1 ? "8" : "A" })],
     ["Маршрут А", "retail", "Подвійний Тест", "Экспедитор", "h", marks({ [day]: "8" })], ["Маршрут А", "retail", "Подвійний Тест", "грузчик", "h", marks({ [day]: "8" })],
     ["Маршрут Б", "retail", "Ще не вийшов", "Экспедитор", "h", marks({})], ["Офис", "retail", "Офісна Роздріб", "Бухгалтер", "none", ""],
