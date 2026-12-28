@@ -4061,11 +4061,9 @@
           Api, esc, toast, openDrawer, closeDrawer, I, lang: L.lang,
           me: () => Api.user && Api.user.id,
           onTaskChanged: () => Tasks.count(),
-          // директору касса стоит первой на главной; владелец видит то же самое в «Показателях и графиках»
-          cash: state.director && Cash.homeOk() ? { render: Cash.renderHome, refresh: Cash.refreshHome } : null,
+          // У владельца и директора одна и та же касса первой на главной, без дублирующей вкладки.
+          cash: (state.role === "owner" || state.director) && Cash.homeOk() ? { render: Cash.renderHome, refresh: Cash.refreshHome } : null,
           metrics: {
-            hasCash: state.role === "owner" && Cash.homeOk(),
-            renderCash: (pane) => Cash.renderHome(pane),
             hasMoney: !!window.AdonaiMorning,
             hasCharts: true,
             hasMilk: canSee(state.role, "milk") && !!window.milkHome,
