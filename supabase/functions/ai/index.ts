@@ -99,7 +99,7 @@ const Q_DESC =
   "kpi = key figures now (total money, change over 7 days, requests waiting); waterfall = month money flow (start, income, expense, internal moves, end, top expense recipients); " +
   "forecast = balance for the past 30 days and an estimate for the next 30 from the 90-day average; " +
   "limits = income since 1 January by each own company against the yearly single-tax limit of its group (ФОП groups 1, 2, 3; no limit for ТОВ on the general system), without transfers between the company's own accounts, its own cash put in and refunds (money from the other own ФОП/ТОВ counts here, because for the tax it is income); a group not yet confirmed by the accountant is marked ok: false.\n" +
-  "- x = group by. ops: company, account, counterparty, direction (in/out), internal (yes/no). cash: desk, counterparty, direction, person, internal. cash_plan: desk, counterparty. " +
+  "- x = group by. ops: company, account, counterparty, direction (in/out), internal (yes/no). cash: company, desk, counterparty, direction, person, internal. cash_plan: desk, counterparty (no company: it is counted by cash desk). " +
   "requests: status, recipient, person, item, urgent. balances: company, account. Time groups (not balances): day, week, month, quarter, year, weekday (1 = Monday). Leave x out for one total.\n" +
   "- split = a second grouping (for stacked columns or several lines): one additive measure only; the top 6 series, the rest as \"__other\".\n" +
   "- measures (up to 3): ops and cash: income, expense, net, count, avg, max. cash_plan: plan, came, left. requests: amount, count, avg, max. balances: balance, count.\n" +
