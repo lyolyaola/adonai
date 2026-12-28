@@ -3,6 +3,7 @@
 // so row-level security limits the answer to the sections that person may see.
 // One write: a remark the person asks to record goes into their own feedback, with their login.
 // Second write: charts on this person's own home page (Главная), added, changed or removed when their message asks.
+// v16 (28.12.2026, замечание № 5, Оля «Почини помощника»): cash figures work again (the database reads them with the rights of the cash journal), dataset cash_plan and tool cash_expected: money expected at the cash desks.
 // v15 (27.12.2026, Оля «прикрепление скрина»): a question may carry up to 4 pictures; they go to the model with the question and are not stored.
 // v14 (24.12.2026, замечание № 4, Оля «Научи помощника»): cash entries, takings, warehouse documents, products, milk and counterparty cards (site_tools.ts); in the personal chat only.
 // v13 (23.12.2026): tool debts (дебиторка/кредиторка по договорам из один-эс, public.report_debts).
@@ -61,7 +62,7 @@ const toIso = (v: unknown) => {
 };
 const lim = (n: unknown, d: number, max: number) => Math.max(1, Math.min(max, Number.isFinite(Number(n)) ? Math.floor(Number(n)) : d));
 
-type Ctx = { db: SupabaseClient; sections: string[]; areas: Record<string, string>; today: string; page: string; section: string; device: string; lang: string; saved?: number; charts?: unknown[]; added?: number };
+type Ctx = { db: SupabaseClient; sections: string[]; areas: Record<string, string>; today: string; page: string; section: string; device: string; lang: string; shared?: boolean; saved?: number; charts?: unknown[]; added?: number };
 // "*" marks a tool that every signed-in person has.
 const has = (c: Ctx, ...s: string[]) => s.some((x) => x === "*" || c.sections.includes(x));
 
@@ -81,27 +82,28 @@ async function myCharts(c: Ctx): Promise<unknown[]> {
 }
 
 // ---- Generic data query: public.app_chart_query takes a spec of whitelisted names; values go in as parameters.
-const DATASETS = ["ops", "cash", "requests", "balances", "kpi", "waterfall", "forecast", "limits"];
+const DATASETS = ["ops", "cash", "cash_plan", "requests", "balances", "kpi", "waterfall", "forecast", "limits"];
 const DATASET_NEEDS: Record<string, string[]> = {
-  ops: ["bank"], balances: ["bank"], kpi: ["bank"], waterfall: ["bank"], forecast: ["bank"], limits: ["bank"], cash: ["cash"], requests: ["requests", "payments"],
+  ops: ["bank"], balances: ["bank"], kpi: ["bank"], waterfall: ["bank"], forecast: ["bank"], limits: ["bank"], cash: ["cash"], cash_plan: ["cash"], requests: ["requests", "payments"],
 };
 const WIDGETS = ["kpi", "waterfall", "forecast", "limits"];
 const CHART_TYPES = ["bar", "hbar", "line", "pie", "stack", "table", "number", "kpi", "waterfall", "forecast", "limit"];
 const PERIODS = ["today", "yesterday", "7d", "30d", "90d", "this_week", "last_week", "this_month", "last_month", "this_quarter", "last_quarter",
-  "this_year", "last_year", "6m", "12m", "all"];
+  "this_year", "last_year", "6m", "12m", "all", "next_7d", "around_7d"];
 const FILTER_KEYS = ["company", "counterparty", "purpose", "direction", "min_amount", "status", "desk", "person", "internal"];
 
 const Q_DESC =
   "Read-only query on the company data: one total, totals by group, rankings, comparisons, time series. Use it for every figure. Spec:\n" +
-  "- dataset: ops = bank operations in UAH; cash = cash desk entries; requests = expense requests; balances = money on bank accounts now; " +
+  "- dataset: ops = bank operations in UAH; cash = cash desk entries (what really came in and went out); " +
+  "cash_plan = money expected at the cash desks by day (ожидаемые, плановые поступления): plan = expected, came = already received from customers and points (a point's takings less what its seller paid out), left = still expected; from up to 31 days, at most 7 days ahead; an estimate from shipments and from who usually pays on that weekday, not a promise; requests = expense requests; balances = money on bank accounts now; " +
   "kpi = key figures now (total money, change over 7 days, requests waiting); waterfall = month money flow (start, income, expense, internal moves, end, top expense recipients); " +
   "forecast = balance for the past 30 days and an estimate for the next 30 from the 90-day average; " +
   "limits = income since 1 January by each own company against the yearly single-tax limit of its group (ФОП groups 1, 2, 3; no limit for ТОВ on the general system), without transfers between the company's own accounts, its own cash put in and refunds (money from the other own ФОП/ТОВ counts here, because for the tax it is income); a group not yet confirmed by the accountant is marked ok: false.\n" +
-  "- x = group by. ops: company, account, counterparty, direction (in/out), internal (yes/no). cash: desk, counterparty, direction, person. " +
+  "- x = group by. ops: company, account, counterparty, direction (in/out), internal (yes/no). cash: desk, counterparty, direction, person, internal. cash_plan: desk, counterparty. " +
   "requests: status, recipient, person, item, urgent. balances: company, account. Time groups (not balances): day, week, month, quarter, year, weekday (1 = Monday). Leave x out for one total.\n" +
   "- split = a second grouping (for stacked columns or several lines): one additive measure only; the top 6 series, the rest as \"__other\".\n" +
-  "- measures (up to 3): ops and cash: income, expense, net, count, avg, max. requests: amount, count, avg, max. balances: balance, count.\n" +
-  "- period: " + PERIODS.join(", ") + "; or from and to as YYYY-MM-DD. Default 30d.\n" +
+  "- measures (up to 3): ops and cash: income, expense, net, count, avg, max. cash_plan: plan, came, left. requests: amount, count, avg, max. balances: balance, count.\n" +
+  "- period: " + PERIODS.join(", ") + "; or from and to as YYYY-MM-DD. Default 30d. next_7d (today and 7 days ahead) and around_7d (7 days back and 7 ahead, the default of cash_plan) are for cash_plan only.\n" +
   "- filters: company (part of the name, or tax code), counterparty (part of the name, or code), purpose (text in the payment purpose), direction (in/out), " +
   "min_amount, status (requests), desk, person, internal: exclude (default: internal moves left out), include, only.\n" +
   "- top: how many groups for a ranking (default 10, max 50); sort: key, desc (default for groups), asc; compare: true adds the same groups in the previous period.\n" +
@@ -155,7 +157,10 @@ function toSpec(i: Record<string, unknown>): Record<string, unknown> {
 async function runQuery(c: Ctx, q: Record<string, unknown>) {
   const need = DATASET_NEEDS[String(q.dataset)] || ["bank"];
   if (!has(c, ...need)) return { error: "this person cannot see this data" };
+  // Each reader of a shared room may have other cash desks open, so cash is answered only in the personal chat.
+  if (c.shared && need.includes("cash")) return { error: "cash is not available in a shared chat: point to the personal Donai (the star button)" };
   const { data, error } = await c.db.rpc("app_chart_query", { q: { ...q, lang: c.lang } });
+  if (error && /not_allowed|42501/.test(error.message + (error.code || ""))) return { error: "no access: this data is closed to this person" };
   if (error) return { error: error.message + (error.hint ? ` (${error.hint})` : "") };
   return data;
 }
@@ -189,7 +194,7 @@ async function makeChart(c: Ctx, i: Record<string, unknown>, id: string | null):
   const data = await runQuery(c, q) as Record<string, unknown>;
   const ms = Date.now() - t0;
   if (data && "error" in data) return { error: String(data.error) };
-  if (ms > 3000) {
+  if (ms > (ds === "cash_plan" ? 6000 : 3000)) {
     return { error: `this query took ${(ms / 1000).toFixed(1)} s, too slow for the home page (it must load in under 3 s). ` +
       "Charts over the daily data are fast: drop filters.purpose and filters.min_amount, or take a shorter period, then try again; if nothing fits, tell the person why in one line." };
   }
@@ -593,7 +598,7 @@ How to answer
 The data
 - Bank operations (dataset ops): statements from PrivatBank for every account of the own ФОП and ТОВ, loaded during the day every 15 minutes. Each operation has a date, the own company, the account, the counterparty (name and ЄДРПОУ or ІПН code), the payment purpose and an amount of income or expense in UAH.
 - Balances: money on each bank account now. KPI, waterfall and forecast are ready-made summaries built from the same data.
-- Cash desks (cash): cash in and cash out entries of each till.
+- Cash desks (cash): cash in and cash out entries of each till. Expected money (cash_plan): how much each till expects by day, up to 7 days ahead, the same figures as «Ожидается на день» in the cash drafts. It is an estimate: say «ожидается» and «примерно».
 - Expense requests (requests): requests to pay a supplier. Statuses: draft, pending (waiting for the owner's approval), approved, rejected, sent (payment created in the bank, waiting for signature), paid, cancelled. Only the owner approves.
 - Counterparties: customers and suppliers, filled in automatically from the statements.
 - Debts (debts): what each counterparty owes us (receivable, дебиторка) and what we owe (payable, кредиторка) on a date, by contract, from 1C: the debt on 1 January 2026 from 1C's own register plus the 1C documents of 2026. The same figures as the report Отчёты → Задолженность контрагентов.
@@ -608,6 +613,8 @@ Tools
   «топ-10 получателей платежей» → {"dataset":"ops","x":"counterparty","measures":["expense"],"period":"30d","top":10}
   «сколько заплатили Салма-Фуд в ноябре» → {"dataset":"ops","measures":["expense","count"],"from":"2026-11-01","to":"2026-11-30","filters":{"counterparty":"САЛМА"}}
   «как изменились расходы по сравнению с прошлым месяцем» → {"dataset":"ops","measures":["expense"],"period":"last_month"} and the same for this_month
+  «график поступлений в кассы, план и факт» → add_chart, type bar, {"dataset":"cash_plan","x":"day","measures":["plan","came"],"period":"around_7d"}
+  «сколько ждём в кассы на неделе» → {"dataset":"cash_plan","x":"day","measures":["plan"],"period":"next_7d"}; who exactly pays on a day → cash_expected
   «сколько денег сейчас и сколько заявок ждёт» → {"dataset":"kpi"}
   «на каком ФОП больше всего денег» → {"dataset":"balances","x":"company","measures":["balance"],"top":5}
   If a query returns an error, read it, fix the spec and try again.
@@ -766,8 +773,8 @@ Deno.serve(async (req) => {
       while (cm.length && cm[0].role !== "user") cm.shift();
       if (!cm.length) return reply(req, { error: "no_question" });
       const common = scope.all_sections ? ctx.sections : ctx.sections.filter((x) => (scope.sections || []).includes(x));
-      const cctx: Ctx = { ...ctx, sections: common };
-      const READ = ["companies", "accounts", "operations_totals", "operations", "counterparties", "debts", "spend_requests", "cash_desks", "query_data"];
+      const cctx: Ctx = { ...ctx, sections: common, shared: true };
+      const READ = ["companies", "accounts", "operations_totals", "operations", "counterparties", "debts", "spend_requests", "query_data"];
       const allowedC = TOOLS.filter((t) => READ.includes(t.tool.name) && t.section.every((x) => x !== "*") && has(cctx, ...t.section));
       const toolsC = allowedC.map((t) => t.tool);
       const sys = `You are Donai (Донай; people may also call you «ИИ» or «помощник») of «Адонай», the accounting site of a Ukrainian food business (shops, warehouses, production, a vehicle fleet, many sole proprietors ФОП and companies ТОВ; the owner is Оля). You take part in the staff chat. Someone in this conversation has just addressed you; answer the last message.

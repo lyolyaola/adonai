@@ -28,7 +28,7 @@ const C = Object.fromEntries(Object.keys(U).map((u) => [u, ctx(u)]));
 
 // 1. Что предлагается каждому
 t("владельцу — все инструменты", eq(offered(C.owner), SITE_TOOLS.map((x) => x.tool.name)), offered(C.owner));
-t("кассиру — только касса и сдача выручки", eq(offered(C.cashier), ["cash_operations", "cash_handovers"]), offered(C.cashier));
+t("кассиру — только касса и сдача выручки", eq(offered(C.cashier), ["cash_operations", "cash_expected", "cash_handovers"]), offered(C.cashier));
 t("кладовщику — только документы склада", eq(offered(C.store), ["goods_docs", "goods_doc"]), offered(C.store));
 t("молоку — только журнал молока", eq(offered(C.milk), ["milk_intake"]), offered(C.milk));
 t("водителю — ничего (суммы не узнает)", eq(offered(C.driver), []), offered(C.driver));

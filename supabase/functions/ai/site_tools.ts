@@ -1,4 +1,4 @@
-// Адонай: инструменты помощника по кассе, складским документам, молоку и контрагентам (v14, 24.12.2026, замечание № 4, Оля «Научи помощника»).
+// Адонай: инструменты помощника по кассе, складским документам, молоку и контрагентам (v14, 24.12.2026, замечание № 4, Оля «Научи помощника»; cash_expected — v16, 28.12.2026, замечание № 5).
 // Только чтение. Каждый запрос идёт входом самого человека через те же функции базы, что и страницы сайта:
 // права «смотрит», кассы, организации, склады и скрытые реквизиты проверяет база. Проверка прав здесь (areas) — вторая, чтобы не предлагать закрытое.
 // В чате сотрудников этих инструментов нет: ответ там читают все, а у читателей могут быть разные кассы и склады.
@@ -117,6 +117,29 @@ export const SITE_TOOLS: SiteTool[] = [
           who: cut(r.counterparty) || cut(r.onec_who) || cut(r.peer_desk), item: cut(r.item_name, 60), purpose: cut(r.purpose, 120), org: cut(r.company, 60), dept: cut(r.onec_dept, 40), by: cut(r.entered_by_name, 40) })),
         more: Math.max(0, num(j.totals?.count) - Math.min(n, rows.length)), page: "Финансы → Касса",
       };
+    },
+  },
+  {
+    areas: ["cash.journal"],
+    tool: {
+      name: "cash_expected",
+      description: "Money expected at the cash desks on one day (ожидаемые, плановые поступления), past or future, at most 7 days ahead: for each open desk how much is expected, already received and still to come, and who pays (customers, points). " +
+        "An estimate: a customer = the day's shipment or what they usually pay on that weekday, a point = its usual takings on that weekday. For several days, totals or a chart use query_data or add_chart with dataset cash_plan.",
+      input_schema: { type: "object", properties: { day: { type: "string", description: "YYYY-MM-DD, default today, at most 7 days ahead" }, desk: { type: "string", description: "Part of the cash desk's name" }, only_left: { type: "boolean", description: "Only those who have not paid yet" }, limit: { type: "integer", description: "Payers to list per desk, default 15, max 40" } } },
+    },
+    run: async (c, i) => {
+      const day = isDate(i.day) ? i.day : c.today;
+      if (day > addDays(c.today, 7)) return { error: `expected money is known at most 7 days ahead, up to ${addDays(c.today, 7)}` };
+      const d = await desk(c, i.desk); if ("error" in d) return d;
+      const desks = ((await rpc<(Desk & { kind?: string })[]>(c, "cash_desks_list")) || []).filter((k) => k.mine && k.active !== false && k.kind !== "collector" && (!d.id || k.id === d.id)), n = lim(i.limit, 15, 40);
+      if (!desks.length) return { error: "no expected money for this desk: it is counted for the main cash desks only" };
+      type E = { by_ship?: boolean; total?: number; came?: number; left?: number; n?: number; rows?: { counterparty?: string; kind?: string; amount?: number; why?: string; paid?: number | null }[] };
+      const out = await Promise.all(desks.map(async (k) => {
+        const e = await rpc<E>(c, "cash_expect", { p: { desk: k.id, day } }), rows = (e?.rows || []).filter((r) => i.only_left !== true || r.paid == null).sort((a, b) => num(b.amount) - num(a.amount));
+        return { desk: k.name, expected: r2(e?.total), received: r2(e?.came), still_expected: r2(e?.left), payers: num(e?.n), based_on: e?.by_ship ? "shipments of the day" : "usual payments on this weekday",
+          rows: rows.slice(0, n).map((r) => ({ who: cut(r.counterparty), type: r.kind === "retail" ? "point" : "customer", expected: r2(r.amount), received: r.paid == null ? undefined : r2(r.paid) })), more: Math.max(0, rows.length - n) };
+      }));
+      return { day, estimate: true, expected: r2(out.reduce((s, x) => s + x.expected, 0)), received: r2(out.reduce((s, x) => s + x.received, 0)), still_expected: r2(out.reduce((s, x) => s + x.still_expected, 0)), desks: out, page: "Финансы → Касса, черновики дня" };
     },
   },
   {
@@ -327,7 +350,7 @@ export const SITE_TOOLS: SiteTool[] = [
 // Что рассказать модели об этих данных. Общая часть одинакова для всех (кешируется), закрытое — отдельной строкой.
 export const SITE_PROMPT = `
 Cash, warehouses, milk, counterparties (you have only the tools open to this person)
-- cash_operations: single cash entries (ПКО, РКО), balances of the desks at the start and end of a period. cash_handovers: takings handed over by the points.
+- cash_operations: single cash entries (ПКО, РКО), balances of the desks at the start and end of a period. cash_handovers: takings handed over by the points. cash_expected: who is expected to pay on a day and how much («кого ждём сегодня в кассе», «кто ещё не заплатил»).
 - goods_docs, goods_doc: receipts, sales and returns from 1C, by document. goods: the product catalogue and prices.
 - milk_intake: raw milk by day and supplier. milk_report: by month and year, products made. milk_check: differences with 1C.
 - counterparty_card: contracts, debt and unpaid documents of one counterparty. For «who owes us most» use debts if you have it.

@@ -3749,6 +3749,7 @@
       ["bank", t("На каком ФОП больше всего денег")],
       ["bank", t("Расходы по дням недели за 3 месяца")],
       ["cash", t("Приход и расход по кассам за месяц")],
+      ["cash", t("Поступления в кассы: ожидалось и пришло, неделя назад и вперёд")],
       ["requests", t("Заявки по неделям: сколько и на какую сумму")]
     ].filter(([s]) => s === "*" || (s === "requests" ? (canSee(state.role, "spend")) : canSee(state.role, s === "cash" ? "cash" : "bank"))).map(([, h]) => h);
     const short = (n) => { const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(".", ",") + t(" млн") : a >= 1e3 ? Math.round(n / 1e3) + t(" тыс") : String(Math.round(n)); };
@@ -3804,7 +3805,7 @@
     }
     const legend = (c) => two(c) ? `<span class="ch-lg"><i class="in"></i>${t("приход")}<i class="out"></i>${t("расход")}</span>` : "";
     /* Charts made from a query (public.app_chart_query): any grouping, period and measures. */
-    const MNAME = () => ({ income: t("приход"), expense: t("расход"), net: t("итог"), count: t("кол-во"), avg: t("средний"), max: t("наибольший"), amount: t("сумма"), balance: t("остаток") });
+    const MNAME = () => ({ income: t("приход"), expense: t("расход"), net: t("итог"), count: t("кол-во"), avg: t("средний"), max: t("наибольший"), amount: t("сумма"), balance: t("остаток"), plan: t("ожидается"), came: t("пришло"), left: t("ещё ждём") });
     const WD = () => [t("Пн"), t("Вт"), t("Ср"), t("Чт"), t("Пт"), t("Сб"), t("Вс")];
     const SPAL = ["var(--accent)", "#38bdf8", "var(--in)", "var(--warn)", "#c084fc", "var(--out)", "#94a3b8"];
     const whole = (v) => money(Math.round(Number(v) || 0)).replace(/[,.]00$/, "");
@@ -3830,7 +3831,7 @@
       const y = d.from.slice(0, 4) !== d.to.slice(0, 4);
       return dt(d.from, y ? { day: "numeric", month: "short", year: "2-digit" } : { day: "numeric", month: "short" }) + " – " + dt(d.to, { day: "numeric", month: "short", year: y ? "2-digit" : undefined });
     };
-    const noInternal = (d) => (d.dataset === "ops" && d.internal === "exclude") || d.dataset === "kpi" || d.dataset === "forecast";
+    const noInternal = (d) => (["ops", "cash"].includes(d.dataset) && d.internal === "exclude") || d.dataset === "kpi" || d.dataset === "forecast";
     function subQ(c, d) {
       if (d.dataset === "limits") return span(d);
       const p = d.dataset === "balances" || d.dataset === "kpi" ? t("сейчас") : d.dataset === "forecast" ? t("оценка") : span(d);
@@ -3838,7 +3839,7 @@
     }
     const empty = () => `<div class="ch-empty">${t("Нет данных за этот период.")}</div>`;
     const sw = (color, name) => `<span class="ch-sw"><i data-s="background:${color}"></i>${esc(name)}</span>`;
-    const mColor = (m, i) => m === "income" ? "var(--in)" : m === "expense" ? "var(--out)" : SPAL[i % SPAL.length];
+    const mColor = (m, i) => m === "income" || m === "came" ? "var(--in)" : m === "plan" ? "#94a3b8" : m === "expense" ? "var(--out)" : SPAL[i % SPAL.length];
 
     function drawKpi(d) {
       const wk = Number(d.week) || 0;
