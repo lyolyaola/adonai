@@ -4972,8 +4972,8 @@
       if (my !== rid) return false;
       data = res; companies = (res && res.companies) || companies;
       // пояснения из один-эс журнал не держат: не успели — допишутся в уже показанные строки
-      let late = false; const nl = notes().load(((data && data.rows) || []).map((o) => o.id));
-      await Promise.all([x1c().marks(data && data.rows), Promise.race([nl, new Promise((r) => setTimeout(() => { late = true; r(); }, 700))])]);
+      let late = false; const R = (data && data.rows) || [], hold = R.some((o) => notes().of(o)) ? 0 : 700, nl = notes().load(R.map((o) => o.id));
+      await Promise.all([x1c().marks(data && data.rows), Promise.race([nl, new Promise((r) => setTimeout(() => { late = true; r(); }, hold))])]);
       if (late) nl.then((ok) => { if (ok && my === rid) lateNotes(); });
       return my === rid;
     }

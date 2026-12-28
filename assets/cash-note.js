@@ -9,7 +9,7 @@ window.adonaiCashNote = (ctx) => {
   async function load(ids) {
     const L = [...new Set((ids || []).map(Number).filter((x) => x > 0))];
     for (let i = 0; i < L.length; i += 1000) {
-      const part = L.slice(i, i + 1000); let r = null; try { r = await Api.rpc("cash_notes", { p: { ops: part } }); } catch (_) { return false; }
+      const part = L.slice(i, i + 1000); let r = null; const ask = () => Api.rpc("cash_notes", { p: { ops: part } }); try { r = await ask().catch(() => new Promise((ok) => setTimeout(ok, 1500)).then(ask)); } catch (_) { return false; }
       if (r) part.forEach((id) => { if (r[id]) M.set(id, r[id]); else M.delete(id); });
     }
     return true;

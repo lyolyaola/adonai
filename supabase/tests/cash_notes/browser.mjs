@@ -9,7 +9,7 @@ await one(`insert into public.cash_ops(desk_id,op_at,direction,kind,amount,count
 const cell = (p, sel, who) => p.evaluate((sel, who) => { const tr = [...document.querySelectorAll(sel)].find((x) => ((x.querySelector('td.n') || {}).innerText || '').includes(who)); const td = tr && tr.querySelector('td.m'); return td ? { t: td.innerText.replace(/\s+/g, ' ').trim(), h: td.title, soft: (td.querySelector('.cn-r') || {}).innerText || '' } : null; }, sel, who);
 const errs = [], before = await one(SIG);
 { // журнал: столбец «Комментарий», подсказка, сам ордер
-  const p = await S.open('a3', { w: 1900, h: 900 }); p.on('dialog', (d) => d.accept()); await until(() => p.evaluate(() => /фільтр масляний/.test(document.querySelector('#app, body').innerText)));
+  const p = await S.open('a3', { w: 1900, h: 900 }); p.on('dialog', (d) => d.accept()); await until(() => p.evaluate(() => /фільтр масляний/.test(document.querySelector('#app, body').innerText)), 40000);
   const J = await p.evaluate(() => { const b = document.body.innerText.replace(/[ \u00a0\u202f]+/g, ' '); return ['на бензин', 'Ремонт авто: фільтр масляний', 'на что взяли, в один-эс не написано', 'прим. сайта · За пакети та етикетку', 'через Перевіркін Іван', 'договор с поставщиком «Договір 1»', 'договор с покупателем «Договір 2»'].filter((x) => !b.includes(x)); });
   T('журнал: всё, что написано в один-эс, стоит в строках', !J.length, J); const b = await p.evaluate(() => document.body.innerText); T('журнал: комментарий накладной покупателя и снятый отчёт не показаны', !/самовивіз|снятый отчёт/.test(b), 0);
   await shot('1 журнал', p);
