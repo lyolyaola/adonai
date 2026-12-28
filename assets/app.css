@@ -2629,6 +2629,7 @@ body.jg-max .main.main-full { padding-top: 14px; }
 /* ордера сайта, которые ждут один-эс (assets/cash-wait.js) */
 .jg .cw-h td { height: 26px; background: var(--bg-soft); font-size: 12px; } .jg .cw-h div { position: sticky; left: 8px; display: inline-flex; flex-wrap: wrap; gap: 2px 12px; max-width: calc(100vw - 40px); }
 .jg .cw-r td { background: #f7faff; cursor: pointer; } .jg .cw-r:hover td { background: #edf3ff; } .jg .cw-r.cw-ask td { background: #fff6e0; }
+.jg .cw-r.cw-new td { background: #e9f8ee; box-shadow: inset 0 1px 0 #8fd0a5, inset 0 -1px 0 #8fd0a5; }
 .jg .cw-r.cw-x td { color: var(--text-3); text-decoration: line-through; } .jg .cw-r.cw-x td.jg-note, .jg .cw-r.cw-x td.jg-src { text-decoration: none; } .jg .cw-r.cw-x b, .jg .cw-r.cw-x .cw-no { color: var(--text-3); }
 .cw-no { font: inherit; } .cw-st { color: var(--text-2); } .cw-st.ask { color: var(--warn, #9a6200); font-weight: 700; }
 .cw-box { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-soft); } .cw-box p { margin: 4px 0 6px; font-size: 13px; color: var(--text-2); }
@@ -2716,6 +2717,7 @@ body.jg-max .main.main-full { padding-top: 14px; }
 .cf-c .cf-dt { flex: none; display: inline-flex; align-items: center; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg-elev); }
 .cf-c .cf-dt:focus-within { border-color: var(--accent); }
 .cf-c .cf-dt .input { width: auto; height: 26px; min-width: 0; padding: 0 2px 0 7px; border: 0; background: transparent; box-shadow: none; font-size: 12px; color: var(--text-2); }
+.cf-c .cf-dt .input.cf-past { color: #7a4b00; font-weight: 700; }
 .cf-c .cf-dt .input + .input { padding: 0 6px 0 2px; }
 .cf-c .cf-dt .input::-webkit-calendar-picker-indicator { margin: 0; padding: 0; width: 13px; height: 13px; opacity: .55; }
 .cf-c .seg { height: 36px; align-items: stretch; }

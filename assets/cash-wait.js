@@ -4,7 +4,7 @@ window.adonaiCashWait = (ctx) => {
   "use strict";
   const { t, esc, money, Api } = ctx;
   const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
-  const MANY = 8; let rows = [], pairs = new Map(), all = false, seq = 0;
+  const MANY = 8; let mine = new Set(), rows = [], pairs = new Map(), all = false, seq = 0;
   const asOp = (w) => ({ ...w, id: "w" + w.wait, edited_at: null, acc: "mgmt" });
   const dmy = (at) => ctx.stamp(at);
   let tot = null;  // сколько ждёт по каждой кассе на сегодня, какие бы даты и отборы ни стояли в журнале; null — не узнали
@@ -12,10 +12,12 @@ window.adonaiCashWait = (ctx) => {
   async function load(p) {
     const my = ++seq, d = today(), ask = (x) => Api.rpc("cash_wait", { p: { action: "list", ...x } }).catch(() => null);  // журнал работает и без этого списка
     const [r, z] = await Promise.all([ask({ from: p.from || "", to: p.to || "", desks: p.desk ? [p.desk] : p.desks || [] }), p.desk || (p.desks || []).length || p.to && p.to < d ? ask({ from: d, to: d, desks: [] }) : null]);
-    if (my !== seq) return; rows = ((r && r.rows) || []).map(asOp); pairs = new Map(((r && r.pairs) || []).map((x) => [Number(x.op), x]));
+    if (my !== seq) return; rows = ((r && r.rows) || []).map(asOp); if (mine.size) rows = [...rows.filter((o) => mine.has(o.wait)), ...rows.filter((o) => !mine.has(o.wait))]; pairs = new Map(((r && r.pairs) || []).map((x) => [Number(x.op), x]));
     const L = p.desk || (p.desks || []).length || p.to && p.to < d ? z && z.rows : r && r.rows; tot = L ? new Map() : null;
     (L || []).filter((o) => !o.cancelled_at).forEach((o) => { const s = waits(o.desk_id); s[o.direction] = Math.round((s[o.direction] + Number(o.amount)) * 100) / 100; s.n++; tot.set(o.desk_id, s); });
   }
+  // только что внесённое прошлым числом стоит в списке первым, иначе оно в самом конце и кажется, что не внеслось
+  const fresh = (ids) => { mine = new Set((ids || []).map(Number)); };
   const waits = (id) => tot && (tot.get(id) || { in: 0, out: 0, n: 0 });
   const BL = window.adonaiCashBills ? window.adonaiCashBills({ esc, money, Api, lang: ctx.lang, toast: ctx.toast }) : null;  // накладные покупателя (cash-bills.js)
   // накладные, отмеченные на сайте, и накладные из один-эс у одного ордера: другие — сказать. null — сказать нечего
@@ -43,7 +45,7 @@ window.adonaiCashWait = (ctx) => {
     if (k === "note") { const [c, s] = state(o); return [`<span class="cw-st ${c}">${esc(s)}</span>`, s]; }
     return ctx.cell(o, k);
   }
-  const tr = (o, cols) => `<tr class="cw-r ${o.direction === "in" ? "jg-in" : "jg-out"}${o.cancelled_at ? " cw-x" : o.ask || o.lost ? " cw-ask" : ""}" data-wt="${o.wait}">${cols.map((c) => { const [h, s] = cell(o, c.k); return `<td class="jg-${c.k}${c.al ? " jg-" + c.al : ""}" data-k="${c.k}"${s ? ` title="${esc(s)}"` : ""}>${h}</td>`; }).join("")}<td class="jg-fill"></td></tr>`;
+  const tr = (o, cols) => `<tr class="cw-r ${o.direction === "in" ? "jg-in" : "jg-out"}${o.cancelled_at ? " cw-x" : o.ask || o.lost ? " cw-ask" : ""}${mine.has(o.wait) ? " cw-new" : ""}" data-wt="${o.wait}">${cols.map((c) => { const [h, s] = cell(o, c.k); return `<td class="jg-${c.k}${c.al ? " jg-" + c.al : ""}" data-k="${c.k}"${s ? ` title="${esc(s)}"` : ""}>${h}</td>`; }).join("")}<td class="jg-fill"></td></tr>`;
   // отдельный блок над журналом: деньги этих строк нигде не посчитаны
   function html(cols, filtered) {
     const live = rows.filter((o) => !o.cancelled_at); if (!rows.length) return "";
@@ -114,5 +116,5 @@ window.adonaiCashWait = (ctx) => {
   // магазины и люди, которых один-эс пишет без карточки контрагента
   const KIND = { retail: "shop", accountable: "person", accountable_return: "person", salary: "person" };
   const who = async (q) => { try { return ((await Api.rpc("cash_wait", { p: { action: "who", q } })) || []).map((x) => ({ id: "n:" + x.name, name: x.name, kind: KIND[x.kind] || "", sub: t("из один-эс") })); } catch (_) { return []; } };
-  return { billsDiff, waits, load, html, wire, open, source, box, wireBox, who, pairOf, rows: () => rows };
+  return { billsDiff, waits, fresh, load, html, wire, open, source, box, wireBox, who, pairOf, rows: () => rows };
 };

@@ -290,7 +290,7 @@ window.adonaiCashFast = (ctx) => {
   function commit() {
     if (!ed) return true; const { r, k, e, i, opts, at, typed, pick } = ed; let v = i.value.trim(), x = r;
     if (e === "num") { const g = signed(v); if (Number.isNaN(g.v)) { tell(t("Сумма пишется цифрами, например 1250,50."), "e"); i.select(); return false; } if (g.v !== (r.in || r.out || 0) || (g.v && g.d && g.d !== dir(r))) x = setVal(r, k, g.v, g.d); }
-    else if (e === "date") { if (!v || v > isoToday()) { tell(t("Дата не может быть позже сегодняшней."), "e"); return false; } if (v !== r.dt) { r.dt = v; touch(r); } }
+    else if (e === "date") { if (!v || v < "2020-01-01" || v > isoToday()) { tell(v > isoToday() ? t("Дата не может быть позже сегодняшней.") : t("Проверьте дату: день, месяц и год целиком."), "e"); return false; } if (v !== r.dt) { r.dt = v; touch(r); } }
     else if (e === "text") { if (v !== (r[AUTO[k]] || "")) setVal(r, k, v); }
     else if (typed && !v) setVal(r, k, k === "co" ? "none" : "");
     else if (typed || pick) { const o = opts[at]; if (o) { if (String(o[0]) !== String(cv(r, k) || "")) setVal(r, k, k === "who" ? o[0] : String(o[0]), o[3]); } else if (typed) { tell(t("«{v}» нет в справочнике.", { v }), "e"); return false; } }
@@ -334,9 +334,10 @@ window.adonaiCashFast = (ctx) => {
     const ok = ((res && res.rows) || []).filter((x) => x.op || x.wait), er = ((res && res.rows) || []).filter((x) => x.err);
     er.forEach((x) => { const r = row(x.id); if (r) { r.bad = true; r.err = x.err === "draft_gone" ? t("Эту строку уже удалили в другой вкладке.") : ctx.errText({ message: x.err, details: x.detail }); } });
     const gone = new Set(ok.map((x) => x.id)), last = L.filter((r) => gone.has(r.id)).pop(); rows = rows.filter((r) => !gone.has(r.id)); if (!rows.length || used(rows[rows.length - 1])) rows.push(blank(last));
+    const old = L.filter((r) => r.dt < isoToday() && gone.has(r.id)), days = [...new Set(old.map((r) => r.dt))].sort().map((d) => d.split("-").reverse().join(".")); if (ctx.fresh) ctx.fresh(old.map((r) => ok.find((x) => x.id === r.id).wait).filter(Boolean));
     const left = U.length - ok.length; act = er.length ? { id: er[0].id, k: "note" } : null; draw();
     if (ok.length) await ctx.refresh();
-    if (!er.length || ok.length) tell(ok.length ? (res.wait ? t("Записано: {n}. Ждут один-эс: {w}, уже слились с такими же: {p}.", { n: ok.length, w: res.wait - res.paired, p: res.paired }) : t("Проведено документов: {n}.", { n: ok.length })) + (left ? " " + t("Осталось строк: {n}, они ждут вверху.", { n: left }) : "") : "", left ? "w" : "ok");
+    if (!er.length || ok.length) tell(ok.length ? (res.wait ? t("Записано: {n}. Ждут один-эс: {w}, уже слились с такими же: {p}.", { n: ok.length, w: res.wait - res.paired, p: res.paired }) : t("Проведено документов: {n}.", { n: ok.length })) + (days.length ? " " + t("Прошлым числом: {d}.", { d: days.join(", ") }) : "") + (left ? " " + t("Осталось строк: {n}, они ждут вверху.", { n: left }) : "") : "", left ? "w" : "ok");
     if (er.length && !ok.length) say(); draw();
   }
 
@@ -357,7 +358,7 @@ window.adonaiCashFast = (ctx) => {
         const k = e.target.dataset.s; if (!k) return; let v = e.target.value.trim();
         if (k === "who") { if (v !== (r.cpn || "")) { if (!v) setVal(r, "who", ""); else { e.target.value = r.cpn || ""; msg(t("Выберите контрагента из списка.")); } } return; }
         if (EDIT[k] === "num") { const g = signed(v); if (Number.isNaN(g.v)) { msg(t("Сумма пишется цифрами, например 1250,50.")); e.target.focus(); return; } setVal(r, k, g.v, g.d || (touched ? sd : "")); }
-        else if (k === "tm") { if (v && v <= isoToday()) { r.dt = v; touch(r); } else { msg(t("Дата не может быть позже сегодняшней.")); return; } } else setVal(r, k, v);
+        else if (k === "tm") { if (v >= "2020-01-01" && v <= isoToday()) { r.dt = v; touch(r); } else { msg(v > isoToday() ? t("Дата не может быть позже сегодняшней.") : t("Проверьте дату: день, месяц и год целиком.")); return; } } else setVal(r, k, v);
         msg(""); again();
       };
       $("#cfsDir").onclick = (e) => { const b = e.target.closest("[data-d]"); if (!b) return; sd = b.dataset.d; touched = true; const g = signed($("#cfs-sum").value); if (g.v) setVal(r, "sum", g.v, sd); again(); };
