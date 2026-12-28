@@ -4,8 +4,8 @@ import { site, CASHIER, DIRECTOR, D1 } from './mock.mjs';
 const [root, out] = process.argv.slice(2), { launch, wait } = await import(process.env.BR), br = await launch(); let bad = 0;
 const T = (n, ok, got) => { if (!ok) bad++; console.log((ok ? 'PASS' : 'FAIL') + ' | ' + n + (ok ? '' : ': ' + JSON.stringify(got))); };
 const until = async (f, ms = 9000) => { const t0 = Date.now(); for (;;) { let v = null; try { v = await f(); } catch { v = null; } if (v || Date.now() - t0 > ms) return v; await wait(60); } };
-// нажать, как только кнопка нажимается: окно ордера выезжает, на занятой машине дольше
-const hit = async (p, sel) => { let e = null; const ok = await until(async () => { try { await p.click(sel); return true; } catch (x) { e = x; return false; } }); if (!ok) throw e; };
+// нажать, как только кнопка нажимается: окно ордера выехало и стоит на месте
+const hit = async (p, sel) => { let e = null; let was = ''; const ok = await until(async () => { try { const at = await p.$eval(sel, (x) => { const b = x.getBoundingClientRect(); return b.width ? [b.x, b.y].map(Math.round).join() : ''; }); if (!at || at !== was) { was = at; await wait(120); return false; } await p.click(sel); return true; } catch (x) { e = x; return false; } }); if (!ok) throw e; };
 const kyiv = (n) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date(Date.now() - n * 864e5)), TD = kyiv(0), Y = kyiv(1), W = kyiv(9), ru = (d) => d.split('-').reverse().join('.'), sh = (d) => ru(d).slice(0, 6) + d.slice(2, 4);
 const nb = (s) => String(s || '').replace(/[\u00a0\s]+/g, ' ').trim(), txt = (p, s) => p.$eval(s, (e) => e.innerText).then(nb).catch(() => null), v = (p, s) => p.$eval(s, (e) => e.value).catch(() => null);
 const shop = (i, a, dt) => [D1, 'in', a, false, { kind: 'retail', cp: 'n:ТТ ' + i, cpn: 'ТТ Вулиця ' + (i + 1), dept: 't' + i, ...(dt ? { dt } : {}) }];

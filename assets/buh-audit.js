@@ -12,6 +12,8 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
   let teamData = null;
   let teamFlt = "all";
   let nbuRates = [];
+  let servicePrices = [];
+  let priceAutoSynced = false;
   let taskPeople = null;
 
   const fmtM = (v) => `${money(Number(v || 0))} ₴`;
@@ -691,6 +693,8 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
       <h2>🔑 ${title}</h2>
       <p class="muted">${t("Один раз вставили ключ — Адонай сам проверяет сразу все {n} активных ФОП и ТОВ, а также всех поставщиков и покупателей на вкладке «Контрагенты».", "Один раз вставили ключ — Адонай сам перевіряє одразу всі {n} активних ФОП і ТОВ та всіх контрагентів.", "Paste one key once — Adonai checks all {n} companies plus all counterparties.").replace("{n}", String(totalCos))}</p>
 
+      ${renderServicePriceBox(provider, true)}
+
       <div class="ba-safe">
         🔒 <b>${t("100% безопасно (строго на чтение):", "100% безпечно (тільки читання):", "100% safe (read-only):")}</b>
         ${isDps
@@ -843,6 +847,65 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
     }
   }
 
+  async function syncServicePrices(triggerBtn, silent = false) {
+    if (triggerBtn) triggerBtn.disabled = true;
+    try {
+      const res = await Api.fn("dps-ecabinet", { mode: "service_prices" });
+      if (res && res.ok && Array.isArray(res.prices)) {
+        servicePrices = res.prices;
+        if (!silent) toast(t("Цены сервисов обновлены", "Ціни сервісів оновлено", "Service prices updated"));
+        draw();
+      } else if (!silent) {
+        toast((res && res.error) || t("Не удалось обновить цены", "Не вдалося оновити ціни", "Failed to refresh prices"), true);
+      }
+    } catch (_) {
+      if (!silent) toast(t("Ошибка при обновлении цен", "Помилка оновлення цін", "Price refresh error"), true);
+    } finally {
+      if (triggerBtn) triggerBtn.disabled = false;
+    }
+  }
+
+  function renderServicePriceBox(provider, openByDefault = false) {
+    const p = (servicePrices || []).find((x) => x.provider === provider);
+    if (!p) return "";
+    const rates = (nbuRates && nbuRates.length ? nbuRates : (partnerData && partnerData.nbu) || []);
+    const eurObj = rates.find((r) => String(r.cc || "").toUpperCase() === "EUR");
+    const eurRate = eurObj ? Number(eurObj.rate || 0) : 0;
+
+    const amt = p.api_amount !== null && p.api_amount !== undefined ? Number(p.api_amount) : null;
+    const isFree = amt === 0;
+    const isPaid = amt !== null && amt > 0;
+    const cls = isFree ? "free" : isPaid ? "paid" : "quote";
+
+    let uahLine = "";
+    if (isPaid && String(p.api_currency || "").toUpperCase() === "EUR" && eurRate > 0) {
+      const uahYear = Math.round(amt * eurRate);
+      const uahMonth = Math.round(uahYear / 12);
+      uahLine = `<div class="ba-price-uah">≈ ${esc(money(uahYear))} ₴ / ${t("год", "рік", "yr")} (≈ ${esc(money(uahMonth))} ₴ / ${t("мес.", "міс.", "mo")} ${t("по курсу НБУ", "за курсом НБУ", "at NBU")} ${eurRate.toFixed(2)})</div>`;
+    }
+
+    const plans = Array.isArray(p.web_plans) ? p.web_plans : [];
+    const quickWebLine = provider === "opendatabot" && plans.length
+      ? `<div class="ba-price-sub">${t("Сайт/бот:", "Сайт/бот:", "Web/bot:")} ${plans.slice(0, 3).map((x) => `<b>${esc(x.price)}</b> (${esc(x.note)})`).join(" · ")}</div>`
+      : "";
+
+    return `<div class="ba-price-box ${cls}">
+      <div class="ba-price-top">
+        <span class="ba-price-main">💰 ${esc(p.api_price_label || "")}</span>
+        ${p.pricing_url ? `<a class="ba-price-link" href="${esc(p.pricing_url)}" target="_blank" rel="noopener">${t("Тарифы ↗", "Тарифи ↗", "Pricing ↗")}</a>` : ""}
+      </div>
+      ${uahLine}
+      ${quickWebLine}
+      ${p.api_details ? `<div class="ba-price-sub">${esc(p.api_details)}</div>` : ""}
+      ${plans.length > 1 ? `<details class="ba-price-more"${openByDefault ? " open" : ""}>
+        <summary>${t("Все тарифы", "Усі тарифи", "All plans")} (${plans.length})</summary>
+        <div class="ba-price-list">
+          ${plans.map((pl) => `<div class="ba-price-row"><span>${esc(pl.name)}${pl.note ? ` <span class="muted">· ${esc(pl.note)}</span>` : ""}</span><b>${esc(pl.price)}</b></div>`).join("")}
+        </div>
+      </details>` : ""}
+    </div>`;
+  }
+
   async function loadPartners(redraw = true) {
     try {
       partnerData = await Api.rpc("buh_audit_partners", { p: { q: partnerQ, filter: partnerFlt } });
@@ -990,11 +1053,16 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
       return `<span class="muted">${t("не проверялась", "не перевірялась", "not checked")}</span>`;
     };
 
+    const lastPriceTs = (servicePrices || []).map((x) => x.checked_at).filter(Boolean).sort().pop() || "";
+
     return `${renderNbuBar()}
     <div class="ba-onekey">
       <div class="ba-onekey-h">
         <h3>🔑 ${t("Безопасные сервисы аудита — 1 ключ сразу на все {n} компаний и контрагентов", "Безпечні сервіси аудиту — 1 ключ одразу на всі {n} компаній і контрагентів", "Safe audit services — 1 key for all {n} companies & partners").replace("{n}", String(activeCos.length))}</h3>
-        <span class="ba-st on">🔒 ${t("Только чтение · без КЭП", "Тільки читання · без КЕП", "Read-only · no KEP")}</span>
+        <div class="ba-onekey-acts">
+          <span class="ba-st on">🔒 ${t("Только чтение · без КЭП", "Тільки читання · без КЕП", "Read-only · no KEP")}</span>
+          <button type="button" class="btn btn-sm" data-prices-sync title="${lastPriceTs ? esc(t("Проверено:", "Перевірено:", "Checked:") + " " + fmtDT(lastPriceTs)) : ""}">↻ ${t("Обновить цены", "Оновити ціни", "Refresh prices")}${lastPriceTs ? ` · ${esc(fmtD(lastPriceTs))}` : ""}</button>
+        </div>
       </div>
       <p class="ba-onekey-sub">${t("Подключите любой один или сразу несколько сервисов ниже: они работают строго на чтение, не просят КЭП и проверяют как все ваши ФОП/ТОВ, так и ваших поставщиков с покупателями.", "Підключіть будь-який один або одразу кілька сервісів нижче: працюють тільки на читання, без КЕП, перевіряють ваші компанії та контрагентів.", "Connect one or more read-only services below to screen both your entities and counterparties with zero KEP keys.")}</p>
 
@@ -1006,6 +1074,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
               <span class="ba-st on">${odbKey ? "✓ " + t("Подключён", "Підключено", "Connected") : "⭐ " + t("Без запросов в ДПС", "Без запитів у ДПС", "Zero DPS calls")}</span>
             </div>
             <div class="ba-ok-desc">${t("1 ключ на все компании и контрагентов через независимый сервис (прямых обращений в ДПС нет). Проверяет налоговый долг, группу ЕН, ПДВ, ЕГР, суды и исполнительные производства.", "1 ключ через незалежний сервіс (без звернень до ДПС). Податковий борг, група ЄП, ПДВ, ЄДР, суди та виконавчі.", "Independent registry (zero DPS calls): tax debt, EP group, VAT, EDR, courts & enforcement.")}</div>
+            ${renderServicePriceBox("opendatabot")}
             ${odbKey && odbKey.last_sync_at ? `<div class="ba-co-sub">${t("Последняя проверка:", "Остання перевірка:", "Last scan:")} ${esc(fmtDT(odbKey.last_sync_at))} · ${t("компаний:", "компаній:", "entities:")} ${odbKey.synced_count}</div>` : ""}
             ${odbKey && odbKey.last_error ? `<div class="ba-err">${esc(odbKey.last_error)}</div>` : ""}
           </div>
@@ -1024,6 +1093,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
               <span class="ba-st on">${ysKey ? "✓ " + t("Подключён", "Підключено", "Connected") : "⭐ " + t("Без запросов в ДПС", "Без запитів у ДПС", "Zero DPS calls")}</span>
             </div>
             <div class="ba-ok-desc">${t("1 ключ YouControl — глубокий аудит по 400+ риск-факторам ExpressAnalysis, ЕГР, ПДВ и анулюванню ПДВ, группе ЕН и исполнительным. Есть бесплатный тестовый ключ.", "1 ключ YouControl — 400+ факторів ризику ExpressAnalysis, ЄДР, ПДВ, ЄП та виконавчі. Є тестовий ключ.", "400+ ExpressAnalysis risk factors, EDR, VAT & cancellation, EP group & enforcement. Free trial key available.")}</div>
+            ${renderServicePriceBox("youscore")}
             ${ysKey && ysKey.last_sync_at ? `<div class="ba-co-sub">${t("Последняя проверка:", "Остання перевірка:", "Last scan:")} ${esc(fmtDT(ysKey.last_sync_at))} · ${t("компаний:", "компаній:", "entities:")} ${ysKey.synced_count}</div>` : ""}
             ${ysKey && ysKey.last_error ? `<div class="ba-err">${esc(ysKey.last_error)}</div>` : ""}
           </div>
@@ -1042,6 +1112,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
               <span class="ba-st ${dpsOpenKey ? "on" : "ready"}">${dpsOpenKey ? "✓ " + t("Подключён", "Підключено", "Connected") : t("Бесплатно", "Безкоштовно", "Free")}</span>
             </div>
             <div class="ba-ok-desc">${t("1 бесплатный токен из любого кабинета ДПС (Токени відкритої частини). Проверяет ПДВ, учёт в ДПС, РРО/ПРРО и остановленные ПН/РК. Запросы идут в ДПС от выбранного кабинета.", "1 безкоштовний токен ДПС (Токени відкритої частини): ПДВ, облік, РРО/ПРРО та зупинені ПН/РК.", "1 free token from any DPS E-Cabinet: VAT, registration, RRO/PRRO & stopped tax invoices.")}</div>
+            ${renderServicePriceBox("dps_open")}
             ${dpsOpenKey && dpsOpenKey.last_sync_at ? `<div class="ba-co-sub">${t("Последняя проверка:", "Остання перевірка:", "Last scan:")} ${esc(fmtDT(dpsOpenKey.last_sync_at))} · ${t("компаний:", "компаній:", "entities:")} ${dpsOpenKey.synced_count}</div>` : ""}
             ${dpsOpenKey && dpsOpenKey.last_error ? `<div class="ba-err">${esc(dpsOpenKey.last_error)}</div>` : ""}
           </div>
@@ -1797,6 +1868,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
       tab = tBtn.dataset.baTab || tBtn.dataset.goTab;
       if (tab === "partners" && !partnerData) await loadPartners(false);
       if (tab === "team" && !teamData) await loadTeam(false);
+      if (tab === "dps") maybeAutoRefreshPrices();
       draw();
       return;
     }
@@ -1869,6 +1941,11 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
     const nbuBtn = e.target.closest("[data-nbu-sync]");
     if (nbuBtn) {
       syncNbu(nbuBtn);
+      return;
+    }
+    const prBtn = e.target.closest("[data-prices-sync]");
+    if (prBtn) {
+      syncServicePrices(prBtn, false);
       return;
     }
     const ptFlt = e.target.closest("[data-pt-flt]");
@@ -1976,14 +2053,25 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
     }
   };
 
+  function maybeAutoRefreshPrices() {
+    if (priceAutoSynced) return;
+    const ys = (servicePrices || []).find((x) => x.provider === "youscore");
+    const ageMs = ys && ys.checked_at ? (Date.now() - Date.parse(ys.checked_at)) : Infinity;
+    if (!ys || !ys.source_live || ageMs > 24 * 3600 * 1000) {
+      priceAutoSynced = true;
+      syncServicePrices(null, true);
+    }
+  }
+
   main.adFresh = { run: () => load(false), dirty: () => false };
   async function load(showSkel = true) {
     if (showSkel) bodyEl.innerHTML = `<div class="skel"></div>`;
     try {
-      const [ov, pd, td] = await Promise.all([
+      const [ov, pd, td, sp] = await Promise.all([
         Api.rpc("buh_audit_overview", { p: { month } }),
         Api.rpc("buh_audit_partners", { p: { q: partnerQ, filter: partnerFlt } }).catch(() => null),
-        Api.rpc("buh_audit_team_get", { p: { month } }).catch(() => null)
+        Api.rpc("buh_audit_team_get", { p: { month } }).catch(() => null),
+        Api.rpc("buh_audit_service_prices").catch(() => null)
       ]);
       data = ov;
       if (pd) {
@@ -1991,6 +2079,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
         if (Array.isArray(pd.nbu) && pd.nbu.length) nbuRates = pd.nbu;
       }
       if (td) teamData = td;
+      if (sp && Array.isArray(sp.prices)) servicePrices = sp.prices;
     } catch (e) {
       if (bodyEl.isConnected) {
         bodyEl.innerHTML = `<div class="empty">${t("Нет доступа к разделу «Аудит бухгалтерии».", "Немає доступу до розділу «Аудит бухгалтерії».", "No access to Accounting Audit.")}</div>`;
@@ -1998,6 +2087,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
       return;
     }
     draw();
+    if (tab === "dps") maybeAutoRefreshPrices();
   }
 
   load(true);

@@ -3,8 +3,8 @@ import { site, CASHIER, D1 } from './mock.mjs';
 const [root, out] = process.argv.slice(2), { launch, wait } = await import(process.env.BR), br = await launch(); let bad = 0;
 const T = (n, ok, got) => { if (!ok) bad++; console.log((ok ? 'PASS' : 'FAIL') + ' | ' + n + (ok ? '' : ': ' + JSON.stringify(got))); };
 const until = async (f, ms = 9000) => { const t0 = Date.now(); for (;;) { let v = null; try { v = await f(); } catch { v = null; } if (v || Date.now() - t0 > ms) return v; await wait(60); } };
-// нажать, как только кнопка нажимается: окно ордера выезжает, на занятой машине дольше
-const hit = async (p, sel) => { let e = null; const ok = await until(async () => { try { await p.click(sel); return true; } catch (x) { e = x; return false; } }); if (!ok) throw e; };
+// нажать, как только кнопка нажимается: окно ордера выехало и стоит на месте
+const hit = async (p, sel) => { let e = null; let was = ''; const ok = await until(async () => { try { const at = await p.$eval(sel, (x) => { const b = x.getBoundingClientRect(); return b.width ? [b.x, b.y].map(Math.round).join() : ''; }); if (!at || at !== was) { was = at; await wait(120); return false; } await p.click(sel); return true; } catch (x) { e = x; return false; } }); if (!ok) throw e; };
 const R = (i) => `#cgBody tr[data-row="n:ТТ ${i}"]`, BUY = '#cgBody tr[data-row="77"]', nb = (s) => String(s || '').replace(/[\u00a0\s]+/g, ' ').trim(), txt = (p, s) => p.$eval(s, (e) => e.innerText).then(nb).catch(() => null), v = (p, s) => p.$eval(s, (e) => e.value).catch(() => null);
 const inc = (i, a) => [D1, 'in', a, false, { kind: 'retail', cp: 'n:ТТ ' + i, cpn: 'ТТ Вулиця ' + (i + 1), dept: 't' + i }], sal = (i, a, who, cmt = '') => [D1, 'out', a, false, { kind: 'salary', cp: 'n:' + who, cpn: who, dept: 't' + i, cmt }], pt = (i, a, cmt) => [D1, 'out', a, false, { kind: 'other_out', pt: true, dept: 't' + i, cmt, purp: cmt }];
 // ордера, которые стоят в базе: «№:сторона сумма точка»

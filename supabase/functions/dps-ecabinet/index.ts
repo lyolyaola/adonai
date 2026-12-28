@@ -154,6 +154,159 @@ async function syncNbuRates() {
 }
 
 // ============================================================================
+// 1B. LIVE SERVICE PRICING (YOUSCORE & OPENDATABOT OFFICIAL PAGES + DPS FREE)
+// ============================================================================
+
+const YOUSCORE_PRICING_URL = "https://youscore.com.ua/pricing/";
+const ODB_PRICES_URL = "https://opendatabot.ua/open/prices";
+
+function htmlToPlainText(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&euro;|&#8364;/gi, "€")
+    .replace(/&#8372;/gi, "₴")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseSpacedInt(s: string | undefined): number | null {
+  if (!s) return null;
+  const digits = s.replace(/[^\d]/g, "");
+  if (!digits) return null;
+  const n = Number(digits);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function fmtSpaceNum(n: number): string {
+  return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+}
+
+async function fetchTextPage(url: string, timeoutMs = 10000): Promise<{ ok: boolean; status: number; text: string }> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      headers: {
+        Accept: "text/html,application/xhtml+xml",
+        "Accept-Language": "uk,ru;q=0.9,en;q=0.8",
+        "User-Agent": "Mozilla/5.0 (compatible; AdonaiPricingCheck/1.0)"
+      },
+      signal: ctrl.signal
+    });
+    const text = await res.text();
+    return { ok: res.ok, status: res.status, text };
+  } catch {
+    return { ok: false, status: 0, text: "" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function syncServicePrices() {
+  const [ysPage, odbPage] = await Promise.all([
+    fetchTextPage(YOUSCORE_PRICING_URL, 10000),
+    fetchTextPage(ODB_PRICES_URL, 10000)
+  ]);
+
+  // 1) YouControl (YouScore API)
+  let ysAmount = 4500;
+  let ysTx = 4000;
+  let ysTrial = 100;
+  let ysLive = false;
+  if (ysPage.ok && ysPage.text.length > 500) {
+    const plain = htmlToPlainText(ysPage.text);
+    const mPrice = plain.match(/(\d[\d\s,]{1,8})\s*€\s*\/\s*(?:рік|год|year)/i);
+    const parsedPrice = parseSpacedInt(mPrice?.[1]);
+    if (parsedPrice && parsedPrice >= 500 && parsedPrice <= 100000) {
+      ysAmount = parsedPrice;
+      ysLive = true;
+    }
+    const mTx = plain.match(/(\d[\d\s]{2,7})\s*транзакц/i);
+    const parsedTx = parseSpacedInt(mTx?.[1]);
+    if (parsedTx && parsedTx >= 500 && parsedTx <= 1000000) ysTx = parsedTx;
+    const mTrial = plain.match(/(\d{2,4})\s*(?:перевірок|API\s*запитів|запитів)/i);
+    const parsedTrial = parseSpacedInt(mTrial?.[1]);
+    if (parsedTrial && parsedTrial >= 10 && parsedTrial <= 10000) ysTrial = parsedTrial;
+  }
+
+  // 2) OpenDataBot (API on request + public web plans)
+  let odbInd = 399;
+  let odbCorp = 18600;
+  let odbMax = 37200;
+  let odbLive = false;
+  if (odbPage.ok && odbPage.text.length > 500 && !/just a moment|cloudflare/i.test(odbPage.text)) {
+    const plain = htmlToPlainText(odbPage.text);
+    const mInd = plain.match(/(?:індивідуальн|индивидуальн|професійн)[\s\S]{0,120}?(\d[\d\s]{1,5})\s*(?:₴|грн)/i);
+    const mCorp = plain.match(/корпоративн(?!\s*max)[\s\S]{0,120}?(\d[\d\s]{3,7})\s*(?:₴|грн)/i);
+    const mMax = plain.match(/корпоративн\w*\s*max[\s\S]{0,120}?(\d[\d\s]{3,7})\s*(?:₴|грн)/i);
+    const pInd = parseSpacedInt(mInd?.[1]);
+    const pCorp = parseSpacedInt(mCorp?.[1]);
+    const pMax = parseSpacedInt(mMax?.[1]);
+    if (pInd && pInd >= 100 && pInd <= 5000) { odbInd = pInd; odbLive = true; }
+    if (pCorp && pCorp >= 3000 && pCorp <= 200000) { odbCorp = pCorp; odbLive = true; }
+    if (pMax && pMax >= 5000 && pMax <= 400000) { odbMax = pMax; odbLive = true; }
+  }
+
+  const prices = [
+    {
+      provider: "opendatabot",
+      api_price_label: "API: по запросу (тест 1 день бесплатно)",
+      api_amount: null,
+      api_currency: "UAH",
+      api_period: null,
+      api_details: "Цена API рассчитывается менеджером под объём запросов; ниже — актуальные тарифы сайта OpenDataBot.",
+      web_plans: [
+        { name: "Бесплатно (сайт/бот)", price: "0 ₴", note: "до 5 компаний в день" },
+        { name: "Индивидуальный (сайт)", price: `${fmtSpaceNum(odbInd)} ₴ / мес.`, note: "100 проверок" },
+        { name: "Корпоративный (сайт)", price: `${fmtSpaceNum(odbCorp)} ₴ / год`, note: "800 компаний/мес. с НДС" },
+        { name: "Корпоративный Max", price: `${fmtSpaceNum(odbMax)} ₴ / год`, note: "800 компаний + 800 физлиц/мес." }
+      ],
+      pricing_url: ODB_PRICES_URL,
+      source_live: odbLive
+    },
+    {
+      provider: "youscore",
+      api_price_label: `${fmtSpaceNum(ysAmount)} € / год`,
+      api_amount: ysAmount,
+      api_currency: "EUR",
+      api_period: "year",
+      api_details: `Тариф «Старт»: ${fmtSpaceNum(ysTx)} запросов в год. Бесплатный тест — ${ysTrial} запросов.`,
+      web_plans: [
+        { name: "Тестовый доступ API", price: "0 ₴", note: `${ysTrial} запросов бесплатно` },
+        { name: "API Старт", price: `${fmtSpaceNum(ysAmount)} € / год`, note: `${fmtSpaceNum(ysTx)} запросов в год` },
+        { name: "API Премиум", price: "Индивидуально", note: "от 10 000 запросов" }
+      ],
+      pricing_url: YOUSCORE_PRICING_URL,
+      source_live: ysLive
+    },
+    {
+      provider: "dps_open",
+      api_price_label: "Бесплатно — 0 ₴",
+      api_amount: 0,
+      api_currency: "UAH",
+      api_period: "year",
+      api_details: "Бесплатный токен открытой части ЕК ДПС (до 1 000 проверок в день).",
+      web_plans: [
+        { name: "Открытые реестры ДПС", price: "0 ₴", note: "до 1 000 проверок в день" }
+      ],
+      pricing_url: "https://cabinet.tax.gov.ua/user/settings",
+      source_live: true
+    }
+  ];
+
+  await srvRpc("dps_srv_prices_save", { p: { prices } });
+  return {
+    ok: true,
+    prices: prices.map((p) => ({ ...p, checked_at: new Date().toISOString() })),
+    live: { youscore: ysLive, opendatabot: odbLive, dps_open: true }
+  };
+}
+
+// ============================================================================
 // 2. OFFICIAL DPS OPEN REGISTERS (1 FREE TOKEN)
 // ============================================================================
 
@@ -691,6 +844,12 @@ Deno.serve(async (req: Request) => {
   // NBU official exchange rates — free, read-only, available to any audit viewer!
   if (mode === "nbu_rates") {
     const res = await syncNbuRates();
+    return reply(req, res, 200);
+  }
+
+  // Live service tariffs (YouScore & OpenDataBot official pages + DPS free) — available to any audit viewer!
+  if (mode === "service_prices") {
+    const res = await syncServicePrices();
     return reply(req, res, 200);
   }
 
