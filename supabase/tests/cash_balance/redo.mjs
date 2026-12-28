@@ -58,6 +58,9 @@ const jobs = {
     const [S, p] = await open([inc(6, 100)], {}, { day: [{ op: 1, no: '4169', op_at: new Date().toISOString(), direction: 'in', kind: 'retail', amount: 800, key: 'n:ТТ 4', counterparty: 'ТТ Вулиця 5', dept: 'тт Вулиця 5', src: '1c', cancelled_at: null, comment: '', purpose: '' }] });
     await click(p, R(4) + ' td.s.v'); T('ордер из один-эс не меняется, сказано почему', /уже пришёл из один-эс/.test(await txt(p, '#cgSum')) && !(await p.$(R(4) + ' .cg-re')), await txt(p, '#cgSum')); S.stop();
   },
+  async nodept() {
+    const [S, p] = await open([[D1, 'in', 900, false, { kind: 'retail', cp: 'n:ТТ 4', cpn: 'ТТ Вулиця 5' }]]); await click(p, R(4) + ' td.s.v'); T('приход точки без подразделения: своё уже стоит', (await v(p, R(4) + ' [data-k="d"]')) === 'тт Вулиця 5', await v(p, R(4) + ' [data-k="d"]')); await post(p); T('провели — подразделение вернулось', live(S) === '2:in900t4', live(S)); T('ошибок страницы нет', !p.errs.length, p.errs); S.stop();
+  },
   async phone() {
     const [S, p] = await open([inc(4, 1200), sal(4, 200, 'Перша П.')], { w: 390, h: 800, mobile: true }); await p.$eval(R(4), (e) => e.scrollIntoView({ block: 'center' })); await wait(100); await p.tap(R(4) + ' td.s.v'); await until(() => p.$(R(4) + ' .cg-re')); await wait(200); T('телефон: нажали и правят, вбок не едет', (await v(p, R(4) + ' [data-k="i"]')) === '1000' && await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), await txt(p, R(4))); if (out) await p.screenshot({ path: `${out}/24 телефон исправить.png` }); T('ошибок страницы нет', !p.errs.length, p.errs); S.stop();
   }

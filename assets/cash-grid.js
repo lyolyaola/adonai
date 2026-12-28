@@ -384,8 +384,8 @@ window.adonaiCashGrid = (ctx) => {
     });
     if (r.point && c.e) c.e = [...c.e.filter((q) => q.old).reverse(), ...c.e.filter((q) => !q.old)].map(({ old, ...q }) => q);
     if (r.point && inn >= 0) { const left = r2(sum1("in") - sum1("out") - orph(r)); if (left > 0) c.i = dec(left + val(c.i)); }
-    if (!r.point || inn >= 0) c.m = word(base) || c.m || ""; const d0 = dept0(r, c); if ((base.dept_1c || "") !== (d0.id || "")) { c.d = String(base.onec_dept || "").trim(); c.di = base.dept_1c || ""; }
-    c.re.sig = sig(c);
+    if (!r.point || inn >= 0) c.m = word(base) || c.m || ""; const d0 = dept0(r, c); const noD = r.point && !base.dept_1c && !!d0.id; if (noD) { delete c.d; c.di = ""; } else if ((base.dept_1c || "") !== (d0.id || "")) { c.d = String(base.onec_dept || "").trim(); c.di = base.dept_1c || ""; }
+    c.re.sig = noD ? "" : sig(c);  // приход точки ушёл без подразделения: «Провести» вернёт его, даже если больше ничего не меняли
   }
   // внесли не на ту точку: строка уезжает на другую. Там уже внесено — исправляются обе строки вместе, и приход у точки остаётся один
   async function move(r, k2) {
