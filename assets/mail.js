@@ -15,12 +15,14 @@
   const TABS = () => [["main", tr("Важные", "Важливі", "Important")], ["order", tr("Заказы и возвраты", "Замовлення й повернення", "Orders and returns")], ["doc", tr("Документы", "Документи", "Documents")], ["tender", tr("Торги", "Торги", "Tenders")],
     ["letter", tr("Письма", "Листи", "Letters")], ["rest", tr("Предложения и отчёты", "Пропозиції та звіти", "Offers and reports")], ["news", tr("Рассылки", "Розсилки", "Newsletters")]];
   const KIND = (k) => ({ order: ["in", tr("Заказ", "Замовлення", "Order")], ret: ["out", tr("Возврат", "Повернення", "Return")], doc: ["vio", tr("Документ", "Документ", "Document")], tender: ["warn", tr("Торги", "Торги", "Tender")], letter: ["", tr("Письмо", "Лист", "Letter")],
-    safe: ["warn", tr("Вход в почту", "Вхід у пошту", "Mail sign-in")], offer: ["", tr("Предложение", "Пропозиція", "Offer")], auto: ["", tr("Отчёт", "Звіт", "Report")], news: ["", tr("Рассылка", "Розсилка", "Newsletter")] })[k] || ["", k];
+    safe: ["warn", tr("Вход", "Вхід", "Sign-in")], offer: ["", tr("Предложение", "Пропозиція", "Offer")], auto: ["", tr("Отчёт", "Звіт", "Report")], news: ["", tr("Рассылка", "Розсилка", "Newsletter")] })[k] || ["", k];
   const WHY = (w) => ({ req: tr("В письме просят учесть новые реквизиты. Прежде чем платить, позвоните контрагенту по номеру, который знаете сами, не из письма.", "У листі просять врахувати нові реквізити. Перш ніж платити, зателефонуйте контрагенту за номером, який знаєте самі, не з листа.", "The letter asks to use new bank details. Before paying, call the counterparty on a number you already know, not one from the letter."),
     iban: tr("В письме счёт, которого у этого контрагента в Адонае нет. Проверьте перед оплатой.", "У листі рахунок, якого в цього контрагента в Адонаї немає. Перевірте перед оплатою.", "The letter has a bank account this counterparty does not have in Adonai. Check before paying."),
     forged: tr("Почта не подтвердила, что письмо действительно от этого отправителя.", "Пошта не підтвердила, що лист справді від цього відправника.", "The mail service could not confirm this sender.") })[w];
   const WSHORT = (w) => ({ req: tr("новые реквизиты", "нові реквізити", "new bank details"), iban: tr("незнакомый счёт", "незнайомий рахунок", "unknown account"), forged: tr("отправитель не подтверждён", "відправника не підтверджено", "sender not confirmed") })[w];
-  const who = (m) => m.cp ? m.cp.name : m.name || m.from || tr("Без отправителя", "Без відправника", "No sender");
+  // в узкой строке «ТОВАРИСТВО З ОБМЕЖЕНОЮ ВІДПОВІДАЛЬНІСТЮ» съедает само название: пишем коротко, полное — в подсказке и в карточке
+  const short = (s) => [[/ТОВАРИСТВО З ОБМЕЖЕНОЮ В[ІI]ДПОВ[ІI]ДАЛЬН[ІI]СТЮ/gi, "ТОВ"], [/ПРИВАТНЕ АКЦ[ІI]ОНЕРНЕ ТОВАРИСТВО/gi, "ПрАТ"], [/АКЦ[ІI]ОНЕРНЕ ТОВАРИСТВО/gi, "АТ"], [/ПРИВАТНЕ П[ІI]ДПРИ[ЄE]МСТВО/gi, "ПП"], [/Ф[ІI]ЗИЧНА ОСОБА\s*[-–]?\s*П[ІI]ДПРИ[ЄE]МЕЦЬ/gi, "ФОП"], [/ВИРОБНИЧО-ТОРГОВА КОМПАН[ІI]Я/gi, "ВТК"], [/АТ "АТ "/g, 'АТ "']].reduce((x, [a, b]) => x.replace(a, b), String(s || ""));
+  const who = (m) => m.cp ? short(m.cp.name) : m.name || m.from || tr("Без отправителя", "Без відправника", "No sender");
 
   function state() {
     const ok = st.ok ? when(st.ok) : null, td = when(Date.now()).day, at = ok ? (ok.day === td ? ok.time : ok.day.slice(0, 5) + " " + ok.time) : "";
@@ -32,8 +34,8 @@
     return ["", at ? tr("Проверено в ", "Перевірено о ", "Checked at ") + at + tr(", дальше каждые 10 минут", ", далі кожні 10 хвилин", ", every 10 minutes") : tr("Первая проверка скоро", "Перша перевірка скоро", "First check soon")];
   }
   const row = (m) => { const k = KIND(m.kind), w = when(m.at); return `<button type="button" class="ml-row${m.new ? " new" : ""}" data-ml="${m.id}">
-      <span class="ml-t num">${w.time}</span><span class="ml-k ${k[0]}">${esc(k[1])}</span><span class="ml-w" title="${esc(m.from)}">${esc(who(m))}</span>
-      <span class="ml-s"><b>${esc(m.subject || tr("Без темы", "Без теми", "No subject"))}</b>${m.text ? ` <i>${esc(m.text)}</i>` : ""}</span>
+      <span class="ml-t num">${w.time}</span><span class="ml-k ${k[0]}">${esc(k[1])}</span><span class="ml-w" title="${esc((m.cp ? m.cp.name + ", " : "") + m.from)}">${esc(who(m))}</span>
+      <span class="ml-s"><b>${esc(short(m.subject) || tr("Без темы", "Без теми", "No subject"))}</b>${m.text ? ` <i>${esc(m.text)}</i>` : ""}</span>
       <span class="ml-f">${(m.warn || []).length ? `<em class="ml-warn">${WARN}${esc(WSHORT(m.warn[0]))}</em>` : ""}${m.files.length ? `<em title="${esc(m.files.map((f) => f.n).join("\n"))}">${CLIP}<span>${esc(m.files[0].n)}</span>${m.files.length > 1 ? " +" + (m.files.length - 1) : ""}</em>` : ""}</span></button>`; };
   function draw() {
     const s = state(), box = $(".ml-list"); if (!box) return;
@@ -104,11 +106,11 @@
     return `<div class="ml-doc"><div class="ml-top"><span class="ml-k ${k[0]}">${esc(k[1])}</span><span class="ml-dt num">${w.day} ${w.time}</span></div>
       <h2 class="ml-h">${esc(m.subject || tr("Без темы", "Без теми", "No subject"))}</h2>
       ${(m.warn || []).map((x) => `<div class="ml-alert">${WARN}<span>${esc(WHY(x))}</span></div>`).join("")}
-      <div class="ml-from">${m.cp ? `<button type="button" class="link" data-ml-cp="${m.cp.id}">${esc(m.cp.name)}</button>` : `<b>${esc(m.name || m.from)}</b>`} <span>${esc(m.cp && m.name ? m.name + ", " : "")}${esc(m.from)}</span>
+      <div class="ml-from">${m.cp ? `<button type="button" class="link" data-ml-cp="${m.cp.id}" title="${esc(m.cp.name)}">${esc(short(m.cp.name))}</button>` : `<b>${esc(m.name || m.from)}</b>`} <span>${esc(m.cp && m.name ? m.name + ", " : "")}${esc(m.from)}</span>
         <button type="button" class="link ml-bind" data-ml-bind>${esc(m.cp ? tr("другой контрагент", "інший контрагент", "another counterparty") : tr("привязать контрагента", "прив'язати контрагента", "link a counterparty"))}</button></div>
       ${m.reply ? `<div class="field-note">${esc(tr("Ответ просят слать на другой адрес: ", "Відповідь просять слати на іншу адресу: ", "Replies are asked to go to another address: ") + m.reply)}</div>` : ""}
       ${m.files.map((f, i) => `<div class="ml-file">${CLIP}<button type="button" class="link" data-ml-open="${i}">${esc(f.n)}</button><i>${size(f.s)}</i>${isTab(f) || isImg(f) || isTxt(f) ? `<button type="button" class="btn btn-sm" data-ml-save="${i}">${esc(tr("Скачать", "Завантажити", "Download"))}</button>` : ""}</div><div data-ml-view="${i}"></div>`).join("")}
-      ${m.body ? `<div class="ml-body">${esc(m.body)}</div>` : m.files.length ? "" : `<div class="field-note">${esc(tr("В письме нет текста.", "У листі немає тексту.", "The letter has no text."))}</div>`}
+      ${m.body ? `<div class="ml-body">${esc(m.body.replace(/\[(?:image|cid):[^\]]*\]|!\[[^\]]*\]\([^)]*\)/g, "").replace(/\n\s*\n\s*\n+/g, "\n\n").trim())}</div>` : m.files.length ? "" : `<div class="field-note">${esc(tr("В письме нет текста.", "У листі немає тексту.", "The letter has no text."))}</div>`}
       <div class="ml-acts"><button type="button" class="btn btn-sm" data-ml-force="${ads || m.kind === "auto" || m.kind === "offer" ? "keep" : "news"}">${esc(ads || m.kind === "auto" || m.kind === "offer" ? tr("Это важное", "Це важливе", "This is important") : tr("Это реклама", "Це реклама", "This is an ad"))}</button>
         <span>${esc(tr("Запомню для всех писем с этого адреса", "Запам'ятаю для всіх листів із цієї адреси", "Remembered for every letter from this address"))}</span></div></div>`;
   }
