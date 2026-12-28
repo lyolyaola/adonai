@@ -113,6 +113,13 @@ window.adonaiCashHome = (ctx) => {
     return headRow + childRows;
   }
 
+  // «ждём ещё ≈ …» со знаком вопроса: нажал — откуда эта цифра (assets/cash-why.js)
+  const waitHtml = (id, t) => (ctx.why ? ctx.why.btn(t, `data-why="${esc(id)}"`) : t);
+  function openWhy(id) {
+    const d = [...mainDesks, ...extraDesks].find((x) => x.id === id), v = views.get(id);
+    if (ctx.why && d && v && v.left) ctx.why.open({ desk: id, name: d.name, day, shown: Math.round(v.left.sum), round: true, sync: show });
+  }
+
   function renderDeskCard(d) {
     const v = views.get(d.id);
     const op = openingOf(d);
@@ -146,7 +153,7 @@ window.adonaiCashHome = (ctx) => {
         <td class="n">${esc(T("Итого за день", "Разом за день", "Day total"))}</td>
         <td class="s ck-in">${sumIn ? `+${numFmt(sumIn)}` : "0"}</td>
         <td class="s ck-out">${sumOut ? `−${numFmt(sumOut)}` : "0"}</td>
-        <td class="m">${w && w.n && w.sum > 0 ? esc(T("ждём ещё ≈ {s}", "чекаємо ще ≈ {s}", "≈ {s} expected").replace("{s}", money(Math.round(w.sum)))) : ""}</td>
+        <td class="m">${w && w.n && w.sum > 0 ? waitHtml(d.id, esc(T("ждём ещё ≈ {s}", "чекаємо ще ≈ {s}", "≈ {s} expected").replace("{s}", money(Math.round(w.sum))))) : ""}</td>
       </tr>`;
 
     return `<div class="ck-desk" data-desk-card="${esc(d.id)}">
@@ -300,6 +307,8 @@ window.adonaiCashHome = (ctx) => {
       draw();
     };
     const onDeskClick = (e) => {
+      const q = e.target.closest("[data-why]");
+      if (q) { openWhy(q.dataset.why); return; }
       const tr = e.target.closest("tr[data-g]");
       if (!tr) return;
       const deskId = tr.dataset.desk;

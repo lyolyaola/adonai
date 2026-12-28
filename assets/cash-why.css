@@ -1,0 +1,43 @@
+/* «Ждём ещё ?»: откуда взялась цифра (assets/cash-why.js). Кнопка на главной и в черновиках дня, список справа */
+.cw-b { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; text-align: left; cursor: pointer; }
+.cw-b > i { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid currentColor; border-radius: 50%; font-size: 12px; font-style: normal; font-weight: 700; line-height: 1; }
+.cw-b:hover > i, .cw-b:focus-visible > i { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cw-b:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.cw-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.cw p { margin: 0; }
+.cw .cw-s { color: var(--text-2); font-size: 13px; }
+.cw .cw-i { margin-top: 8px; padding: 8px 10px; border-radius: 9px; background: var(--bg-soft); font-size: 13px; line-height: 1.4; }
+.cw .cw-new { background: var(--accent-soft); color: var(--accent-text); }
+.cw-g { margin-top: 14px; }
+.cw-g h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 0; padding: 0 2px; font-size: 14.5px; }
+.cw-g h3 > span > i { color: var(--text-3); font-style: normal; font-weight: 400; }
+.cw-g > p { padding: 1px 2px 5px; color: var(--text-2); font-size: 12.5px; line-height: 1.35; }
+.cw b > i { font-style: normal; font-size: .82em; }
+.cw b.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cw-r { border-top: 1px solid var(--line); }
+.cw-r summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; padding: 4px 2px; list-style: none; cursor: pointer; }
+.cw-r summary::-webkit-details-marker { display: none; }
+.cw-r summary::before { content: "›"; flex: none; width: 9px; color: var(--text-3); font-weight: 700; }
+.cw-r[open] summary::before { content: "⌄"; }
+.cw-r summary:hover { background: var(--bg-hover); }
+.cw-n { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.3; overflow-wrap: anywhere; }
+.cw-n button { display: inline; margin: 0; padding: 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; text-align: left; cursor: pointer; }
+.cw-n button:hover { text-decoration: underline; }
+.cw-n small { display: block; color: var(--text-2); font-size: 12px; }
+.cw-r summary > b { font-size: 13.5px; }
+.cw-m { padding: 0 2px 9px 19px; font-size: 12.5px; line-height: 1.4; }
+.cw-m > p { color: var(--text-2); }
+.cw-p { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 5px 0 0; padding: 0; list-style: none; }
+.cw-p li { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); }
+.cw-p li > span { color: var(--text-2); }
+.cw-p li b { font-weight: 600; }
+.cw-p li em { color: var(--text-3); font-size: 11.5px; font-style: normal; }
+.cw-p li.off { opacity: .65; }
+.cw-d button { margin: 0; padding: 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; cursor: pointer; }
+.cw-d button:hover { text-decoration: underline; }
+.cw .cw-t { display: flex; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 8px 10px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-text); font-weight: 700; }
+@media (max-width: 640px) {
+  .cw-b { min-height: 30px; } .cw-b > i { width: 22px; height: 22px; font-size: 13.5px; }
+  .cw-r summary { min-height: 46px; } .cw-n button { padding: 3px 0; } .cw-p li { padding: 5px 9px; } .cw-d button { padding: 4px 0; }
+}
