@@ -266,6 +266,7 @@
     { title: t("Бухгалтерия и отчёты"), mod: "accounting", items: [
       { id: "ledger", name: L.lang === "uk" ? "Бухгалтерія" : L.lang === "en" ? "Accounting" : "Бухгалтерия", icon: "clipboard", ready: true, perm: ["reports"] },
       { id: "buhaudit", name: L.lang === "uk" ? "Аудит бухгалтерії" : L.lang === "en" ? "Accounting audit" : "Аудит бухгалтерии", icon: "check", ready: true, perm: ["reports"] },
+      { id: "taxnews", name: L.lang === "uk" ? "Податкові зміни" : L.lang === "en" ? "Tax legislation" : "Налоговые изменения", icon: "clipboard", ready: true, perm: ["reports"] },
       { id: "reports", name: t("Отчёты"), icon: "chart", ready: true, perm: ["reports"] }
     ]},
     { title: t("Справочники"), items: [
@@ -347,6 +348,7 @@
     if (id === "saleskpi") return role === "owner" || ["sales.orders", "doc.sale", "salary.sheet"].some(accView);
     if (id === "stock") return role === "owner" || ["doc.receipt", "doc.move", "doc.count", "ref.goods", "sales.orders"].some(accView);
     if (id === "buhaudit") return role === "owner" || ["acc.ledger", "acc.rules", "acc.reports", "bank.journal"].some(accView);
+    if (id === "taxnews") return role === "owner" || !!state.accountant;
     if (id === "transfers") return role === "owner" || ["doc.move", "doc.writeoff", "doc.gain", "doc.count", "doc.prod"].some(accView);
     // Молочное сырьё: Оля 21.12.2026 «чтобы девочки смогли не с таблицей работать, а уже тут» — всем с «Производство».
     if (id === "milk") return role === "owner" || (state.view || []).includes("production");
@@ -1868,6 +1870,7 @@
     if (id === "cashday") return Cash.renderDay(main);
     if (id === "ledger") return window.renderLedger(main,{Api,esc,money,isoToday,fmtD,lang:L.lang});
     if (id === "buhaudit") return window.adonaiBuhAudit(main, { Api, esc, money, lang: L.lang, openDrawer, closeDrawer, toast, askAi: (txt) => Ai.ask(txt) });
+    if (id === "taxnews") return window.adonaiTaxNews(main, { Api, esc, lang: L.lang, toast, active: () => state.route === "taxnews" && !!state.role });
     if (id === "reports") return Reports.render(main);
     if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
