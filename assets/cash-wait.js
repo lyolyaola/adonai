@@ -17,6 +17,13 @@ window.adonaiCashWait = (ctx) => {
     (L || []).filter((o) => !o.cancelled_at).forEach((o) => { const s = waits(o.desk_id); s[o.direction] = Math.round((s[o.direction] + Number(o.amount)) * 100) / 100; s.n++; tot.set(o.desk_id, s); });
   }
   const waits = (id) => tot && (tot.get(id) || { in: 0, out: 0, n: 0 });
+  const BL = window.adonaiCashBills ? window.adonaiCashBills({ esc, money, Api, lang: ctx.lang, toast: ctx.toast }) : null;  // накладные покупателя (cash-bills.js)
+  // накладные, отмеченные на сайте, и накладные из один-эс у одного ордера: другие — сказать. null — сказать нечего
+  function billsDiff(o) {
+    const p = o.wait ? null : pairOf(o), A = ((p && p.pays) || []).filter((x) => x.no), B = (o.pays || []).filter((x) => x.no); if (!A.length || !BL) return null;
+    const k = (L) => [...new Set(L.map((x) => (x.kind || "") + "|" + x.no))].sort().join(); return k(A) === k(B) ? null : { site: BL.line(A), onec: BL.line(B) };
+  }
+  const payList = (L) => (L || []).map((x) => `<div class="op-pay"><span>${esc(x.adv ? t("Аванс, без накладной") : x.locked ? t("Накладная закрыта для вас") : BL ? "№ " + BL.num(x) : "")}${x.at ? `<i>${esc(t("от") + " " + String(x.at).slice(0, 10).split("-").reverse().join("."))}</i>` : ""}</span><b class="num">${money(x.sum)}</b></div>`).join("");
   const pairOf = (o) => pairs.get(Number(o.id)) || null;
   // откуда ордер: один-эс, сайт или оба
   const source = (o) => {
@@ -75,6 +82,7 @@ window.adonaiCashWait = (ctx) => {
         ${C.length ? `${ex.length ? "" : `<p><b>${esc(t("Похожие в один-эс"))}</b></p>`}<div class="cw-c">${C.map((x) => `<div><p><b>${esc(x.no || "")}</b> · ${esc(ctx.stamp(x.op_at))} · <b class="num">${money(x.amount)}</b><br><span>${esc([x.counterparty, x.purpose].filter(Boolean).join(" · "))}</span></p>${can && same(x) ? `<button type="button" class="btn btn-sm btn-primary" data-pick="${x.op}">${esc(t("Это он"))}</button>` : same(x) ? "" : `<span class="faint">${esc(t("другая сумма"))}</span>`}</div>`).join("")}</div>${can ? `<button type="button" class="btn btn-sm" id="cwNone">${esc(C.length > 1 ? t("Ни один из них") : t("Это другой ордер"))}</button>` : ""}` : ""}`}</div>
       ${kv(t("Касса"), o.desk_name)}${kv(inc ? t("От кого") : t("Кому"), o.counterparty)}${kv(t("Организация"), o.company || t("МК"))}${kv(t("Статья"), o.item_name)}${kv(t("Подразделение"), o.onec_dept)}${kv(t("Проект"), o.project)}${kv(t("Договор"), o.contract ? [o.contract.code, o.contract.name].filter(Boolean).join(" · ") : "")}${kv(t("Через кого"), o.onec_who)}${kv(t("Комментарий"), o.comment)}
       ${kv(t("Внесено"), ctx.stamp(o.entered_at) + (o.entered_by_name ? ", " + o.entered_by_name : ""))}
+      ${(w.pays || []).length || (can && BL && inc && o.kind === "buyer" && o.counterparty_id && !(w.pays || []).some((x) => x.locked)) ? `<div class="op-pays" id="cwBills"><div class="op-pays-h">${esc(t("Какие накладные оплачены"))}</div><div id="cwBl">${payList(w.pays) || `<div class="op-pay"><span>${esc(t("Не отмечены"))}</span></div>`}</div>${can && BL && inc && o.kind === "buyer" && o.counterparty_id && !(w.pays || []).some((x) => x.locked) ? `<div class="cb-w-a cb-w-e"><button type="button" class="btn btn-sm" id="cwBlEdit">${esc((w.pays || []).length ? t("Изменить накладные") : t("Отметить накладные"))}</button></div>` : ""}</div>` : ""}
       ${o.cancelled_at || w.op ? "" : `<div class="sig-box" id="cwSigns">${signs(o, w.sign_images, can)}</div>`}
       ${ctx.can() ? `<div class="d-actions d-acts"><button type="button" class="btn" id="cwCopy">${esc(t("Копировать"))}</button>${can ? `<button type="button" class="btn btn-danger" id="cwDel">${esc(t("Удалить"))}</button>` : ""}</div>` : ""}`);
     const B = $("#drawerBody") || document;
@@ -83,6 +91,7 @@ window.adonaiCashWait = (ctx) => {
       const b = e.target.closest("[data-sign]"); if (!b) return; const role = b.dataset.sign, img = await ctx.signPad(ctx.SIGN_ROLE(o)[role] + " · " + ctx.noOf(o)); if (!img) return;
       try { const r = await Api.rpc("cash_wait", { p: { action: "sign", id, role, image: img } }); o.signs = [...(o.signs || []).filter((x) => x.role !== role), { role, at: r.at, by: r.by }]; w.sign_images = [...(w.sign_images || []).filter((x) => x.role !== role), { role, image: img }]; sb.innerHTML = signs(o, w.sign_images, can); ctx.toast(t("Подпись сохранена")); ctx.refresh(); } catch (ex) { ctx.toast(ctx.errText(ex)); }
     };
+    const be = $("#cwBlEdit", B); if (be) be.onclick = () => { const x = $("#cwBl", B); be.parentNode.remove(); x.innerHTML = ""; BL.forget(); BL.edit(x, { desk: o.desk_id, company: o.company_id || "", cp: o.counterparty_id, wait: id, amount: Number(o.amount) }, w.pays, (split, b) => act({ action: "bills", id, split }, b, t("Накладные сохранены"))); };
     const n = $("#cwNone", B), cp = $("#cwCopy", B), d = $("#cwDel", B);
     if (n) n.onclick = () => act({ action: "none", id }, n, t("Ордер ждёт дальше"));
     if (cp) cp.onclick = () => { ctx.closeDrawer(); ctx.copy(o); };
@@ -91,11 +100,11 @@ window.adonaiCashWait = (ctx) => {
 
   /* ---------- в карточке ордера один-эс: кто внёс его и на сайте, и кнопка «Разъединить» ---------- */
   const box = (o) => { const p = pairOf(o); if (!p) return "";
-    return `<div class="cw-box" id="cwPair"><b>${source(o)[0]} ${esc(t("Внесён в двух местах, посчитан один раз"))}</b><p>${esc(t("На сайте: № {no}, {at}, {who}", { no: "А-" + p.wait, at: dmy(p.at), who: p.by || "—" }))}${p.matched_by ? "<br>" + esc(t("Пару выбрал человек: {who}", { who: p.matched_by })) : ""}${p.purpose ? "<br>" + esc(p.purpose) : ""}${p.comment ? "<br>" + esc(p.comment) : ""}</p>${ctx.can() ? `<button type="button" class="btn btn-sm" id="cwSplit">${esc(t("Разъединить"))}</button>` : ""}</div>`; };
+    return `<div class="cw-box" id="cwPair"><b>${source(o)[0]} ${esc(t("Внесён в двух местах, посчитан один раз"))}</b><p>${esc(t("На сайте: № {no}, {at}, {who}", { no: "А-" + p.wait, at: dmy(p.at), who: p.by || "—" }))}${p.matched_by ? "<br>" + esc(t("Пару выбрал человек: {who}", { who: p.matched_by })) : ""}${p.purpose ? "<br>" + esc(p.purpose) : ""}${p.comment ? "<br>" + esc(p.comment) : ""}${(p.pays || []).some((x) => x.no) && BL ? "<br>" + esc(t("Накладные на сайте: {x}", { x: BL.line(p.pays) })) : ""}${billsDiff(o) ? `<br><b class="cw-st ask">${esc(billsDiff(o).onec ? t("В один-эс накладные другие: {x}", { x: billsDiff(o).onec }) : t("В один-эс накладная не указана"))}</b>` : ""}</p>${ctx.can() ? `<button type="button" class="btn btn-sm" id="cwSplit">${esc(t("Разъединить"))}</button>` : ""}</div>`; };
   const wireBox = (o) => { const b = $("#cwSplit"), p = pairOf(o); if (b && p) b.onclick = () => { if (confirm(t("Это разные ордера? Ордер из один-эс останется как есть, а внесённый на сайте снова будет ждать."))) act({ action: "split", id: p.wait }, b, t("Разъединено")); }; };
 
   // магазины и люди, которых один-эс пишет без карточки контрагента
   const KIND = { retail: "shop", accountable: "person", accountable_return: "person", salary: "person" };
   const who = async (q) => { try { return ((await Api.rpc("cash_wait", { p: { action: "who", q } })) || []).map((x) => ({ id: "n:" + x.name, name: x.name, kind: KIND[x.kind] || "", sub: t("из один-эс") })); } catch (_) { return []; } };
-  return { waits, load, html, wire, open, source, box, wireBox, who, pairOf, rows: () => rows };
+  return { billsDiff, waits, load, html, wire, open, source, box, wireBox, who, pairOf, rows: () => rows };
 };

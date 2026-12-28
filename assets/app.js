@@ -5208,11 +5208,11 @@
     // ввод строками (assets/cash-fast.js): что ему нужно от журнала
     let fastX = null, waitX = null;
     // ордера сайта, которые ждут такие же из один-эс (assets/cash-wait.js)
-    function wx() { return waitX || !window.adonaiCashWait ? waitX : (waitX = window.adonaiCashWait({ t, esc, money, Api, KIND_NAME: CASH_KIND, toast, errText, can, noOf, stamp, refresh, openDrawer, closeDrawer, cell: jgCell, signPad, SIGN_ROLE,
+    function wx() { return waitX || !window.adonaiCashWait ? waitX : (waitX = window.adonaiCashWait({ t, esc, money, Api, lang: L.lang, KIND_NAME: CASH_KIND, toast, errText, can, noOf, stamp, refresh, openDrawer, closeDrawer, cell: jgCell, signPad, SIGN_ROLE,
       curOf: (id) => cur((deskOf(id) || {}).currency || "UAH"), copy: (o) => { const F = fast(); if (F) F.copyOp(o); } })); }
     // водители: чеки и отчёт (assets/cash-day.js)
     let dayX = null, dayW = null, dayRe = null;
-    const dayWait = () => dayW || (dayW = window.adonaiCashWait({ t, esc, money, Api, KIND_NAME: CASH_KIND, toast, errText, can, noOf, stamp, refresh: () => (dayRe ? dayRe() : null), openDrawer, closeDrawer, cell: jgCell, signPad, SIGN_ROLE,
+    const dayWait = () => dayW || (dayW = window.adonaiCashWait({ t, esc, money, Api, lang: L.lang, KIND_NAME: CASH_KIND, toast, errText, can, noOf, stamp, refresh: () => (dayRe ? dayRe() : null), openDrawer, closeDrawer, cell: jgCell, signPad, SIGN_ROLE,
       curOf: (id) => cur((deskOf(id) || {}).currency || "UAH"), copy: (o) => { location.hash = "#/cash"; setTimeout(() => { const F = fast(); if (F) F.copyOp(o); }, 900); } }));
     const renderDay = (main, inside) => (dayX || (dayX = window.adonaiCashDay({ esc, money, Api, toast, errText, can, isoToday, stamp, lang: L.lang, decimal: L.decimal, KIND_NAME: CASH_KIND, desks: () => desks, loadDesks, oneDesk: () => desk, goDoc, openDrawer, closeDrawer, signPad, showPhoto,
       kinds: (d) => CASH_KINDS[d].filter(([k]) => !["from_bank", "to_bank", "from_desk", "to_desk", "accountable", "accountable_return"].includes(k)), 
@@ -5275,7 +5275,10 @@
       if (k === "item") { const s = o.item_name || [...new Set((o.pays || []).map((x) => x.item).filter(Boolean))].join(", "); return [o.item_name ? esc(s) : `<span class="faint">${esc(s)}</span>`, s]; }
       if (k === "ct") { const s = ctName(o); return [esc(o.contract ? o.contract.name || s : ""), s]; }
       if (k === "pers") { const s = o.onec_who && o.onec_who !== o.counterparty ? o.onec_who : ""; return [esc(s), s]; }
-      if (k === "pays") { const L = (o.pays || []).filter((x) => x.no); return [esc(L.map((x) => String(x.no).replace(/^\D*0*/, "")).join(", ")), L.map((x) => `${ONEC_DOC[x.kind] || ""} № ${x.no}${x.at ? " " + t("от") + " " + fmtD(String(x.at).slice(0, 10)) : ""}: ${money(x.sum)}`).join("; ")]; }
+      if (k === "pays") { const L = (o.pays || []).filter((x) => x.no), df = wx() ? wx().billsDiff(o) : null;
+        // на сайте отметили одни накладные, а в один-эс у этого же ордера другие
+        if (df) return [L.length ? `<b class="cw-st ask">≠</b> ${esc(df.onec)}` : `<span class="faint">${esc(df.site)}</span>`, t("На сайте отмечены: {x}", { x: df.site }) + ". " + (df.onec ? t("В один-эс накладные другие: {x}", { x: df.onec }) : t("В один-эс накладная не указана"))];
+        return [esc(L.map((x) => String(x.no).replace(/^\D*0*/, "")).join(", ")), L.map((x) => `${ONEC_DOC[x.kind] || ""} № ${x.no}${x.at ? " " + t("от") + " " + fmtD(String(x.at).slice(0, 10)) : ""}: ${money(x.sum)}`).join("; ")]; }
       if (k === "src") return wx() ? wx().source(o) : ["", ""];
       const curTxt = (() => { const d = deskOf(o.desk_id); return d && d.currency && d.currency !== "UAH" ? " " + cur(d.currency) : ""; })();
       switch (k) {
@@ -6243,9 +6246,9 @@
           try { res = await send(p); }
           catch (ex) {
             if (o || ex.message !== "desk_1c" || !wx()) throw ex;
-            const lost = [p.handovers.length ? t("сдачи точек") : "", p.advance && p.advance.length ? t("авансовый отчёт") : "", p.split && p.split.length ? t("накладные") : "", Object.keys(p.bills || {}).length ? t("купюры") : ""].filter(Boolean);
+            const lost = [p.handovers.length ? t("сдачи точек") : "", p.advance && p.advance.length ? t("авансовый отчёт") : "", Object.keys(p.bills || {}).length ? t("купюры") : ""].filter(Boolean);
             if (lost.length && !confirm(t("Эту кассу ведёт один-эс. Ордер будет ждать такой же оттуда, а {x} в нём не сохранятся. Записать?", { x: lost.join(", ") }))) { b.disabled = false; return; }
-            const w = await Api.rpc("cash_wait", { p: { action: "add", key: p.key || "", desk_id: p.desk_id, direction: p.direction, kind: p.kind, amount: p.amount, op_at: p.op_at, counterparty_id: p.counterparty_id, counterparty_name: p.counterparty_name, company_id: p.company_id, purpose: p.purpose, item: p.item, ...("contract_1c" in p ? { contract_1c: p.contract_1c } : {}), ...("item_1c" in p ? { item_1c: p.item_1c } : {}) } });
+            const w = await Api.rpc("cash_wait", { p: { action: "add", key: p.key || "", desk_id: p.desk_id, direction: p.direction, kind: p.kind, amount: p.amount, op_at: p.op_at, counterparty_id: p.counterparty_id, counterparty_name: p.counterparty_name, company_id: p.company_id, purpose: p.purpose, item: p.item, ...("contract_1c" in p ? { contract_1c: p.contract_1c } : {}), ...("item_1c" in p ? { item_1c: p.item_1c } : {}), ...(p.split && p.split.length ? { split: p.split } : {}) } });
             closeDrawer(); toast(w.op ? t("Такой ордер уже есть в один-эс: слит в одну строку") : t("Записано, ждёт такой же ордер из один-эс")); await refresh(); return;
           }
           if (res === null) { b.disabled = false; return; }
