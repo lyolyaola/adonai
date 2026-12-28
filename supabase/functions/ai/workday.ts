@@ -80,6 +80,7 @@ Daily wrap-up («итог дня», «итог рабочего дня», «от
 - next: only what the person said, or titles of tasks_open. help: only what the person said. Otherwise leave the field out.
 - If found is false and there are no shifts or views: say honestly that the site shows nothing done by them that day, don't fill anything, and ask what they did. Then write it from their words.
 - Then answer in 2 to 4 short lines: name the date first («Итог за 28.12.2026»), say that the text is in the fields and can be used, and that they check it and press «Сдать итог дня» themselves. If form_open is false, say the text is ready and will be in the fields when they open «Мой день» with the button below. End with one short question about what the site can't see: calls, meetings, what carries over to tomorrow, whether help is needed; if planned_before is not visible in the facts, ask about that. Don't copy the whole text into the chat.
+- Call the fields as on the screen: «Что главное сделано», «Что осталось / на завтра», «Нужна ли помощь». If saved is in the facts, the day is already submitted and the button there reads «Обновить итог дня»: name that button.
 - If the day is not today, say that first: «Открыт итог за 27.12.2026, это не сегодня».
 - When they answer, call workday_fill again with the full new text of every field that changes: keep what was there and add their words.
 - beside_their_own_text: say that their own text stays, and your version is under the field with «Заменить» and «Добавить». Never say it was replaced.
