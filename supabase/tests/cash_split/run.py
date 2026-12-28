@@ -45,7 +45,9 @@ exact = full and one("select position('own from' in pg_get_functiondef('app_priv
 if exact: T('по договорам ещё не было своих ордеров: такой ордер не уходит, причина названа', one(f'select err from app_private.cash_1c where op_id={m}'), 'sample')  # как уходит, проверяет cash_all/accept.py
 elif full: x = json.loads(one(f'select app_private.cash_1c_doc({m})')); T('в один-эс уходит один документ, договор у каждой строки свой', (one(f'select err from app_private.cash_1c where op_id={m}'), x['f']['contract'], x['f']['sum'], [(l['sum'], l['contract'][-2:]) for l in x['lines']]), ('', '*', '1000.55', [('1000.05', 'b2'), ('0.50', 'b1')]))
 else: T('слой без следующей миграции: такой ордер не уходит, причина названа', one(f'select err from app_private.cash_1c where op_id={m}'), 'split')
-q = save(100.45, [('b2', 'G', 100.45)]); T('один договор: в один-эс идёт названная накладная', json.loads(one(f"select app_private.cash_1c_doc({q})->'lines'")), [{'doc': R('G'), 'sum': '100.45'}])
+q = save(100.45, [('b2', 'G', 100.45)]); q1 = json.loads(one(f"select app_private.cash_1c_doc({q})"))
+if one("select to_regprocedure('app_private.cash_split_room(text,text,bigint)') is not null") == 't': T('один договор, по нему ещё не было ордеров: накладная не уходит со счетами чужого договора', q1, {'err': 'sample'})  # как уходит, проверяет cash_bills/send.py
+else: T('один договор: в один-эс идёт названная накладная', q1['lines'], [{'doc': R('G'), 'sum': '100.45'}])
 # правка
 r = save(200.45, [('b2', 'G', 200.45)], id=q); T('правка: сумма и строка', (r, debt()['G'], int(num(f'select count(*) from app_private.cash_split where op_id={q}'))), (q, 1300.0, 2)); T('правка без расшифровки с другой суммой: отказ', save(300, id=q), 'ERR split_stale'); T('правка только назначения: можно', save(200.45, id=q, purpose='Інше'), q)
 T('смена контрагента без расшифровки: отказ', save(200.45, id=q, counterparty_id=9102), 'ERR split_stale'); T('чужая накладная при смене контрагента: отказ', save(200.45, [('b2', 'G', 200.45)], id=q, counterparty_id=9102), 'ERR bad_contract')
