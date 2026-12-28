@@ -35,8 +35,8 @@ window.adonaiJrFilter = (ctx) => {
     openDrawer(`<h2 class="d-title">${esc(title || t("Отбор и сортировка"))}</h2><div id="jfWin" class="jf"><div id="jfTabs">${tabs()}</div><div id="jfBody"></div><div class="jf-err" id="jfErr" role="alert"></div>
       <div class="d-actions"><button type="button" class="btn btn-primary" data-go>${esc(t("Показать"))}</button><button type="button" class="btn" data-off>${esc(t("Снять отбор"))}</button></div></div>`);
     const W = $("#jfWin"), B = $("#jfBody"), err = (s) => { $("#jfErr").textContent = s || ""; };
-    const draw = () => { B.innerHTML = cur === "srt" ? sorts() : fields.map(line).join(""); $("#jfTabs").innerHTML = tabs(); };
-    const redo = (k, focus) => { const o = $(`[data-f="${k}"]`, B); if (!o) return; const x = document.createElement("div"); x.innerHTML = line(F(k)); o.replaceWith(x.firstElementChild); if (focus) { const i = $(`[data-f="${k}"] ${focus}`, B); if (i) i.focus(); } };
+    const draw = () => { B.innerHTML = cur === "srt" ? sorts() : fields.map(line).join(""); if (ctx.dates) ctx.dates(B); $("#jfTabs").innerHTML = tabs(); };
+    const redo = (k, focus) => { const o = $(`[data-f="${k}"]`, B); if (!o) return; const x = document.createElement("div"); x.innerHTML = line(F(k)); if (ctx.dates) ctx.dates(x); o.replaceWith(x.firstElementChild); if (focus) { const i = $(`[data-f="${k}"] ${focus}`, B); if (i) i.focus(); } };
     const drop = () => { $$(".jf-sug", W).forEach((x) => x.remove()); };
     async function sug(inp, force) {
       const f = F(inp.closest("[data-f]").dataset.f), s = st.get(f.k), n = ++my, q = inp.value.trim(); let L = [], bad = "";

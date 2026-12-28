@@ -42,7 +42,7 @@ window.adonaiCashGrid = (ctx) => {
   const bodyRows = () => { let was = null; return R.map((r) => { const h = headOf(r), t = h !== null && h !== was ? headHtml(h) : ""; was = h; return t + rowHtml(r); }).join(""); };
   const memo = new Map(), cts = new Map();  // недописанное: своё у каждой кассы и дня; договоры контрагентов
   const st = () => { const k = desk + "|" + day; if (!memo.has(k)) memo.set(k, { c: {}, x: [] }); return memo.get(k); };
-  const addDays = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10), ahead = () => day > isoToday(), old = () => day < isoToday(), MIN = "2020-01-01", dm = (d) => d.slice(8, 10) + "." + d.slice(5, 7), dmy = (d) => dm(d) + "." + d.slice(0, 4), wday = (d) => new Intl.DateTimeFormat(lang === "uk" ? "uk" : lang === "en" ? "en" : "ru", { weekday: "long", timeZone: "UTC" }).format(new Date(d + "T12:00:00Z"));
+  const addDays = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10), ahead = () => day > isoToday(), old = () => day < isoToday(), MIN = "2020-01-01", dm = (d) => window.adonaiDate.dm(d), dmy = (d) => window.adonaiDate.show(d), wday = (d) => new Intl.DateTimeFormat(lang === "uk" ? "uk" : lang === "en" ? "en" : "ru", { weekday: "long", timeZone: "UTC" }).format(new Date(d + "T12:00:00Z"));
   const exp = (r) => (r.g === 3 ? null : XM.get(r.key)), hint = (r) => { const z = exp(r); return z && z.paid == null && Number(z.amount) > 0 ? Number(z.amount) : 0; };
   const cell = (key) => { const S = st(); return S.c[key] || (S.c[key] = { i: "", o: "", ii: uid(), oi: uid() }); };
   // расходы точки — список c.e: у каждого своя сумма, на что, кому, договор и комментарий. У остальных расход один, в самой строке (c.o)
@@ -241,20 +241,20 @@ window.adonaiCashGrid = (ctx) => {
     if (!w) return; const e = w.open ? outAt(w.open) : field(...w.f); if (!e) return; e.focus({ preventScroll: true }); if (w.open || e.tagName !== "INPUT") return;
     if (w.f[0][0] === "+") e.value = w.v; try { e.setSelectionRange(w.a, w.b); } catch (_) { /* поле без выделения */ } if (w.sug && has(e.value)) onInput({ target: e });
   }
-  function draw(focus) { const b = $("#cgBody"); if (!b || !D) return; const w = focus ? null : here(), k = focus ? focus[0] : w && w.f ? w.f[0] : ""; hide(); Object.entries(st().c).forEach(([q, c]) => { if (c.e && q !== k) c.e = c.e.filter(typedE); }); build(); b.innerHTML = (empty && !R.length ? `<tr><td class="all cg-none">${esc(empty)}</td></tr>` : "") + bodyRows() + (ahead() ? "" : newRow(1) + newRow(2)); sum(); if (focus) to(field(focus[0], focus[1], focus[2]) || (focus[1] === "o" ? outAt(focus[0]) : null)); else back(w); ctx.fit(); }
+  function draw(focus) { const b = $("#cgBody"); if (!b || !D) return; const w = focus ? null : here(), k = focus ? focus[0] : w && w.f ? w.f[0] : ""; hide(); Object.entries(st().c).forEach(([q, c]) => { if (c.e && q !== k) c.e = c.e.filter(typedE); }); build(); b.innerHTML = (empty && !R.length ? `<tr><td class="all cg-none">${esc(empty)}</td></tr>` : "") + bodyRows() + (ahead() ? "" : newRow(1) + newRow(2)); redates(b); sum(); if (focus) to(field(focus[0], focus[1], focus[2]) || (focus[1] === "o" ? outAt(focus[0]) : null)); else back(w); ctx.fit(); }
   // перерисовать строки, не выбивая человека из ячейки
   function redraw() { const f = document.activeElement, w = f && f.dataset && f.closest("#cgBody") ? [f.dataset.r, f.dataset.k, f.value, f.selectionStart, f.selectionEnd, f.dataset.n] : null; if (sug) { again = true; return; } $$("#cgBody tr[data-row]").forEach((tr) => { const r = rowOf(tr.dataset.row), c = r && st().c[r.key]; if (r && (used(c) || (c && (c.e || []).length))) side(r, w && w[0] === r.key && (w[5] || !["i", "o"].includes(w[1])) ? w : null); }); }
   // суммы строки: приход, расход точки, цвет
   function mark(r) { const tr = trOf(r.key); if (!tr) return; const c = st().c[r.key], b = $(".cg-out", tr); tr.className = cls(r, c, bad(r)); $("td.g", tr).textContent = gTxt(r, c); if (b) { const v = oTxt(r, c); if (v) b.textContent = v; else b.innerHTML = "<i>+</i>"; } }
   // поле под рукой не трогаем: меняется только правая часть строки
   function side(r, w) {
-    const tr = trOf(r.key); if (!tr) return; const c = st().c[r.key]; mark(r); $("td.x", tr).innerHTML = xHtml(r, bad(r)); const df = field(r.key, "d"); if (df && c.d === undefined && document.activeElement !== df) df.value = dept0(r, c).name;
+    const tr = trOf(r.key); if (!tr) return; const c = st().c[r.key]; mark(r); $("td.x", tr).innerHTML = xHtml(r, bad(r)); redates(tr); const df = field(r.key, "d"); if (df && c.d === undefined && document.activeElement !== df) df.value = dept0(r, c).name;
     if (w) { const g = field(w[0], w[1], w[5]); if (g) { g.focus(); if (g.tagName === "INPUT") { g.value = w[2]; try { g.setSelectionRange(w[3], w[4]); } catch (_) { /* поле без выделения */ } } } }
   }
   // человек печатает в строке расхода: поля стоят, меняются только суммы и слова под ними
   function typed(r) { mark(r); const x = $("td.x", trOf(r.key)), t = late(r), e = $(".cg-err", x); let d = $(".cg-late", x); if (e) e.parentNode.remove(); if (!t) { if (d) d.remove(); return; } if (!d) { d = document.createElement("div"); d.className = "cg-x cg-late"; x.append(d); } d.textContent = t; }
   // строку целиком заново: внесённая строка становится полем для ввода и обратно
-  function whole(r) { const tr = trOf(r.key); if (!tr) return; const w = tr.contains(document.activeElement) ? here() : null; tr.outerHTML = rowHtml(r); back(w); }
+  function whole(r) { const tr = trOf(r.key); if (!tr) return; const w = tr.contains(document.activeElement) ? here() : null; tr.outerHTML = rowHtml(r); redates(trOf(r.key)); back(w); }
   const to = (e) => { if (!e) return; e.focus(); if (e.select) e.select(); e.scrollIntoView({ block: "nearest" }); };
   /* ---------- строка расхода точки ---------- */
   // открыть сразу, ещё без суммы (Оля, 28.12.2026: «чтобы сразу оно вызывало, не вводя в ячейку ничего»)
@@ -327,17 +327,9 @@ window.adonaiCashGrid = (ctx) => {
     F0.x = F0.x.filter((x) => keep(F0.c[x.key])); draw(); const tr = first && trOf(first); if (tr) tr.scrollIntoView({ block: "nearest" });
     tell((n ? T("Перенесено на {d}, строк: {n}. Проверьте и нажмите «Провести».", "Перенесено на {d}, рядків: {n}. Перевірте і натисніть «Провести».", "Moved to {d}: {n}. Check and press «Post».").replace("{d}", dmy(day)).replace("{n}", n) : "") + (stay ? " " + T("Не перенесено: {n}, в этот день у них уже что-то набрано.", "Не перенесено: {n}, цього дня в них уже щось набрано.", "Not moved: {n}.").replace("{n}", stay) : ""), stay ? "w" : "ok");
   }
-  // дата с клавиатуры набирается по частям («2» — это ещё не 0002 год): берём её, когда человек закончил — Enter, ушёл из поля или остановился. Из календаря — сразу
-  function dateField(e, ok, slow) {
-    if (e.dataset.w) return; e.dataset.w = 1; let typing = false, tm = 0; const was = e.value;
-    const good = (v) => /^\d{4}-\d\d-\d\d$/.test(v) && v >= MIN && v <= e.max;
-    const take = (end) => { clearTimeout(tm); if (!e.isConnected) return; const v = e.value; if (good(v)) { typing = false; return ok(v); } if (!end) return; typing = false; badAt = Date.now(); e.value = slow ? day : was;
-      tell(v > e.max ? (slow ? T("Дальше недели вперёд не открыть.", "Далі тижня вперед не відкрити.", "Only a week ahead.") : T("Дата не может быть позже сегодняшней.", "Дата не може бути пізніше сьогоднішньої.", "The date cannot be in the future.")) : T("Проверьте дату: день, месяц и год целиком.", "Перевірте дату: день, місяць і рік повністю.", "Check the date."), "e"); };
-    e.addEventListener("keydown", (x) => { if (x.key === "Enter") { x.preventDefault(); return take(true); } if (x.key !== "Tab" && x.key !== "Shift") typing = true; });
-    e.addEventListener("pointerdown", () => { typing = false; });
-    e.addEventListener("change", () => { clearTimeout(tm); if (!typing) return take(true); if (slow) tm = setTimeout(() => take(false), 1200); });
-    e.addEventListener("blur", () => { if (typing || e.value !== (slow ? day : was)) take(true); });
-  }
+  // даты таблицы: вид и календарь — assets/date-field.js. Дата с ошибкой: «Провести» этим же нажатием не сработает
+  const DF = window.adonaiDate, dateField = (e, ok) => { if (!e || e.adText) return; DF.field(e, { min: MIN, bad: () => { badAt = Date.now(); } }); e.addEventListener("change", () => ok(e.value)); };
+  const redates = (x) => $$("[data-rd]", x).forEach((e) => dateField(e, (d) => { if (d && d !== day) goDay(d, [e.dataset.rd]); }));
 
   /* ---------- только посмотреть: касса на главной (assets/cash-home.js) ---------- */
   // те же строки и те же суммы, что в этой таблице (build, rec), собранные по маршрутам; полей и кнопок записи нет
@@ -591,9 +583,7 @@ window.adonaiCashGrid = (ctx) => {
   function wire(box) {
     const b = $("#cgBody");
     $("#cgDesk").onchange = (e) => { desk = e.target.value; try { localStorage.setItem("adonai.cg.desk", desk); } catch (_) { /* забудет, не страшно */ } hide(); tell(); bal(); load(); };
-    dateField($("#cgDay"), (d) => goDay(d), true); $("#cgOld").onclick = (e) => { const x = e.target.closest("[data-day]"); if (x) goDay(x.dataset.day); else answer(e); };
-    // дата исправляемой строки: ордер уходит на другой день вместе с тем, что в строке
-    b.addEventListener("focusin", (e) => { const k = e.target.dataset.rd; if (k) dateField(e.target, (d) => { if (d !== day) goDay(d, [k]); }); });
+    dateField($("#cgDay"), (d) => goDay(d)); $("#cgOld").onclick = (e) => { const x = e.target.closest("[data-day]"); if (x) goDay(x.dataset.day); else answer(e); };
     // вписанное лежит в памяти, а не в строках: порядок меняется, суммы остаются
     $("#cgSort").onchange = (e) => { order = e.target.value; try { localStorage.setItem("adonai.cg.sort", order); } catch (_) { /* забудет, не страшно */ } if (D) draw(); const b = $(".cg-scr"); if (b) b.scrollTop = 0; };
     $("#cgPost").onclick = () => post(); $("#cgSum").onclick = (e) => { if (e.target.closest("[data-go]") && note && note.go) return note.go(); answer(e); };
