@@ -14,8 +14,10 @@ sql(`set session_replication_role = replica; ${Array.from({ length: 6 }, (_, i) 
 const calls = [], patch = (r, q) => { if (/\/rpc\/(workday_board|home_issues)/.test(q) && r.request().method() === "POST") calls.push(q.match(/rpc\/(\w+)/)[1]); return false; };
 const PC = { viewport: { width: 1366, height: 900 } }, w = (pg, ms = 400) => pg.waitForTimeout(ms), txt = async (pg, s) => (await pg.locator(s).first().innerText()).replace(/[\s\u00a0\u202f]+/g, " ").trim();
 const names = (pg) => pg.$$eval(".tb-r .tb-p b", (L) => L.map((x) => x.textContent)), wide = (pg) => pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+// первым открывается вид «Подразделения» (его проверяет workday_firm), здесь — «Люди в программе»
+const people = async (pg) => { await pg.waitForSelector(".tb", { timeout: 20000 }); if (await pg.locator('[data-tb-v="ppl"]:not(.on)').count()) await pg.click('[data-tb-v="ppl"]'); await pg.waitForSelector(".tb-r", { timeout: 20000 }); };
 { // владелец, компьютер
-  const pg = await login("a1", "#/home", PC, { patch }); await pg.waitForSelector(".tb-r", { timeout: 20000 });
+  const pg = await login("a1", "#/home", PC, { patch }); await people(pg);
   T("блок грузится после вопросов", calls.indexOf("workday_board") > calls.indexOf("home_issues") && calls.includes("home_issues"), true);
   T("месяц, по документам, сверху больше", [await txt(pg, ".tb-per .on"), await txt(pg, ".tb-h .on"), (await names(pg)).slice(0, 2)], ["Месяц", "Документы 1С ↓", ["Оператор 1", "Оператор 2"]]);
   T("семь строк и «Показать всех»", [(await names(pg)).length, /^Показать всех \(\d+\)$/.test(await txt(pg, ".tb-more"))], [7, true]);
@@ -48,7 +50,7 @@ const names = (pg) => pg.$$eval(".tb-r .tb-p b", (L) => L.map((x) => x.textConte
   T("ошибок страницы нет, владелец", pg.errs, []); await pg.context().close();
 }
 { // «Зарплата» видит
-  const pg = await login("b1", "#/home", PC, { patch }); await pg.waitForSelector(".tb-r", { timeout: 20000 }); T("человек с «Зарплатой» видит блок", (await names(pg)).length, 7); T("ошибок страницы нет, зарплата", pg.errs, []); await pg.context().close();
+  const pg = await login("b1", "#/home", PC, { patch }); await people(pg); T("человек с «Зарплатой» видит блок", (await names(pg)).length, 7); T("ошибок страницы нет, зарплата", pg.errs, []); await pg.context().close();
 }
 { // кассир не видит, сайт за ним и не ходит
   calls.length = 0; const pg = await login("c1", "#/home", PC, { patch }); await pg.waitForSelector("#hiList", { timeout: 20000 }); await w(pg, 2500); T("кассир: блока нет, запроса нет", [await pg.locator("#hiTeam, .tb").count(), calls.includes("workday_board"), calls.includes("home_issues")], [0, false, true]);
@@ -56,9 +58,9 @@ const names = (pg) => pg.$$eval(".tb-r .tb-p b", (L) => L.map((x) => x.textConte
   T("ошибок страницы нет, кассир", pg.errs, []); await pg.context().close();
 }
 { // телефон и языки
-  const pg = await login("a1", "#/home", { ...devices["Pixel 7"] }, { patch }); await pg.waitForSelector(".tb-r", { timeout: 20000 }); await pg.locator(".tb").scrollIntoViewIfNeeded();
+  const pg = await login("a1", "#/home", { ...devices["Pixel 7"] }, { patch }); await people(pg); await pg.locator(".tb").scrollIntoViewIfNeeded();
   T("телефон: вбок не вылезает", await wide(pg), true); T("телефон: цифры не наползают", await pg.$$eval(".tb-c b", (L) => L.every((x) => x.scrollWidth <= x.closest(".tb-c").clientWidth + 1)), true); await pg.locator(".tb").screenshot({ path: OUT + "/кто сколько работает — телефон.png" });
-  for (const [l, a, b] of [["uk", "Хто скільки працює", "Документи 1С ↓"], ["en", "Who works how much", "1C documents ↓"]]) { sql(`update public.app_users set lang = '${l}' where user_id = '${u("a1")}'`); await pg.addInitScript((x) => localStorage.setItem("adonai.lang", x), l); await pg.reload(); await pg.waitForSelector(".tb-r", { timeout: 20000 }); T(`язык ${l}`, [await txt(pg, ".tb-t"), await txt(pg, ".tb-h .on"), await wide(pg)], [a, b, true]); }
+  for (const [l, a, b] of [["uk", "Хто скільки працює", "Документи 1С ↓"], ["en", "Who works how much", "1C documents ↓"]]) { sql(`update public.app_users set lang = '${l}' where user_id = '${u("a1")}'`); await pg.addInitScript((x) => localStorage.setItem("adonai.lang", x), l); await pg.reload(); await people(pg); T(`язык ${l}`, [await txt(pg, ".tb-t"), await txt(pg, ".tb-h .on"), await wide(pg)], [a, b, true]); }
   sql(`update public.app_users set lang = 'ru' where user_id = '${u("a1")}'`); T("ошибок страницы нет, телефон", pg.errs, []); await pg.context().close();
 }
 T("браузер обращался только к стенду", [...hosts.keys()].filter((h) => h && !h.startsWith("gateway:")), []); await done();

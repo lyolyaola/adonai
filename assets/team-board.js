@@ -1,6 +1,7 @@
 /* «Кто сколько работает» на Главной (assets/team-board.js): часы, документы 1С, работа на сайте и вне сайта по людям за день, неделю или месяц, и линия по дням.
    Те же данные, что в «Фотографии дня» (public.workday_board рядом с workday_day). Показатели стоят отдельно и в один балл не складываются;
    работа вне сайта записана со слов самого человека («Итог рабочего дня») и к часам не прибавляется.
+   Второй вид — «Подразделения» (public.workday_firm): все люди фирмы, а не только пользователи сайта; часы, смены и дни не складываются.
    Строгий CSP: без inline style="" и onclick="". */
 (function () {
   "use strict";
@@ -10,6 +11,11 @@
     calls: ["Звонки и мессенджеры", "Дзвінки й месенджери", "Calls & chats"], meetings: ["Встречи и переговоры", "Зустрічі й переговори", "Meetings"],
     trips: ["Выезды и маршруты", "Виїзди й маршрути", "Trips & routes"], other_apps: ["Другие программы (Приват24, Медок, почта)", "Інші програми (Приват24, Медок, пошта)", "Other apps"],
     field_work: ["Точки, склад, производство", "Точки, склад, виробництво", "Field / warehouse"], paperwork: ["Бумажные документы и учёт", "Паперові документи й облік", "Paperwork"]
+  };
+  const DEPTS = {
+    plant: ["Завод", "Завод", "Plant"], shops: ["Магазины, продавцы", "Магазини, продавці", "Shops, sellers"], retail: ["Розница, маршруты и офис", "Роздріб, маршрути й офіс", "Retail, routes and office"],
+    sales: ["Сбыт и склад", "Збут і склад", "Sales and warehouse"], transport: ["Транспорт", "Транспорт", "Transport"], accounting: ["Бухгалтерия", "Бухгалтерія", "Accounting"],
+    admin: ["Администрация", "Адміністрація", "Administration"], other: ["Отдел не указан", "Відділ не вказаний", "Department not set"]
   };
   const cache = new Map();   // период → { at, d }: возврат на Главную не считает месяц заново
   let owner = null;
@@ -28,8 +34,9 @@
     const loc = lang === "uk" ? "uk-UA" : lang === "en" ? "en-GB" : "ru-RU";
     let pref = {}; try { pref = JSON.parse(localStorage.getItem(PREF) || "{}") || {}; } catch (_) { /* без памяти выбора */ }
     let kind = ["day", "week", "month"].includes(pref.p) ? pref.p : "month", sort = SORTS.includes(pref.s) ? pref.s : "docs";
-    let day = today(), all = false, seq = 0, d = null, err = false;
-    const save = () => { try { localStorage.setItem(PREF, JSON.stringify({ p: kind, s: sort })); } catch (_) { /* не страшно */ } };
+    let day = today(), all = false, seq = 0, d = null, err = false, view = pref.v === "ppl" ? "ppl" : "firm", noFirm = false;
+    const open = new Set(), full = new Set();   // раскрытые подразделения и показанные целиком
+    const save = () => { try { localStorage.setItem(PREF, JSON.stringify({ p: kind, s: sort, v: view })); } catch (_) { /* не страшно */ } };
 
     const num = (v) => Number(v || 0).toLocaleString("uk-UA");
     const dur = (m) => { m = Math.round(Number(m) || 0); const h = Math.floor(m / 60), r = m % 60, H = tr("ч", "год", "h"), M = tr("мин", "хв", "min"); return h ? `${num(h)} ${H}${r && h < 100 ? ` ${r} ${M}` : ""}` : `${r} ${M}`; };
@@ -86,6 +93,47 @@
       const say = tr("По дням, больше всего ", "По днях, найбільше ", "By day, peak ") + dm(shift(d.from, "day", best)) + ": " + val(L[best]);
       return `<span class="tb-l tb-l-${sort}" data-tb-l="${esc(r.key)}"><svg viewBox="0 0 100 24" preserveAspectRatio="none" role="img" aria-label="${esc(say)}"><path d="${p}"/>${now ? `<path class="now" d="${now}"/>` : ""}</svg></span>`;
     }
+    // ---- «Подразделения» ----
+    const dept = (id) => tr(...(DEPTS[id] || DEPTS.other)), hrs = (h) => num(Math.round(h)) + " " + tr("ч", "год", "h");
+    const plural = (n, a, b, c) => { const x = Math.abs(n) % 100, y = x % 10; return x > 10 && x < 20 ? c : y === 1 ? a : y > 1 && y < 5 ? b : c; };
+    const ppl = (n) => `${num(n)} ${tr("чел.", "ос.", "ppl")}`;
+    const shifts = (n, unit) => `${Number(n).toLocaleString("uk-UA", { maximumFractionDigits: 1 })} ${unit === "day" ? tr("дн. на точках", "дн. на точках", "shop days") : lang === "en" ? "shifts" : tr(plural(Math.floor(n), "смена", "смены", "смен"), plural(Math.floor(n), "зміна", "зміни", "змін"), "")}`;
+    const work = (x) => [x.h ? hrs(x.h) : "", x.sh ? shifts(x.sh, x.unit) : ""].filter(Boolean).join(" · ");
+    const listed = (L, f, n) => { const a = L.slice(0, n).map(f); return a.join(", ") + (L.length > n ? tr(" и ещё ", " і ще ", " and ") + (L.length - n) + (lang === "en" ? " more" : "") : ""); };
+    const jobsOf = (g, n) => listed(g.jobs, (j) => `${j.n || tr("должность не указана", "посада не вказана", "position not set")} ${j.c}`, n);
+    const placesOf = (g, n) => g.id === "plant" ? tr("на заводе", "на заводі", "at the plant") : g.places.length ? listed(g.places, (x) => `${x.n} ${x.pts ? x.pts + " " + tr(plural(x.pts, "точка", "точки", "точек"), plural(x.pts, "точка", "точки", "точок"), "shops") : x.c}`, n) : "—";
+    const month1 = (iso) => { const [y, m] = iso.split("-"); return new Date(Date.UTC(+y, +m - 1, 1, 12)).toLocaleDateString(loc, { month: "long", timeZone: "UTC" }) + (y === d.today.slice(0, 4) ? "" : " " + y); };
+    function firmPeople(g) {
+      const top = Math.max(1, ...g.rows.map((r) => r.h || r.sh || 0)), L = full.has(g.id) ? g.rows : g.rows.slice(0, 10);
+      return `<div class="tbf-in">${L.map((r, i) => {
+        const v = r.h || r.sh || 0, what = v ? (r.h ? hrs(r.h) : shifts(r.sh, g.unit)) : r.wait ? tr("нет отметок", "немає позначок", "no marks") : tr("часы не отмечают", "години не відмічають", "hours not tracked"), t = r.emp_id && ctx.openEmpCard ? "button" : "div";
+        const sub = [r.job || tr("должность не указана", "посада не вказана", "position not set"), r.place].filter(Boolean).join(" · ");
+        return `<${t}${t === "button" ? ` type="button" data-tb-e="${r.emp_id}"` : ""} class="tbf-p"><span class="tb-n num">${v ? i + 1 : ""}</span><b>${esc(r.name)}</b><small title="${esc(sub)}">${esc(sub)}</small><span class="tbf-v${v ? "" : " none"}"><b class="num">${esc(what)}</b>${r.h && r.days && kind !== "day" ? `<em>${r.days} ${tr("дн.", "дн.", "d")}</em>` : ""}<span class="tb-bar"><i data-tb-w="${v ? Math.max(2, Math.round(v / top * 100)) : 0}"></i></span></span></${t}>`;
+      }).join("")}${g.rows.length > 10 ? `<button type="button" class="link-btn tb-more" data-tb-full="${esc(g.id)}">${esc(full.has(g.id) ? tr("Свернуть", "Згорнути", "Collapse") : tr("Показать всех", "Показати всіх", "Show all") + ` (${g.rows.length})`)}</button>` : ""}</div>`;
+    }
+    function firmHtml() {
+      if (err) return `<div class="tb-empty">${esc(tr("Не получилось загрузить. Нажмите период ещё раз.", "Не вдалося завантажити. Натисніть період ще раз.", "Could not load. Press the period again."))}</div>`;
+      if (!d) return `<div class="tb-empty"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`;
+      if (!d.depts.length && !d.prev.length) return `<div class="tb-empty">${esc(tr("За этот период данных ещё нет.", "За цей період даних ще немає.", "No data for this period yet."))}</div>`;
+      const end = d.to < d.today ? d.to : shift(d.today, "day", -1);
+      const rows = d.depts.map((g) => ({ g, n: g.people })).concat(d.prev.map((q) => ({ q, n: q.people }))).sort((a, b) => b.n - a.n);
+      return rows.map(({ g, q }) => {
+        if (q) return `<div class="tbf-r off"><span></span><b>${esc(dept(q.id))}</b><span class="tbf-was">${esc(`${title().replace(/ \d+$/, "")}: ${tr("ещё не заполнено", "ще не заповнено", "not filled yet")}. ${tr("Последнее", "Останнє", "Latest")}, ${month1(q.month)}: ${ppl(q.people)}, ${work(q)}`)}</span></div>`;
+        const w = work(g), marked = g.people - g.nomark - g.wait, late = g.filled_to && kind !== "day" && shift(g.filled_to, "day", 2) < end, on = open.has(g.id);
+        const sub = [w && g.h && !g.sh && marked && kind !== "day" ? `≈ ${hrs(g.h / marked)} ${tr("на чел.", "на ос.", "each")}` : "", late ? tr("по ", "по ", "to ") + dm(g.filled_to) : "", w && g.nomark ? `${g.nomark} ${tr("без отметок", "без позначок", "untracked")}` : ""].filter(Boolean).join(" · ");
+        const jobs = jobsOf(g, 4), pl = placesOf(g, 4);
+        return `<button type="button" class="tbf-r${on ? " on" : ""}" data-tb-d="${esc(g.id)}" aria-expanded="${on}"><span class="tbf-c">${on ? "▾" : "▸"}</span><b>${esc(dept(g.id))}</b><span class="tbf-n num">${esc(ppl(g.people))}</span><span class="tbf-w"><b class="num">${esc(w || (g.wait ? tr("ещё нет отметок", "ще немає позначок", "no marks yet") : tr("часы не отмечают", "години не відмічають", "hours not tracked")))}</b>${sub ? `<em>${esc(sub)}</em>` : ""}</span><span class="tbf-t" title="${esc(jobsOf(g, 99))}">${esc(jobs)}</span><span class="tbf-t" title="${esc(placesOf(g, 99))}">${esc(pl)}</span></button>${on ? firmPeople(g) : ""}`;
+      }).join("");
+    }
+    function firmNote() {
+      if (!d) return "";
+      const have = new Set(d.depts.concat(d.prev).map((x) => x.id)), miss = ["plant", "shops"].filter((x) => !have.has(x)), out = [];
+      out.push(tr("Нажмите подразделение, и откроются люди: сверху те, кто отработал больше. Сравнивайте внутри подразделения: часы, смены и дни на точке это разное.", "Натисніть підрозділ, і відкриються люди: зверху ті, хто відпрацював більше. Порівнюйте всередині підрозділу: години, зміни та дні на точці це різне.", "Press a department to see its people, most worked on top. Compare within a department: hours, shifts and shop days differ."));
+      if (miss.length) out.push(tr("За этот период ещё нет данных: ", "За цей період ще немає даних: ", "No data for this period yet: ") + miss.map(dept).join(", ") + ".");
+      if (d.sheet_from && d.from < d.sheet_from) out.push(tr("Офис, розница, сбыт и транспорт есть с месяца: ", "Офіс, роздріб, збут і транспорт є з місяця: ", "Office, retail, sales and transport start from: ") + month1(d.sheet_from) + ".");
+      out.push(tr("Откуда цифры: завод из Табеля, магазины из начислений в 1С", "Звідки цифри: завод із Табеля, магазини з нарахувань у 1С", "Sources: plant from the timesheet, shops from 1C accruals") + (d.sheet_read_at ? tr(", остальные из таблицы табеля, прочитана ", ", решта з таблиці табеля, прочитана ", ", others from the timesheet spreadsheet, read ") + dm(dayKyiv(d.sheet_read_at)).replace(/\.$/, "") : "") + ".");
+      return out.map((x) => `<span>${esc(x)}</span>`).join(" ");
+    }
     function rowsHtml() {
       if (err) return `<div class="tb-empty">${esc(tr("Не получилось загрузить. Нажмите период ещё раз.", "Не вдалося завантажити. Натисніть період ще раз.", "Could not load. Press the period again."))}</div>`;
       if (!d) return `<div class="tb-empty"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`;
@@ -116,23 +164,30 @@
       return `${tr("1С: выгрузка", "1С: вивантаження", "1C: export")} ${o} · ${tr("сайт", "сайт", "site")}: ${hm(d.now)}`;
     }
     function paint() {
+      const firm = view === "firm", V = [["firm", tr("Подразделения", "Підрозділи", "Departments")], ["ppl", tr("Люди в программе", "Люди в програмі", "People in the app")]];
       const P = [["day", tr("День", "День", "Day")], ["week", tr("Неделя", "Тиждень", "Week")], ["month", tr("Месяц", "Місяць", "Month")]];
       box.innerHTML = `<section class="card tb fade-in${kind === "day" ? " tb-d" : ""}" aria-label="${esc(tr("Кто сколько работает", "Хто скільки працює", "Who works how much"))}">
         <div class="tb-top"><b class="tb-t">${esc(tr("Кто сколько работает", "Хто скільки працює", "Who works how much"))}</b>
+          ${noFirm ? "" : `<div class="seg" role="group">${V.map(([k, n]) => `<button type="button" data-tb-v="${k}"${k === view ? ' class="on" aria-pressed="true"' : ""}>${esc(n)}</button>`).join("")}</div>`}
           <div class="tb-per"><div class="seg" role="group">${P.map(([k, n]) => `<button type="button" data-tb-p="${k}"${k === kind ? ' class="on" aria-pressed="true"' : ""}>${esc(n)}</button>`).join("")}</div>
             <span class="tb-nav"><button type="button" data-tb-go="-1" aria-label="${esc(tr("Раньше", "Раніше", "Earlier"))}">‹</button><span>${esc(title())}</span><button type="button" data-tb-go="1"${isLast() ? " disabled" : ""} aria-label="${esc(tr("Позже", "Пізніше", "Later"))}">›</button></span></div>
-          <span class="tb-as num">${esc(asof())}</span></div>
-        <div class="tb-h"><span></span><span>${esc(tr("Сотрудник", "Співробітник", "Employee"))}</span>${COLS.map(([k, n]) => `<button type="button" data-tb-s="${k}"${k === sort ? ' class="on" aria-pressed="true"' : ""}>${esc(n)}${k === sort ? " ↓" : ""}</button>`).join("")}${kind === "day" ? "" : `<span>${esc(tr("По дням", "По днях", "By day"))}</span>`}</div>
-        <div class="tb-b">${rowsHtml()}</div><div class="tb-note">${noteHtml()}</div><div class="tb-tip" hidden></div><i class="tb-dot" hidden></i></section>`;
+          <span class="tb-as num">${esc(firm ? (d ? tr("Всего: ", "Усього: ", "Total: ") + ppl(d.people) + (d.prev.length ? tr(", без: ", ", без: ", ", without: ") + d.prev.map((x) => dept(x.id)).join(", ") : "") : "") : asof())}</span></div>
+        ${firm ? `<div class="tbf-h"><span></span><span>${esc(tr("Подразделение", "Підрозділ", "Department"))}</span><span>${esc(tr("Людей", "Людей", "People"))}</span><span>${esc(tr("Отработано", "Відпрацьовано", "Worked"))}</span><span>${esc(tr("Чем заняты", "Чим зайняті", "What they do"))}</span><span>${esc(tr("Где", "Де", "Where"))}</span></div><div class="tb-b">${firmHtml()}</div><div class="tb-note">${firmNote()}</div></section>` : `<div class="tb-h"><span></span><span>${esc(tr("Сотрудник", "Співробітник", "Employee"))}</span>${COLS.map(([k, n]) => `<button type="button" data-tb-s="${k}"${k === sort ? ' class="on" aria-pressed="true"' : ""}>${esc(n)}${k === sort ? " ↓" : ""}</button>`).join("")}${kind === "day" ? "" : `<span>${esc(tr("По дням", "По днях", "By day"))}</span>`}</div>
+        <div class="tb-b">${rowsHtml()}</div><div class="tb-note">${noteHtml()}</div><div class="tb-tip" hidden></div><i class="tb-dot" hidden></i></section>`}`;
       box.querySelectorAll("[data-tb-w]").forEach((el) => { el.style.width = el.dataset.tbW + "%"; });
     }
     async function load(force) {
-      const my = ++seq, key = kind + "|" + day, hit = cache.get(key);
+      const my = ++seq, key = view + "|" + kind + "|" + day, vw = view, hit = cache.get(key);
       err = false;
       if (!force && hit && Date.now() - hit.at < KEEP) { d = hit.d; paint(); return; }
       d = null; paint();
       let r = null;
-      try { r = await Api.rpc("workday_board", { p: { period: kind, day } }); cache.set(key, { at: Date.now(), d: r }); } catch (_) { err = true; }
+      try { r = await Api.rpc(vw === "firm" ? "workday_firm" : "workday_board", { p: { period: kind, day } }); cache.set(key, { at: Date.now(), d: r }); }
+      catch (e) {
+        // «Подразделения» открыты только вместе с «Зарплатой»; у остальных остаётся прежний вид
+        if (vw === "firm" && /not_allowed/.test(String(e && (e.message || e.code) || e))) { noFirm = true; if (my === seq && box.isConnected) { view = "ppl"; load(); } return; }
+        err = true;
+      }
       if (my !== seq || !box.isConnected) return;
       d = r; paint();
     }
@@ -150,7 +205,11 @@
     };
     box.onclick = (e) => {
       const q = (s) => e.target.closest(s); let b;
-      if ((b = q("[data-tb-p]"))) { kind = b.dataset.tbP; day = today(); all = false; save(); load(err); }
+      if ((b = q("[data-tb-v]"))) { if (view !== b.dataset.tbV) { view = b.dataset.tbV; all = false; save(); load(); } }
+      else if ((b = q("[data-tb-d]"))) { const k = b.dataset.tbD; if (open.has(k)) open.delete(k); else open.add(k); paint(); }
+      else if ((b = q("[data-tb-full]"))) { const k = b.dataset.tbFull; if (full.has(k)) full.delete(k); else full.add(k); paint(); }
+      else if ((b = q("[data-tb-e]"))) ctx.openEmpCard(Number(b.dataset.tbE));
+      else if ((b = q("[data-tb-p]"))) { kind = b.dataset.tbP; day = today(); all = false; save(); load(err); }
       else if ((b = q("[data-tb-go]"))) { day = shift(day, kind, Number(b.dataset.tbGo)); if (day > today()) day = today(); all = false; load(); }
       else if ((b = q("[data-tb-s]"))) { sort = b.dataset.tbS; save(); paint(); }
       else if (q("[data-tb-all]")) { all = !all; paint(); }
