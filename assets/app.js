@@ -4913,6 +4913,8 @@
     // ордера сайта и один-эс: assets/cash-1c.js
     let x1 = null;
     let csX = null; const csp = () => csX || (csX = window.adonaiCashSplit({ t, esc, money, Api, toast, fmtD, errText, decimal: L.decimal }));  // расшифровка платежа (assets/cash-split.js)
+    // пояснения к ордерам из один-эс для столбца «Комментарий»: assets/cash-note.js
+    let noteX = null; const notes = () => noteX || (noteX = window.adonaiCashNote ? window.adonaiCashNote({ Api, esc, lang: L.lang, kinds: CASH_KIND }) : { load: async () => false, of: () => null, html: (o) => esc(o.comment || ""), full: (o) => o.comment || "", box: () => "" });
     const x1c = () => x1 || (x1 = window.adonaiCash1c({ t, esc, money, Api, toast, isoToday, stamp, errText, goDoc, refresh, openDrawer, closeDrawer, desks: () => desks }));
     Object.assign(ERR, { del_1c: t("Этот ордер внесён в один-эс, удаляют его там."), wait_paired: t("Этот ордер уже слит с ордером из один-эс. Сначала разъедините их."), wait_not_same: t("Этот ордер из один-эс уже занят или изменился. Обновите страницу."), wait_move: t("Перемещения и операции с банком в этой кассе вносят в один-эс."), desk_adonai: t("Эта касса уже ведётся в Адонае: внесите обычный ордер.") });
     Object.assign(ERR, { desk_1c: t("Эта касса пока ведётся в один-эс: ордер вносят там, сюда он придёт сам."), salary_1c: t("Зарплату выдают ведомостью в один-эс, на сайт она придёт сама."),
@@ -4969,7 +4971,8 @@
       const [res] = await Promise.all([Api.rpc("cash_journal", { p }), wx() ? wx().load(p) : null]);
       if (my !== rid) return false;
       data = res; companies = (res && res.companies) || companies;
-      await x1c().marks(data && data.rows);
+      await Promise.all([x1c().marks(data && data.rows), notes().load(((data && data.rows) || []).map((o) => o.id))]);
+      if (my !== rid) return false;
       return my === rid;
     }
     async function loadBank() { try { const r = await Api.rpc("cash_bank_info"); bank = { accounts: (r && r.accounts) || [], pending: (r && r.pending) || [] }; } catch (_) { bank = { accounts: bank.accounts, pending: [] }; } }
@@ -5213,7 +5216,7 @@
       { k: "bal", n: () => t("Остаток"), tip: () => t("Остаток после"), w: 92, al: "r" },
       { k: "ct", n: () => t("Договор"), w: 112 },
       { k: "purpose", n: () => t("Назначение"), w: 160 },
-      { k: "comment", n: () => t("Комментарий"), w: 130 },
+      { k: "comment", n: () => t("Комментарий"), tip: () => t("Комментарий и всё, что про ордер написано в один-эс"), w: 260 },
       { k: "co", n: () => t("Организация"), w: 90, cf: "co" },
       { k: "item", n: () => t("Статья"), w: 112, cf: "item" },
       { k: "dept", n: () => t("Подразделение"), w: 104 },
@@ -5262,7 +5265,7 @@
     }
     // черновики дня в журнале (assets/cash-grid.js): кто, приход, расход
     let gridX = null;
-    const grid = () => isBook() || !window.adonaiCashGrid ? null : gridX || (gridX = window.adonaiCashGrid({ esc, money, Api, errText, can, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => desk, fit: () => jgFit(), bal: (id) => balHtml(id), refresh, fresh: (ids) => { if (wx()) wx().fresh(ids); }, showDay, free: () => accView("data.free_text"), depts: () => fast() ? fast().depts() : [],
+    const grid = () => isBook() || !window.adonaiCashGrid ? null : gridX || (gridX = window.adonaiCashGrid({ esc, money, Api, errText, can, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => desk, fit: () => jgFit(), bal: (id) => balHtml(id), refresh, fresh: (ids) => { if (wx()) wx().fresh(ids); }, showDay, free: () => accView("data.free_text"), notes: notes(), depts: () => fast() ? fast().depts() : [],
       kinds: (d) => CASH_KINDS[d].filter(([k]) => !["from_bank", "to_bank", "from_desk", "to_desk"].includes(k)),
       findCp: async (q) => { const [N, C] = await Promise.all([wx() ? wx().who(q) : [], Api.rpc("spend_recipients", { q })]); return [...N, ...(C || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; } }));
     // касса на главной у директора (Оля, 28.12.2026: «на главную поставить такую форму как у кассира… чтоб он отбирал сам кассу»): assets/cash-home.js.
@@ -5273,7 +5276,7 @@
       if (!homeX) {
         const W = window.adonaiCashWait({ t, esc, money, Api }), m = (v) => money(v).replace(/[.,]00$/, "");
         homeX = window.adonaiCashHome({ Api, esc, lang: L.lang, money: m, isoToday, errText, desks: () => desks, bal: (id) => balHtml(id, false, W, m), fresh: () => Promise.all([loadDesks(), W.load({ from: isoToday(), to: isoToday() })]),
-          look: window.adonaiCashGrid({ esc, money, Api, errText, can: () => false, view: true, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => "", free: () => accView("data.free_text"), depts: () => [], kinds: () => [], fit: () => {}, bal: () => "", refresh: () => {}, findCp: async () => [] }).look });
+          look: window.adonaiCashGrid({ esc, money, Api, errText, can: () => false, view: true, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => "", free: () => accView("data.free_text"), notes: notes(), depts: () => [], kinds: () => [], fit: () => {}, bal: () => "", refresh: () => {}, findCp: async () => [] }).look });
       }
       return homeX.mount(pane);
     }
@@ -5313,7 +5316,7 @@
     function jgCell(o, k) {
       const inc = o.direction === "in", x = !!o.cancelled_at;
       if (k === "dept") return [esc(o.onec_dept || ""), o.onec_dept || ""];
-      if (k === "comment") return [esc(o.comment || ""), o.comment || ""];
+      if (k === "comment") return [notes().html(o), notes().full(o)];
       // своей статьи у документа один-эс нет — показываем статьи из его расшифровки
       if (k === "item") { const s = o.item_name || [...new Set((o.pays || []).map((x) => x.item).filter(Boolean))].join(", "); return [o.item_name ? esc(s) : `<span class="faint">${esc(s)}</span>`, s]; }
       if (k === "ct") { const s = ctName(o); return [esc(o.contract ? o.contract.name || s : ""), s]; }
@@ -5725,7 +5728,7 @@
           <div class="d-sub"><b class="doc-no">${esc(noOf(o))}</b> · ${esc(CASH_KIND[o.kind] || (inc ? t("Приход") : t("Расход")))} · ${esc(stamp(o.op_at))}</div>
           ${o.purpose ? `<div class="d-purpose">${esc(o.purpose)}</div>` : ""}
         </div>
-        ${kv(t("Комментарий"), o.comment)}
+        ${kv(t("Комментарий"), o.comment)}<div id="opNote">${notes().box(o)}</div>
         ${o.cancelled_at ? `<div class="cj-cbox">${esc(t("Удалена {at}, {who}", { at: stamp(o.cancelled_at), who: o.cancelled_by_name || "—" }))}${o.cancel_reason ? ": " + esc(o.cancel_reason) : ""}</div>` : ""}
         ${diff ? `<div class="cj-cbox">${esc(t("Точки сдали {a}, в ордере {b}. Расхождение {d}.", { a: money(o.handed) + " " + c, b: money(o.amount) + " " + c, d: (Number(o.amount) > Number(o.handed) ? "+" : "−") + money(Math.abs(Number(o.amount) - Number(o.handed))) + " " + c }))}</div>` : ""}
         ${kvGo(t("Касса"), o.desk_name || od.name, "desk:" + o.desk_id, "ref.desks")}
@@ -5753,6 +5756,7 @@
       $$("[data-rcno]", $("#drawerBody")).forEach((b) => b.onclick = () => window.adonaiReceipts && window.adonaiReceipts.openDoc(rcCtx(), b.dataset.rck, null, { push: true, no: b.dataset.rcno, at: b.dataset.rcat || null }));
       $$("[data-kvgo]", $("#drawerBody")).forEach((b) => b.onclick = () => { const [w, v] = b.dataset.kvgo.split(/:(.*)/); if (w === "cp") Cps.peek(Number(v)); else peekDesk(v); });
       askRec("cash", askCash(o));
+      if (o.onec_no && !notes().of(o)) notes().load([o.id]).then(() => { const e = $("#opNote"); if (e && e.isConnected) e.innerHTML = notes().box(o); });
       const cpb = $("#opCopy"); if (cpb) cpb.onclick = () => copyOp(o);
       const ab = $("#opAdv"); if (ab) ab.onclick = () => openAdvance(o);
       if (o.edited_at) drawHist(o);

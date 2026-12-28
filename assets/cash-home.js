@@ -106,7 +106,7 @@ window.adonaiCashHome = (ctx) => {
         <td class="n" title="${esc(r.name)}">${esc(r.name)}</td>
         <td class="s ck-in">${rIn}</td>
         <td class="s ck-out">${rOut}</td>
-        <td class="m" title="${esc(r.note)}">${esc(r.note)}</td>
+        <td class="m" title="${esc(r.note)}">${r.html}</td>
       </tr>`;
     }).join("");
 

@@ -35,7 +35,7 @@
 
 .ck-t { display: block; width: 100%; font-size: 13.5px; }
 .ck-t :is(thead, tbody, tfoot) { display: block; }
-.ck-t tr { display: grid; grid-template-columns: minmax(175px, 1.35fr) 110px 110px minmax(0, 1.15fr); }
+.ck-t tr { display: grid; grid-template-columns: minmax(175px, 1fr) 100px 100px minmax(0, 2fr); }
 .ck-t :is(th, td) { min-width: 0; height: 28px; padding: 0 10px; border: 0 solid var(--line); border-width: 0 1px 1px 0; line-height: 27px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ck-t :is(th, td):last-child { border-right: 0; }
 .ck-t th { height: 25px; line-height: 24px; background: var(--bg-soft); color: var(--text-2); font-size: 12px; font-weight: 600; }
@@ -46,6 +46,10 @@
 .ck-t .ck-h { color: var(--text-3); font-weight: 400; }
 .ck-t td.all { grid-column: 1 / -1; color: var(--text-2); padding: 0 12px; }
 .ck-t td.m { color: var(--text-2); font-size: 12.5px; }
+/* комментарий виден целиком: в нём всё, что написано в один-эс (assets/cash-note.js) */
+.ck-t .ck-r > td { height: auto; min-height: 28px; }
+.ck-t .ck-r > td.m { padding-top: 5px; padding-bottom: 5px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; color: var(--text); }
+.cn-r { color: var(--text-3); }
 
 /* маршрут: одна строка, нажатие открывает точки */
 .ck-g { cursor: pointer; }
