@@ -61,13 +61,50 @@
 .ml-img{display:block;max-width:100%;border-radius:10px;margin:2px 0 8px}
 .ml-acts{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:16px;padding-top:10px;border-top:1px solid var(--line);color:var(--text-3);font-size:12px}
 .ml-acts .btn{width:auto}
+.ml-st{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;flex:none}
+.ml-st.ordered{background:var(--in-soft);color:var(--in)}
+.ml-st.in_progress{background:var(--warn-soft);color:var(--warn)}
+.ml-st.replied,.ml-st.done{background:var(--accent-soft);color:var(--accent-text)}
+.ml-nc{font-size:11px;color:var(--text-3);font-weight:600;white-space:nowrap;flex:none}
+.ml-ord-box{margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg-soft)}
+.ml-ord-box.ok{border-color:var(--in);background:var(--in-soft)}
+.ml-ord-head{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:13px}
+.ml-ord-head b{color:var(--text-1)}
+.ml-ord-who{font-size:12px;color:var(--text-2)}
+.ml-ord-list{display:flex;flex-direction:column;gap:5px}
+.ml-ord-item{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between;padding:6px 9px;border-radius:8px;background:var(--bg-elev);border:1px solid var(--line);font-size:12.5px}
+.ml-ord-meta{color:var(--text-2);font-size:12px}
+.ml-ord-sum{font-weight:700;white-space:nowrap}
+.ml-ord-btn{width:auto;height:30px;font-size:12.5px}
+.ml-rep-box{margin:10px 0;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg-soft)}
+.ml-rep-title{font-size:12px;font-weight:700;color:var(--text-2);margin-bottom:6px}
+.ml-rep-item{display:flex;flex-direction:column;gap:2px;width:100%;padding:6px 8px;margin-top:4px;border:1px solid var(--line);border-radius:8px;background:var(--bg-elev);color:inherit;font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.ml-rep-item:hover{background:var(--bg-hover)}
+.ml-rep-top{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--text-3)}
+.ml-rep-top b{color:var(--text-1);font-weight:600}
+.ml-notes-box{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.ml-notes-head{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.ml-notes-head b{font-size:13px}
+.ml-st-row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.ml-st-btn{padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:var(--bg-elev);color:var(--text-2);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.ml-st-btn:hover{background:var(--bg-hover);color:var(--text-1)}
+.ml-st-btn.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
+.ml-note-form{display:flex;gap:8px;margin-bottom:10px}
+.ml-note-in{flex:1 1 auto;min-width:0;height:34px;font-size:13px;padding:0 10px}
+.ml-note-send{width:auto;height:34px;font-size:12.5px;white-space:nowrap}
+.ml-note-list{display:flex;flex-direction:column;gap:6px}
+.ml-note{padding:7px 10px;border-radius:8px;background:var(--bg-soft);border:1px solid var(--line);font-size:12.5px;line-height:1.4}
+.ml-note.auto{background:var(--in-soft);border-color:transparent}
+.ml-note-top{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--text-3);margin-bottom:2px}
+.ml-note-top b{color:var(--text-1);font-weight:700}
 @media (max-width:760px){
   .ml-head{display:grid;grid-template-columns:minmax(0,1fr) auto}
   .ml-head .page-title,.ml-state{grid-column:1/-1}
   .ml-head{gap:4px 8px}
   .ml-q{width:100%;font-size:16px}
   .ml-row{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"k w t" "s s s" "f f f";gap:2px 8px;padding:7px 10px}
-  .ml-k{grid-area:k}.ml-w{grid-area:w}.ml-t{grid-area:t}.ml-s{grid-area:s}.ml-f{grid-area:f;justify-content:flex-start}
+  .ml-k{grid-area:k}.ml-w{grid-area:w}.ml-t{grid-area:t}.ml-s{grid-area:s}.ml-f{grid-area:f;justify-content:flex-start;flex-wrap:wrap}
   .ml-f:empty{display:none}
   .drawer:has(.ml-doc){width:100%}
+  .ml-note-form{flex-direction:column}
 }

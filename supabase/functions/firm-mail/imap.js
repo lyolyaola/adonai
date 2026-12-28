@@ -37,10 +37,11 @@ export function imap({ host = "imap.gmail.com", port = 993, user, pass, timeout 
   async function probe() { try { const hi = answer("*"); dead = false; s = tls.connect({ host, port, servername: host, ...(ca ? { ca } : {}) }); const mine = s; s.on("data", (d) => { if (s === mine && !dead) feed(d); }); for (const e of ["error", "close"]) s.on(e, () => { if (s === mine) drop("connect"); }); await hi; close(); return "ok"; } catch (e) { return e.code || "connect"; } }
   async function examine(box = "INBOX") { const r = need(await say("EXAMINE " + (box === "INBOX" ? box : `"${box.replace(/(["\\])/g, "\\$1")}"`))), v = r.got.concat([[r.text]]).map((x) => /\[UIDVALIDITY (\d+)\]/i.exec(x[0])).find(Boolean); return v ? +v[1] : 0; }
   async function all() { const r = need(await say('LIST "" "*"')); for (const x of r.got) { const m = /^\* LIST \(([^)]*)\) (?:"[^"]*"|NIL) (.+)$/i.exec(x[0]); if (m && /\\All\b/i.test(m[1])) return m[2].replace(/^"|"$/g, "").replace(/\\(.)/g, "$1"); } return null; }
+  async function sent() { const r = need(await say('LIST "" "*"')); for (const x of r.got) { const m = /^\* LIST \(([^)]*)\) (?:"[^"]*"|NIL) (.+)$/i.exec(x[0]); if (m && /\\Sent\b/i.test(m[1])) return m[2].replace(/^"|"$/g, "").replace(/\\(.)/g, "$1"); } return null; }
   async function search(q) { const r = need(await say("UID SEARCH " + q)); return r.got.flatMap((x) => /^\* SEARCH/i.test(x[0]) ? (x[0].match(/\d+/g) || []).map(Number) : []); }
   async function fetch(set, what) { const r = need(await say(`UID FETCH ${set} ${what}`)); return r.got.filter((x) => /^\* \d+ FETCH/i.test(x[0])).map((x) => { const l = tree(x), o = {}; for (let i = 0; i + 1 < l.length; i += 2) o[String(l[i]).toUpperCase()] = l[i + 1]; return o; }); }
   const close = () => { if (!dead) { dead = true; s.end("Z LOGOUT\r\n"); } };
-  return { open, probe, examine, all, search, fetch, close };
+  return { open, probe, examine, all, sent, search, fetch, close };
 }
 
 // «* 5 FETCH (…)» -> вложенные списки; куски байтов остаются Buffer

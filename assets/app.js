@@ -1882,7 +1882,7 @@
     if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
     if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, attachPick, pastedImage, pasteKeys, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, myName: () => myFullName, ava: Photos.ava, square: Photos.square, icons: I, route: () => state.route, count: chatCount });
-    if (id === "mail") return window.adonaiMail(main, { Api, esc, toast, openDrawer, lang: L.lang, cpPeek: (cid) => Cps.peek(cid), pickCp: (cur, done) => refPick("cp", REF.cp.rows, cur, (row) => done(row.raw)) });
+    if (id === "mail") return window.adonaiMail(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, cpPeek: (cid) => Cps.peek(cid), pickCp: (cur, done) => refPick("cp", REF.cp.rows, cur, (row) => done(row.raw)) });
     if (id === "contacts") return window.adonaiWorkContacts(main, { Api, lang:L.lang, route:()=>state.route });
     if (id === "tasks") return Tasks.render(main);
     if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, route: () => state.route });
