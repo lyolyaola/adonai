@@ -32,5 +32,8 @@ export async function fakeimap(msgs, plan = {}, validity = 7) {
       else c.write(t + " BAD Unknown command\r\n"); } });
   });
   srv.on("tlsClientError", () => {}); await new Promise((r) => srv.listen(0, "localhost", r));
+  // сервер обязан ответить сам себе: иначе видно, чем плоха машина, а не код раздела
+  const why = await new Promise((r) => { const t = tls.connect({ host: "localhost", port: srv.address().port, servername: "localhost", ca }, () => { t.destroy(); r(""); }); t.on("error", (e) => r([e.code, e.message, ...(e.errors || []).map((x) => x.message), JSON.stringify(srv.address())].join(" | "))); });
+  if (why) throw Error("выдуманная почта не отвечает: " + why);
   return { mail: { host: "localhost", port: srv.address().port, ca, timeout: 700 }, port: srv.address().port, log, st, logins: () => logins, close: () => { conns.forEach((c) => c.destroy()); srv.close(); } };
 }
