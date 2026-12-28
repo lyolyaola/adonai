@@ -157,6 +157,7 @@
   /* ---------------- icons ---------------- */
   const ic = (paths) => '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + paths + "</svg>";
   const I = {
+    mail: ic('<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7.5 8 6 8-6"/>'),
     hBack: ic('<path d="M15 5l-7 7 7 7"/>'),
     hFwd: ic('<path d="M9 5l7 7-7 7"/>'),
     logo: ic('<path d="M4 20 12 4l8 16"/><path d="M8 14h8"/>'),
@@ -229,6 +230,7 @@
       { id: "cabinet", name: L.lang === "uk" ? "Мій кабінет" : L.lang === "en" ? "My cabinet" : "Мой кабинет", icon: "user", ready: true, perm: "any" },
       { id: "tasks", name: t("Задания"), icon: "check", ready: true, perm: "any" },
       { id: "chat", name: L.lang === "uk" ? "Чат" : L.lang === "en" ? "Chat" : "Чат", icon: "chat", ready: true, perm: "any" },
+      { id: "mail", name: L.lang === "uk" ? "Пошта фірми" : L.lang === "en" ? "Company mail" : "Почта фирмы", icon: "mail", ready: true },
       { id: "contacts", name: L.lang === "uk" ? "Робочі контакти" : L.lang === "en" ? "Work contacts" : "Рабочие контакты", icon: "users", ready: true, perm: "any" }
     ]},
     { title: t("Финансы"), mod: "finance", items: [
@@ -337,7 +339,7 @@
     if (sectionMod[id] && !modOn(sectionMod[id])) return false;
     // A sales agent (торговый) sees only his orders, prices/stock, and his own motivation.
     if (state.agent && role !== "owner" && !state.director) return ["sales", "prices", "saleskpi", "cabinet", "tasks", "feedback", "chat", "contacts"].includes(id);
-    if (id === "security" || id === "modules") return role === "owner";
+    if (id === "security" || id === "modules" || id === "mail") return role === "owner";   // почту фирмы видит только владелец: кому открыть, решает Оля
     if (id === "lab") return role==="owner" || accView("milk.lab") || !!state.milkLab;
     if (id === "users") return role === "owner" || accView("sys.users");
     // Поступления — по строкам документов один-эс (doc.*), а не по старым разделам
@@ -1377,7 +1379,7 @@
       const items = g.items.filter((it) => it.ready && canSee(state.role, it.id));
       if (!items.length) return "";
       return `<div class="nav-group">${g.title ? `<div class="nav-title">${esc(g.title)}</div>` : ""}${items.map((it) => `
-        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : it.id === "feedback" ? '<span class="badge-count hidden" data-fb-badge></span>' : it.id === "chat" ? '<span class="badge-count hidden" data-chat-badge></span>' : it.id === "tasks" ? '<span class="badge-count hidden" data-tasks-badge></span>' : it.id === "security" ? '<span class="badge-count sec-badge hidden" data-sec-badge></span>' : ""}</a>`).join("")}</div>`;
+        <a class="nav-item" href="#/${it.id}" data-nav="${it.id}">${I[it.icon]}<span>${esc(it.name)}</span>${it.id === "companies" ? '<span class="dot hidden" data-token-dot></span>' : it.id === "users" ? '<span class="badge-count hidden" data-users-badge></span>' : it.id === "spend" ? '<span class="badge-count hidden" data-spend-badge></span>' : it.id === "feedback" ? '<span class="badge-count hidden" data-fb-badge></span>' : it.id === "chat" ? '<span class="badge-count hidden" data-chat-badge></span>' : it.id === "tasks" ? '<span class="badge-count hidden" data-tasks-badge></span>' : it.id === "mail" ? '<span class="badge-count hidden" data-mail-badge></span>' : it.id === "security" ? '<span class="badge-count sec-badge hidden" data-sec-badge></span>' : ""}</a>`).join("")}</div>`;
     }).join("");
   }
   function refreshNav() {
@@ -1389,7 +1391,7 @@
   // всё вокруг раздела: организации, время загрузки выписок, счётчики в меню
   function shellCounts() {
     state.companiesReady = loadCompanies();
-    return Promise.allSettled([state.companiesReady, lastSync(), isBoss() && Users.count(), (accView("spend.all") || accView("spend.own")) && Spend.count(), Fb.count(), Tasks.count(), chatCount(), state.role === "owner" && secCount()]);
+    return Promise.allSettled([state.companiesReady, lastSync(), isBoss() && Users.count(), (accView("spend.all") || accView("spend.own")) && Spend.count(), Fb.count(), Tasks.count(), chatCount(), state.role === "owner" && secCount(), state.role === "owner" && window.adonaiMailCount && window.adonaiMailCount(Api)]);
   }
   // «Обновить»: раздел открывается заново на том же месте. День из ссылки письма и номер карточки уже сработали при первом открытии:
   // второй раз они сбили бы отборы, которые человек выбрал потом.
@@ -1875,6 +1877,7 @@
     if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
     if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, attachPick, pastedImage, pasteKeys, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, myName: () => myFullName, ava: Photos.ava, square: Photos.square, icons: I, route: () => state.route, count: chatCount });
+    if (id === "mail") return window.adonaiMail(main, { Api, esc, toast, openDrawer, lang: L.lang, cpPeek: (cid) => Cps.peek(cid), pickCp: (cur, done) => refPick("cp", REF.cp.rows, cur, (row) => done(row.raw)) });
     if (id === "contacts") return window.adonaiWorkContacts(main, { Api, lang:L.lang, route:()=>state.route });
     if (id === "tasks") return Tasks.render(main);
     if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, route: () => state.route });
