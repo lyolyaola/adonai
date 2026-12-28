@@ -34,7 +34,7 @@ window.adonaiCashHome = (ctx) => {
   async function load() { if (!$("#ckBox")) return; await Promise.all([ctx.fresh().then(bal, () => {}), show()]); }
   function wire() {
     $("#ckDesk").onchange = (e) => { desk = e.target.value; put(DESK, desk); open = new Set(); bal(); show(); };
-    $("#ckDay").onchange = (e) => { const d = e.target.value; if (!/^\d{4}-\d\d-\d\d$/.test(d) || d > isoToday()) { e.target.value = day; return; } day = d; show(); };
+    window.adonaiDate.field($("#ckDay"), { min: "2020-01-01" }); $("#ckDay").onchange = (e) => { const d = e.target.value; if (!/^\d{4}-\d\d-\d\d$/.test(d) || d > isoToday()) { e.target.value = day; return; } day = d; show(); };
     $("#ckAll").onclick = () => { all = !all; open = new Set(); put(ALL, all ? "1" : "0"); draw(); };
     $("#ckBody").onclick = (e) => {
       const tr = e.target.closest("tr[data-g]"), g = tr && V && V.groups[Number(tr.dataset.g)]; if (!g) return; const i = tr.dataset.g, key = e.target.tagName === "BUTTON";
