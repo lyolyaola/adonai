@@ -4919,9 +4919,9 @@
     const isBook = () => state.route === "cashbook";
     // в книге одна касса, одна валюта и нет отменённых: условия журнала по этим полям в ней не действуют и не показываются, в журнале остаются
     const BOOK_OFF = ["desk", "tm", "cur", "st"], fltC = () => isBook() ? flt.c.filter((c) => !BOOK_OFF.includes(c.f)) : flt.c;
-    const defPer = () => (isBook() ? "today" : "month");
     async function load() {
       const my = ++rid;
+      if (flt.def) setPer("today");   // страница открыта со вчера: «сегодня» — уже новый день
       const p = fltArgs();
       syncDesk();
       if (desk) p.desk = desk; else if (flt.desks.length) p.desks = flt.desks;
@@ -5541,7 +5541,7 @@
         ${QUICK.filter(([k]) => k !== "desk" || desks.length > 1).map(([k, n]) => `<span class="fadd"><button type="button" class="fq-btn" data-fq="${k}" aria-haspopup="true">${esc(n)} ▾</button></span>`).join("")}
         <button type="button" class="fadd-btn" id="cAdd" aria-haspopup="dialog">${isBook() ? t("Отбор") : t("Отбор и сортировка")}</button>
         ${ch.map(([k, l, v]) => `<span class="fchip" title="${esc(l + ": " + v)}"><i>${esc(l)}:</i><b>${esc(v)}</b><button type="button" data-drop="${k}" aria-label="${esc(t("Убрать отбор"))}">×</button></span>`).join("")}
-        <button type="button" class="link-btn ${anyFlt() || flt.sort.length || flt.period !== defPer() ? "" : "hidden"}" id="cReset">${t("Сбросить")}</button>`;
+        <button type="button" class="link-btn ${anyFlt() || flt.sort.length || flt.period !== "today" ? "" : "hidden"}" id="cReset">${t("Сбросить")}</button>`;
       $("#cDir").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b) return; flt.dir = b.dataset.k; drawFilters(); reload(); };
       $("#cAdd").onclick = () => openFlt();
       document.querySelectorAll("#cFlt [data-fq]").forEach((b) => { b.onclick = (e) => { if ($("#cPick")) closePick(); else openPick(e.currentTarget, b.dataset.fq); }; });
@@ -5553,7 +5553,7 @@
       wireRange("cDates", (k, v) => { flt[k] = v; flt.def = false; flt.period = "custom"; $("#cPer").value = "custom"; const r = $("#cReset"); if (r) r.classList.remove("hidden"); reload(); });
     }
     function reset() {
-      dropAll(); flt.sort = []; flt.def = true; setPer(defPer());
+      dropAll(); flt.sort = []; flt.def = true; setPer("today");
       drawFilters(); reload();
     }
 
@@ -5598,8 +5598,8 @@
       cellMenu($("#cList"), "tr[data-op], tr[data-dr]", rowMenu);
       jgMaxWire();
       if (!jgFitOn) { jgFitOn = true; addEventListener("resize", () => jgFit()); }
-      // журнал кассы открывается за этот месяц, кассовая книга — за сегодня; выбранный человеком период не трогаем
-      if (flt.def) setPer("month");
+      // журнал кассы, как и кассовая книга, открывается за сегодня (Оля, 28.12.2026: «период по умолчанию «сегодня»»); выбранный человеком период не трогаем
+      if (flt.def) setPer("today");
       try { await (ready = Promise.all([loadDesks(), loadPoints(), loadItems()])); } catch (e) { desks = []; toast(errText(e)); }
       flt.desks = flt.desks.filter((id) => allDesks.some((x) => x.id === id)); syncDesk();
       if (!$("#cFlt")) return;
@@ -5610,7 +5610,8 @@
       // строку отборов дорисовать, но не из-под руки: человек уже открыл список или набирает в поиске
       if (!$("#cPick") && $("#cFlt") && !$("#cFlt").contains(document.activeElement)) drawFilters();
     }
-    async function refresh() { try { await loadDesks(); } catch (_) { /* keep the old list */ } await reload(); }
+    // удалили или поправили ордер — черновики дня узнают об этом сами; после собственного «Провести» они уже свежие
+    async function refresh(from) { const g = from !== "grid" && grid(); if (g) g.load(); try { await loadDesks(); } catch (_) { /* keep the old list */ } await reload(); }
 
     // A document from 1С: its number there, the contract, the item and which invoices it paid (as in 1С «Расшифровка платежа»)
     const ONEC_DOC = { "Документ.РеализацияТоваровУслуг": t("Реализация"), "Документ.ПоступлениеТоваровУслуг": t("Поступление"), "Документ.ПоступлениеТоваровУслугВНТТ": t("Поступление в НТТ"), "Документ.ВозвратТоваровПоставщикуИзНТТ": t("Возврат поставщику из НТТ"), "Документ.ВозвратТоваровОтПокупателя": t("Возврат от покупателя"),
