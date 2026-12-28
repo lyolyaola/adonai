@@ -6,7 +6,7 @@ const u = (x) => `00000000-0000-0000-0000-0000000000${x}`, today = sql("select (
 let next = null; const sent = [], saves = [], H = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
 const patch = (r, q) => { if (/\/rpc\/workday_report_save/.test(q) && r.request().method() === "POST") saves.push(r.request().postDataJSON().p); if (!/\/functions\/v1\/ai(\?|$)/.test(q)) return false;
   if (r.request().method() === "OPTIONS") { r.fulfill({ status: 204, headers: H }); return true; } sent.push(r.request().postDataJSON());
-  const ev = [...(next ? [{ t: "status", s: "Собираю дела за день…" }, { t: "workday", fill: next }] : []), { t: "done", text: "Итог готов, текст можно использовать.", ...(next ? { workday: next } : {}) }];
+  const ev = [...(next ? [{ t: "status", s: "Собираю дела за день…" }, { t: "workday", fill: next }] : []), { t: "done", text: "Итог готов, текст можно использовать.", ...(next ? { workday: next, go: [{ id: "cabinet.myday" }] } : {}) }];
   r.fulfill({ status: 200, contentType: "text/event-stream; charset=utf-8", headers: H, body: ev.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") }); return true; };
 const w = (pg, ms = 500) => pg.waitForTimeout(ms), f = (pg, n) => pg.inputValue(`#wdMyForm [name=${n}]`), vals = async (pg) => [await f(pg, "done"), await f(pg, "next"), await f(pg, "help")], vis = (pg, s) => pg.locator(s).first().isVisible(), txt = (pg, s) => pg.locator(s).first().innerText();
 const tab = async (pg) => { await pg.click('.cab-tab[data-tab="myday"]'); await pg.waitForSelector("#wdMyForm"); await w(pg, 300); }, ask = async (pg, x) => { next = x; await pg.click('[data-wdh="ask"]'); await w(pg, 700); }, shut = (pg) => pg.click('#aiBox [data-ai="close"]');
@@ -38,7 +38,7 @@ const PC = { viewport: { width: 1366, height: 900 } };
   T("черновик записан на этого человека", await pg.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("adonai.wd.")).every((k) => k.includes("0000000000c1"))), true); T("ошибок страницы нет", pg.errs, []); await pg.context().close();
 }
 { // спросили с другой страницы
-  const pg = await login("c1", "#/home", PC, { patch }); await pg.waitForSelector("#aiFloat"); await w(pg, 900); await say(pg, { day: today, next: "План на завтра" }, "Помоги сдать итог дня"); T("слова «сдать итог дня» уходят помощнику, а не справочнику", sent.at(-1).messages.at(-1).text, "Помоги сдать итог дня"); T("формы нет — помощник это видит", "workday" in sent.at(-1), false);
+  const pg = await login("c1", "#/home", PC, { patch }); await pg.waitForSelector("#aiFloat"); await w(pg, 900); await say(pg, { day: today, next: "План на завтра" }, "Помоги сдать итог дня"); T("слова «сдать итог дня» уходят помощнику, а не справочнику", sent.at(-1).messages.at(-1).text, "Помоги сдать итог дня"); T("кнопка к форме одна", await pg.locator(".ai-go .btn").count(), 1); T("формы нет — помощник это видит", "workday" in sent.at(-1), false);
   await pg.locator("[data-wdh-go]").click(); await pg.waitForSelector("#wdMyForm"); await w(pg, 600); T("кнопка открывает «Мой день», вариант рядом со сданным", [await pg.locator(".cab-tab.active").innerText(), await f(pg, "next"), await pg.locator('.wdh-of[data-wdh-f="next"]').count()], ["Мой день", "Звонок поставщику", 1]); T("ошибок страницы нет, другая страница", pg.errs, []); await pg.context().close();
 }
 { // директор: только смотрит, но свой итог пишет; чужой кабинет без «Моего дня»
