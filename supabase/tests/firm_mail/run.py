@@ -5,7 +5,7 @@ H = os.path.dirname(os.path.abspath(__file__)); R = H + '/../..'; D = sys.argv[1
 clone(D, sys.argv[2] if len(sys.argv) > 2 else 'tpl')
 before = psql(D, "select count(*), md5(string_agg(p.oid::regprocedure::text || md5(p.prosrc), ',' order by p.oid::regprocedure::text)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'app_private') and p.proname not like 'mail\\_%'")
 if psql(D, "select to_regclass('app_private.mail_msgs') is null") == 't': load(D, R + '/migrations/20261228170000_firm_mail.sql')
-load(D, R + '/migrations/20261228180000_firm_mail_words.sql')
+load(D, R + '/migrations/20261228180000_firm_mail_words.sql'); load(D, R + '/migrations/20261228190000_firm_mail_snip.sql')
 load(D, '/qa/tests/seed_stand.sql')
 q = lambda s: psql(D, s); J = lambda s: json.loads(q(s) or 'null'); js = lambda v: "$j$" + json.dumps(v, ensure_ascii=False) + "$j$::jsonb"
 T('после миграции чтение выключено, расписания нет, писем нет', q("select enabled, func_url is null, mail_user is null, (select count(*) from cron.job where command like '%mail_tick%'), (select count(*) from app_private.mail_msgs) from app_private.mail_settings"), 'f|t|t|0|0')
@@ -18,6 +18,8 @@ def m(frm, subj, body='', files=(), at='2026-12-28T10:00:00Z', **k):
 def put(items, last=None, v=7): return q(f"select public.mail_sync_put({js({'uidvalidity': v, 'last_uid': last if last is not None else n[0], 'items': items})})")
 kind = lambda x: q(f"select kind from app_private.mail_msgs where gm_id = '{x['gm']}'")
 def one(*a, **k): x = m(*a, **k); put([x]); return x
+
+T('начало письма без картинок, ссылок и разметки', q("select app_private.mail_snip('[image: Google]\n[ ![Лого](https://x.invalid/a- b.png) ](https://x.invalid/) *Добрий  день* <mailto:a@b.invalid> https://x.invalid/q -- ціни')"), 'Добрий день ціни')
 
 # 1. Сортировка
 for name, want, a, k in [
