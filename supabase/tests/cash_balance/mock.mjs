@@ -2,7 +2,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import http from 'node:http';
 export const D1 = '00000000-0000-0000-0000-00000000d001', D2 = '00000000-0000-0000-0000-00000000d002';
 const TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json' };
-const at = (n, h = 11, m = 5) => { const d = new Date(Date.now() - n * 864e5); d.setUTCHours(h - 2, m, 0, 0); return d.toISOString(); };
+const at = (n, h = 11, m = 5) => { const d = new Date(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date(Date.now() - n * 864e5)) + 'T00:00:00Z'); d.setUTCHours(h - 2, m, 0, 0); return d.toISOString(); };
 const WHO = ['ТТ Ромашка (вул. Садова 17)', 'ТТ Нова (вул. Квіткова 33)', 'ТТ Лісова 21', 'Покупець Зелений', 'Постачальник Синій', 'ФОП Вигаданий Іван Петрович', 'ТОВ «Приклад-Сервіс Плюс»'];
 export function ops(n = 70) {
   const L = [], bal = { [D1]: 100000, [D2]: 50000 };
