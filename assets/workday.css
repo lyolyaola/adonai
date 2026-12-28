@@ -1,0 +1,98 @@
+/* Фотография рабочего дня, почасовая активность 1С/сайта, минутный отчёт и премии в Зарплату */
+.wd{max-width:1240px;margin:0 auto}
+.wd-head{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;margin-bottom:12px}
+.wd-head .page-title{font-size:22px;margin:0}
+.wd-head-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wd-nav{display:inline-flex;align-items:center;gap:4px;background:var(--bg-elev);border:1px solid var(--line);border-radius:10px;padding:2px 4px}
+.wd-nav button{border:0;background:transparent;color:var(--text-1);width:28px;height:28px;border-radius:7px;cursor:pointer;font-size:16px;line-height:1}
+.wd-nav button:hover{background:var(--bg-hover)}
+.wd-nav input{border:0;background:transparent;color:var(--text-1);font:inherit;font-size:13px;font-weight:700;padding:0 6px;height:28px}
+.wd-mon-lbl{font-size:13.5px;font-weight:700;padding:0 8px;min-width:120px;text-align:center}
+.wd-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.wd-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.wd-kpi{background:var(--bg-elev);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.wd-kpi small{display:block;font-size:11.5px;color:var(--text-3);margin-bottom:2px}
+.wd-kpi b{font-size:19px;font-weight:800;color:var(--text-1)}
+.wd-list{display:flex;flex-direction:column;gap:10px}
+.wd-card{background:var(--bg-elev);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.wd-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-bottom:8px}
+.wd-who{display:flex;flex-direction:column;gap:2px;min-width:0}
+.wd-who-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wd-who b{font-size:15px}
+.wd-pos{font-size:12px;color:var(--text-3)}
+.wd-link-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.wd-link-sel{height:30px;font-size:12px;padding:0 8px;max-width:220px}
+.wd-metrics{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-bottom:10px;font-size:12.5px}
+.wd-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;background:var(--bg-soft);border:1px solid var(--line);font-weight:600}
+.wd-pill.site{background:var(--accent-soft);border-color:transparent;color:var(--accent-text)}
+.wd-pill.onec{background:var(--in-soft);border-color:transparent;color:var(--in)}
+.wd-pill.rep-ok{background:var(--in-soft);border-color:transparent;color:var(--in)}
+.wd-pill.rep-no{color:var(--text-3)}
+.wd-types{display:flex;flex-wrap:wrap;gap:4px 6px;margin-bottom:10px}
+.wd-type{font-size:11.5px;color:var(--text-2);background:var(--bg-soft);padding:2px 7px;border-radius:6px}
+.wd-type b{color:var(--text-1);margin-left:3px}
+/* Почасовая лента активности 07..20 */
+.wd-hrs-wrap{background:var(--bg-soft);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:10px}
+.wd-hrs-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px;color:var(--text-3);margin-bottom:6px;flex-wrap:wrap}
+.wd-hrs-leg{display:inline-flex;gap:10px;align-items:center}
+.wd-dot{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:middle}
+.wd-dot.onec{background:var(--in)}
+.wd-dot.site{background:var(--accent)}
+.wd-hrs{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;align-items:end;height:54px}
+.wd-h{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:2px}
+.wd-h-bars{display:flex;align-items:flex-end;justify-content:center;gap:2px;width:100%;height:38px}
+.wd-bar{width:7px;border-radius:3px 3px 1px 1px;min-height:0;transition:height .2s}
+.wd-bar.onec{background:var(--in)}
+.wd-bar.site{background:var(--accent)}
+.wd-bar.zero{height:2px;background:var(--line);opacity:.45}
+.wd-h-lbl{font-size:10px;color:var(--text-3);line-height:1}
+/* Дневной отчёт */
+.wd-rep{background:var(--bg-soft);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:13px;line-height:1.45}
+.wd-rep-row{margin-bottom:4px}
+.wd-rep-row b{color:var(--text-2);font-size:12px;margin-right:4px}
+.wd-rep-help{color:var(--warn);font-weight:600}
+.wd-rev{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.wd-rev input{flex:1 1 200px;height:30px;font-size:12.5px;padding:0 8px}
+.wd-rev select{height:30px;font-size:12px;padding:0 6px;width:auto}
+.wd-rev .btn{width:auto;height:30px;font-size:12px}
+.wd-boss-ok{margin-top:6px;padding:5px 8px;border-radius:7px;background:var(--in-soft);color:var(--in);font-size:12px;font-weight:600}
+/* Месяц и премии */
+.wd-rules{background:var(--bg-elev);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:12px}
+.wd-rules summary{cursor:pointer;font-weight:700;font-size:13.5px}
+.wd-rules-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:10px}
+.wd-rules-grid label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-2)}
+.wd-rules-grid input{height:34px;font-size:13px}
+.wd-rules-foot{margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.wd-rules-foot .btn{width:auto}
+.wd-sheet-note{font-size:12.5px;color:var(--text-2);margin-bottom:10px;padding:7px 11px;border-radius:10px;background:var(--bg-soft);border:1px solid var(--line)}
+.wd-sheet-note.ok{background:var(--in-soft);border-color:transparent;color:var(--in);font-weight:600}
+.wd-tbl-wrap{background:var(--bg-elev);border:1px solid var(--line);border-radius:14px;overflow-x:auto}
+.wd-tbl{width:100%;border-collapse:collapse;font-size:13px}
+.wd-tbl th,.wd-tbl td{padding:8px 10px;border-top:1px solid var(--line);text-align:left;vertical-align:middle}
+.wd-tbl tr:first-child th{border-top:0;background:var(--bg-soft);font-size:11.5px;color:var(--text-2);font-weight:700;white-space:nowrap}
+.wd-tbl .num{text-align:right;white-space:nowrap}
+.wd-tbl .btn{width:auto;height:28px;font-size:12px;white-space:nowrap}
+/* Карточка сотрудника и Личный кабинет */
+.wd-embed{margin-top:14px;background:var(--bg-elev);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.wd-embed-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.wd-embed-head h3{margin:0;font-size:15px}
+.wd-moods{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.wd-mood{padding:5px 11px;border-radius:999px;border:1px solid var(--line);background:var(--bg-elev);color:var(--text-2);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.wd-mood.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
+.wd-form{display:flex;flex-direction:column;gap:8px}
+.wd-form label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:var(--text-2)}
+.wd-form textarea{min-height:66px;resize:vertical;padding:8px 10px;font:inherit;font-size:13px}
+.wd-form-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.wd-form-row .btn{width:auto}
+.wd-bon-item{display:flex;justify-content:space-between;gap:8px;padding:6px 9px;border-radius:8px;background:var(--bg-soft);border:1px solid var(--line);font-size:12.5px;margin-top:5px}
+.wd-bon-amt{font-weight:700;color:var(--in);white-space:nowrap}
+.wd-hist{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.wd-hist-item{padding:8px 10px;border-radius:10px;background:var(--bg-soft);border:1px solid var(--line);font-size:12.5px}
+.wd-hist-top{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--text-3);margin-bottom:3px}
+.wd-hist-top b{color:var(--text-1)}
+.wd-empty{padding:20px;text-align:center;color:var(--text-3);font-size:13px}
+@media (max-width:760px){
+  .wd-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wd-hrs{gap:2px}
+  .wd-bar{width:5px}
+}

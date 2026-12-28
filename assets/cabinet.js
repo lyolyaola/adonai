@@ -493,6 +493,7 @@
       const tabs = [
         ["salary", T.tr("Зарплата", "Зарплата", "Salary"), 0, ""],
         ["timesheet", T.tr("Табель и смены", "Табель і зміни", "Timesheet"), 0, ""],
+        ...(!ov.preview ? [["myday", T.tr("Мой день", "Мій день", "My day"), 0, ""]] : []),
         ["docs", T.tr("Мои документы", "Мої документи", "Documents"), docAlert || dc.pending || 0, (dc.expired || dc.rejected) ? "bad" : docAlert ? "warn" : ""],
         ["more", T.tr("Подотчёт и вопросы", "Підзвіт і питання", "Advances & Q&A"), ov.open_questions || 0, ""]
       ];
@@ -529,6 +530,7 @@
 
       // Заполнение высот столбцов графика без inline style="" в HTML (соблюдение строгого CSP)
       main.querySelectorAll("[data-bar-h]").forEach((el) => { el.style.height = el.dataset.barH + "%"; });
+      if (tab === "myday" && window.adonaiMyWorkday) window.adonaiMyWorkday(main.querySelector("#cabMyDayBox"), { Api, esc, toast, lang: ctx.lang });
 
       bindEvents();
     }
@@ -1083,6 +1085,7 @@
     function renderTab() {
       if (tab === "salary") return renderSalaryTab();
       if (tab === "timesheet") return renderTimesheetTab();
+      if (tab === "myday") return `<div id="cabMyDayBox"></div>`;
       if (tab === "docs") return renderDocsTab();
       if (tab === "more") return renderMoreTab();
       if (tab === "inbox") return renderInboxTab();

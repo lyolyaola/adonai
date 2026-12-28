@@ -241,7 +241,8 @@
     ]},
     { title: t("Кадры и Зарплата"), mod: "hr", items: [
       { id: "payroll", name: t("Зарплата"), icon: "wallet", ready: true, perm: ["salary"] },
-      { id: "staff", name: t("Сотрудники"), icon: "users", ready: true, perm: ["salary"] }
+      { id: "staff", name: t("Сотрудники"), icon: "users", ready: true, perm: ["salary"] },
+      { id: "workday", name: L.lang === "uk" ? "Фотографія дня" : L.lang === "en" ? "Workday photo" : "Фотография дня", icon: "clock", ready: true, perm: ["salary"] }
     ]},
     { title: t("Оптовая торговля"), mod: "wholesale", items: [
       { id: "sales", name: L.lang==="uk"?"Замовлення та реалізації":L.lang==="en"?"Orders and sales":"Заказы и реализации", icon: "receipt", ready: true, perm: ["sales"] },
@@ -1887,6 +1888,7 @@
     if (id === "tasks") return Tasks.render(main);
     if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, route: () => state.route });
     if (id === "staff") return Pay.renderStaff(main);
+    if (id === "workday") return window.adonaiWorkday(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, openEmpCard: (eid) => Pay.openCard(eid) });
     if (id === "payroll") return Pay.render(main);
     if (id === "paysheet") return Pay.renderSheet(main);
     if (id === "privpay") return Pay.renderBank(main);
@@ -7638,9 +7640,10 @@
           <label class="check-row"><input type="checkbox" name="esvmin"${s && s.esv_no_min ? " checked" : ""}> ${t("ЕСВ без минимума: совместитель или человек с инвалидностью")}</label>
           <div class="field"><label>${t("Примечание")}</label><input class="input" name="note" maxlength="200" value="${s ? esc(s.note || "") : ""}"></div>
           ${ok ? `<button class="btn btn-primary" type="submit">${s ? t("Сохранить") : t("Добавить сотрудника")}</button>` : ""}
-        </fieldset></form>${s ? `<div id="stDocsBox"></div>` : ""}`;
+        </fieldset></form>${s ? `<div id="stWorkdayBox"></div><div id="stDocsBox"></div>` : ""}`;
       cardPush = $("#drawer").classList.contains("show");
       if (cardPush) pushDrawer(html); else openDrawer(html);
+      if (s && window.adonaiStaffWorkday) window.adonaiStaffWorkday($("#stWorkdayBox"), s.id, { Api, esc, toast, lang: L.lang });
       if (s && window.adonaiStaffDocs) window.adonaiStaffDocs($("#stDocsBox"), s.id, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, openDrawer, closeDrawer });
       const f = $("#stForm"), el = (n) => f.elements.namedItem(n);
       const rates = $("#stRates");
