@@ -1005,7 +1005,11 @@
     const box = () => $("#aiBox");
     // Donai (assets/donai.js): где что находится. Меню, готовность и права берутся с сайта в момент вопроса и ещё раз при показе кнопки
     const nav = () => ({ lang: L.lang, today: isoToday(), sections: allSections, see: (id) => canSee(state.role, id), area: (c) => c.endsWith("!") ? accEdit(c.slice(0, -1)) || !!state.director : accView(c) });
-    const goBtns = (m) => { if (!window.Donai || !Array.isArray(m.go)) return ""; const c = nav(), L1 = m.go.map((g) => [g, Donai.find(g && g.id)]).filter(([, x]) => x && Donai.open(x, c));
+    // «Итог дня» (assets/workday-help.js): текст уже в полях формы; кнопка ведёт к ней, если её не видно
+    const wdH = window.adonaiWorkdayHelp;
+    const wdBtn = (m) => wdH && m.wd && m === [...msgs].reverse().find((x) => x.wd) && (phone() || !wdH.isOpen(m.wd)) ? `<div class="ai-go"><button type="button" class="btn" data-wdh-go="${esc(m.wd)}">${I.open}<span>${t("Открыть «Мой день»")}</span></button></div>` : "";
+    const goBtns = (m) => wdBtn(m) + goList(m);
+    const goList = (m) => { if (!window.Donai || !Array.isArray(m.go)) return ""; const c = nav(), L1 = m.go.map((g) => [g, Donai.find(g && g.id)]).filter(([, x]) => x && Donai.open(x, c));
       return L1.length ? `<div class="ai-go">${L1.map(([g, x]) => `<button type="button" class="btn" data-go="${esc(JSON.stringify({ id: x.id, from: g.from, to: g.to }))}">${I.open}<span>${m.go.length > 1 ? esc(Donai.title(x, c)) : t("Открыть")}</span></button>`).join("")}</div>` : ""; };
     function draw() {
       const log = $("#aiLog"); if (!log) return;
@@ -1173,6 +1177,8 @@
       b.remove(); document.body.classList.remove("ai-open");
     }
     function onClick(e) {
+      const wg = e.target.closest("[data-wdh-go]");
+      if (wg) { if (phone()) close(); if (!wdH.go(wg.dataset.wdhGo)) Donai.go({ id: "cabinet.myday" }); return; }
       const g = e.target.closest("[data-go]");
       if (g) { let x = null; try { x = JSON.parse(g.dataset.go); } catch (_) {} if (x) { if (phone()) close(); Donai.go(x); } return; }
       const h = e.target.closest("[data-ai-hint]");
@@ -1225,21 +1231,23 @@
       const hist = turns.map((m) => ({ role: m.role, text: (m.lead ? m.lead + "\n" : "") + (m.pics && !keep.has(m) ? "[К этому вопросу был снимок, сейчас его уже не видно.]\n" : "") + m.text, ...(keep.has(m) ? { images: keep.get(m).map((p) => p.data) } : {}) }));
       const sentPics = 4 - room;
       const h = here();
+      let wd = null; const setDay = (x) => { if (!wd && wdH && x) wd = wdH.fill(x); };
       const setCharts = (list) => { if (!Array.isArray(list)) return; state.charts = list; state.chartsDefault = false; if (state.route === "home") Home.render($("#main")); };
       let paint = 0;
       const later = () => { if (!paint) paint = requestAnimationFrame(() => { paint = 0; draw(); }); };
       let r;
       try {
-        r = await Api.fnStream("ai", { lang: L.lang, messages: hist, page: location.hash || "#/", section: h.section, device: `${window.innerWidth}×${window.innerHeight} · ${navigator.userAgent}` }, (ev) => {
+        r = await Api.fnStream("ai", { lang: L.lang, messages: hist, page: location.hash || "#/", section: h.section, device: `${window.innerWidth}×${window.innerHeight} · ${navigator.userAgent}`, ...(wdH && wdH.state() ? { workday: wdH.state() } : {}) }, (ev) => {
           if (ev.t === "delta" && typeof ev.d === "string") { live.text += ev.d; live.st = ""; later(); }
           else if (ev.t === "status") { if (ev.br && live.text && !/\n\n$/.test(live.text)) live.text += "\n\n"; live.st = String(ev.s || ""); later(); }
           else if (ev.t === "charts") setCharts(ev.charts);
+          else if (ev.t === "workday") { wd = null; setDay(ev.fill); }
         });
       } catch (_) { r = { error: "net" }; }
       busy = false; live = null;
       if (sentPics && r && !r.error && r.pics !== sentPics) r = { error: "no_pics" }; // ответ без снимка хуже, чем честная ошибка
       if (shots.length && r && r.error) pics.back(shots);
-      if (r && typeof r.text === "string" && r.text.trim()) { msgs.push(marks(r.text.trim())); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
+      if (r && typeof r.text === "string" && r.text.trim()) { setDay(r.workday); msgs.push({ ...marks(r.text.trim()), ...(wd ? { wd: wd.day } : {}) }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
       else msgs.push({ role: "assistant", text: aiErr(r && r.error), err: true });
       store(); draw();
     }
@@ -1276,6 +1284,9 @@
     }
     // Opens the assistant and sends a ready phrase, e.g. a chart hint from the home page.
     function ask(text) { open(); if (busy || !text) return; about = null; if (fb) { fb = null; draw(); } const i = $("#aiIn"); if (!i) return; i.value = text; send(); }
+    // кнопка «Помочь написать» у формы «Мой день»: открыть Donai и сразу спросить
+    function start(q) { open(); if (busy) return status(t("Donai ещё отвечает…")); fb = null; about = null; draw(); $("#aiIn").value = q; send(); }
+    if (wdH) wdH.wire({ uid: () => Api.user && Api.user.id, ask: externalAiEnabled ? start : null });
     return { open, close, readInvoice, ask, about: ask4, shrink, b64, on: externalAiEnabled, err: aiErr, ext: aiExt };
   })();
   /* ---------------- profile photos: a small round picture per person ---------------- */
