@@ -4061,7 +4061,11 @@
           Api, esc, toast, openDrawer, closeDrawer, I, lang: L.lang,
           me: () => Api.user && Api.user.id,
           onTaskChanged: () => Tasks.count(),
+          // директору касса стоит первой на главной; владелец видит то же самое в «Показателях и графиках»
+          cash: state.director && Cash.homeOk() ? { render: Cash.renderHome, refresh: Cash.refreshHome } : null,
           metrics: {
+            hasCash: state.role === "owner" && Cash.homeOk(),
+            renderCash: (pane) => Cash.renderHome(pane),
             hasMoney: !!window.AdonaiMorning,
             hasCharts: true,
             hasMilk: canSee(state.role, "milk") && !!window.milkHome,
@@ -4889,10 +4893,10 @@
     }
     // «Где остаток денег? Самое главное» (Оля, 28.12.2026): крупно, рядом с выбором кассы. Правило прежнее: внесённое на сайте в остаток
     // не входит, пока не придёт пара из один-эс, поэтому рядом стоит, сколько ждёт и сколько будет вместе. Считает сервер (cash_desks_list, cash_wait).
-    function balHtml(id, named) {
+    function balHtml(id, named, W = wx(), m = money) {
       const d = desks.find((x) => x.id === id); if (!d || d.balance == null) return "";
-      const one = d.ledger === "1c", c = esc(cur(d.currency)), w = one && wx() ? wx().waits(id) : null, n = (v) => `<b class="num">${money(v)}</b>`, last = one && d.last_op_at ? stamp(d.last_op_at) : "";
-      return `<span class="bal-i">${named ? `<i>${esc(d.name)}</i> ` : ""}<span class="bal-m"${last ? ` title="${esc(t("Последний ордер из один-эс: {at}", { at: last }))}"` : ""}>${esc(one ? t("Остаток по 1С") : t("Остаток"))} ${n(d.balance)} ${c}${last ? ` <i>${esc(t("на {d}", { d: last.slice(0, 5) }))}</i>` : ""}</span>${w && w.n ? `<span class="bal-w" title="${esc(t("Внесено на сайте. В остаток войдёт, когда такой же ордер придёт из один-эс"))}">${esc(t("ждёт 1С"))}${w.in ? ` <b class="num in-text">+${money(w.in)}</b>` : ""}${w.out ? ` <b class="num out-text">−${money(w.out)}</b>` : ""}</span><span class="bal-t">${esc(t("вместе"))} ${n(Number(d.balance) + w.in - w.out)} ${c}</span>` : ""}</span>`;
+      const one = d.ledger === "1c", c = esc(cur(d.currency)), w = one && W ? W.waits(id) : null, n = (v) => `<b class="num">${m(v)}</b>`, last = one && d.last_op_at ? stamp(d.last_op_at) : "";
+      return `<span class="bal-i">${named ? `<i>${esc(d.name)}</i> ` : ""}<span class="bal-m"${last ? ` title="${esc(t("Последний ордер из один-эс: {at}", { at: last }))}"` : ""}>${esc(one ? t("Остаток по 1С") : t("Остаток"))} ${n(d.balance)} ${c}${last ? ` <i>${esc(t("на {d}", { d: last.slice(0, 5) }))}</i>` : ""}</span>${w && w.n ? `<span class="bal-w" title="${esc(t("Внесено на сайте. В остаток войдёт, когда такой же ордер придёт из один-эс"))}">${esc(t("ждёт 1С"))}${w.in ? ` <b class="num in-text">+${m(w.in)}</b>` : ""}${w.out ? ` <b class="num out-text">−${m(w.out)}</b>` : ""}</span><span class="bal-t">${esc(t("вместе"))} ${n(Number(d.balance) + w.in - w.out)} ${c}</span>` : ""}</span>`;
     }
     // у того, кто вносит, остаток стоит в шапке черновиков (cash-grid.js); у того, кто только смотрит, — строкой под заголовком
     function drawBal() {
@@ -5219,6 +5223,18 @@
     const grid = () => isBook() || !window.adonaiCashGrid ? null : gridX || (gridX = window.adonaiCashGrid({ esc, money, Api, errText, can, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => desk, fit: () => jgFit(), bal: (id) => balHtml(id), refresh, free: () => accView("data.free_text"), depts: () => fast() ? fast().depts() : [],
       kinds: (d) => CASH_KINDS[d].filter(([k]) => !["from_bank", "to_bank", "from_desk", "to_desk"].includes(k)),
       findCp: async (q) => { const [N, C] = await Promise.all([wx() ? wx().who(q) : [], Api.rpc("spend_recipients", { q })]); return [...N, ...(C || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; } }));
+    // касса на главной у директора (Оля, 28.12.2026: «на главную поставить такую форму как у кассира… чтоб он отбирал сам кассу»): assets/cash-home.js.
+    // Только посмотреть. Остаток, строки и суммы считает то же самое, что и у кассира.
+    let homeX = null;
+    const homeOk = () => accView("cash.journal") && !!(window.adonaiCashHome && window.adonaiCashGrid && window.adonaiCashWait);
+    function renderHome(pane) {
+      if (!homeX) {
+        const W = window.adonaiCashWait({ t, esc, money, Api }), m = (v) => money(v).replace(/[.,]00$/, "");
+        homeX = window.adonaiCashHome({ esc, lang: L.lang, money: m, isoToday, errText, desks: () => desks, bal: (id) => balHtml(id, false, W, m), fresh: () => Promise.all([loadDesks(), W.load({ from: isoToday(), to: isoToday() })]),
+          look: window.adonaiCashGrid({ esc, money, Api, errText, can: () => false, view: true, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => "", free: () => accView("data.free_text"), depts: () => [], kinds: () => [], fit: () => {}, bal: () => "", refresh: () => {}, findCp: async () => [] }).look });
+      }
+      return homeX.mount(pane);
+    }
     const fast = () => isBook() || !window.adonaiCashFast ? null : fastX || (fastX = window.adonaiCashFast({
       t, esc, money, Api, KINDS: CASH_KINDS, KIND_NAME: CASH_KIND, isoToday, fmtD, decimal: L.decimal, errText, can, noOf, refresh, miniSug, openForm, openOp, copyOp, cancelOp, anyFlt, valFilter, linkFilter,
       day: (x) => kyiv(x).d, ctName, desks: () => desks, companies: () => companies, items: () => items || [], itemName, oneDesk: () => desk, ops: () => (data && data.rows) || [], copyable,
@@ -6558,7 +6574,7 @@
       printDocs(pages || `<p>${esc(t("За этот период документов нет"))}</p>`, t("Кассовая книга"));
     }
 
-    return { render, renderDesks, renderBook, renderDay, goDoc, peekDesk };
+    return { render, renderDesks, renderBook, renderDay, renderHome, homeOk, refreshHome: () => (homeX ? homeX.load() : null), goDoc, peekDesk };
   })();
 
   /* ================= HANDOVER («Сдача выручки»): the seller enters what went to the collector ================= */

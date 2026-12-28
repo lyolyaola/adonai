@@ -75,7 +75,7 @@ window.adonaiCashGrid = (ctx) => {
     if (ahead()) return []; const ops = D.ops.filter((o) => live(o) && !INT.includes(o.kind)), put = (r, o) => { const s = o.direction === "in" ? "i" : "o"; r.P[s] = r2(r.P[s] + Number(o.amount)); r.P[s === "i" ? "ins" : "os"].push(o); r.P.n++; };
     [...ops.filter((o) => o.direction === "in"), ...ops.filter((o) => o.direction !== "in")].forEach((o) => {
       const own = by.get(adv(o) ? "a:" + nm(o.counterparty) : o.key || ""), pts = !adv(o) && o.direction === "out" && (o.point || !(own && !own.point && own.o)) ? dn.get(nm(o.dept)) : null, r = pts ? pts.find((x) => x.P.ins.length) || pts[0] : own;
-      if (r) return put(r, o); if (o.src === "1c") return;   // чужое из один-эс видно в журнале, сюда не тянем
+      if (r) return put(r, o); if (o.src === "1c" && !ctx.view) return;   // чужое из один-эс видно в журнале, сюда не тянем; на главной журнала рядом нет, там видно всё
       const key = adv(o) ? "p:" + nm(o.counterparty) : o.key || "z:" + (o.wait || o.op); if (!lost.has(key)) lost.set(key, { key, name: o.counterparty || o.dept || o.comment || T("Без имени", "Без імені", "No name"), g: 4, ro: 1, dn: o.dept || "", P: none() }); put(lost.get(key), o);
     });
     return [...lost.values()];
@@ -95,7 +95,7 @@ window.adonaiCashGrid = (ctx) => {
       r.done = r.point ? doneI(r) : r.P.n > 0 && !I && !O; if (I || O || r.P.n || keep(S.c[r.key]) || (S.c[r.key] || {}).pin) L.push(r);
     });
     // в этот день недели обычно никого (воскресенье): таблица всё равно не пустая — весь постоянный набор кассы, сначала точки, потом кто бывает чаще (Оля, 27.12.2026: «там нету таблицы черновиков»)
-    const all = !plan && !ahead(); if (all) left.forEach(([r, d]) => { if (!d && (r.g === 0 || r.f) && !L.includes(r)) L.push(r); });
+    const all = !plan && !ahead() && !ctx.view; if (all) left.forEach(([r, d]) => { if (!d && (r.g === 0 || r.f) && !L.includes(r)) L.push(r); });
     empty = L.length ? "" : ahead() ? T("На этот день ожидаемых поступлений нет.", "На цей день очікуваних надходжень немає.", "Nothing is expected on this day.") : plan ? T("На этот день всё внесено.", "На цей день усе внесено.", "Everything for this day is entered.") : T("Постоянных точек у этой кассы нет. Впишите, кто, в строку ниже.", "Постійних точок у цієї каси немає. Впишіть, хто, у рядок нижче.", "No regulars at this desk. Type a name below.");
     if (!ahead()) { S.x.forEach((r) => { if (!K.has(r.key)) { r.done = r.P.n > 0; L.push(r); } }); lost.forEach((r) => { r.done = true; L.push(r); }); }
     R = L.sort((a, b) => (all ? (a.g > 0) - (b.g > 0) || (a.g && b.g ? (b.f || 0) - (a.f || 0) : 0) : 0) || a.g - b.g || cmpRoute(a, b) || (a.n || 0) - (b.n || 0) || String(a.name).localeCompare(String(b.name), "ru", { numeric: true }));
@@ -252,6 +252,21 @@ window.adonaiCashGrid = (ctx) => {
     bal(); wire(box); await load();
   }
 
+  /* ---------- только посмотреть: касса на главной (assets/cash-home.js) ---------- */
+  // те же строки и те же суммы, что в этой таблице (build, rec), собранные по маршрутам; полей и кнопок записи нет
+  async function look(d, when) {
+    const my = ++seq; const [r, x, m] = await Promise.all([Api.rpc("cash_day", { p: { action: "load", desk: d, day: when } }), Api.rpc("cash_expect", { p: { desk: d, day: when } }).catch(() => null), Api.rpc("cash_routes", { p: { desk: d } }).catch(() => null)]);
+    if (my !== seq) return null; desk = d; day = when; order = "route"; r.spent = r.spent || []; D = r; X = x && Array.isArray(x.rows) ? x : null; XM = new Map((X ? X.rows : []).map((z) => [z.key, z])); RT = new Map(((m && m.rows) || []).map((z) => [z.key, z.route])); build();
+    const G = new Map(), txt = (z, o, many) => [many ? short(Number(o.amount)) : "", o.direction === "in" ? "" : o.point ? PK[1][1] : o.kind === "salary" ? PK[0][1] : "", o.direction === "in" || nm(o.counterparty) === nm(z.name) || nm(o.counterparty) === nm(z.dn) ? "" : o.counterparty, ctx.free() ? o.comment : ""].filter(Boolean).join(" ");
+    R.forEach((z) => {
+      const rest = z.g !== 0, name = rest ? REST : RT.size ? routeOf(z) || NOR : T("Точки", "Точки", "Shops"); if (!G.has(name)) G.set(name, { name, rest, n: 0, i: 0, o: 0, g: 0, rows: [] });
+      const q = G.get(name), i = rec(z), L = z.P.os; q.n += z.done ? 1 : 0; q.i = r2(q.i + i); q.o = r2(q.o + z.P.o); q.g = r2(q.g + z.P.i);
+      q.rows.push({ name: z.name, done: !!z.done || z.P.n > 0, i, o: z.P.o, g: z.P.i, hint: z.done || i ? 0 : hint(z), note: [...new Set([...z.P.ins.map((o) => txt(z, o)), ...L.map((o) => txt(z, o, L.length > 1))].filter(Boolean))].join("; ") });
+    });
+    const mv = D.ops.filter((o) => live(o) && INT.includes(o.kind)), side = (k) => r2(mv.filter((o) => o.direction === k).reduce((a, o) => a + Number(o.amount), 0));
+    return { groups: [...G.values()], moves: { n: mv.length, i: side("in"), o: side("out") }, left: X && day === isoToday() ? { sum: Number(X.left) || 0, n: Number(X.left_n) || 0 } : null };
+  }
+
   /* ---------- проведение ---------- */
   function collect() {
     const ops = [], base = { dt: day, desk, co: deskOf().company_id || "none" }; let wrong = 0;
@@ -406,5 +421,5 @@ window.adonaiCashGrid = (ctx) => {
       if (l) { const r = rowOf(l.dataset.row), c = cell(r.key); c.e = (c.e || []).filter((_, i) => i !== l.dataset.less - 1); c.err = ""; c.chk = 0; if (quiet(r, c)) whole(r); else side(r); sum(); return to(field(r.key, "o", c.e.length) || outAt(r.key)); }
       const x = e.target.closest("[data-seg]"); if (!x) return; const n = x.dataset.n, r = rowOf(x.dataset.seg), row = cell(r.key), c = n ? (row.e || [])[n - 1] : row; if (!c) return; if (c.k !== x.dataset.v) { c.k = x.dataset.v; c.p = ""; c.cp = ""; c.oct = ""; c.g = 1; const s = c.k === "salary" && D.sellers.filter((z) => nm(z.dept) === nm(r.dn)); if (s && s.length === 1) { c.p = s[0].counterparty; c.cp = s[0].key; } } row.err = ""; row.chk = 0; side(r); const f = field(r.key, c.k === "point" ? (ctx.free() ? "m" : "c") : "p", n); if (f) to(f); });
   }
-  return { html, mount, dirty, bal, load: () => (D && $("#cgBody") && !busy ? load(null, true) : null) };
+  return { html, mount, dirty, bal, look, load: () => (D && $("#cgBody") && !busy ? load(null, true) : null) };
 };
