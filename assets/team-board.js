@@ -29,6 +29,7 @@
     const dm = (iso, o) => new Date(iso + "T12:00:00Z").toLocaleDateString(loc, { timeZone: "UTC", ...(o || { day: "numeric", month: "short" }) });
     const dayKyiv = (ts) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kyiv" }).format(new Date(ts));
     const hm = (ts) => new Date(ts).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Kyiv" });
+    const words = (s) => String(s || "").toLowerCase().split(/[^\p{L}]+/u).filter((x) => x.length > 2);   // чужой логин 1С под человеком виден, свой не повторяем
     const VAL = { h: (r) => r.h_min == null ? -1 : r.h_min, docs: (r) => r.docs, site: (r) => r.site_min };
     const title = () => {
       if (kind === "day") return day === today() ? tr("сегодня", "сьогодні", "today") : dm(day);
@@ -44,16 +45,16 @@
       let main, sub = "", tip;
       if (k === "h") {
         main = r.h_min == null ? tr("нет отметок", "немає позначок", "no marks") : dur(r.h_min);
-        sub = r.live ? tr("на работе", "на роботі", "at work") : kind === "day" ? "" : days(r.h_days);
-        tip = r.h_min == null ? tr("Нет ни отметок начала и конца дня, ни часов в Табеле. Это не значит, что человек не работал.", "Немає ні позначок початку й кінця дня, ні годин у Табелі. Це не означає, що людина не працювала.", "No start/end marks and no timesheet hours. It does not mean the person was not working.") : tr("По отметкам начала и конца дня и Табелю", "За позначками початку й кінця дня та Табелем", "From start/end marks and the timesheet");
+        sub = r.h_min == null ? (r.docs_hours ? `${num(r.docs_hours)} ${tr("ч в 1С", "год в 1С", "h in 1C")}` : "") : r.live ? tr("на работе", "на роботі", "at work") : kind === "day" ? "" : days(r.h_days);
+        tip = r.h_min == null ? tr("Нет ни отметок начала и конца дня, ни часов в Табеле. Это не значит, что человек не работал.", "Немає ні позначок початку й кінця дня, ні годин у Табелі. Це не означає, що людина не працювала.", "No start/end marks and no timesheet hours. It does not mean the person was not working.") + (r.docs_hours ? " " + tr("«Ч в 1С»: в скольких разных часах с 7:00 до 22:00 у человека были документы.", "«Год в 1С»: у скількох різних годинах з 7:00 до 22:00 у людини були документи.", "“h in 1C”: distinct hours between 7:00 and 22:00 with documents.") : "") : tr("По отметкам начала и конца дня и Табелю", "За позначками початку й кінця дня та Табелем", "From start/end marks and the timesheet");
       } else if (k === "docs") {
-        main = num(r.docs); sub = r.docs ? [kind === "day" ? "" : days(r.docs_days), r.docs_hours ? `${num(r.docs_hours)} ${tr("ч с док.", "год з док.", "h with docs")}` : ""].filter(Boolean).join(" · ") : "";
-        tip = r.docs ? tr("Документы, где человек стоит ответственным. «Часов с документами» — в скольких разных часах с 7:00 до 22:00 они были", "Документи, де людина відповідальна. «Годин з документами» — у скількох різних годинах з 7:00 до 22:00 вони були", "Documents where the person is responsible. “Hours with docs”: distinct hours between 7:00 and 22:00") : tr("Документов на этого человека нет", "Документів на цю людину немає", "No documents for this person");
+        main = num(r.docs); sub = kind === "day" ? "" : days(r.docs_days);
+        tip = r.docs ? tr("Документы, где человек стоит ответственным", "Документи, де людина відповідальна", "Documents where the person is responsible") : tr("Документов на этого человека нет", "Документів на цю людину немає", "No documents for this person");
       } else {
         main = r.site_min ? dur(r.site_min) : r.site_acts ? "" : "—"; sub = r.site_acts ? `${num(r.site_acts)} ${tr("действ.", "дій", "actions")}` : "";
         tip = tr("Минуты, когда человек был активен на сайте, и записи в Журнале регистрации", "Хвилини, коли людина була активна на сайті, і записи в Журналі реєстрації", "Active minutes on the site and entries in the Registration log");
       }
-      return `<span class="tb-c tb-${k}${k === sort ? " on" : ""}${k === "h" && r.h_min == null ? " none" : ""}" title="${esc(tip)}"><span class="tb-bar"><i data-tb-w="${w}"></i></span><b class="num">${esc(main)}</b><em>${esc(sub)}</em></span>`;
+      return `<span class="tb-c tb-k-${k}${k === sort ? " on" : ""}${k === "h" && r.h_min == null ? " none" : ""}" title="${esc(tip)}"><span class="tb-bar"><i data-tb-w="${w}"></i></span><b class="num">${esc(main)}</b><em>${esc(sub)}</em></span>`;
     }
     function rowsHtml() {
       if (err) return `<div class="tb-empty">${esc(tr("Не получилось загрузить. Нажмите период ещё раз.", "Не вдалося завантажити. Натисніть період ще раз.", "Could not load. Press the period again."))}</div>`;
@@ -63,7 +64,7 @@
       const max = {}; for (const [k] of COLS) max[k] = Math.max(0, ...rows.map(VAL[k]));
       const shown = all ? rows : rows.slice(0, TOP);
       return shown.map((r, i) => {
-        const other = (r.logins || []).filter((n) => n !== r.name), sub = [r.position, other.length ? "1С: " + other.join(", ") : ""].filter(Boolean).join(" · ");
+        const own = words(r.name), other = (r.logins || []).filter((n) => !words(n).some((x) => own.includes(x))), sub = [r.position, other.length ? "1С: " + other.join(", ") : ""].filter(Boolean).join(" · ");
         return `<button type="button" class="tb-r" data-tb="${esc(r.key)}"><span class="tb-n num">${VAL[sort](r) > 0 ? i + 1 : ""}</span><span class="tb-p"><b>${esc(r.name)}</b>${sub ? `<small title="${esc(sub)}">${esc(sub)}</small>` : ""}</span>${COLS.map(([k]) => cell(k, r, max[k])).join("")}</button>`;
       }).join("") + (rows.length > TOP ? `<button type="button" class="link-btn tb-more" data-tb-all>${esc(all ? tr("Свернуть", "Згорнути", "Collapse") : tr("Показать всех", "Показати всіх", "Show all") + ` (${rows.length})`)}</button>` : "");
     }
@@ -73,7 +74,7 @@
       out.push(tr("Порядок: по столбцу «", "Порядок: за стовпцем «", "Order: by “") + COLS.find(([k]) => k === sort)[1] + tr("», нажмите другой, чтобы сменить.", "», натисніть інший, щоб змінити.", "”, press another column to change."));
       out.push(tr("Работа у всех разная: мало документов не значит, что человек мало работал.", "Робота в усіх різна: мало документів не означає, що людина мало працювала.", "Jobs differ: few documents does not mean little work."));
       if (d.rows && d.rows.length && !d.rows.some((r) => r.h_min != null)) out.push(tr("Часы появятся, когда люди начнут нажимать «Начать рабочий день» в «Моём дне» или когда заполнят Табель.", "Години з'являться, коли люди почнуть натискати «Почати робочий день» у «Моєму дні» або коли заповнять Табель.", "Hours appear once people press “Start workday” in “My day” or the timesheet is filled."));
-      if (d.site_since && d.site_since > d.from && d.site_since <= d.to) out.push(tr("Время на сайте считается с ", "Час на сайті рахується з ", "Site time is counted since ") + dm(d.site_since) + ".");
+      if (d.site_since && d.site_since > d.from && d.site_since <= d.to) out.push(tr("Время на сайте считается с ", "Час на сайті рахується з ", "Site time is counted since ") + dm(d.site_since, { day: "numeric", month: "long" }) + ".");
       return out.map((x) => `<span>${esc(x)}</span>`).join(" ");
     }
     function asof() {

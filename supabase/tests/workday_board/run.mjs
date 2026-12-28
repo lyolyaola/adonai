@@ -22,12 +22,13 @@ psql(seed({ today, d: D }));
 const board = (who, period, day = D) => as(who, `select public.workday_board('${JSON.stringify({ period, day })}'::jsonb)`), day = board("a1", "day").data, row = (b, k) => (b?.rows || []).find((r) => r.key === k) || {};
 const G = "e:" + EMP.dima, F = "e:" + EMP.plant, O = "e:" + EMP.off, A = "u:" + u("a1"), X = "1c:l-free", f = (r, ...k) => k.map((x) => r[x]);
 
-T("людей пять, без повторов", (day?.rows || []).map((r) => r.key).sort(), [G, F, O, A, X].sort());
+T("людей шесть, без повторов", (day?.rows || []).map((r) => r.key).sort(), [G, F, O, A, X, "e:" + EMP.sheet].sort());
 T("два логина 1С — один человек одной строкой", [(day?.rows || []).filter((r) => /Гаврило|Оксана/.test(r.name)).length, ...f(row(day, G), "name", "docs", "logins")], [1, "Гаврило Тестовий", 4, ["Гаврило Т.", "Оксана Т."]]);
 T("часы с документами: разные часы, ночь не в счёт, снятый документ не в счёт", f(row(day, G), "docs_hours", "docs_days"), [2, 1]);
 T("сайт: минуты и записи", f(row(day, G), "site_min", "site_acts", "site_days"), [42, 2, 1]);
 T("нет отметок — пусто, а не ноль", [row(day, G).h_min, row(day, X).h_min, row(day, A).h_min], [null, null, null]);
 T("Табель: день и ночь вместе", f(row(day, F), "h_min", "h_days", "docs"), [720, 1, 1]);
+T("только Табель: часы есть, дня в «Фотографии» нет", f(row(day, "e:" + EMP.sheet), "h_min", "last_day"), [450, null]);
 T("отметки начала и конца дня", f(row(day, O), "h_min", "live", "docs"), [510, false, 0]);
 T("логин без карточки виден под своим именем", f(row(day, X), "name", "emp_id", "docs"), ["Без карточки", null, 9]);
 T("порядок по документам", day?.rows?.[0]?.key, X);
