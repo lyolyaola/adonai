@@ -1185,7 +1185,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
 
     dBody.innerHTML = `
       <h2>📧 ${t("Утренняя сводка для", "Ранкове зведення для", "Morning digest for")} ${esc(acc.full_name)}</h2>
-      <p class="muted">${t("Получатель:", "Отримувач:", "To:")} <b>${esc(acc.email)}</b> · ${t("Автоотправка каждое утро:", "Автовідправка щоранку:", "Auto-send every morning:")} ${esc(mailCfg.send_from || "08:00")}–${esc(mailCfg.send_to || "12:00")}</p>
+      <p class="muted">${t("Получатель:", "Отримувач:", "To:")} <b>${esc(acc.email)}</b> ${teamData && teamData.mail_cfg ? `· ${t("Автоотправка каждое утро:", "Автовідправка щоранку:", "Auto-send every morning:")} ${esc(mailCfg.send_from || "08:00")}–${esc(mailCfg.send_to || "12:00")}` : ""}</p>
       <div class="ba-field"><span>${t("Тема письма:", "Тема листа:", "Subject:")}</span><div><b>${esc(m.subject || "")}</b></div></div>
       <div class="ba-mail-pre">${esc(m.text || "")}</div>
       ${needPass ? `<div class="ba-warn-box">
@@ -1662,7 +1662,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
         </div>`).join("")}
       </div>
 
-      ${needPass ? `<div class="ba-warn-box">
+      ${!td.mail_cfg ? "" : needPass ? `<div class="ba-warn-box">
         📧 <b>${t("Утренние письма в 08:00 уже настроены в базе, нужен 1 шаг для отправки:", "Ранкові листи о 08:00 уже налаштовані, потрібен 1 крок:", "Daily 08:00 emails are queued — 1 step needed:")}</b>
         ${t("Приглашения на сайт уже работают прямо сейчас (кнопка «✉️ Выслать приглашение на сайт» выше). А чтобы автоматические утренние сводки сами уходили на почту с <b>adonaytov@gmail.com</b>, нужно один раз добавить пароль приложения Gmail. Пока можно смотреть и копировать утреннее письмо кнопкой «📧 Утреннее письмо».", "Запрошення на сайт уже працюють! А для автоматичних ранкових зведень з <b>adonaytov@gmail.com</b> потрібно один раз додати пароль програми Gmail.", "Site invites already work! For automated morning digests from adonaytov@gmail.com, add the Gmail App Password once.")}
       </div>` : `<div class="ba-safe">
