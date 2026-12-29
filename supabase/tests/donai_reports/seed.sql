@@ -36,4 +36,5 @@ insert into public.reconciliation_acts(doc_number, company_name, counterparty_na
 update public.reconciliation_acts set agreed = true where doc_number = 'АС-2';
 insert into public.onec_orgs(code_1c, code, name, company_id) values ('orgA','1','ФОП Перший','aaaaaaaa-0000-0000-0000-000000000001') on conflict do nothing;
 insert into app_private.onec_docs(meta, id, at, no, org, whs, sum, posted, deleted, u, b) values ('Документ.ПеремещениеТоваров','m1','2026-12-10 12:00+02','П-1','orgA','{}',100,true,false,true,false),('Документ.ПеремещениеТоваров','m2','2026-12-11 12:00+02','П-2','orgA','{}',50,true,false,true,false),('Документ.ОтчетПроизводстваЗаСмену','m3','2026-12-11 12:00+02','В-1','orgA','{}',null,true,false,true,false),('Документ.СписаниеТоваров','m4','2026-12-11 12:00+02','С-1','orgA','{}',70,true,false,true,false);
+insert into app_private.gl_state(one, seq_from) values (true, '2026-01-01') on conflict (one) do update set seq_from = excluded.seq_from;
 set session_replication_role = origin;

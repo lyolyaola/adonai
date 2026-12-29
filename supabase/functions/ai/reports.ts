@@ -26,6 +26,8 @@ const ST: Record<string, string> = { del: "marked for deletion", draft: "not pos
 const by = (l: Rows, key: (x: Row) => string, val: string, n: number) => { const m = new Map<string, { n: number; sum: number }>(); for (const x of l) { const k = key(x), g = m.get(k) || { n: 0, sum: 0 }; g.n++; g.sum += num(x[val]); m.set(k, g); }
   const a = [...m].map(([k, g]) => ({ key: cut(k), n: g.n, sum: r2(g.sum) })).sort((x, y) => y.sum - x.sum || y.n - x.n); return { groups: a.slice(0, n), more_groups: Math.max(0, a.length - n) }; };
 
+// пересчёт проводок запускают по слову владельца после загрузки истории А-Банка: до неё он повесит переводы между своими счетами на 333 (LEDGER-SEQ-001)
+const NO_RECALC = "do NOT advise to press «Восстановить последовательность» now: the recalculation waits until the A-Bank history is loaded, and the owner decides when. Say only that the totals are preliminary";
 // страницы без своей «области»: инструмент виден всем вошедшим, пускает или отказывает сама база
 export const OPEN = "*";
 export const REPORT_TOOLS: SiteTool[] = [
@@ -57,7 +59,7 @@ export const REPORT_TOOLS: SiteTool[] = [
       const p = period(c, i, 366); if ("error" in p) return p; const a: Row = { ...p, mode: "summary" }, f: Row = {}, q = clean(i.company); let d = await rpc<Row>(c, "ledger_review", { p: q ? { from: p.to, to: p.to, mode: "summary" } : a });
       if (q) { const x = pick(L((d.gl as Row)?.companies) as { id: string; name: string }[], q, "organization"); if ("error" in x) return x; a.company = x.id; f.organization = x.name; d = await rpc<Row>(c, "ledger_review", { p: a }); }
       const G = L((d.gl as Row)?.rows), seq = d.seq as Row, n = lim(i.limit, 15, 40), page = "Бухгалтерия → Оборотно-сальдовая ведомость", ac = String(i.account ?? "").replace(/\D/g, "").slice(0, 6);
-      const base = { period: p, ...f, page, basis: "entries the site builds itself from the bank and the cash desks; it is not 1C's own ledger", ...(seq?.broken ? { warning: `the order of entries is broken from ${seq.broken}: figures after that date may be off until «Восстановить последовательность»` } : {}) };
+      const base = { period: p, ...f, page, basis: "entries the site builds itself from the bank and the cash desks; it is not 1C's own ledger", ...(seq?.broken ? { warning: `the order of entries is broken from ${seq.broken}: the totals are preliminary`, recalculation: NO_RECALC } : {}) };
       const row = (x: Row) => ({ account: x.code, name: cut(x.ru), start: r2(num(x.od) - num(x.oc)), debit: r2(x.td), credit: r2(x.tc), end: r2(num(x.cd) - num(x.cc)) });
       if (!ac) { const T = G.filter((x) => x.is_top); return T.length ? { ...base, sign: "start and end: > 0 debit balance, < 0 credit balance", rows: T.slice(0, 40).map(row) } : empty("trial balance", base); }
       const x = G.find((r) => r.code === ac && r.is_top) || G.find((r) => r.code === ac); if (!x) return empty(`account ${ac}`, base);
@@ -131,7 +133,7 @@ export const REPORT_TOOLS: SiteTool[] = [
   tool(["sys.users"], "accounting_audit", "«Аудит бухгалтерии»: what is wrong in the books this month: ФОП limits, taxes, bank tokens, reconciliation differences, unsorted payments, missing tax numbers.",
     { month: MONTH }, async (c, i) => {
       const d = await rpc<Row>(c, "buh_audit_overview", { p: { month: month(c, i.month).slice(0, 7) } }), K = L(d.checks), bad = K.filter((x) => x.sev !== "ok");
-      return { month: d.month, page: "Аудит бухгалтерии", score: d.score, counts: d.counts, ...(bad.length ? {} : { state: "all checks passed" }), problems: bad.slice(0, 20).map((x) => ({ how_bad: x.sev === "crit" ? "critical" : "warning", what: cut(x.title, 160), detail: cut(x.detail, 260), what_to_do: cut(x.hint, 200) })), passed: K.filter((x) => x.sev === "ok").map((x) => cut(x.title, 100)) };
+      return { month: d.month, page: "Аудит бухгалтерии", score: d.score, counts: d.counts, ...(bad.length ? {} : { state: "all checks passed" }), problems: bad.slice(0, 20).map((x) => ({ how_bad: x.sev === "crit" ? "critical" : "warning", what: cut(x.title, 160), detail: x.id === "gl_seq" ? undefined : cut(x.detail, 260), what_to_do: x.id === "gl_seq" ? NO_RECALC : cut(x.hint, 200) })), passed: K.filter((x) => x.sev === "ok").map((x) => cut(x.title, 100)) };
     }),
   tool(["bank.recon"], "reconciliation_acts", "Акты сверок with suppliers and customers: period, our balance and theirs, the difference, agreed or not.",
     { counterparty: { type: "string", description: "Part of the name" }, only_differences: { type: "boolean" }, limit: LIMIT }, async (c, i) => {
@@ -154,4 +156,5 @@ Reports of the site's other pages (you have only those open to this person)
 - payroll_sheet (hours, accrued, to pay), bank_payroll (what PrivatBank paid out). A fact paid by the bank and an accrual are different figures: name which one. Salaries are private: give them only to the person asking, never compare people unless asked.
 - crews (drivers and loaders by day), trips (drivers' trips on the site, a car's costs), sales_motivation (preliminary bonus), milk_lab.
 - These four answers are different, never mix them up: «no access» = closed to this person; state empty = the site has nothing for this choice, say so and offer another period; an error or a failed call = the data did not load, say «не загрузилось» and never call it zero; no tool = Donai can't read this page yet, give its link.
+- «Восстановить последовательность» (the recalculation of entries): never advise to press it now, in any answer, even if a page or a check says so. It waits for the A-Bank history and for the owner's word. Asked where it is or whether to press it: say where, and that it should wait for that.
 - With a warning, basis or tell in the result, say it in a few words when it changes what the figure means.`;

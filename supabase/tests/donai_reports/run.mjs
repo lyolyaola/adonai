@@ -41,6 +41,7 @@ r = await go('b1', 'trips', { ...D, car: 'машина' }); T('рейсы: ма�
 r = await go('b1', 'reconciliation_acts', { only_differences: true }); T('акты сверок в гривнах', [r.acts, r.rows?.some((x) => x.difference === 10)], [2, true]);
 r = await go('b1', 'reconciliation_acts', { limit: 1 }); T('акты сверок: расхождения по всем, а не по показанным', [r.acts, r.with_difference, r.not_agreed, r.rows?.length], [3, 2, 2, 1]);
 r = await go('b1', 'accounting_audit', { month: '2026-12' }); T('аудит: есть проверки', !!r.counts && Array.isArray(r.problems), true);
+{ const g = r.problems.find((x) => /последовательность/.test(x.what)), o = await go('b1', 'ledger', D); T('пересчёт проводок: не советует ни аудит, ни ОСВ', [/^do NOT advise/.test(g?.what_to_do || ''), g?.detail, /^do NOT advise/.test(o.recalculation || ''), /preliminary/.test(o.warning || '')], [true, undefined, true, true]); }
 r = await go('b1', 'milk_lab', D); T('лаборатория: снимков нет — пусто', r.state, 'empty');
 r = await go('b1', 'sales_motivation', { month: '2026-12' }); T('мотивация: продаж нет — пусто', r.state, 'empty');
 // человек без доступа: каждую страницу закрывает сама база
