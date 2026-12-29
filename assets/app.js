@@ -4139,6 +4139,8 @@
           onTaskChanged: () => Tasks.count(),
           // У владельца и директора одна и та же касса первой на главной, без дублирующей вкладки.
           cash: (state.role === "owner" || state.director) && Cash.homeOk() ? { render: Cash.renderHome, refresh: Cash.refreshHome } : null,
+          // «Затраты фирмы»: тот же отчёт «Затраты», видят владелец и директор, если отчёты им открыты; сервер проверяет сам
+          costs: window.adonaiCostHome && (state.role === "owner" || state.director) && accView("acc.reports") ? { render: (el, force) => window.adonaiCostHome(el, { Api, esc, t, lang: L.lang, force, isoToday, openDrawer, me: () => Api.user && Api.user.id, docs: (k, x) => Reports.openCell(k, "", x), report: Reports.openCost }) } : null,
           limitsChart: accView("bank.journal") ? { render: renderLimitsInto } : null,
           // «Кто сколько работает»: тот же круг людей, что у раздела «Фотография дня»; сервер проверяет сам
           team: window.adonaiTeamBoard && canSee(state.role, "workday") ? { render: (el, force) => window.adonaiTeamBoard(el, { Api, esc, lang: L.lang, force, me: () => Api.user && Api.user.id, openEmpCard: (eid) => Pay.openCard(eid) }) } : null,
@@ -6818,11 +6820,14 @@
         html += row("g:" + g, t(g), "rc-g") + its.map((i) => row(String(i.id), t(i.name), "rc-i")).join("");
       });
       if (val.none) html += row("none", t("Без статьи"), "rc-g rc-none");
+      // «Из них ФОП»: срез тех же документов и плата через табель (уже внутри зарплаты); к «Всего затрат» не прибавляется
+      ((cost && cost.fop) || []).concat((cost && cost.fop_sheet) || []).forEach((c) => add("f:all", c.mon, Number(c.sum)));
       const grid = `fit-content(260px) repeat(${mons.length + 1}, minmax(64px, 1fr))`;
       box.innerHTML = `<div class="card rc fade-in"><div class="rc-scroll"><div class="rc-tab">
           <div class="rc-row rc-hd"><span class="rc-n">${t("Статья затрат")}</span>${mons.map((m) => `<span class="num">${esc(monName(m))}</span>`).join("")}<span class="num">${t("Итого")}</span></div>
           ${html || `<div class="rc-row"><span class="rc-n muted">${esc(t("За этот период затрат нет."))}</span></div>`}
           ${row("all", t("Всего затрат"), "rc-tot")}
+          ${val["f:all"] ? row("f:all", t("Из них ФОП"), "rc-nc") : ""}
           ${val.noncost ? row("noncost", t("Не затраты: товары, сырьё, возвраты"), "rc-nc") : ""}
         </div></div>
         <p class="muted rc-note">${esc(t("Банк: исходящие платежи, без переводов между своими счетами и снятия наличных. Касса: РКО поставщику, зарплата, прочий расход. Подотчёт: строки авансовых отчётов. Товары попадут в затраты как себестоимость, когда появится склад."))}</p></div>`;
@@ -6830,17 +6835,22 @@
       box.onclick = (e) => { const b = e.target.closest("[data-k]"); if (b && !b.disabled) openCell(b.dataset.k, b.dataset.m); };
     }
     const SRC = { bank: t("Банк"), cash: t("Касса"), adv: t("Подотчёт") };
-    async function openCell(k, m) {
-      const items = (cost && cost.items) || [], byItem = new Map(items.map((i) => [String(i.id), i]));
-      const title = k === "all" ? t("Всего затрат") : k === "none" ? t("Без статьи") : k === "noncost" ? t("Не затраты: товары, сырьё, возвраты") : k.startsWith("g:") ? t(k.slice(2)) : iName(byItem.get(k));
-      openDrawer(`<h2 class="d-title">${esc(title)}</h2><div class="d-sub">${esc(m ? monName(m) : fmtD(st.from) + " – " + fmtD(st.to))}</div><div id="rcDocs"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`);
+    const FOPS = { all: t("Из них ФОП"), tax: t("Налоги за самих ФОП"), bank: t("Банк счетов ФОП"), pay: t("Плата за ФОП из кассы") };
+    // ext — тот же список с Главной (assets/cost-home.js): свои даты и свой отчёт, после правки обновляется блок, а не эта страница
+    async function openCell(k, m, ext) {
+      const src = ext ? ext.cost : cost, base = ext ? { from: ext.from, to: ext.to } : args();
+      const items = (src && src.items) || [], byItem = new Map(items.map((i) => [String(i.id), i]));
+      const title = k === "all" ? t("Всего затрат") : k === "none" ? t("Без статьи") : k === "noncost" ? t("Не затраты: товары, сырьё, возвраты") : k.startsWith("g:") ? t(k.slice(2)) : k.startsWith("f:") ? FOPS[k.slice(2)] || "" : iName(byItem.get(k));
+      const sheet = k === "f:all" ? ((src && src.fop_sheet) || []).filter((x) => !m || x.mon === m) : [];
+      openDrawer(`<h2 class="d-title">${esc(title)}</h2><div class="d-sub">${esc(m ? monName(m) : fmtD(base.from) + " – " + fmtD(base.to))}</div><div id="rcDocs"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`);
       let rows;
-      try { rows = await Api.rpc("report_costs", { p: { ...args(), item: k, month: m || "" } }); } catch (e) { $("#rcDocs").innerHTML = `<p class="muted">${esc(errText(e))}</p>`; return; }
+      try { rows = await Api.rpc("report_costs", { p: { ...base, item: k, month: m || "" } }); } catch (e) { $("#rcDocs").innerHTML = `<p class="muted">${esc(errText(e))}</p>`; return; }
       rows = Array.isArray(rows) ? rows : [];
       const opts = (sel) => `<option value="">${esc(t("Выберите статью"))}</option>` + items.filter((i) => i.active || String(i.id) === String(sel)).map((i) => `<option value="${i.id}"${String(i.id) === String(sel) ? " selected" : ""}>${esc(t(i.name))}</option>`).join("");
       const total = rows.reduce((a, r) => a + Number(r.amount), 0);
       const docLbl = (r) => r.src === "bank" ? t("Банк") + " " + (r.doc || "") : r.doc ? docNo("cash_out", r.doc) : r.onec_no || "";
       $("#rcDocs").innerHTML = `<div class="rc-dsum"><span>${rows.length} ${esc(pl("документ|документа|документов", rows.length))}${rows.length >= 500 ? " " + esc(t("(показаны первые 500)")) : ""}</span><b class="num">${money(total)}</b></div>
+        ${sheet.length ? `<div class="rc-dsum"><span>${esc(t("Плата через табель, уже внутри зарплаты: {n} чел.", { n: sheet[sheet.length - 1].people }))}</span><b class="num">${money(sheet.reduce((a, x) => a + Number(x.sum), 0))}</b></div>` : ""}
         ${rows.map((r, n) => `<div class="rc-doc"><span class="num">${esc(fmtD(dOf(r.at)))}</span>
           <span class="rc-dw"><a href="#" data-open="${n}"><b>${esc(SRC[r.src])} · ${esc(docLbl(r))}</b></a><i>${esc(r.who || "")}${r.company ? " · " + esc(r.company) : ""}${r.place && r.src !== "bank" ? " · " + esc(r.place) : ""}</i>${r.purpose ? `<i class="rc-pur">${esc(r.purpose)}</i>` : ""}
           ${r.src === "adv" ? `<i>${esc(iName(byItem.get(String(r.item_id))))}</i>` : `<span class="rc-as"><select class="select input input-sm" data-as="${n}">${opts(r.item_id)}</select>${r.counterparty_id ? `<label class="check-row"><input type="checkbox" data-rem="${n}" checked> <span>${esc(t("запомнить для контрагента"))}</span></label>` : ""}</span>`}</span>
@@ -6850,7 +6860,7 @@
         const s = e.target.closest("[data-as]"); if (!s || !s.value) return;
         const r = rows[Number(s.dataset.as)], rem = $(`[data-rem="${s.dataset.as}"]`, box);
         s.disabled = true;
-        try { await Api.rpc("cost_assign", { p: { src: r.src, id: r.id, item: Number(s.value), remember: !!(rem && rem.checked) } }); r.item_id = Number(s.value); toast(rem && rem.checked ? t("Статья сохранена и запомнена для контрагента") : t("Статья сохранена")); reload(); }
+        try { await Api.rpc("cost_assign", { p: { src: r.src, id: r.id, item: Number(s.value), remember: !!(rem && rem.checked) } }); r.item_id = Number(s.value); toast(rem && rem.checked ? t("Статья сохранена и запомнена для контрагента") : t("Статья сохранена")); if (ext) ext.done(); else reload(); }
         catch (ex) { toast(errText(ex)); }
         s.disabled = false;
       };
@@ -6934,7 +6944,9 @@
         if (canSee(state.role, "cash")) { closeDrawer(); Cash.goDoc(Number(x.id), x.desk_id, x.no); }
       };
     }
-    return { render };
+    // открыть «Затраты» за нужные месяцы (с Главной)
+    const openCost = (from, to) => { try { sessionStorage.setItem("adonai.go", JSON.stringify({ s: "reports", tab: "cost", from, to })); } catch (_) { /* откроется без дат */ } location.hash = "#/reports"; };
+    return { render, openCell, openCost };
   })();
 
   const Handover = (() => {
