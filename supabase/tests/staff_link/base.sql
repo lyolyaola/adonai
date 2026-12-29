@@ -24,7 +24,7 @@ insert into public.onec_persons(code_1c, code, name, inn, person_id, deleted, is
  ('p1','000101','Лісова Марія Петрівна','1111111111',9001,false,false),('p1b','000102','Лісова Марія Петрівна','1111111111',9001,false,false),
  ('p2','000103','Дубова Олена Іванівна','2222222222',9002,false,false),('p2x','000104','Дубова Олена Сергіївна',null,null,false,false),
  ('p3','000105','Сосновий Петро Ілліч','3333333333',9003,false,false),('p4','000106','Вербова Інна Олегівна',null,null,false,false),
- ('p5','000107','Калинова Ніна Василівна',null,null,false,false),('pdel','000108','Видалений Іван Іванович',null,null,true,false),('pg','000109','Продавці',null,null,false,true),('p6','000110','Горіхова Тамара Львівна',null,null,false,false);
+ ('p5','000107','Калинова Ніна Василівна',null,null,false,false),('pdel','000108','Видалений Іван Іванович',null,null,true,false),('pg','000109','Продавці',null,null,false,true),('p6','000110','Горіхова Тамара Львівна',null,null,false,false),('p7','000111','Самослов',null,null,false,false);
 insert into public.onec_staff(code_1c, name, person_1c, org_1c, position, dept, hired, fired, deleted) values
  ('s1','Лісова','p1','orgA','Бухгалтер','Офіс','2024-01-01',null,false),('s2','Лісова','p1','orgB','Касир','Офіс','2025-01-01',null,false),('s3','Лісова','p1','orgB','Комірник',null,'2020-01-01','2021-01-01',false),
  ('s4','Дубова','p2','orgA','Менеджер',null,'2023-01-01',null,false),('s5','Дубова','p2x','orgB','Продавець',null,'2023-05-01',null,false),
@@ -53,6 +53,9 @@ select pg_temp.t('карточка есть, но с 1С не связана', (
 select pg_temp.t('без единого трудоустройства', (pg_temp.f('горіхова','o:p6')->>'works') || jsonb_array_length(pg_temp.f('горіхова','o:p6')->'jobs'), 'false0');
 select pg_temp.t('помеченная на удаление работа не видна', jsonb_array_length(pg_temp.f('калинова','o:p5')->'jobs')::text, '1');
 select pg_temp.t('помеченных на удаление и папок нет', (select count(*)::text from jsonb_array_elements(pg_temp.l('{"op":"find","q":"видалений"}')->'rows')) || (select count(*) from jsonb_array_elements(pg_temp.l('{"op":"find","q":"продавці"}')->'rows')), '00');
+select pg_temp.t('запись из одного слова: не лезет в чужой поиск', (select string_agg(x->>'key', ',') from jsonb_array_elements(pg_temp.l('{"op":"find","q":"Вербова Інна"}')->'rows') x), 'o:p4');
+select pg_temp.t('запись из одного слова: не лезет и с похожими', (select count(*)::text from jsonb_array_elements(pg_temp.l('{"op":"find","q":"Вербова Інна","near":true}')->'rows') x where x->>'key' = 'o:p7'), '0');
+select pg_temp.t('запись из одного слова: сама находится', pg_temp.f('самослов','o:p7')->>'why', 'no_card');
 select pg_temp.t('карточка только на сайте', pg_temp.f('сайтова','e:8007')->>'src', 'site');
 select pg_temp.t('пустой поиск', pg_temp.e($q$select public.staff_link('{"op":"find","q":" "}')$q$), '22023 short');
 insert into res(name, ok) select 'ІПН, рождение и счета не отдаются', (pg_temp.l('{"op":"find","q":"лісова"}')::text || pg_temp.l('{"op":"preview","login":"u1","to":"o:p1"}')::text) !~ '1111111111|birth|inn|iban';
