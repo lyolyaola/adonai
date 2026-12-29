@@ -101,6 +101,16 @@ select pg_temp.t('вход по карточке, выбранной по име
 select pg_temp.t('вход и карточка на одном физлице', (select u.person_id || ' ' || e.person_id from public.app_users u, public.employees e where u.user_id = '00000000-0000-0000-0000-0000000000b4' and e.id = 8006), '9006 9006');
 set local role authenticated; select pg_temp.me('b1'); select pg_temp.t('вход к карточке, которой нет в 1С', pg_temp.lk('{"user":"00000000-0000-0000-0000-0000000000b3","to":"e:8007"}'), 'ок'); reset role;
 select pg_temp.t('у карточки появилось физлицо, то же, что у входа', (select (u.person_id = e.person_id)::text from public.app_users u, public.employees e where u.user_id = '00000000-0000-0000-0000-0000000000b3' and e.id = 8007), 'true'); set local role authenticated;
+-- вход уже на физлице, а карточки нет: завести карточку и присоединить
+reset role; insert into public.persons(id, full_name, tax_id) overriding system value values (9008,'Ялинова Віра Петрівна','8888888888'); insert into public.onec_persons(code_1c, code, name, inn, person_id, deleted, is_group) values ('p8','000112','Ялинова Віра Петрівна','8888888888',9008,false,false);
+update public.app_users set person_id = 9008 where user_id = '00000000-0000-0000-0000-0000000000b1'; set local role authenticated; select pg_temp.me('b1');
+select pg_temp.t('вход на физлице без карточки: сказано, что карточки нет', pg_temp.lk('{"user":"00000000-0000-0000-0000-0000000000b1","to":"o:p8"}'), '42501 no_card');
+reset role; insert into public.employees(id, full_name, position, dept) overriding system value values (8008,'Ялинова Віра Петрівна','Касир','Офіс'); set local role authenticated; select pg_temp.me('b1');
+select pg_temp.t('карточку завели: сама не берётся', pg_temp.lk('{"user":"00000000-0000-0000-0000-0000000000b1","to":"o:p8"}'), '42501 pick_card');
+insert into res(name, ok, got) select 'карточку выбрали: замены связи нет', (j->>'can')::boolean and not j->'warn' ? 'relink' and j->'warn' ? 'by_name', j::text from (select pg_temp.l('{"op":"preview","user":"00000000-0000-0000-0000-0000000000b1","to":"o:p8","card":8008}') j) z;
+select pg_temp.t('карточка присоединена', pg_temp.lk('{"user":"00000000-0000-0000-0000-0000000000b1","to":"o:p8","card":8008}'), 'ок'); reset role;
+select pg_temp.t('вход остался на своём физлице, карточка там же', (select u.person_id || ' ' || e.person_id from public.app_users u, public.employees e where u.user_id = '00000000-0000-0000-0000-0000000000b1' and e.id = 8008), '9008 9008'); set local role authenticated; select pg_temp.me('b1');
+select pg_temp.t('теперь уже связан', pg_temp.lk('{"user":"00000000-0000-0000-0000-0000000000b1","to":"o:p8"}'), '42501 already');
 -- права
 select pg_temp.me('b2'); select pg_temp.t('бухгалтер только с кассой: закрыто', left(pg_temp.e($q$select public.staff_link('{"op":"find","q":"лісова"}')$q$), 5), '42501');
 reset role; insert into public.user_access(user_id, area, can_view, can_edit) values ('00000000-0000-0000-0000-0000000000b2','ref.staff',true,false) on conflict (user_id, area) do update set can_view = true, can_edit = excluded.can_edit; set local role authenticated; select pg_temp.me('b2');
