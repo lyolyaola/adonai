@@ -1835,6 +1835,7 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
         <button type="button" class="ba-tab${tab === "partners" ? " on" : ""}" data-ba-tab="partners">🤝 ${t("Контрагенты (риски)", "Контрагенти (ризики)", "Counterparties")}${partnerData && partnerData.stats ? ` (${partnerData.stats.total})` : ""}</button>
       </div>
       <div data-ba-panel>${tab === "team" ? renderTeamTab() : tab === "taxes" ? renderTaxesTab() : tab === "dps" ? renderDpsTab() : tab === "partners" ? renderPartnersTab() : renderSummaryTab()}</div>`;
+    seqShow();
   }
 
   bodyEl.onkeydown = (e) => {
@@ -2027,12 +2028,19 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
     if (seqBtn) {
       seqBtn.disabled = true;
       try {
-        await Api.rpc("gl_seq_restore");
+        const s = (await Api.rpc("gl_seq_status")) || {}, from = s.broken_from, d = String(from || "").split("-").reverse().join(".");
+        if (s.running) throw new Error("seq_busy");
+        if (!from) { await load(false); return; }   // уже восстановлена, пока страница была открыта
+        if (!confirm(t(`Запустить восстановление последовательности проводок с ${d}?`, `Запустити відновлення послідовності проводок з ${d}?`, `Start ledger sequence restoration from ${d}?`))) { seqBtn.disabled = false; return; }
+        await Api.rpc("gl_seq_restore", { p: { from } });
         toast(t("Восстановление последовательности проводок запущено", "Відновлення послідовності проводок запущено", "Ledger sequence restore started"));
-        await load(false);
-      } catch (_) {
-        toast(t("Не удалось запустить восстановление", "Не вдалося запустити відновлення", "Failed to restore sequence"), true);
-        seqBtn.disabled = false;
+        seqShow();
+      } catch (ex) {
+        const m = String((ex && ex.message) || ""), busy = m.includes("seq_busy");
+        toast(busy ? t("Восстановление последовательности уже идёт", "Відновлення послідовності вже триває", "Sequence restore is already running")
+          : m.includes("forbidden") ? t("Нет прав на это действие", "Немає прав на цю дію", "You have no rights for this")
+          : t("Не удалось запустить восстановление", "Не вдалося запустити відновлення", "Failed to restore sequence"), true);
+        if (busy) seqShow(); else seqBtn.disabled = false;
       }
       return;
     }
@@ -2063,6 +2071,18 @@ window.adonaiBuhAudit = async function (main, { Api, esc, money, lang, openDrawe
     }
   }
 
+  // идёт восстановление последовательности: кнопка закрыта и показывает, сколько пройдено; закончилось — список проверок обновляется
+  let seqT = 0;
+  async function seqShow() {
+    clearTimeout(seqT);
+    const btn = () => bodyEl.isConnected && bodyEl.querySelector("[data-ba-seq]");
+    if (!btn()) return;
+    let s = null; try { s = await Api.rpc("gl_seq_status"); } catch (_) { return; }
+    const b = btn(); if (!b || !s) return;
+    if (!s.running) { if (b.dataset.run) load(false); return; }
+    b.disabled = true; b.dataset.run = "1"; b.textContent = `⚡ ${t("Восстанавливается…", "Відновлюється…", "Restoring…")}${s.pct == null ? "" : ` ${Number(s.pct)}%`}`;
+    seqT = setTimeout(seqShow, 15000);
+  }
   main.adFresh = { run: () => load(false), dirty: () => false };
   async function load(showSkel = true) {
     if (showSkel) bodyEl.innerHTML = `<div class="skel"></div>`;

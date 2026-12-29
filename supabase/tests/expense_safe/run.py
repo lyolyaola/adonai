@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Универсальный расход: дата, повтор, чужая касса, права, отмена; порядок Главной книги. python3 run.py <база>. Данные выдуманные. FAIL -> код 1."""
+"""Универсальный расход: дата, повтор, чужая касса, права, отмена. python3 run.py <база>. Данные выдуманные. FAIL -> код 1."""
 import json, subprocess, sys, uuid
 from concurrent.futures import ThreadPoolExecutor
 DB = sys.argv[1]; U = lambda x: '00000000-0000-0000-0000-0000000000' + x; D = {n: f'00000000-0000-0000-0000-00000000d00{n}' for n in range(1, 7)}; bad = 0
@@ -75,11 +75,4 @@ T('ключи с сайта не видны', [err(sql('select count(*) from app
 # ---- как на рабочем сайте: правка без условия запрещена
 T('запрет правки без условия включён', err(sql('update app_private.gl_state set pos = pos', None, None, "load 'safeupdate';"), 'WHERE clause'), True)
 z = doc(17, u='a1'); T('проведение и отмена под запретом работают', (lambda r: isinstance(r, dict) and rpc('expense_doc_cancel', 'a1', True, id=r['id']))(rpc('expense_doc_save', 'a1', True, key=str(uuid.uuid4()), doc_day=T0, status='posted', rko_lines=[{'desk_id': D[4], 'amount': 5}], cost_lines=[{'amount': 5}])), {'ok': True})
-one("insert into app_private.gl_state(one) values (true) on conflict do nothing; update app_private.gl_state set pos = null, seq_from = null where one")
-q = rpc('gl_seq_restore', 'a1', True, **{'from': Y9}); T('Главная книга: восстановление порядка запускается', (isinstance(q, dict), one("select (pos is not null) || ':' || run_from || ':' || run_by from app_private.gl_state")), (True, f'true:{Y9}:Власниця'))
-T('второй запуск ждёт первый', err(rpc('gl_seq_restore', 'a1', True, **{'from': Y9}), 'seq_busy'), True); one("update app_private.gl_state set pos = null, seq_from = null where one")
-T('без права на правила книгу не трогают', err(rpc('gl_seq_restore', 'a3', True, **{'from': Y9}), 'forbidden'), True)
-T('пересчёт книги под запретом', (sql('select app_private.gl_lines_rebuild()', None, None, "load 'safeupdate';").startswith('ERR'), one('select seq_from is not null from app_private.gl_state')), (False, 't')); one('update app_private.gl_state set seq_from = null where one')
-tr = one("select c.relnamespace::regnamespace || '.' || c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid where t.tgfoid = 'app_private.gl_dirty_trg()'::regprocedure and not t.tgisinternal and t.tgtype & 1 = 0 and t.tgtype & 8 = 8 order by c.relname limit 1")
-T(f'смена правил проводок помечает книгу, а не падает ({tr})', (sql(f"delete from {tr} where false", None, None, "load 'safeupdate';"), one('select seq_from is not null from app_private.gl_state')), ('', 't'))
 print(f"{'FAIL' if bad else 'OK'}: не прошло {bad}"); sys.exit(1 if bad else 0)

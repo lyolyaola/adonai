@@ -3669,7 +3669,7 @@
           d.rows != null ? t("записей {n}", { n: n0.format(d.rows) }) : "", (d.problems || []).length ? (d.problems || []).join("; ") : ""].filter(Boolean).join(" · ");
       }
       if (e.action === "job_off") { const d = e.new_data || {}; return [d.job, d.error].filter(Boolean).join(" · "); }
-      if (e.action === "seq_start" || e.action === "seq_done") { const d = e.new_data || {}; return d.from ? t("Проводки с {d}", { d: fmtD(d.from) }) : ""; }
+      if (e.action === "seq_start" || e.action === "seq_done") { const d = e.new_data || {}; return d.from ? t("Проводки с {d}", { d: fmtD(d.from) }) + (d.n == null ? "" : " · " + t("исправлено документов: {n}", { n: d.n })) : ""; }
       if (e.action === "import") { const d = e.new_data || {}; const errs = (d.errors || []).length; return t("новых операций: {n}", { n: d.new_ops || 0 }) + (errs ? " · " + t("ошибки: {list}", { list: d.errors.join(", ") }) : ""); }
       if (e.action === "update") {
         const ks = Object.keys(e.new_data || {});
@@ -6697,7 +6697,7 @@
     };
     const setPer = (p) => { st.per = p; if (p !== "custom") [st.from, st.to] = range(p); };
     setPer(st.per);
-    const ERR = { seq_busy: t("Восстановление последовательности уже идёт."), forbidden: t("Нет прав на это действие."), not_allowed: t("Нет прав на это действие."), bad_period: t("Выберите период не длиннее двух лет."), bad_item: t("Выберите статью затрат."), not_found: t("Запись не найдена. Обновите страницу.") };
+    const ERR = { seq_busy: t("Восстановление последовательности уже идёт."), bad_from: t("Проверьте дату: она не может быть пустой или будущей."), forbidden: t("Нет прав на это действие."), not_allowed: t("Нет прав на это действие."), bad_period: t("Выберите период не длиннее двух лет."), bad_item: t("Выберите статью затрат."), not_found: t("Запись не найдена. Обновите страницу.") };
     const errText = (e) => { const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
     const n0 = (v) => { const x = Math.round(Number(v) || 0); return x ? nf0.format(x) : "—"; };
     const KP = new Intl.DateTimeFormat("en-CA", { timeZone: KYIV, year: "numeric", month: "2-digit", day: "2-digit" });
@@ -6880,7 +6880,7 @@
       if (!seq) return "";
       if (seq.running) {
         seqT = setTimeout(async () => { if (!main || !document.body.contains(main) || st.tab !== "gl") return; try { const s2 = await Api.rpc("gl_seq_status"); if (s2 && !s2.running) { seq = s2; reload(); } else { seq = s2 || seq; seqT = 0; drawGl(); } } catch (_) { drawGl(); } }, 15000);
-        return `<div class="seq-bar run"><span class="spin-sm"></span><span>${esc(t("Восстанавливаю последовательность с {d}…", { d: fmtD(seq.run_from) }))}</span></div>`;
+        return `<div class="seq-bar run"><span class="spin-sm"></span><span>${esc(t("Восстанавливаю последовательность с {d}…", { d: fmtD(seq.run_from) }))}${seq.pct == null ? "" : ` <b class="num">${Number(seq.pct)}%</b>`}</span></div>`;
       }
       if (!seq.broken_from && !seq.can) return "";
       const d0 = seq.broken_from || st.from;

@@ -1,8 +1,8 @@
--- Проверка Дота за 28.12.2026: «Универсальный расход» (EXPDOC-001) пишет в кассу по правилам кассы, Главная книга снова восстанавливает порядок.
+-- Проверка Дота за 28.12.2026: «Универсальный расход» (EXPDOC-001) пишет в кассу по правилам кассы.
 -- 1) РКО датой документа, а не сегодняшней; 2) повтор того же нажатия (key) второго документа и второго РКО не создаёт;
 -- 3) касса только своя, открытая и не та, что ведётся в один-эс: ордер идёт через обычную запись и отмену кассы;
 -- 4) проводит тот, кто меняет журнал кассы (не «смотрит» и не «только заявки»); 5) отменённый заново не проводится;
--- 6) разница сумм без согласия человека (diff_ok) не проводится; 7) update gl_state без условия сайту запрещён (safeupdate): добавлено where one.
+-- 6) разница сумм без согласия человека (diff_ok) не проводится.
 -- Данные не меняются, повторять можно. Откат: supabase/ops/expense_safe/rollback.sql
 begin;
 create table if not exists app_private.expense_doc_key (
@@ -91,10 +91,7 @@ $b$),
        set cancelled_at = now(), cancelled_by_name = v_who, cancel_reason = 'Отмена ' || v_doc.doc_no
      where id = v_old_op and cancelled_at is null;
 $a$, $b$    perform app_private.cash_op_cancel_gl(v_old_op, 'Отмена ' || v_doc.doc_no);
-$b$),
-    ('app_private.gl_seq_restore(jsonb)', $a$run_by = app_private.my_name();$a$, $b$run_by = app_private.my_name() where one;$b$),
-    ('app_private.gl_dirty_trg()', $a$from app_private.gl_lines), current_date));$a$, $b$from app_private.gl_lines), current_date)) where one;$b$),
-    ('app_private.gl_lines_rebuild()', $a$from app_private.gl_lines), current_date));$a$, $b$from app_private.gl_lines), current_date)) where one;$b$)
+$b$)
   ) v(f, a, b) loop
     fn := to_regprocedure(e.f);
     if fn is null then raise exception 'нет функции %', e.f; end if;

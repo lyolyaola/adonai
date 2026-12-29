@@ -1,4 +1,4 @@
--- Откат 20261229090000_expense_safe.sql: «Универсальный расход» как в 20261229053000 (v266), три функции книги без «where one». Документы и ордера остаются. Повторять можно.
+-- Откат 20261229090000_expense_safe.sql: «Универсальный расход» как в 20261229053000 (v266). Документы и ордера остаются. Повторять можно.
 begin;
 create or replace function app_private.expdoc_can_edit() returns boolean
 language sql stable security definer set search_path to '' as $$
@@ -356,13 +356,5 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
-do $do$
-declare f text; d text;
-begin
-  foreach f in array array['app_private.gl_seq_restore(jsonb)', 'app_private.gl_dirty_trg()', 'app_private.gl_lines_rebuild()'] loop
-    d := pg_get_functiondef(to_regprocedure(f));
-    if position(' where one;' in d) > 0 then execute replace(d, ' where one;', ';'); end if;
-  end loop;
-end $do$;
 drop table if exists app_private.expense_doc_key;
 commit;
