@@ -29,10 +29,14 @@ window.adonaiDonaiPage = ({ route, name, rec }) => {
     return cut((l && txt(l).split("\n")[0]) || e.getAttribute("aria-label") || e.placeholder || "", 40); };
   const secret = (e) => e.type === "password" || /pass|token|парол|токен|ключ/i.test((e.id || "") + (e.name || "") + (e.placeholder || "") + (e.getAttribute("aria-label") || ""));
   // кнопки и списки действий; строки таблиц и списков не берём: там чужие данные
+  // фамилия отдельным словом на кнопке («Радченко») видна только рядом с полным именем на той же странице: такие кнопки не берём
+  const FIO = /\p{Lu}[\p{Ll}'’-]+(?:[ \t]+\p{Lu}[\p{Ll}'’-]+){1,3}/gu;
+  const people = (box) => new Set([box.innerText || "", ...[...box.querySelectorAll("input:not([type=password]), option")].map((e) => e.value + " \n" + (e.text || ""))].join("\n").match(FIO)?.flatMap((x) => x.split(/\s+/)) || []);
   function acts(box) {
+    const names = people(box), one = (x) => { const w = x.replace(/[^\p{L}'’ -]/gu, "").trim(); return !/ /.test(w) && names.has(w); };
     const B = [...box.querySelectorAll("button, a.btn, [role=button]")].filter((e) => own(e) && seen(e) && !e.closest("table, tbody, li, label, .cp-row, [data-cp], [data-line]")).map((e) => txt(e).split("\n")[0]);
     const S = [...box.querySelectorAll("select")].filter((e) => !secret(e) && e.options[0] && !e.options[0].value && /…$/.test(e.options[0].text)).map((e) => e.options[0].text.replace(/^\+\s*/, ""));
-    return uniq([...S, ...B].filter((x) => x.length > 2 && x.length <= 48 && !/\d{3}/.test(x)).map((x) => cut(x, 48)).filter((x) => !x.includes(HID)), 14);
+    return uniq([...S, ...B].filter((x) => x.length > 2 && x.length <= 48 && !/^(Показать список|Показати список|Show list)$/.test(x) && !one(x)).map((x) => cut(x.replace(/\d[\d\s\u00a0\u202f.,]*(?=\s*(₴|грн))/g, "сумма "), 48)).filter((x) => !x.includes(HID) && !/\d{3}/.test(x)), 18);
   }
   function filters(box) {
     return uniq([...box.querySelectorAll("select")].filter((e) => own(e) && !secret(e) && e.id !== "mk-tab" && e.value && e.selectedIndex > 0 && !e.closest("table")).map((e) => { const l = labelOf(e), v = cut(e.selectedOptions[0].text, 40); return l && v && v !== HID ? l + ": " + v : ""; }), 6);
