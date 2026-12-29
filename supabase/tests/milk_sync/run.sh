@@ -19,12 +19,19 @@ pg "-d $db -f $pair" 2>/dev/null >&2
 mid2=$(echo "$sig" | pg "-At -d $db")
 pg "-d $db -f $stale" 2>/dev/null >&2
 pg "-d $db -f $stale" 2>/dev/null >&2
+tmpl="$root/migrations/20261229140000_milk_sync_tmpl.sql"; tback="$root/ops/milk_sync_tmpl/rollback.sql"
+mid3=$(echo "$sig" | pg "-At -d $db")
+pg "-d $db -f $tmpl" 2>/dev/null >&2
+pg "-d $db -f $tmpl" 2>/dev/null >&2
 pg "-d $db -f $here/seed.sql" >/dev/null
 rc=0
 node --no-warnings --experimental-strip-types "$here/run.mjs" "$db" "$(cd "$root/.." && pwd)" || rc=1
 pg "-d ${db}_rb -f $mig" 2>/dev/null >&2
 pg "-d ${db}_rb -f $pair" 2>/dev/null >&2
 pg "-d ${db}_rb -f $stale" 2>/dev/null >&2
+pg "-d ${db}_rb -f $tmpl" 2>/dev/null >&2
+pg "-d ${db}_rb -f $tback" 2>/dev/null >&2
+if [ "$(echo "$sig" | pg "-At -d ${db}_rb")" = "$mid3" ]; then echo 'PASS | откат milk_sync_tmpl: ровно как до него'; else echo 'FAIL | откат milk_sync_tmpl'; rc=1; fi
 pg "-d ${db}_rb -f $sback" 2>/dev/null >&2
 if [ "$(echo "$sig" | pg "-At -d ${db}_rb")" = "$mid2" ]; then echo 'PASS | откат milk_pair_stale: ровно как до него'; else echo 'FAIL | откат milk_pair_stale'; rc=1; fi
 pg "-d ${db}_rb -f $pback" 2>/dev/null >&2
