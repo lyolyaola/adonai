@@ -1,8 +1,10 @@
 // Отчёты и журналы страниц, которые Donai раньше не читал (DONAI-001, часть 4). Только чтение: те же функции базы, что у самих страниц, входом самого человека.
 // Права, организации, кассы и скрытые реквизиты проверяет база; отказ, пустой ответ и сбой — три разных ответа. В чате сотрудников этих инструментов нет.
-import { addDays, can, clean, cut, dates, isDate, kday, ktime, lim, num, period, pick, r2, rpc, same, type SiteCtx, type SiteTool } from "./site_tools.ts";
+import { addDays, can, clean, cut, dates, isDate, kday, ktime, lim, milkTable, type MPage, num, period, pick, r2, REPEAT, rpc, same, type SiteCtx, type SiteTool } from "./site_tools.ts";
 type Row = Record<string, unknown>;
 type Rows = Row[];
+type MDay = { tab?: number; day?: string; cells?: unknown[]; derived?: boolean; fresh?: boolean; maybe?: boolean; nflags?: number };
+const cn = (v: unknown) => Number(String(v ?? "").replace(",", ".")) || 0; // ячейка таблицы «Молоко»: число или текст с запятой
 const L = (v: unknown): Rows => (Array.isArray(v) ? v as Rows : []);
 const empty = (what: string, more: Row = {}) => ({ state: "empty", note: `${what}: nothing for this choice. This is a real empty answer, not a failure`, ...more });
 const isMonth = (s: unknown): s is string => typeof s === "string" && /^\d{4}-(0[1-9]|1[0-2])(-\d{2})?$/.test(s);
@@ -146,6 +148,38 @@ export const REPORT_TOOLS: SiteTool[] = [
       const p = period(c, i, 93); if ("error" in p) return p; const all = L(await rpc<unknown>(c, "milk_camera", { p: { action: "list" } })), q = clean(i.supplier), n = lim(i.limit, 15, 40), R = all.filter((x) => String(x.day) >= p.from && String(x.day) <= p.to && (!q || same(x.who, q))), base = { period: p, page: "Замер жирности" }; if (!R.length) return empty("lab photos", base);
       return { ...base, photos: R.length, not_checked: R.filter((x) => x.verdict == null).length, rejected: R.filter((x) => x.verdict === false).length || undefined, rows: R.slice(0, n).map((x) => ({ day: x.day, supplier: cut(x.who), document: cut(x.doc, 40), fat: x.fat, kg: x.kg, state: x.verdict == null ? "waiting for a check" : x.verdict ? "confirmed" : "rejected", in_register: !!x.receipt, by: cut(x.author, 60) })), more: Math.max(0, R.length - n), ...(all.length >= 50 ? { warning: "only the newest 50 photos can be read" } : {}) };
     }),
+  tool(["milk.docs"], "milk_day", "«Баланс дня» of the milk plant for one day, as on the page Молочное сырьё: milk, fat units and skim milk (обрат): morning rest, received, sold, used, calculated end, the next morning's measure and the difference; and what was produced.",
+    { day: { type: "string", description: "YYYY-MM-DD" } }, async (c, i) => {
+      if (!isDate(i.day)) return { error: "give the day, YYYY-MM-DD" }; if (i.day > c.today) return { error: "this day has not come yet" };
+      const [d, table] = await Promise.all([rpc<unknown>(c, "milk_register", { p: { action: "day", day: i.day } }), milkTable(c)]), all = L(d) as MDay[], page = "Молочное сырьё → Баланс дня", base = { day: i.day, page };
+      const of = (t: number) => all.filter((x) => x.tab === t && x.day === i.day), add = (t: number, j: number) => of(t).reduce((s, x) => s + cn(x.cells?.[j]), 0); // формулы — как balance() в assets/milk.js
+      const read = (t: number, next = false) => all.filter((x) => x.tab === t && (next ? x.day !== i.day : x.day === i.day)).sort((a, b) => Number(!!b.fresh) - Number(!!a.fresh))[0];
+      if (![0, 1, 2, 3].some((t) => of(t).length)) return empty("milk records of this day", { ...base, table, tell: "the day may simply not be loaded or written down yet: this is not zero milk" });
+      const at = (x: MDay | undefined, j = 2) => (x && !x.derived && x.cells?.[j] != null ? cn(x.cells[j]) : null), fat = (x?: MDay) => (at(x) == null || x!.cells?.[3] == null ? null : at(x)! * cn(x!.cells[3]));
+      const M = of(3), known = M.length > 0 && M.every((x) => x.cells?.[3] != null), skim = (op: string) => of(1).filter((x) => x.cells?.[2] === op).reduce((s, x) => s + cn(x.cells?.[5]), 0), hole = of(1).some((x) => x.cells?.[2] && x.cells?.[5] == null);
+      const part = (open: number | null, plus: number, minus: number, made: number, close: number | null, ok: boolean) => { const end = ok && open != null ? open + plus - minus + made : null, o = (v: number | null) => (v == null ? "unknown" : r2(v));
+        return { morning: o(open), received: r2(plus), sold_or_shipped: r2(minus), production: ok ? r2(made) : "unknown", calculated_end: o(end), next_morning: o(close), difference: end == null || close == null ? "unknown" : r2(end - close) }; };
+      return { ...base, received: { kg: r2(add(0, 5)), deliveries: of(0).length, sum: r2(add(0, 15)) }, milk_kg: part(at(read(4)), add(0, 5), add(2, 6), -add(3, 3), at(read(4, true)), known),
+        fat_units: part(fat(read(4)), add(0, 9), add(2, 8), -add(3, 2) - add(3, 5), fat(read(4, true)), known && M.every((x) => x.cells?.[7] != null)), skim_kg: part(at(read(5)), skim("Оприбуткування"), skim("Відвантаження"), add(3, 4), at(read(5, true)), known && !hole),
+        made: M.slice(0, 30).map((x) => ({ product: cut(x.cells?.[9]), kg: r2(cn(x.cells?.[8])), milk_used: x.cells?.[3] == null ? "unknown" : r2(cn(x.cells[3])), fat: x.cells?.[7] ?? undefined })), made_kg: r2(add(3, 8)),
+        keys: "unknown = not enough data, never zero; production: minus = milk used, plus = skim milk made; difference = calculated end minus the next morning's measure", possible_repeat: all.some((x) => x.day === i.day && x.maybe) ? REPEAT : undefined, rows_to_check: all.filter((x) => x.day === i.day && num(x.nflags)).length || undefined };
+    }, ["day"]),
+  tool(["milk.docs"], "milk_journal", "The milk plant's journals for a period: skim = обрат (received and shipped), sold = milk sold raw (реализация молока), production = products made, milk and fat used. Totals by day or by name. For received milk use milk_intake.",
+    { kind: { type: "string", enum: ["skim", "sold", "production"] }, ...dates, q: { type: "string", description: "Part of the product, customer or sender" }, group_by: { type: "string", enum: ["name", "day"], description: "Default name" }, limit: LIMIT }, async (c, i) => {
+      const J = ({ skim: { name: "ОБРАТ", tab: 1, who: 3, kg: 5, sum: 7 }, sold: { name: "Реализация молока", tab: 2, who: 2, kg: 6, sum: 14 }, production: { name: "Производство", tab: 3, who: 9, kg: 8, sum: 0 } } as Record<string, { name: string; tab: number; who: number; kg: number; sum: number }>)[String(i.kind)]; if (!J) return { error: "unknown kind" };
+      const p = period(c, i, 93); if ("error" in p) return p; const q = clean(i.q), n = lim(i.limit, 15, 62), MAX = 2000, get = (a: string, b: string, off: number) => rpc<MPage>(c, "milk_register", { p: { action: "page", tab: J.tab, a, b, q, offset: off } });
+      const [first, newest, table] = await Promise.all([get(p.from, p.to, 0), rpc<MPage>(c, "milk_register", { p: { action: "page", tab: 0, a: null, b: c.today, q: "", offset: 0 } }), milkTable(c)]), rows = [...(first.rows || [])]; // до какого дня есть данные, судим по приёмке: она каждый день, а реализация редко
+      for (let off = 50; off < Math.min(first.total, MAX); off += 200) (await Promise.all([0, 50, 100, 150].filter((x) => off + x < Math.min(first.total, MAX)).map((x) => get(p.from, p.to, off + x)))).forEach((x) => rows.push(...(x.rows || [])));
+      const last = (newest.rows || []).find((x) => !x.void)?.day, R = rows.filter((x) => !x.void && x.over !== "same" && x.over !== "diff" && (!q || same(x.cells?.[J.who], q))), page = `Молочное сырьё → «${J.name}»`;
+      const base = { kind: i.kind, period: p, page, last_day: last, ...(last && last < p.to ? { warning: `data only up to ${last}; later days are not loaded yet`, table } : {}) }; if (!R.length) return empty("this milk journal", base);
+      type G = { kg: number; sum: number; milk: number; n: number }; const zero = (): G => ({ kg: 0, sum: 0, milk: 0, n: 0 }), all = zero(), by = new Map<string, G>(), op = new Map<string, G>(); let blank = 0;
+      for (const x of R) { const v = x.cells || []; if (v[J.kg] == null) { blank++; continue; } const k = i.group_by === "day" ? String(x.day) : cut(v[J.who]) || "—", g = by.get(k) || zero(), o = J.tab === 1 ? String(v[2] ?? "—") : "", h = op.get(o) || zero();
+        for (const t of [all, g, h]) { t.kg += cn(v[J.kg]); t.sum += J.sum ? cn(v[J.sum]) : 0; t.milk += J.tab === 3 ? cn(v[3]) : 0; t.n++; } by.set(k, g); op.set(o, h); }
+      const f = (g: G) => ({ kg: r2(g.kg), sum: J.sum ? r2(g.sum) : undefined, milk_used_kg: J.tab === 3 ? r2(g.milk) : undefined, records: g.n }), S: Row[] = [...by].map(([k, g]) => ({ [i.group_by === "day" ? "day" : "name"]: k, ...f(g) }));
+      if (i.group_by === "day") S.sort((a, b) => String(b.day).localeCompare(String(a.day))); else S.sort((a, b) => num(b.kg) - num(a.kg));
+      return { ...base, total: J.tab === 1 ? undefined : f(all), by_operation: J.tab === 1 ? [...op].map(([k, g]) => ({ operation: k === "Оприбуткування" ? "received" : k === "Відвантаження" ? "shipped" : cut(k), ...f(g) })) : undefined, no_weight: blank || undefined,
+        possible_repeat: R.some((x) => x.over) ? REPEAT : undefined, incomplete: first.total > MAX || undefined, rows: S.slice(0, n), more: Math.max(0, S.length - n) };
+    }, ["kind"]),
 ];
 
 export const REPORT_PROMPT = `

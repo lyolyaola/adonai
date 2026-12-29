@@ -4,7 +4,7 @@
    в браузере и сверяет меню и вкладки со справочником; затем node supabase/tests/donai/build.mjs обновляет список для ИИ (functions/ai/nav.ts и assets/donai-nav.json),
    а gate.mjs без браузера проверяет, что меню, справочник и последний выпуск совпадают. */
 (() => {
-  const V = "2026-12-29.3";
+  const V = "2026-12-29.4";
   // [id, раздел меню, права на вкладку, {tab, hash, d: понимает даты}, [ru, uk, en] вкладки, [ru, uk, en] что делать, слова]
   // слова: начало слова; фраза через пробел — нужны все слова; варианты через «|»
   const I = [
@@ -104,7 +104,7 @@
     payroll: [`${A}, таблица табеля`, F, "payroll_sheet"], privpay: [B, F, "bank_payroll"], workday: [`${A}, ${C}`, F, "workday_team_analysis"], staff: [A, F, ""], handover: [A, F, "cash_handovers"],
     sales: [A, P, ""], "sales.sale": [C, F, "goods_docs goods_doc"], "sales.ret": [C, F, "goods_docs goods_doc"], "sales.invoice": [C, P, "stock_docs"], prices: [C, F, "goods"], saleskpi: [C, "предварительно", "sales_motivation"],
     receipts: [C, F, "goods_docs goods_doc"], transfers: [C, F, "stock_docs"], stock: [C, F, "goods"], fleet: [`${A}, ${C}`, F, ""], trips: [A, F, "trips"], crews: [A, F, "crews"],
-    lab: [A, F, "milk_lab"], milk: [`${A}, таблица «Молоко»`, F, "milk_intake"], "milk.check": [`${A}, ${C}`, F, "milk_check"], "milk.years": [`${A}, таблица «Молоко»`, F, "milk_report"],
+    lab: [A, F, "milk_lab"], milk: [`${A}, таблица «Молоко»`, F, "milk_intake milk_journal"], "milk.day": [`${A}, таблица «Молоко»`, F, "milk_day"], "milk.check": [`${A}, ${C}`, F, "milk_check"], "milk.years": [`${A}, таблица «Молоко»`, F, "milk_report"],
     ledger: [`${B}, ${A}`, F, "ledger"], "ledger.contracts": [C, F, ""], buhaudit: [`${B}, ${C}, ${A}`, F, "accounting_audit"], taxnews: ["официальные источники", F, ""],
     reports: [`${B}, ${A}`, F, ""], "reports.acc": [A, F, "accountable"], "reports.gl": [`${B}, ${A}`, F, "ledger"], "reports.cost": [`${B}, ${A}`, F, "cost_report"], "reports.debts": [C, F, "debts"],
     companies: [B, F, "companies"], counterparties: [`${C}, ${B}`, F, "counterparties counterparty_card"], desks: [A, F, "cash_desks"], items: [C, F, "goods"],

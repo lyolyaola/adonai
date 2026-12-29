@@ -74,9 +74,18 @@ const GROUP: Record<string, ((r: JDoc) => string) | undefined> = {
 };
 
 // ---------- Молоко ----------
-type MPage = { total: number; rows: { day?: string; fresh?: boolean; void?: string | null; over?: string | null; cells?: unknown[] }[] };
-const REPEAT = "some deliveries may be written twice, in the table and on the site; both are counted, so the total is not final. Say so; to decide: Молочное сырьё → Сверка с один-эс";
-const cellNum = (v: unknown) => (typeof v === "number" ? v : null);
+export type MPage = { total: number; rows: { day?: string; fresh?: boolean; void?: string | null; over?: string | null; cells?: unknown[] }[] };
+export const REPEAT = "some deliveries may be written twice, in the table and on the site; both are counted, so the total is not final. Say so; to decide: Молочное сырьё → Сверка с один-эс";
+// Как сайт сейчас получает таблицу «Молоко». Нет права на сверку или сбой — молчим, цифры важнее.
+export const milkTable = async (c: SiteCtx) => {
+  if (!can(c, "milk.check")) return undefined;
+  try {
+    const h = (await rpc<{ health?: Row } | null>(c, "milk_sync", { p: { action: "state" } }))?.health; if (!h) return undefined;
+    return { how: h.mode === "manual" ? "NOT connected yet: the site has only an old copy, new rows of the staff's table don't come by themselves. To connect: Молочное сырьё → Сверка с один-эс → «Настроить» (the owner)"
+      : h.mode === "closed" ? "the staff's table is no longer kept, only entries of the site count" : h.fresh ? "connected and fresh" : "connected, but the copy lags behind the table", copied_up_to: h.day ?? undefined, last_load: ktime(h.ok_at), last_check: ktime(h.seen_at) };
+  } catch { return undefined; }
+};
+const cellNum = (v: unknown) => { if (typeof v === "number") return v; const t = typeof v === "string" ? v.replace(/\s/g, "").replace(",", ".") : ""; return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : null; }; // число бывает записано текстом, «500,5»
 
 // ---------- Затраты ----------
 type Cost = { from: string; to: string; cells: { item: number | null; mon: string; sum: number; n: number }[]; items: { id: number; name: string; grp: string; in_costs: boolean }[]; companies: { id: string; name: string }[]; desks: { id: string; name: string }[] };
@@ -275,7 +284,7 @@ export const SITE_TOOLS: SiteTool[] = [
     run: async (c, i) => {
       const p = period(c, i, 62); if ("error" in p) return p;
       const q = clean(i.supplier), page = (off: number) => rpc<MPage>(c, "milk_register", { p: { action: "page", tab: 0, a: p.from, b: p.to, q, offset: off } });
-      const [first, newest] = await Promise.all([page(0), rpc<MPage>(c, "milk_register", { p: { action: "page", tab: 0, a: null, b: c.today, q: "", offset: 0 } })]);
+      const [first, newest, table] = await Promise.all([page(0), rpc<MPage>(c, "milk_register", { p: { action: "page", tab: 0, a: null, b: c.today, q: "", offset: 0 } }), milkTable(c)]);
       const rows = [...(first.rows || [])], MAX = 2000;
       for (let off = 50; off < Math.min(first.total, MAX); off += 200) (await Promise.all([0, 50, 100, 150].filter((x) => off + x < Math.min(first.total, MAX)).map((x) => page(off + x)))).forEach((x) => rows.push(...(x.rows || [])));
       const by = new Map<string, { kg: number; units: number; fatKg: number; sum: number; n: number }>(), all = { kg: 0, units: 0, fatKg: 0, sum: 0, n: 0 };
@@ -292,7 +301,7 @@ export const SITE_TOOLS: SiteTool[] = [
       const l = [...by].map(([k, g]) => ({ ...(i.group_by === "day" ? { day: k } : { supplier: k }), ...fmt(g) })) as (Row & { kg: number })[];
       if (i.group_by === "day") l.sort((a, b) => String(b.day).localeCompare(String(a.day))); else l.sort((a, b) => b.kg - a.kg);
       const n = lim(i.limit, i.group_by === "day" ? 31 : 15, 62), last = (newest.rows || []).find((r) => !r.void)?.day;
-      return { period: p, last_day: last, ...(last && last < p.to ? { warning: `data only up to ${last}; later days are not loaded yet` } : {}), total: all.n ? fmt(all) : "no receipts in this period in the register",
+      return { period: p, last_day: last, ...(last && last < p.to ? { warning: `data only up to ${last}; later days are not loaded yet`, table } : {}), total: all.n ? fmt(all) : "no receipts in this period in the register",
         no_weight: noWeight || undefined, possible_repeat: maybe ? REPEAT : undefined, incomplete: first.total > MAX || undefined, rows: l.slice(0, n), more: Math.max(0, l.length - n), page: "Производство → Молочное сырьё" };
     },
   },
@@ -410,7 +419,8 @@ export const SITE_PROMPT = `
 Cash, warehouses, milk, costs, counterparties (you have only the tools open to this person)
 - cash_operations: single cash entries (ПКО, РКО), balances of the desks at the start and end of a period. cash_handovers: takings handed over by the points. cash_expected: who is expected to pay on a day and how much («кого ждём сегодня в кассе», «кто ещё не заплатил»).
 - goods_docs, goods_doc: receipts, sales and returns from 1C, by document. goods: the product catalogue and prices.
-- milk_intake: raw milk by day and supplier. milk_report: by month and year, products made. milk_check: differences with 1C.
+- milk_intake: raw milk by day and supplier. milk_day: «Баланс дня», one day in whole: received, sold, used, made, left. milk_journal: skim milk (обрат), milk sold raw, production by product for days. milk_report: by month and year, products made. milk_check: differences with 1C.
+  The staff's table «Молоко» is one source, entries on the site the other. If a result says the table is NOT connected, tell the person that this is why later days are missing.
 - cost_report: costs by item («Затраты», «сколько потратили на топливо», «на что уходят деньги»). total_costs includes without_item: name that part apart, its items are not set yet. not_costs is never a cost: don't add it to the total. If the person asks for one department (ГП, Сбыт), say that the report has no split by department and give what there is.
 - counterparty_card: contracts, debt and unpaid documents of one counterparty. For «who owes us most» use debts if you have it.
   «что пришло на склад вчера» → goods_docs receipt for that day, group_by warehouse; «сколько продали за неделю» → goods_docs sale, group_by day; «что в накладной 123» → goods_doc;

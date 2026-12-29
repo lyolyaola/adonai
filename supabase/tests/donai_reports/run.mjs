@@ -45,7 +45,7 @@ r = await go('b1', 'accounting_audit', { month: '2026-12' }); T('аудит: е�
 r = await go('b1', 'milk_lab', D); T('лаборатория: снимков нет — пусто', r.state, 'empty');
 r = await go('b1', 'sales_motivation', { month: '2026-12' }); T('мотивация: продаж нет — пусто', r.state, 'empty');
 // человек без доступа: каждую страницу закрывает сама база
-const args = { stock_docs: { kind: 'transfer', ...D }, expense_docs: { what: 'docs' }, crews: { day: '2026-12-28' } };
+const args = { milk_day: { day: '2026-12-20' }, milk_journal: { kind: 'sold' }, stock_docs: { kind: 'transfer', ...D }, expense_docs: { what: 'docs' }, crews: { day: '2026-12-28' } };
 const open = []; for (const t of REPORT_TOOLS) { const x = await go('b3', t.tool.name, args[t.tool.name] || {}); if (!/no access/.test(x.thrown || x.error || '')) open.push(t.tool.name + ': ' + JSON.stringify(x).slice(0, 160)); } T('без доступа: все отчёты отвечают «нет доступа»', open.filter((x) => !/^reconciliation_acts: \{"state":"empty"/.test(x)), []);
 down = true; r = await go('b1', 'ledger', D); T('связь пропала — это сбой, а не пусто', [r.state, /fetch failed/.test(r.thrown || '')], [undefined, true]);
 r = await go('b1', 'ledger', { from: '2026-12-10', to: '2026-12-01' }); T('даты наоборот', /later/.test(r.error || '')); down = false;
