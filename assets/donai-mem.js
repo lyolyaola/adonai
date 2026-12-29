@@ -22,15 +22,15 @@ window.adonaiDonaiMem = ({ Api, esc, I, lang, toast }) => {
   const mine = () => user === ((Api.user && Api.user.id) || null);
   const row = (m) => ({ role: m.role, text: m.hid ? x("hid") : m.text, ...(m.hid ? { hid: true } : {}), ...(m.go ? { go: m.go } : {}), ...(m.about ? { about: m.about } : {}), ...(m.lead ? { lead: m.lead } : {}), ...(m.wd ? { wd: m.wd } : {}), ...(m.pics ? { pics: m.pics } : {}) });
   const slim = (m) => ({ role: m.role, text: m.text, go: m.go || null, about: m.about || null, lead: m.lead || null, wd: m.wd || null, pics: m.pics || null });
-  // Разговор с сервера. local — то, что лежит в этом браузере: переносится один раз, пока на сервере пусто.
+  // Разговор с сервера. local — то, что лежит в этом браузере: ложится на сервер отдельным разговором и остаётся открытым, из браузера уходит только после этого.
   const pull = (local) => next(() => get(local));
   async function get(local) {
     const who = (Api.user && Api.user.id) || null; if (!who) return null;
-    let r; try { r = await call({ op: "load" }); } catch (_) { on = false; user = who; return null; }
+    let r; try { r = await call({ op: "load", v: 2 }); } catch (_) { on = false; user = who; return null; }
     if (who !== ((Api.user && Api.user.id) || null) || !r || !Array.isArray(r.msgs)) return null;
     user = who; on = true; conv = r.conv;
     const old = (local || []).filter((m) => !m.err && m.text);
-    if (!r.convs && old.length) { try { const s = await call({ op: "say", first: true, msgs: old.slice(-40).map(slim) }); if (!s.had) return { msgs: old }; return get(null); } catch (_) { on = false; return null; } }
+    if (old.length) { try { const s = await call({ op: "say", first: true, msgs: old.slice(-40).map(slim) }); conv = s.conv; return s.had ? get(null) : { msgs: old }; } catch (_) { on = false; return null; } }
     return { msgs: r.msgs.map(row) };
   }
   // Ответы из справочника и записанные замечания: их отвечает сам сайт, прав они не раскрывают
