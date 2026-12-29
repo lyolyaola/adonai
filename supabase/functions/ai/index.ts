@@ -17,6 +17,7 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { freshNote, loadSite, mapPrompt, type Nav, NEWS_TOOL, screenNote, type Site, siteNews, versionNote } from "./site_map.ts";
 import { keep, loadMem, MEM_TOOLS, type Mem, memNote, turns } from "./memory.ts";
 import { can, closedNote, SITE_PROMPT, SITE_TOOLS, type SiteCtx } from "./site_tools.ts";
+import { STAFF_AREAS, STAFF_TOOLS } from "./staff_people.ts";
 import { type DayForm, dayForm, WORKDAY_MANAGER_TOOLS, WORKDAY_PROMPT, WORKDAY_TOOLS } from "./workday.ts";
 
 const MODEL = "claude-haiku-5-5"; // invoice photos: forced tool choice needs this model
@@ -67,7 +68,7 @@ const toIso = (v: unknown) => {
 };
 const lim = (n: unknown, d: number, max: number) => Math.max(1, Math.min(max, Number.isFinite(Number(n)) ? Math.floor(Number(n)) : d));
 
-type Ctx = { site?: Site; db: SupabaseClient; sections: string[]; areas: Record<string, string>; today: string; page: string; section: string; device: string; lang: string; shared?: boolean; saved?: number; charts?: unknown[]; added?: number; form?: DayForm | null; workday?: Record<string, unknown> };
+type Ctx = { slink?: Record<string, unknown>; site?: Site; db: SupabaseClient; sections: string[]; areas: Record<string, string>; today: string; page: string; section: string; device: string; lang: string; shared?: boolean; saved?: number; charts?: unknown[]; added?: number; form?: DayForm | null; workday?: Record<string, unknown> };
 // "*" marks a tool that every signed-in person has.
 const has = (c: Ctx, ...s: string[]) => s.some((x) => x === "*" || c.sections.includes(x));
 
@@ -580,6 +581,9 @@ for (const t of WORKDAY_TOOLS) TOOLS.push({ section: ["*"], tool: t.tool as unkn
 // Manager logical workday analysis («Фотография дня»): personal chat only, gated by salary section + Postgres wd_can_manage().
 for (const t of WORKDAY_MANAGER_TOOLS) TOOLS.push({ section: t.section, tool: t.tool as unknown as Anthropic.Tool, run: (c, i) => t.run(c, i) });
 
+// Подбор человека из один-эс: только личный разговор. Связь ставит сам человек в окне сайта.
+for (const t of STAFF_TOOLS) TOOLS.push({ section: [], areas: STAFF_AREAS, tool: t.tool as unknown as Anthropic.Tool, run: (c, i) => t.run(c as never, i) });
+
 const FILL_TOOL: Anthropic.Tool = {
   name: "fill_request",
   description: "Return the payment details read from the invoice or receipt. Use null for anything not shown.",
@@ -645,7 +649,8 @@ Tools
 - update_chart changes a chart (period, type, grouping, title); remove_chart removes one; home_charts lists them with their ids. «Убери график X» → home_charts, then remove_chart.
 - save_feedback: only when their own message asks to record a remark about the site («запиши замечание: …»); reply with its number in one line.
 - Pictures: the person may attach screenshots or photos to a question. Answer from what is really seen; if something is too small, blurred or cut off, say so and don't guess. A figure read from a picture is «на снимке»: when the question is about the company's own data, check it with the tools and say if the two differ. Never repeat a password, a key, a card number or a full bank account number seen in a picture; if there is a password or a key, say in one line that such things should not be sent here.
-- Apart from charts, remarks and the draft of their own daily wrap-up you only read data: you cannot create, approve, send or pay anything. If asked, say where on the site they can do it.
+- Apart from charts, remarks and the draft of their own daily wrap-up you only read data: you cannot create, approve, send, link or pay anything. If asked, say where on the site they can do it.
+- People: staff_find reads the 1C directory «Физические лица» with every job and the site's employee cards. Say which company and position you mean, never merge people by surname, and when several fit, ask. To link a login or a sign-in: staff_logins, staff_find, then staff_link_offer puts a button under your answer; the person checks and presses it.
 ${SITE_PROMPT}
 ${WORKDAY_PROMPT}
 
@@ -936,7 +941,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
       if (!text && ctx.workday) text = lang === "en" ? "The text is in the fields. Check it and submit it yourself." : lang === "uk" ? "Текст у комірках. Перевірте й здайте самі." : "Текст в ячейках. Проверьте и сдайте сами.";
       if (!text && ctx.charts) text = lang === "en" ? "Done, see the home page." : lang === "uk" ? "Готово, дивіться на головній." : "Готово, смотрите на главной.";
       const kept = mem && text ? await keep(db, mem.conv, { ...ask!, pics: pictures(hist[hist.length - 1]?.images)?.length || null }, question, text, ctx.workday ? String(ctx.workday.day) : undefined) : null;
-      return { text: text || null, ...(kept ? { mem: kept } : {}), ...(pics ? { pics } : {}), ...(ctx.saved ? { saved_feedback: true } : {}), ...(ctx.charts ? { charts: ctx.charts } : {}), ...(ctx.workday ? { workday: ctx.workday } : {}), ...(text ? {} : { error: "no_answer" }) };
+      return { text: text || null, ...(kept ? { mem: kept } : {}), ...(pics ? { pics } : {}), ...(ctx.saved ? { saved_feedback: true } : {}), ...(ctx.charts ? { charts: ctx.charts } : {}), ...(ctx.workday ? { workday: ctx.workday } : {}), ...(ctx.slink ? { slink: ctx.slink } : {}), ...(text ? {} : { error: "no_answer" }) };
     };
 
     if (body.stream) {

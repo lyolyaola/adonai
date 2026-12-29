@@ -372,12 +372,9 @@
       }
     }
 
-    function empSelectHtml(emps, attr, val) {
-      return `<select class="select input wd-link-sel" ${attr}>
-        <option value="">${esc(tr("Привязать к сотруднику…", "Прив'язати до співробітника…", "Link to employee…"))}</option>
-        ${(emps || []).map((e) => `<option value="${e.id}"${String(e.id) === String(val) ? " selected" : ""}>${esc(e.name + (e.pos ? " · " + e.pos : ""))}</option>`).join("")}
-      </select>`;
-    }
+    // Подбор по справочнику один-эс «Физические лица» (assets/staff-link.js), а не только по открытым карточкам
+    const whoBtn = (login, uid, name) => `<button type="button" class="btn btn-sm" data-wd-who data-login="${esc(login)}" data-uid="${esc(uid)}" data-name="${esc(name)}">${esc(tr("Привязать к сотруднику…", "Прив'язати до співробітника…", "Link to employee…"))}</button>`;
+    const wireWho = (box) => box.querySelectorAll("[data-wd-who]").forEach((b) => { b.onclick = () => ctx.staffLink && ctx.staffLink({ subject: b.dataset.login ? { kind: "login", id: b.dataset.login, name: b.dataset.name } : { kind: "user", id: b.dataset.uid, name: b.dataset.name }, done: () => load() }); });
 
     function drawDay(box, d) {
       const rows = (d && d.rows) || [], emps = (d && d.employees) || [], locs = (d && d.locations) || [], reqGeo = !!(d && d.require_office_geo);
@@ -435,7 +432,7 @@
               </div>
               <div class="wd-link-row">
                 ${r.emp_id ? `<button type="button" class="btn btn-sm" data-wd-card="${r.emp_id}">${esc(tr("Карточка и профиль →", "Картка й профіль →", "Card & profile →"))}</button>`
-                  : empSelectHtml(emps, `data-wd-link-1c="${esc(first1c)}" data-wd-link-uid="${esc(r.user_id || "")}"`, "")}
+                  : whoBtn(first1c, r.user_id || "", first1c ? r.onec_users[0].name : r.name)}
               </div>
             </div>
             ${renderShiftsList(r.shifts, tr, esc, true)}
@@ -512,17 +509,7 @@
       box.querySelectorAll("[data-wd-card]").forEach((b) => {
         b.onclick = () => { if (ctx.openEmpCard) ctx.openEmpCard(Number(b.dataset.wdCard)); };
       });
-      box.querySelectorAll("[data-wd-link-1c]").forEach((sel) => {
-        sel.onchange = async () => {
-          const eid = sel.value; if (!eid) return;
-          sel.disabled = true;
-          try {
-            await ctx.Api.rpc("workday_link_1c", { p: { onec_user_id: sel.dataset.wdLink1c || "", user_id: sel.dataset.wdLinkUid || "", employee_id: Number(eid) } });
-            ctx.toast(tr("Привязано к карточке сотрудника", "Прив'язано до картки співробітника", "Linked to employee card"));
-            load();
-          } catch (_) { ctx.toast(tr("Не удалось привязать", "Не вдалося прив'язати", "Failed to link")); sel.disabled = false; }
-        };
-      });
+      wireWho(box);
       box.querySelectorAll("[data-wd-rev]").forEach((f) => {
         f.onsubmit = async (ev) => {
           ev.preventDefault();
@@ -637,7 +624,7 @@
               <td>
                 <b>${esc(r.name)}</b>
                 ${r.position ? `<div class="wd-pos">${esc(r.position)}${r.profile ? ` · ${esc(modeLabel(r.profile.work_mode, ctx.lang))}` : ""}</div>` : (r.profile ? `<div class="wd-pos">${esc(modeLabel(r.profile.work_mode, ctx.lang))}</div>` : "")}
-                ${!r.emp_id ? empSelectHtml(emps, `data-wd-mlink-1c="${esc(r.solo_1c || "")}" data-wd-mlink-uid="${esc(r.user_id || "")}"`, "") : ""}
+                ${!r.emp_id ? whoBtn(r.solo_1c || "", r.user_id || "", r.name) : ""}
               </td>
               <td class="num"><b>${r.onec_docs || 0}</b>${r.days_1c ? ` <span class="wd-pos">/ ${r.days_1c} дн.</span>` : ""}</td>
               <td class="num">${r.site_min ? esc(fmtMin(r.site_min, tr)) : "—"}</td>
@@ -674,17 +661,7 @@
       box.querySelectorAll("[data-wd-bon]").forEach((b) => {
         b.onclick = () => openBonusDrawer(rows[Number(b.dataset.wdBon)], sheet);
       });
-      box.querySelectorAll("[data-wd-mlink-1c]").forEach((sel) => {
-        sel.onchange = async () => {
-          const eid = sel.value; if (!eid) return;
-          sel.disabled = true;
-          try {
-            await ctx.Api.rpc("workday_link_1c", { p: { onec_user_id: sel.dataset.wdMlink1c || "", user_id: sel.dataset.wdMlinkUid || "", employee_id: Number(eid) } });
-            ctx.toast(tr("Сотрудник привязан", "Співробітника прив'язано", "Employee linked"));
-            load();
-          } catch (_) { ctx.toast(tr("Не удалось привязать", "Не вдалося прив'язати", "Failed to link")); sel.disabled = false; }
-        };
-      });
+      wireWho(box);
     }
 
     shell();

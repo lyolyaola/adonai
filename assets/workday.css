@@ -191,3 +191,12 @@
   .wd-sbar{padding:7px 12px}
   .wd-sbar-acts{width:100%;justify-content:flex-start}
 }
+
+/* Кого привязать (assets/staff-link.js) */
+.sl{display:grid;gap:8px}.sl-sub{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.sl-sub small,.sl-row small,.sl-card small{color:var(--text-3);font-size:12px}
+.sl-list{display:grid;gap:4px}.sl-row{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;width:100%;text-align:left;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:none;color:inherit;font:inherit;font-size:13.5px;cursor:pointer}
+.sl-row:hover,.sl-row:focus-visible{border-color:var(--accent);background:var(--accent-soft)}.sl code{font-size:11.5px;color:var(--text-3)}
+.sl ul{list-style:none;margin:0;padding:0;flex-basis:100%;font-size:12.5px;line-height:1.35}.sl li.off{color:var(--text-3)}.sl li i{font-style:normal;color:var(--text-3)}
+.sl-tag{font-size:11.5px;padding:1px 7px;border-radius:8px;border:1px solid var(--line-strong);color:var(--text-3)}.sl-tag.ok{color:#1b7f4b}.sl-tag.no{color:#b4452f}
+.sl-card{padding:9px 11px;border:1px solid var(--line-strong);border-radius:12px;display:grid;gap:4px}.sl-card p,.sl-note,.sl-stop{margin:0;font-size:13px}.sl-note{color:var(--text-3)}.sl-stop{color:#b4452f}
+.sl-foot .btn{width:auto;flex:none}.sl .sl-warn li{padding:5px 9px;margin-top:4px;border-radius:9px;background:rgba(214,146,26,.13)}.sl-foot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}

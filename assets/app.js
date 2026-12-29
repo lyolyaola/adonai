@@ -1025,7 +1025,8 @@
     // «Итог дня» (assets/workday-help.js): текст уже в полях формы; кнопка ведёт к ней, если её не видно
     const wdH = window.adonaiWorkdayHelp;
     const wdBtn = (m) => wdH && m.wd && m === [...msgs].reverse().find((x) => x.wd) && (phone() || !wdH.isOpen(m.wd)) ? `<div class="ai-go"><button type="button" class="btn" data-wdh-go="${esc(m.wd)}">${I.open}<span>${t("Открыть «Мой день»")}</span></button></div>` : "";
-    const goBtns = (m) => wdBtn(m) + goList(m);
+    const goBtns = (m) => wdBtn(m) + slBtn(m) + goList(m);
+    const slBtn = (m) => window.adonaiStaffLink && m.sl && m === [...msgs].reverse().find((x) => x.sl) ? `<div class="ai-go"><button type="button" class="btn" data-ai-sl>${I.open}<span>${t("Проверить и привязать")}</span></button></div>` : "";
     const goList = (m) => { if (!window.Donai || !Array.isArray(m.go)) return ""; const c = nav(); Donai.fresh(c); const L1 = m.go.filter((g) => !(m.wd && g && g.id === "cabinet.myday")).map((g) => [g, Donai.find(g && g.id)]).filter(([, x]) => x && Donai.open(x, c));
       return L1.length ? `<div class="ai-go">${L1.map(([g, x]) => `<button type="button" class="btn" data-go="${esc(JSON.stringify({ id: x.id, from: g.from, to: g.to }))}">${I.open}<span>${m.go.length > 1 ? esc(Donai.title(x, c)) : t("Открыть")}</span></button>`).join("")}</div>` : ""; };
     function draw() {
@@ -1199,6 +1200,7 @@
     function onClick(e) {
       const wg = e.target.closest("[data-wdh-go]");
       if (wg) { if (phone()) close(); if (!wdH.go(wg.dataset.wdhGo)) Donai.go({ id: "cabinet.myday" }); return; }
+      if (e.target.closest("[data-ai-sl]")) { const m = [...msgs].reverse().find((x) => x.sl); if (m) { if (phone()) close(); staffLink({ subject: m.sl.subject, to: m.sl.to }); } return; }
       const g = e.target.closest("[data-go]");
       if (g) { let x = null; try { x = JSON.parse(g.dataset.go); } catch (_) {} if (x) { if (phone()) close(); Donai.go(x); } return; }
       if (e.target.closest("[data-dm]")) { if (memo) memo.click(e); return; }
@@ -1270,7 +1272,7 @@
       busy = false; live = null;
       if (sentPics && r && !r.error && r.pics !== sentPics) r = { error: "no_pics" }; // ответ без снимка хуже, чем честная ошибка
       if (shots.length && r && r.error) pics.back(shots);
-      if (r && typeof r.text === "string" && r.text.trim()) { setDay(r.workday); if (memo) memo.seen(r.mem); msgs.push({ ...marks(r.text.trim()), ...(wd ? { wd: wd.day } : {}) }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
+      if (r && typeof r.text === "string" && r.text.trim()) { setDay(r.workday); if (memo) memo.seen(r.mem); msgs.push({ ...marks(r.text.trim()), ...(wd ? { wd: wd.day } : {}), ...(r.slink ? { sl: r.slink } : {}) }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
       else msgs.push({ role: "assistant", text: aiErr(r && r.error), err: true });
       store(); draw();
     }
@@ -1625,6 +1627,9 @@
   const cashParts = (r) => { const n = (v) => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }).format(Number(v) || 0), d = (x) => String(x).slice(8, 10) + "." + String(x).slice(5, 7);
     return t("банк {b} ₴, ", { b: n(r.bank) }) + (Number(r.sick) > 0 ? t("без больничных {k} ₴, ", { k: n(r.sick) }) : "") + (Number(r.back) > 0 ? t("без вернувшихся платежей {k} ₴, ", { k: n(r.back) }) : "") + (Number(r.fee) > 0 || r.fee_miss ? t("комиссия банка {k} ₴, ", { k: n(r.fee) + (r.fee_miss ? "?" : "") }) : "") + (r.cash === null ? t("наличные чеки не загружены") : t("наличные чеки {c} ₴ за {f}–{e}", { c: n(r.cash), f: d(r.cash_from), e: d(r.cash_to) }) + ((r.miss || []).length ? t(", не за все месяцы") : "")); };
   const cashLine = (r) => r.cash === undefined || r.cash === null && !(r.miss || []).length ? "" : `<div class="co-lim-sub">${esc(cashParts(r).replace(/^./, (x) => x.toUpperCase()))} <button type="button" class="link-btn" data-fopcash="${esc(r.id)}">${esc(t("Наличные чеки"))}</button></div>`;
+  // Подбор человека из один-эс для логина или входа (assets/staff-link.js): из «Фотографии дня» и из ответа Donai
+  const staffLink = (o) => window.adonaiStaffLink && window.adonaiStaffLink({ Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, ...o,
+    newCard: accEdit("salary.sheet") || accEdit("ref.staff") ? async (p) => { await Pay.openCard(null); const f = $("#stForm"); if (f) { f.elements.fio.value = p.name || ""; f.elements.pos.value = p.position || ""; } } : null });
   function closeDrawer() { drawerDirty = false; drawerRec = null; if (ownEntry()) history.replaceState({ adDup: 1 }, "", location.href); drawerTok = 0; drawerStack.length = 0; drawerBack(); const d = $("#drawer"); if (!d) return; d.classList.remove("show"); d.setAttribute("aria-hidden", "true"); if (!$("#sidebar").classList.contains("open")) $("#scrim").classList.remove("show"); }
   // A small arrow next to a field's label that opens the card of what is picked in it.
   const openBtn = (id) => `<button type="button" class="fld-open hidden" id="${id}" title="${esc(t("Открыть карточку"))}" aria-label="${esc(t("Открыть карточку"))}">${I.open}</button>`;
@@ -1934,7 +1939,7 @@
     if (id === "tasks") return Tasks.render(main);
     if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, route: () => state.route });
     if (id === "staff") return Pay.renderStaff(main);
-    if (id === "workday") return window.adonaiWorkday(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, openEmpCard: (eid) => Pay.openCard(eid), askAi: (txt) => Ai.ask(txt) });
+    if (id === "workday") return window.adonaiWorkday(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, openEmpCard: (eid) => Pay.openCard(eid), staffLink, askAi: (txt) => Ai.ask(txt) });
     if (id === "crews") return window.adonaiCrews(main, { Api, esc, toast, lang: L.lang });
     if (id === "payroll") return Pay.render(main);
     if (id === "paysheet") return Pay.renderSheet(main);
