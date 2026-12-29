@@ -45,7 +45,7 @@
     let metricsOpen = false;
     let metricsTab = "money";
     const mountedTabs = new Set();
-    let seq = 0;
+    let seq = 0, seqT = 0;
 
     function buildMetricsTabs() {
       const list = [];
@@ -79,6 +79,8 @@
 
         ${ctx.cash ? `<div id="hiCash"></div>` : ""}
 
+        ${ctx.costs ? `<div id="hiCosts"></div>` : ""}
+
         ${mTabs.length ? `<section class="hi-metrics-panel" id="hiMetricsPanel" hidden>
           <div class="hi-mp-top">
             <div class="hi-mp-tabs" id="hiMpTabs">
@@ -89,6 +91,8 @@
           ${mTabs.map(([id]) => `<div class="hi-mp-pane" id="hiPane-${id}"${id === metricsTab ? "" : " hidden"}></div>`).join("")}
         </section>` : ""}
 
+        ${ctx.team ? `<div id="hiTeam"></div>` : ""}
+
         <div class="hi-bar" id="hiBar"></div>
         <div class="hi-list" id="hiList">
           <div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>
@@ -97,7 +101,7 @@
       </div>`;
 
       const refBtn = document.getElementById("hiRefresh");
-      if (refBtn) refBtn.onclick = () => { if (ctx.cash) ctx.cash.refresh(); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); loadWhatsNew(); load(); };
+      if (refBtn) refBtn.onclick = () => { if (ctx.cash) ctx.cash.refresh(); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); loadWhatsNew(); load().then(() => { drawCosts(true); drawTeam(true); }); };
 
       const mBtn = document.getElementById("hiMetricsToggle");
       const mClose = document.getElementById("hiMetricsClose");
@@ -130,6 +134,18 @@
       if (newBtn) newBtn.onclick = openCustomIssueDrawer;
     }
 
+    // Затраты фирмы (assets/cost-home.js): после вопросов, Главная от них не ждёт
+    function drawCosts(force) {
+      const el = document.getElementById("hiCosts");
+      if (ctx.costs && el && main.isConnected) ctx.costs.render(el, force);
+    }
+
+    // Люди и их работа считаются последними, после вопросов: Главная от этого не ждёт
+    function drawTeam(force) {
+      const el = document.getElementById("hiTeam");
+      if (ctx.team && el && main.isConnected) ctx.team.render(el, force);
+    }
+
     function mountMetricsTab(id) {
       if (mountedTabs.has(id) || !metrics) return;
       const pane = document.getElementById("hiPane-" + id);
@@ -151,6 +167,8 @@
         if (!main.isConnected || tick !== seq) return;
         data = r || data;
         draw();
+        clearTimeout(seqT);   // идёт восстановление последовательности: раз в 30 секунд смотрим, не закончилось ли
+        if ((data.issues || []).some((it) => it.action && it.action.running)) seqT = setTimeout(function again() { if (!main.isConnected) return; if (openAssignKey) seqT = setTimeout(again, 30000); else load(); }, 30000);
       } catch (_) {
         if (!main.isConnected || tick !== seq) return;
         const box = document.getElementById("hiList");
@@ -309,6 +327,7 @@
               const msg = String((ex && ex.message) || "");
               toast(msg.includes("seq_busy")
                 ? tr("Восстановление последовательности уже идёт", "Відновлення послідовності вже триває", "Sequence restore is already running")
+                : msg.includes("forbidden") ? tr("Нет прав на это действие", "Немає прав на цю дію", "You have no rights for this")
                 : tr("Не удалось запустить восстановление", "Не вдалося запустити відновлення", "Could not start restore"));
               await load();
             }
@@ -548,11 +567,11 @@
       } catch (_) { /* silent: optional banner */ }
     }
 
-    main.adFresh = { run: () => { mountedTabs.clear(); if (metricsOpen) mountMetricsTab(metricsTab); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); return Promise.all([ctx.cash ? ctx.cash.refresh() : null, loadWhatsNew(), load()]); } };
+    main.adFresh = { run: () => { mountedTabs.clear(); if (metricsOpen) mountMetricsTab(metricsTab); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); return Promise.all([ctx.cash ? ctx.cash.refresh() : null, loadWhatsNew(), load().then(() => { drawCosts(true); drawTeam(true); })]); } };
     renderShell();
     if (ctx.cash) ctx.cash.render(document.getElementById("hiCash"));
     if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits"));
     loadWhatsNew();
-    load();
+    load().then(() => { drawCosts(false); drawTeam(false); });
   };
 })();

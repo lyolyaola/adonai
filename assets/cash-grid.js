@@ -277,7 +277,7 @@ window.adonaiCashGrid = (ctx) => {
   function sum() {
     const b = $("#cgPost"), m = $("#cgSum"); if (!b) return; let i = 0, o = 0, g = 0, any = false; R.forEach((r) => { const c = st().c[r.key]; if (!used(c)) return; any = true; i += val(c.i); o += sumO(c); g += gross(r, c); });
     const x = $("#cgExp"), it = (t, n, k) => `${esc(t)} <b class="num">${F(Number(n))}</b> (${Number(k)})`;
-    if (x) x.innerHTML = X && Number(X.n) ? [it(T("Ожидается на день", "Очікується на день", "Expected"), X.total, X.n), ahead() ? "" : it(T("уже пришло", "вже прийшло", "came"), X.came, X.came_n), ahead() ? "" : it(T("осталось", "залишилось", "left"), X.left, X.left_n)].filter(Boolean).join(", ") : "";
+    if (x) x.innerHTML = X && Number(X.n) ? [it(T("Ожидается на день", "Очікується на день", "Expected"), X.total, X.n), ahead() ? "" : it(T("уже пришло", "вже прийшло", "came"), X.came, X.came_n), ahead() ? "" : it(T("осталось", "залишилось", "left"), X.left, X.left_n)].filter(Boolean).join(", ") + (ctx.why && Number(X.left_n) ? " " + ctx.why.btn("", 'data-why') : "") : "";
     b.hidden = ahead(); if (ahead()) { strip(); m.className = ""; m.textContent = T("Это ожидаемое, только посмотреть. Вносить можно в сам день.", "Це очікуване, лише подивитися. Вносити можна в самий день.", "Expected only. Enter orders on the day itself."); return; }
     strip(); b.textContent = T("Провести", "Провести", "Post") + (old() ? " " + T("за", "за", "for") + " " + dm(day) : ""); b.disabled = busy || !any; const q = ask && !ask.top ? askHtml() : ""; m.className = q ? "w" : note ? note.c : "";
     m.innerHTML = q ? q : note ? esc(note.x) + (note.go ? ` <button type="button" class="btn btn-sm" data-go>${esc(T("Показать в журнале", "Показати в журналі", "Show in the journal"))}</button>` : "") : `${esc(T("Получили", "Отримали", "Received"))} <b class="num">${F(i)}</b>, ${esc(T("расход", "видаток", "out"))} <b class="num">${F(o)}</b>, ${esc(T("приход", "надходження", "in"))} <b class="num">${F(g)}</b>. ${esc(T("В кассу", "У касу", "To the desk"))} <b class="num">${(r2(g - o) > 0 ? "+" : "") + F(r2(g - o))}</b>`;
@@ -596,6 +596,8 @@ window.adonaiCashGrid = (ctx) => {
     dateField($("#cgDay"), (d) => goDay(d)); $("#cgOld").onclick = (e) => { const x = e.target.closest("[data-day]"); if (x) goDay(x.dataset.day); else answer(e); };
     // вписанное лежит в памяти, а не в строках: порядок меняется, суммы остаются
     $("#cgSort").onchange = (e) => { order = e.target.value; try { localStorage.setItem("adonai.cg.sort", order); } catch (_) { /* забудет, не страшно */ } if (D) draw(); const b = $(".cg-scr"); if (b) b.scrollTop = 0; };
+    // откуда взялось «осталось» (assets/cash-why.js)
+    $("#cgExp").onclick = (e) => { if (e.target.closest("[data-why]") && X) ctx.why.open({ desk, name: deskOf().name || "", day, shown: r2(Number(X.left)), sync: () => load(null, true) }); };
     $("#cgPost").onclick = () => post(); $("#cgSum").onclick = (e) => { if (e.target.closest("[data-go]") && note && note.go) return note.go(); answer(e); };
     b.addEventListener("input", onInput); b.addEventListener("keydown", onKey); b.addEventListener("focusout", (e) => { norm(e.target); own(e.target); const q = e.target.dataset && e.target.closest("td.x") && (e.target.closest("tr[data-row]") || {}).dataset; if (q) setTimeout(() => prune(q.row), 0); setTimeout(() => { if (sug && document.activeElement !== sug.e) hide(); }, 120); });
     // кнопки в строке расхода не уводят курсор из поля: строка не закроется раньше нажатия

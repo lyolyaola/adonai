@@ -236,6 +236,7 @@
     { title: t("Финансы"), mod: "finance", items: [
       { id: "bank", name: t("Банк"), icon: "bank", ready: true, perm: ["bank"] },
       { id: "cash", name: t("Касса"), icon: "cash", ready: true, perm: ["cash"] },
+      { id: "expdoc", name: L.lang === "uk" ? "Універсальний видаток" : L.lang === "en" ? "Universal expense" : "Универсальный расход", icon: "receipt", ready: true, perm: ["cash", "reports", "payments"] },
       { id: "spend", name: t("Заявки на расходы"), icon: "clipboard", ready: true, perm: ["requests", "payments"] },
       { id: "reconcile", name: L.lang==="uk"?"Акти звірок":L.lang==="en"?"Reconciliation":"Акты сверок", icon: "clipboard", ready: true, perm: ["bank"] }
     ]},
@@ -259,7 +260,8 @@
     ]},
     { title: t("Автопарк и логистика"), mod: "fleet", items: [
       { id: "fleet", name: t("Автопарк"), icon: "truck", ready: true, perm: ["fleet"] },
-      { id: "trips", name: t("Путевые листы"), icon: "route", ready: true, perm: ["fleet"] }
+      { id: "trips", name: t("Путевые листы"), icon: "route", ready: true, perm: ["fleet"] },
+      { id: "crews", name: L.lang === "uk" ? "Екіпажі" : L.lang === "en" ? "Crews" : "Экипажи", icon: "users", ready: true, perm: ["fleet", "cash", "salary"] }
     ]},
     { title: t("Производство"), mod: "production", items: [
       { id: "lab", name: L.lang==="uk"?"Замір жирності":L.lang==="en"?"Milk fat test":"Замер жирности", icon: "factory", ready:true, perm: [] },
@@ -613,6 +615,7 @@
 
   function renderLogin(message, mode) {
     stopForgot();
+    document.querySelectorAll(".wd-gate-bg").forEach((x) => x.remove());
     mode = mode === "register" ? "register" : "login";
     const reg = mode === "register";
     root.innerHTML = `
@@ -1437,6 +1440,7 @@
             <button class="icon-btn qk-top-btn" data-act="qsearch" aria-label="${t("Поиск")}" title="${t("Быстрый поиск")} (⌘K)">${I.search}</button>
             <div class="top-actions"><button class="icon-btn ai-top" data-act="ai" aria-label="Donai" title="Donai">${I.sparkle}</button></div>
           </header>
+          <div class="wd-sbar-host" id="wdShiftBar"></div>
           <main class="main" id="main"></main>
         </div>
         <button type="button" class="ai-float" id="aiFloat" data-act="ai" aria-label="Donai" title="Donai · ${t("Кнопку можно перетащить")}">${I.sparkle}<b>Donai</b></button>
@@ -1469,6 +1473,16 @@
     }
     shellCounts(); setInterval(lastSync, 60000);
     Activity.start();
+    if (window.adonaiShiftEntry) {
+      window.adonaiShiftEntry($("#wdShiftBar"), {
+        Api, esc, toast, lang: L.lang,
+        openMyDay: () => {
+          try { sessionStorage.setItem("adonai.go", JSON.stringify({ s: "cabinet", tab: "myday" })); } catch (_) {}
+          if (location.hash === "#/cabinet") route();
+          else location.hash = "#/cabinet";
+        }
+      });
+    }
     setInterval(() => { if (document.visibilityState === "visible") chatCount(); }, 30000);
     if (state.role === "owner") { setInterval(() => { if (document.visibilityState === "visible") secCount(); }, 60000); }
     myName();
@@ -1883,6 +1897,7 @@
     if (id === "cabinet") return window.adonaiCabinet(main, { Api, esc, money, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, openDrawer, closeDrawer, toast, openProfile, ava: Photos.ava });
     if (id === "audit") return Audit.render(main);
     if (id === "cash") return Cash.render(main);
+    if (id === "expdoc") return window.adonaiExpDoc(main, { Api, esc, toast, lang: L.lang });
     if (id === "desks") return Cash.renderDesks(main);
     if (id === "terminals") return Terms.render(main);
     if (id === "cashbook") return Cash.renderBook(main);
@@ -1899,7 +1914,8 @@
     if (id === "tasks") return Tasks.render(main);
     if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, route: () => state.route });
     if (id === "staff") return Pay.renderStaff(main);
-    if (id === "workday") return window.adonaiWorkday(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, openEmpCard: (eid) => Pay.openCard(eid) });
+    if (id === "workday") return window.adonaiWorkday(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, openEmpCard: (eid) => Pay.openCard(eid), askAi: (txt) => Ai.ask(txt) });
+    if (id === "crews") return window.adonaiCrews(main, { Api, esc, toast, lang: L.lang });
     if (id === "payroll") return Pay.render(main);
     if (id === "paysheet") return Pay.renderSheet(main);
     if (id === "privpay") return Pay.renderBank(main);
@@ -2851,7 +2867,7 @@
     async function load() {
       const since = new Date(Date.now() - 3 * 24 * 3600e3).toISOString();
       const [u, r, ua] = await Promise.all([
-        Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,is_director,journal_all,is_accountant,point_id,cash_desks,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
+        Api.select("app_users", [["select", "user_id,full_name,email,phone,comment,status,role,is_admin,is_director,shift_prompt_exempt,journal_all,is_accountant,point_id,cash_desks,sections,requested_sections,created_at,decided_at"], ["order", "created_at.desc"]]),
         Api.select("password_reset_requests", [["select", "id,email,user_id,user_name,code,device,created_at"], ["status", "eq.pending"], ["created_at", "gte." + since], ["order", "created_at.desc"]]).catch(() => ({ data: [] })),
         Api.select("user_access", [["select", "user_id,area,can_view,can_edit"]]).catch(() => ({ data: [] }))
       ]);
@@ -3395,22 +3411,24 @@
 
       const dirBox = meOwner() && u.status === "active" && !self && !owner
         ? `<label class="u-admin"><input type="checkbox" data-director="${uid}"${u.is_director ? " checked" : ""}><span><b>${t("Режим «Директор» (только просмотр)")}</b><small>${t("отключает все галочки «меняет»: человек только смотрит отмеченные разделы и даёт задания")}</small></span></label>` : "";
+      const shiftBox = isBoss() && u.status === "active"
+        ? `<label class="u-admin"><input type="checkbox" data-shift-exempt="${uid}"${u.shift_prompt_exempt ? " checked" : ""}><span><b>${t("Отметка «Начать рабочий день» не обязательна")}</b><small>${t("не показывать окно начала смены при входе на сайт")}</small></span></label>` : "";
       const pBox = meOwner() && u.status === "active" && !self && !owner && (points.length || u.point_id)
         ? `<label class="u-admin u-point"><span><b>${t("Точка продавца")}</b><small>${t("магазин для «Сдачи выручки»")}</small></span><select class="sel-sm" data-native="1" data-point="${uid}"><option value="">${t("Не выбрана")}</option>${ptOpts(points, u.point_id)}</select></label>` : "";
 
       let body = "";
       if (owner) {
-        body = `<div class="u-self">${I.sparkle} ${self ? t("Это вы. ") : ""}${t("Владелец — полный доступ ко всему")}</div>`;
+        body = `<div class="u-self">${I.sparkle} ${self ? t("Это вы. ") : ""}${t("Владелец — полный доступ ко всему")}</div>${shiftBox ? `<div class="u-extras">${shiftBox}</div>` : ""}`;
       } else if (self) {
         body = `<div class="u-self">${I.sparkle} ${t("Это вы. Свои права меняет владелец.")}</div>
-          <div class="u-acc-panel" data-acc-panel="${uid}"${isOpen ? "" : " hidden"}></div>`;
+          <div class="u-acc-panel" data-acc-panel="${uid}"${isOpen ? "" : " hidden"}></div>${shiftBox ? `<div class="u-extras">${shiftBox}</div>` : ""}`;
       } else {
         const btns = u.status === "pending"
           ? `<button class="btn btn-primary" data-do="approve" data-id="${uid}">${I.check}${t("Одобрить")}</button><button class="btn" data-do="reject" data-id="${uid}">${t("Отклонить")}</button>`
           : u.status === "active"
             ? `<button class="btn btn-danger" data-do="disable" data-id="${uid}">${t("Отключить доступ")}</button>`
             : `<button class="btn btn-primary" data-do="enable" data-id="${uid}">${I.check}${t("Открыть доступ")}</button>`;
-        const extras = (dirBox || pBox) ? `<div class="u-extras">${dirBox}${pBox}</div>` : "";
+        const extras = (dirBox || shiftBox || pBox) ? `<div class="u-extras">${dirBox}${shiftBox}${pBox}</div>` : "";
         body = `${u.status === "pending" && (u.requested_sections || []).length ? `<div class="u-asked"><span>${t("Просит")}</span><div class="ptags">${tags(u.requested_sections)}</div></div>` : ""}
           ${u.status === "pending" ? `<div class="u-self">${t("После одобрения у человека нет ни одного права — откройте «Настроить права» и отметьте галочки.")}</div>` : ""}
           ${u.status === "active" ? `<div class="u-acc-panel" data-acc-panel="${uid}"${isOpen ? "" : " hidden"}></div>` : ""}
@@ -3483,6 +3501,18 @@
       } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
       await load().catch(() => {}); draw();
     }
+    async function setShiftExempt(box) {
+      const u = list.find((x) => x.user_id === box.dataset.shiftExempt);
+      if (!u) return;
+      const on = box.checked, who = u.full_name || u.email;
+      box.disabled = true;
+      try {
+        await Api.rpc("workday_user_shift_exempt_set", { p: { user_id: u.user_id, exempt: on } });
+        toast(on ? t("{who}: отметка начала дня не обязательна", { who }) : t("{who}: отметка начала дня включена", { who }));
+        if (window.adonaiShiftRefresh) window.adonaiShiftRefresh();
+      } catch (_) { toast(t("Не получилось сохранить. Обновите страницу.")); }
+      await load().catch(() => {}); draw();
+    }
     function draw() {
       drawResets();
       const shown = list.filter((u) => inTab(u, tab));
@@ -3551,7 +3581,7 @@
         }
         const b = e.target.closest("[data-do]"); if (b) act(b);
       };
-      $("#uList").onchange = (e) => { touched = Date.now(); const dr = e.target.closest("[data-director]"); if (dr) setDirector(dr); const pt = e.target.closest("[data-point]"); if (pt) setPoint(pt); };
+      $("#uList").onchange = (e) => { touched = Date.now(); const dr = e.target.closest("[data-director]"); if (dr) setDirector(dr); const sx = e.target.closest("[data-shift-exempt]"); if (sx) setShiftExempt(sx); const pt = e.target.closest("[data-point]"); if (pt) setPoint(pt); };
       if (window.AdonaiDigest) window.AdonaiDigest.statusBox($("#uDigest"), { Api, esc, lang: L.lang });
       $("#uResets").onclick = (e) => { const b = e.target.closest("[data-rs]"); if (b) decideReset(b); };
       try { await load(); draw(); }
@@ -3639,7 +3669,7 @@
           d.rows != null ? t("записей {n}", { n: n0.format(d.rows) }) : "", (d.problems || []).length ? (d.problems || []).join("; ") : ""].filter(Boolean).join(" · ");
       }
       if (e.action === "job_off") { const d = e.new_data || {}; return [d.job, d.error].filter(Boolean).join(" · "); }
-      if (e.action === "seq_start" || e.action === "seq_done") { const d = e.new_data || {}; return d.from ? t("Проводки с {d}", { d: fmtD(d.from) }) : ""; }
+      if (e.action === "seq_start" || e.action === "seq_done") { const d = e.new_data || {}; return d.from ? t("Проводки с {d}", { d: fmtD(d.from) }) + (d.n == null ? "" : " · " + t("исправлено документов: {n}", { n: d.n })) : ""; }
       if (e.action === "import") { const d = e.new_data || {}; const errs = (d.errors || []).length; return t("новых операций: {n}", { n: d.new_ops || 0 }) + (errs ? " · " + t("ошибки: {list}", { list: d.errors.join(", ") }) : ""); }
       if (e.action === "update") {
         const ks = Object.keys(e.new_data || {});
@@ -4111,7 +4141,11 @@
           onTaskChanged: () => Tasks.count(),
           // У владельца и директора одна и та же касса первой на главной, без дублирующей вкладки.
           cash: (state.role === "owner" || state.director) && Cash.homeOk() ? { render: Cash.renderHome, refresh: Cash.refreshHome } : null,
+          // «Затраты фирмы»: тот же отчёт «Затраты», видят владелец и директор, если отчёты им открыты; сервер проверяет сам
+          costs: window.adonaiCostHome && (state.role === "owner" || state.director) && accView("acc.reports") ? { render: (el, force) => window.adonaiCostHome(el, { Api, esc, t, lang: L.lang, force, isoToday, openDrawer, me: () => Api.user && Api.user.id, docs: (k, x) => Reports.openCell(k, "", x), report: Reports.openCost }) } : null,
           limitsChart: accView("bank.journal") ? { render: renderLimitsInto } : null,
+          // «Кто сколько работает»: тот же круг людей, что у раздела «Фотография дня»; сервер проверяет сам
+          team: window.adonaiTeamBoard && canSee(state.role, "workday") ? { render: (el, force) => window.adonaiTeamBoard(el, { Api, esc, lang: L.lang, force, me: () => Api.user && Api.user.id, openEmpCard: (eid) => Pay.openCard(eid) }) } : null,
           metrics: {
             hasMoney: !!window.AdonaiMorning,
             hasCharts: true,
@@ -5282,8 +5316,10 @@
       const e = at() || $("#cwBody"); if (e) e.scrollIntoView({ block: "center" });
     }
     // черновики дня в журнале (assets/cash-grid.js): кто, приход, расход
-    let gridX = null;
-    const grid = () => isBook() || !window.adonaiCashGrid ? null : gridX || (gridX = window.adonaiCashGrid({ esc, money, Api, errText, can, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => desk, fit: () => jgFit(), bal: (id) => balHtml(id), refresh, fresh: (ids) => { if (wx()) wx().fresh(ids); }, showDay, free: () => accView("data.free_text"), notes: notes(), depts: () => fast() ? fast().depts() : [],
+    let gridX = null, whyX = null;
+    // «ждём ещё ?»: откуда взялась цифра, одно и то же на главной и в черновиках дня (assets/cash-why.js)
+    const cashWhy = () => whyX || (whyX = window.adonaiCashWhy ? window.adonaiCashWhy({ esc, money, Api, errText, lang: L.lang, openDrawer, cp: (id) => Cps.peek(id), doc: (kind, id) => window.adonaiReceipts.openDoc(rcCtx(), kind, id, { push: true }) }) : null);
+    const grid = () => isBook() || !window.adonaiCashGrid ? null : gridX || (gridX = window.adonaiCashGrid({ esc, money, Api, errText, can, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => desk, fit: () => jgFit(), bal: (id) => balHtml(id), refresh, fresh: (ids) => { if (wx()) wx().fresh(ids); }, showDay, why: cashWhy(), free: () => accView("data.free_text"), notes: notes(), depts: () => fast() ? fast().depts() : [],
       kinds: (d) => CASH_KINDS[d].filter(([k]) => !["from_bank", "to_bank", "from_desk", "to_desk"].includes(k)),
       findCp: async (q) => { const [N, C] = await Promise.all([wx() ? wx().who(q) : [], Api.rpc("spend_recipients", { q })]); return [...N, ...(C || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; } }));
     // касса на главной у директора (Оля, 28.12.2026: «на главную поставить такую форму как у кассира… чтоб он отбирал сам кассу»): assets/cash-home.js.
@@ -5293,7 +5329,7 @@
     function renderHome(pane) {
       if (!homeX) {
         const W = window.adonaiCashWait({ t, esc, money, Api }), m = (v) => money(v).replace(/[.,]00$/, "");
-        homeX = window.adonaiCashHome({ Api, esc, lang: L.lang, money: m, isoToday, errText, desks: () => desks, bal: (id) => balHtml(id, false, W, m), fresh: () => Promise.all([loadDesks(), W.load({ from: isoToday(), to: isoToday() })]),
+        homeX = window.adonaiCashHome({ Api, esc, lang: L.lang, money: m, isoToday, errText, desks: () => desks, why: cashWhy(), bal: (id) => balHtml(id, false, W, m), fresh: () => Promise.all([loadDesks(), W.load({ from: isoToday(), to: isoToday() })]),
           look: window.adonaiCashGrid({ esc, money, Api, errText, can: () => false, view: true, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => "", free: () => accView("data.free_text"), notes: notes(), depts: () => [], kinds: () => [], fit: () => {}, bal: () => "", refresh: () => {}, findCp: async () => [] }).look });
       }
       return homeX.mount(pane);
@@ -6672,7 +6708,7 @@
     };
     const setPer = (p) => { st.per = p; if (p !== "custom") [st.from, st.to] = range(p); };
     setPer(st.per);
-    const ERR = { seq_busy: t("Восстановление последовательности уже идёт."), forbidden: t("Нет прав на это действие."), not_allowed: t("Нет прав на это действие."), bad_period: t("Выберите период не длиннее двух лет."), bad_item: t("Выберите статью затрат."), not_found: t("Запись не найдена. Обновите страницу.") };
+    const ERR = { seq_busy: t("Восстановление последовательности уже идёт."), bad_from: t("Проверьте дату: она не может быть пустой или будущей."), forbidden: t("Нет прав на это действие."), not_allowed: t("Нет прав на это действие."), bad_period: t("Выберите период не длиннее двух лет."), bad_item: t("Выберите статью затрат."), not_found: t("Запись не найдена. Обновите страницу.") };
     const errText = (e) => { const m = String((e && e.message) || ""); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : /fetch|network/i.test(m) ? t("Нет связи с сервером. Проверьте интернет.") : t("Не получилось. Попробуйте ещё раз."); };
     const n0 = (v) => { const x = Math.round(Number(v) || 0); return x ? nf0.format(x) : "—"; };
     const KP = new Intl.DateTimeFormat("en-CA", { timeZone: KYIV, year: "numeric", month: "2-digit", day: "2-digit" });
@@ -6797,11 +6833,14 @@
         html += row("g:" + g, t(g), "rc-g") + its.map((i) => row(String(i.id), t(i.name), "rc-i")).join("");
       });
       if (val.none) html += row("none", t("Без статьи"), "rc-g rc-none");
+      // «Из них ФОП»: срез тех же документов и плата через табель (уже внутри зарплаты); к «Всего затрат» не прибавляется
+      ((cost && cost.fop) || []).concat((cost && cost.fop_sheet) || []).forEach((c) => add("f:all", c.mon, Number(c.sum)));
       const grid = `fit-content(260px) repeat(${mons.length + 1}, minmax(64px, 1fr))`;
       box.innerHTML = `<div class="card rc fade-in"><div class="rc-scroll"><div class="rc-tab">
           <div class="rc-row rc-hd"><span class="rc-n">${t("Статья затрат")}</span>${mons.map((m) => `<span class="num">${esc(monName(m))}</span>`).join("")}<span class="num">${t("Итого")}</span></div>
           ${html || `<div class="rc-row"><span class="rc-n muted">${esc(t("За этот период затрат нет."))}</span></div>`}
           ${row("all", t("Всего затрат"), "rc-tot")}
+          ${val["f:all"] ? row("f:all", t("Из них ФОП"), "rc-nc") : ""}
           ${val.noncost ? row("noncost", t("Не затраты: товары, сырьё, возвраты"), "rc-nc") : ""}
         </div></div>
         <p class="muted rc-note">${esc(t("Банк: исходящие платежи, без переводов между своими счетами и снятия наличных. Касса: РКО поставщику, зарплата, прочий расход. Подотчёт: строки авансовых отчётов. Товары попадут в затраты как себестоимость, когда появится склад."))}</p></div>`;
@@ -6809,17 +6848,22 @@
       box.onclick = (e) => { const b = e.target.closest("[data-k]"); if (b && !b.disabled) openCell(b.dataset.k, b.dataset.m); };
     }
     const SRC = { bank: t("Банк"), cash: t("Касса"), adv: t("Подотчёт") };
-    async function openCell(k, m) {
-      const items = (cost && cost.items) || [], byItem = new Map(items.map((i) => [String(i.id), i]));
-      const title = k === "all" ? t("Всего затрат") : k === "none" ? t("Без статьи") : k === "noncost" ? t("Не затраты: товары, сырьё, возвраты") : k.startsWith("g:") ? t(k.slice(2)) : iName(byItem.get(k));
-      openDrawer(`<h2 class="d-title">${esc(title)}</h2><div class="d-sub">${esc(m ? monName(m) : fmtD(st.from) + " – " + fmtD(st.to))}</div><div id="rcDocs"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`);
+    const FOPS = { all: t("Из них ФОП"), tax: t("Налоги за самих ФОП"), bank: t("Банк счетов ФОП"), pay: t("Плата за ФОП из кассы") };
+    // ext — тот же список с Главной (assets/cost-home.js): свои даты и свой отчёт, после правки обновляется блок, а не эта страница
+    async function openCell(k, m, ext) {
+      const src = ext ? ext.cost : cost, base = ext ? { from: ext.from, to: ext.to } : args();
+      const items = (src && src.items) || [], byItem = new Map(items.map((i) => [String(i.id), i]));
+      const title = k === "all" ? t("Всего затрат") : k === "none" ? t("Без статьи") : k === "noncost" ? t("Не затраты: товары, сырьё, возвраты") : k.startsWith("g:") ? t(k.slice(2)) : k.startsWith("f:") ? FOPS[k.slice(2)] || "" : iName(byItem.get(k));
+      const sheet = k === "f:all" ? ((src && src.fop_sheet) || []).filter((x) => !m || x.mon === m) : [];
+      openDrawer(`<h2 class="d-title">${esc(title)}</h2><div class="d-sub">${esc(m ? monName(m) : fmtD(base.from) + " – " + fmtD(base.to))}</div><div id="rcDocs"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`);
       let rows;
-      try { rows = await Api.rpc("report_costs", { p: { ...args(), item: k, month: m || "" } }); } catch (e) { $("#rcDocs").innerHTML = `<p class="muted">${esc(errText(e))}</p>`; return; }
+      try { rows = await Api.rpc("report_costs", { p: { ...base, item: k, month: m || "" } }); } catch (e) { $("#rcDocs").innerHTML = `<p class="muted">${esc(errText(e))}</p>`; return; }
       rows = Array.isArray(rows) ? rows : [];
       const opts = (sel) => `<option value="">${esc(t("Выберите статью"))}</option>` + items.filter((i) => i.active || String(i.id) === String(sel)).map((i) => `<option value="${i.id}"${String(i.id) === String(sel) ? " selected" : ""}>${esc(t(i.name))}</option>`).join("");
       const total = rows.reduce((a, r) => a + Number(r.amount), 0);
       const docLbl = (r) => r.src === "bank" ? t("Банк") + " " + (r.doc || "") : r.doc ? docNo("cash_out", r.doc) : r.onec_no || "";
       $("#rcDocs").innerHTML = `<div class="rc-dsum"><span>${rows.length} ${esc(pl("документ|документа|документов", rows.length))}${rows.length >= 500 ? " " + esc(t("(показаны первые 500)")) : ""}</span><b class="num">${money(total)}</b></div>
+        ${sheet.length ? `<div class="rc-dsum"><span>${esc(t("Плата через табель, уже внутри зарплаты: {n} чел.", { n: sheet[sheet.length - 1].people }))}</span><b class="num">${money(sheet.reduce((a, x) => a + Number(x.sum), 0))}</b></div>` : ""}
         ${rows.map((r, n) => `<div class="rc-doc"><span class="num">${esc(fmtD(dOf(r.at)))}</span>
           <span class="rc-dw"><a href="#" data-open="${n}"><b>${esc(SRC[r.src])} · ${esc(docLbl(r))}</b></a><i>${esc(r.who || "")}${r.company ? " · " + esc(r.company) : ""}${r.place && r.src !== "bank" ? " · " + esc(r.place) : ""}</i>${r.purpose ? `<i class="rc-pur">${esc(r.purpose)}</i>` : ""}
           ${r.src === "adv" ? `<i>${esc(iName(byItem.get(String(r.item_id))))}</i>` : `<span class="rc-as"><select class="select input input-sm" data-as="${n}">${opts(r.item_id)}</select>${r.counterparty_id ? `<label class="check-row"><input type="checkbox" data-rem="${n}" checked> <span>${esc(t("запомнить для контрагента"))}</span></label>` : ""}</span>`}</span>
@@ -6829,7 +6873,7 @@
         const s = e.target.closest("[data-as]"); if (!s || !s.value) return;
         const r = rows[Number(s.dataset.as)], rem = $(`[data-rem="${s.dataset.as}"]`, box);
         s.disabled = true;
-        try { await Api.rpc("cost_assign", { p: { src: r.src, id: r.id, item: Number(s.value), remember: !!(rem && rem.checked) } }); r.item_id = Number(s.value); toast(rem && rem.checked ? t("Статья сохранена и запомнена для контрагента") : t("Статья сохранена")); reload(); }
+        try { await Api.rpc("cost_assign", { p: { src: r.src, id: r.id, item: Number(s.value), remember: !!(rem && rem.checked) } }); r.item_id = Number(s.value); drawerDirty = false; toast(rem && rem.checked ? t("Статья сохранена и запомнена для контрагента") : t("Статья сохранена")); if (ext) ext.done(); else reload(); }
         catch (ex) { toast(errText(ex)); }
         s.disabled = false;
       };
@@ -6847,7 +6891,7 @@
       if (!seq) return "";
       if (seq.running) {
         seqT = setTimeout(async () => { if (!main || !document.body.contains(main) || st.tab !== "gl") return; try { const s2 = await Api.rpc("gl_seq_status"); if (s2 && !s2.running) { seq = s2; reload(); } else { seq = s2 || seq; seqT = 0; drawGl(); } } catch (_) { drawGl(); } }, 15000);
-        return `<div class="seq-bar run"><span class="spin-sm"></span><span>${esc(t("Восстанавливаю последовательность с {d}…", { d: fmtD(seq.run_from) }))}</span></div>`;
+        return `<div class="seq-bar run"><span class="spin-sm"></span><span>${esc(t("Восстанавливаю последовательность с {d}…", { d: fmtD(seq.run_from) }))}${seq.pct == null ? "" : ` <b class="num">${Number(seq.pct)}%</b>`}</span></div>`;
       }
       if (!seq.broken_from && !seq.can) return "";
       const d0 = seq.broken_from || st.from;
@@ -6913,7 +6957,9 @@
         if (canSee(state.role, "cash")) { closeDrawer(); Cash.goDoc(Number(x.id), x.desk_id, x.no); }
       };
     }
-    return { render };
+    // открыть «Затраты» за нужные месяцы (с Главной)
+    const openCost = (from, to) => { try { sessionStorage.setItem("adonai.go", JSON.stringify({ s: "reports", tab: "cost", from, to })); } catch (_) { /* откроется без дат */ } location.hash = "#/reports"; };
+    return { render, openCell, openCost };
   })();
 
   const Handover = (() => {
