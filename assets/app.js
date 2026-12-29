@@ -6868,11 +6868,11 @@
           ${val["f:all"] ? row("f:all", t("Из них ФОП"), "rc-nc") : ""}
           ${val.noncost ? row("noncost", t("Не затраты: товары, сырьё, возвраты"), "rc-nc") : ""}
         </div></div>
-        <p class="muted rc-note">${esc(t("Банк: исходящие платежи, без переводов между своими счетами и снятия наличных. Касса: РКО поставщику, зарплата, прочий расход. Подотчёт: строки авансовых отчётов. Товары попадут в затраты как себестоимость, когда появится склад."))}</p></div>`;
+        <p class="muted rc-note">${esc(t("Банк: исходящие платежи, без переводов между своими счетами и снятия наличных. Касса: РКО поставщику, зарплата, прочий расход. Подотчёт: строки авансовых отчётов. Комиссия за оплату картой: банк удерживает её сам, сумма взята из его зачислений. Товары попадут в затраты как себестоимость, когда появится склад."))}</p></div>`;
       box.querySelector(".rc-tab").style.gridTemplateColumns = grid; // правила сайта не пускают style="" в разметке
       box.onclick = (e) => { const b = e.target.closest("[data-k]"); if (b && !b.disabled) openCell(b.dataset.k, b.dataset.m); };
     }
-    const SRC = { bank: t("Банк"), cash: t("Касса"), adv: t("Подотчёт") };
+    const SRC = { bank: t("Банк"), cash: t("Касса"), adv: t("Подотчёт"), fee: t("Банк") };
     const FOPS = { all: t("Из них ФОП"), tax: t("Налоги за самих ФОП"), bank: t("Банк счетов ФОП"), pay: t("Плата за ФОП из кассы") };
     // ext — тот же список с Главной (assets/cost-home.js): свои даты и свой отчёт, после правки обновляется блок, а не эта страница
     async function openCell(k, m, ext) {
@@ -6886,10 +6886,12 @@
       rows = Array.isArray(rows) ? rows : [];
       const opts = (sel) => `<option value="">${esc(t("Выберите статью"))}</option>` + items.filter((i) => i.active || String(i.id) === String(sel)).map((i) => `<option value="${i.id}"${String(i.id) === String(sel) ? " selected" : ""}>${esc(t(i.name))}</option>`).join("");
       const total = rows.reduce((a, r) => a + Number(r.amount), 0);
+      // комиссия за оплату картой: строка на организацию и месяц, отдельного платежа у банка нет — статью не меняют, открывать нечего
+      const feeRow = (r) => { const c = (String(r.purpose || "").match(/\d+/) || [])[0]; return `<div class="rc-doc"><span class="num">${esc(monName(dOf(r.at).slice(0, 7)))}</span><span class="rc-dw"><b>${esc(t("Банк удержал с оплат картой"))}</b><i>${esc(r.company || "")}</i>${c ? `<i>${esc(t("Зачислений: {n}", { n: c }))}</i>` : ""}</span><b class="num">${money(r.amount)}</b></div>`; };
       const docLbl = (r) => r.src === "bank" ? t("Банк") + " " + (r.doc || "") : r.doc ? docNo("cash_out", r.doc) : r.onec_no || "";
       $("#rcDocs").innerHTML = `<div class="rc-dsum"><span>${rows.length} ${esc(pl("документ|документа|документов", rows.length))}${rows.length >= 500 ? " " + esc(t("(показаны первые 500)")) : ""}</span><b class="num">${money(total)}</b></div>
         ${sheet.length ? `<div class="rc-dsum"><span>${esc(t("Плата через табель, уже внутри зарплаты: {n} чел.", { n: sheet[sheet.length - 1].people }))}</span><b class="num">${money(sheet.reduce((a, x) => a + Number(x.sum), 0))}</b></div>` : ""}
-        ${rows.map((r, n) => `<div class="rc-doc"><span class="num">${esc(fmtD(dOf(r.at)))}</span>
+        ${rows.map((r, n) => r.src === "fee" ? feeRow(r) : `<div class="rc-doc"><span class="num">${esc(fmtD(dOf(r.at)))}</span>
           <span class="rc-dw"><a href="#" data-open="${n}"><b>${esc(SRC[r.src])} · ${esc(docLbl(r))}</b></a><i>${esc(r.who || "")}${r.company ? " · " + esc(r.company) : ""}${r.place && r.src !== "bank" ? " · " + esc(r.place) : ""}</i>${r.purpose ? `<i class="rc-pur">${esc(r.purpose)}</i>` : ""}
           ${r.src === "adv" ? `<i>${esc(iName(byItem.get(String(r.item_id))))}</i>` : `<span class="rc-as"><select class="select input input-sm" data-as="${n}">${opts(r.item_id)}</select>${r.counterparty_id ? `<label class="check-row"><input type="checkbox" data-rem="${n}" checked> <span>${esc(t("запомнить для контрагента"))}</span></label>` : ""}</span>`}</span>
           <b class="num">${money(r.amount)}</b></div>`).join("")}`;

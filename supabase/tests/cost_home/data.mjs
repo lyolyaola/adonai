@@ -13,6 +13,7 @@ export const seed = ({ cur, prev, day = "01", late }) => `set session_replicatio
 delete from public.cash_ops; delete from public.bank_transactions; delete from public.bank_tx_items; delete from public.item_rules; delete from public.expense_items; delete from app_private.fop_item; delete from app_private.fop_payee; delete from app_private.fop_sheet;
 insert into public.expense_items(id, name_ru, name_uk, name_en, grp, in_costs, active, sort) overriding system value values ${ITEMS.map(([i, n, g, c, s]) => `(${i}, '${n}', '${n}', '${n}', '${g}', ${c}, true, ${s})`)};
 insert into app_private.fop_item(item_id) values (${PAY});
+select setval(pg_get_serial_sequence('public.expense_items', 'id'), 100);
 insert into public.bank_companies(id, tax_id, name, active, token_secret_name) values ('${TOV}','11111111','ТОВ Приклад',true,'t1'),('${FOP}','22222222','ФОП Зразок',true,'t2') on conflict do nothing;
 update public.bank_companies set tax_group = case when id = '${FOP}' then 2 end where id in ('${TOV}', '${FOP}');
 insert into public.cash_desks(id, name, currency, balance, active, company_id) values ('${DESK}','Каса Тест-1','UAH',1000,true,'${TOV}') on conflict do nothing;
@@ -25,4 +26,14 @@ ${[[cur, 0, 1], [prev, 100, 2]].map(([m, k, x]) => BANK.map(([i, c, cp, a, p, it
 ${late ? `insert into public.bank_transactions(id, connection_id, owner_tax_id, account, currency, bank_ref, bank_ref_line, direction, amount, amount_uah, source_aut_cntr_crf, source_aut_cntr_acc, source_aut_cntr_nam, source_num_doc, source_dat_od, source_osnd, counterparty_id, doc_no, acc)
  values (md5('ch999')::uuid, '${u("e2")}', '22222222', 'UA000000000000000000000000092', 'UAH', 'R999', '1', 'D', 100000, 100000, '30000201', 'UA1', 'Казначейство', '999', '${late.slice(8)}.${late.slice(5, 7)}.${late.slice(0, 4)}', 'єдиний податок', 9201, 999, 'both');` : ""}
 ${[[cur, 7000, 1], [prev, 7100, 2]].map(([m, k, x]) => `insert into public.cash_ops(id, desk_id, op_at, direction, kind, amount, counterparty_id, company_id, purpose, doc_no, entered_by_name, item_id, cancelled_at, acc) overriding system value values ${CASH.map(([i, kd, cp, a, p, it, off]) => `(${k + i}, '${DESK}', '${m}-${day} 10:00+02', 'out', '${kd}', ${i === 2 ? a : a * (cp === 9203 && !it ? 1 : x)}, ${cp}, '${TOV}', ${q(p)}, ${k + i}, 'Тест', ${q(it ?? null)}, ${off ? "now()" : "null"}, 'both')`)};`).join("\n")}
+set session_replication_role = origin;`;
+
+// Комиссия банка за оплату картой: номер, счёт (1 ТОВ, 2 ФОП), пришло, назначение как у банка, день, отправитель. Последние три не комиссия: без суммы, обычный приход, ноль.
+export const ACQ = [[1, 2, 987, "cmps: 14    ,Точка 1 Кiльк тр 10шт. Вiдшк 987.00грн. Ком бан 13.00грн.", "01"], [2, 2, 90, "cmps: 14    ,Точка 1 Кiльк тр 3шт. Вiдшк 98.70грн. Ком бан 1.30грн. Повер./Ком.банка. (8.70) грн.", "01"], [3, 1, 500, "Ком бан 6,70грн.", "01", "Розрахунки з еквайрингу"],
+  [4, 2, 300, "cmps: 14    ,Точка 1 Кiльк тр 1шт. Вiдшк 300.00грн.", "01"], [5, 2, 400, "Оплата за товар. Ком бан 99.00грн.", "01"], [6, 2, 10, "cmps: 14    ,Точка 1 Кiльк тр 1шт. Вiдшк 10.00грн. Ком бан 0.00грн.", "01"]];
+export const seedAcq = ({ cur, prev }) => `set session_replication_role = replica;
+${[[cur, 0], [prev, 100]].map(([m, k]) => ACQ.map(([i, c, a, p, d, nam]) => `insert into public.bank_transactions(id, connection_id, owner_tax_id, account, currency, bank_ref, bank_ref_line, direction, amount, amount_uah, source_aut_cntr_crf, source_aut_cntr_acc, source_aut_cntr_nam, source_num_doc, source_dat_od, source_osnd, doc_no, acc)
+ values (md5('ca${k + i}')::uuid, '${u("e" + c)}', '${c === 1 ? "11111111" : "22222222"}', 'UA00000000000000000000000009${c}', 'UAH', 'A${k + i}', '1', 'C', ${a}, ${a}, '30000299', 'UA2', '${nam || (p.startsWith("cmps") ? "Розрахунки з еквайрингу" : "Покупець")}', '${k + i}', '${d}.${m.slice(5)}.${m.slice(0, 4)}', '${p}', ${5000 + k + i}, 'both');`).join("\n")).join("\n")}
+do $s$ begin if to_regclass('app_private.acq_item') is not null then
+  insert into public.expense_items(id, name_ru, name_uk, name_en, grp, in_costs, active, sort) overriding system value values (90, 'Комиссия за оплату картой', 'Комісія за оплату карткою', 'Card payment fees', 'Прочие расходы', true, false, 131); update app_private.acq_item set item_id = 90 where one; end if; end $s$;
 set session_replication_role = origin;`;

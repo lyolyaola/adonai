@@ -1,14 +1,15 @@
 // Расходы на ФОП в «Затратах»: node run.mjs <новая база> [шаблон]. Настоящие функции базы, вход каждого человека как через сайт, данные выдуманы.
-import { execFileSync } from "node:child_process"; import fs from "node:fs"; import { u, TOV, FOP, DESK, PAY, seed } from "./data.mjs";
+import { execFileSync } from "node:child_process"; import fs from "node:fs"; import { u, TOV, FOP, DESK, PAY, seed, seedAcq } from "./data.mjs";
 const [DB, TPL = "tpl"] = process.argv.slice(2), root = new URL("../../", import.meta.url);
 const psql = (q, db = DB) => execFileSync("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-d", db], { input: q, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }).trim();
 const as = (who, q) => { try { return { data: JSON.parse(psql(`begin; select set_config('request.jwt.claims', '{"sub":"${u(who)}","role":"authenticated","aal":"aal2"}', true), set_config('request.jwt.claim.sub', '${u(who)}', true) \\g /dev/null\nset local role authenticated;\n${q};\nrollback;`) || "null") }; }
   catch (e) { const m = String(e.stderr || e).match(/ERROR:\s+(\w+): (.*)/); return { error: `${m?.[1]} ${m?.[2] || String(e.stderr || e).slice(0, 200)}` }; } };
 let n = 0, bad = 0; const T = (name, got, want = true) => { const ok = JSON.stringify(got) === JSON.stringify(want); n++; if (!ok) bad++; console.log(`${ok ? "PASS" : "FAIL"} | ${name}${ok ? "" : ` | ${JSON.stringify(got)?.slice(0, 700)}, ждали ${JSON.stringify(want)}`}`); };
 const MIG = fs.readFileSync(new URL("migrations/20261231_costs_fop.sql", root), "utf8"), BACK = fs.readFileSync(new URL("ops/cost_fop/rollback.sql", root), "utf8");
+const MIGA = fs.readFileSync(new URL("migrations/20261231_costs_fop_acq.sql", root), "utf8"), BACKA = fs.readFileSync(new URL("ops/cost_acq/rollback.sql", root), "utf8");
 const sig = () => psql("select md5(string_agg(x, '|' order by x)) from (select n.nspname||p.proname||pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private') and p.prokind='f') q");
 psql(`create database ${DB} template ${TPL}`, "postgres");
-psql(BACK); psql(BACK); const clean = sig(); T("откат: рабочий текст отчёта слово в слово", psql("select md5(prosrc) from pg_proc where oid = 'app_private.report_costs(jsonb)'::regprocedure"), "0ed66d62836a940401fe05a4313f27d3");
+psql(BACKA); psql(BACKA); psql(BACK); psql(BACK); const clean = sig(); T("откат: рабочий текст отчёта слово в слово", psql("select md5(prosrc) from pg_proc where oid = 'app_private.report_costs(jsonb)'::regprocedure"), "0ed66d62836a940401fe05a4313f27d3");
 T("откат убирает таблицы и статью", psql("select (to_regclass('app_private.fop_payee') is null)::int || '' || (select count(*) from public.expense_items where name_ru = 'Плата за ФОП')"), "10");
 psql(MIG); psql(MIG); T("миграция ставится дважды, статья одна", [sig() !== clean, psql("select count(*) from public.expense_items where name_ru = 'Плата за ФОП'")], [true, "1"]); psql(BACK); T("откат возвращает прежние функции", sig(), clean); psql(MIG);
 const P = { a1: ["owner", false], d1: ["member", true], b1: ["member", false], c1: ["member", false] };   // владелец, директор, бухгалтер одной организации, кассир
@@ -40,6 +41,22 @@ T("таблицы закрыты для всех вошедших", ["fop_item",
 T("перенос табеля сайтом не вызвать", /42501/.test(as("a1", "select app_private.fop_sheet_put('2026-12-01', 1, 1, '2026-12-01')").error));
 psql("select app_private.fop_sheet_put('2026-12-01', 10, 50000, '2026-12-29'); select app_private.fop_sheet_put('2026-12-01', 12, 60000, '2026-12-30');"); T("новый месяц табеля считается сам, повтор заменяет", rep("a1", D).data.fop_sheet, [{ of: "2026-12", mon: "2026-12", sum: 60000, people: 12 }]);
 T("табель принимает только первое число месяца", /23514/.test((() => { try { psql("select app_private.fop_sheet_put('2026-12-02', 1, 1, '2026-12-29')"); return ""; } catch (e) { return String(e.stderr); } })()));
+{ // комиссия банка за оплату картой (20261231_costs_fop_acq)
+  const lim = () => psql(`begin; select set_config('request.jwt.claims', '{"sub":"${u("a1")}","role":"authenticated","aal":"aal2"}', true) \\g /dev/null\nselect md5(coalesce(string_agg(x::text, '|' order by x::text), '')) from app_private.fop_income('2026-11-01', '2026-12-31') x; rollback;`), gl = () => psql("select md5(coalesce(string_agg(l::text, '|' order by l::text), '')) from app_private.gl_lines l");
+  psql(seedAcq({ cur: "2026-12", prev: "2026-11" })); const s0 = sig(), before = rep("a1", Y).data, l0 = lim(), g0 = gl(); psql(MIGA); psql(MIGA); const s1 = sig(), ACQ = Number(psql("select item_id from app_private.acq_item"));
+  const f = rep("a1", D).data, it = f.items.find((i) => i.id === ACQ), tm = (r, m) => Math.round(r.cells.filter((c) => c.mon === m).reduce((s, c) => s + c.sum, 0) * 100) / 100, y = rep("a1", Y).data;
+  T("комиссия: новая статья в «Прочих», руками не выбрать", [it.grp, it.in_costs, it.active], ["Прочие расходы", true, false]);
+  T("комиссия: сумма из назначений, без суммы и чужой приход не взяты", f.cells.filter((c) => c.item === ACQ).map((c) => [c.sum, c.n]), [[21, 2]]);
+  T("комиссия: каждый месяц вырос ровно на неё", ["2026-11", "2026-12"].map((m) => Math.round((tm(y, m) - tm(before, m)) * 100) / 100), [21, 21]);
+  T("комиссия: остальные статьи, «Банковские услуги» и «Из них ФОП» прежние", [y.cells.filter((c) => c.item !== ACQ).length, srt(items(f)).filter((x) => x[0] !== String(ACQ)), parts(f)], [before.cells.length, srt(items(a)), parts(a)]);
+  const d = rep("a1", { ...D, item: String(ACQ) }).data; T("комиссия: строка на организацию и месяц", d.map((x) => [x.src, x.company, x.amount, x.purpose, x.op_id]).sort((p, q) => p[2] - q[2]), [["fee", "ТОВ Приклад", 6.7, "Зачислений: 1", null], ["fee", "ФОП Зразок", 14.3, "Зачислений: 2", null]]);
+  const own = (w, p) => (rep(w, { ...D, ...p }).data.cells.find((c) => c.item === ACQ) || {}).sum;
+  T("комиссия: чужая организация не видна, отборы работают", [own("b1", {}), own("d1", {}), own("a1", { company: FOP }), own("a1", { desk: DESK }), own("a1", { acc: "both" }), own("a1", { acc: "upr" })], [6.7, 21, 14.3, undefined, 21, undefined]);
+  T("комиссия: статью строке не поставить", as("a1", `select to_json(public.cost_assign('{"src":"fee","id":"${d[0].id}","item":16}'::jsonb))`).error, "22023 bad_item");
+  T("комиссия: оборот и лимиты ФОП, проводки не изменились", [lim() === l0, gl() === g0], [true, true]);
+  T("комиссия: таблица закрыта", as("a1", "select to_json(count(*)) from app_private.acq_item").error?.slice(0, 5), "42501");
+  psql(BACKA); T("комиссия: откат возвращает отчёт и убирает статью", [s1 !== s0, sig() === s0, psql("select count(*) from public.expense_items where name_ru = 'Комиссия за оплату картой'")], [true, true, "0"]); psql("set session_replication_role = replica; delete from public.bank_transactions where doc_no > 5000");
+}
 psql(BACK); const y0 = rep("a1", Y).data; T("итог каждого месяца прежний до копейки, документы не задвоены", tot(y1), tot(y0));
 T("прежние статьи только пополнились", Object.entries(items(rep("a1", D).data)).filter(([k, v]) => k !== "none" && v > (items(a)[k] || 0)), []);
 T("до миграции это было без статьи", items(rep("a1", D).data).none, 28161);

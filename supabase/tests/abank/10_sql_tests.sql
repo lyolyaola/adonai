@@ -114,9 +114,11 @@ do $$ declare c uuid; s jsonb; d date := (now() at time zone 'Europe/Kyiv')::dat
     good || jsonb_build_object('payment_ref','P5','date',(d+1)::text),
     good, good,
     good || jsonb_build_object('payment_ref','P6','amount',0)));
-  assert (s->>'received')::int = 7 and (s->>'rejected')::int = 6 and not (s->>'complete')::boolean, 'T3e счётчики '||s;
+  -- с 29.12 (ежедневная загрузка): точная копия строки пропускается, строка другого дня в карантин, но день не портит
+  assert (s->>'received')::int = 7 and (s->>'rejected')::int = 4 and (s->>'other_day')::int = 1 and (s->>'same_copy')::int = 1
+         and not (s->>'complete')::boolean, 'T3e счётчики ' || s::text;
   assert (select string_agg(reason, ',' order by reason) from bank_private.abank_rejects where resolved_at is null and kind='payment')
-         = 'bad_amount,duplicate_in_response,no_uah_equivalent,not_our_account,outside_period,unknown_status', 'T3e причины';
+         = 'bad_amount,no_uah_equivalent,not_our_account,outside_period,unknown_status', 'T3e причины';
   assert (select count(*) from public.bank_transactions) = 1, 'T3e в учёте только P1';
   s := public.abank_save_payments(c, d+1, d+1, '[]'::jsonb, true);
   assert not (s->>'complete')::boolean and (select error_code from bank_private.abank_runs order by id desc limit 1) = 'maybe_truncated', 'T3f обрыв';
