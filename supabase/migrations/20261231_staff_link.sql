@@ -125,9 +125,10 @@ begin
   else
     if v_pid is null then
       insert into public.persons(full_name) select e.full_name from public.employees e where e.id = v_emp returning id into v_pid;
-      update public.employees e set person_id = v_pid where e.id = v_emp and e.person_id is null; get diagnostics n = row_count;
-      if n = 0 then raise exception using errcode = '40001', message = 'changed'; end if;
     end if;
+    -- вход и карточка держатся за одно физлицо; у карточки, выбранной по имени, его ещё нет
+    update public.employees e set person_id = v_pid where e.id = v_emp and e.person_id is null; get diagnostics n = row_count;
+    if n = 0 and not exists (select 1 from public.employees e where e.id = v_emp and e.person_id = v_pid) then raise exception using errcode = '40001', message = 'changed'; end if;
     update public.app_users u set person_id = v_pid where u.user_id = v_uid;
   end if;
   insert into public.audit_log(user_id, user_name, section, tbl, row_id, action, old_data, new_data, note)

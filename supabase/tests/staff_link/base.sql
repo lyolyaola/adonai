@@ -92,6 +92,12 @@ select pg_temp.t('нет такого человека', pg_temp.e($q$select pub
 reset role;
 insert into res(name, ok) select 'карточки, ставки, доступы и физлица не изменились', w.emp = (select jsonb_agg(to_jsonb(e) order by id) from public.employees e) and w.rates = (select jsonb_agg(to_jsonb(r)) from public.employee_rates r) and w.acc = (select jsonb_agg(to_jsonb(a)) from public.user_access a) and w.prs = (select count(*) from public.persons) from was w;
 set local role authenticated;
+-- вход с карточкой, выбранной по имени: у входа и карточки одно физлицо, ставка та же
+reset role; insert into public.employees(id, full_name, position, dept) overriding system value values (8006,'Горіхова Тамара Львівна','Кухар','Офіс'); insert into public.persons(id, full_name, tax_id) overriding system value values (9006,'Горіхова Тамара Львівна','6666666666'); update public.onec_persons set person_id = 9006 where code_1c = 'p6'; set local role authenticated; select pg_temp.me('b1');
+select pg_temp.t('вход по карточке, выбранной по имени', pg_temp.lk('{"user":"00000000-0000-0000-0000-0000000000b4","to":"o:p6","card":8006}'), 'ок'); reset role;
+select pg_temp.t('вход и карточка на одном физлице', (select u.person_id || ' ' || e.person_id from public.app_users u, public.employees e where u.user_id = '00000000-0000-0000-0000-0000000000b4' and e.id = 8006), '9006 9006');
+set local role authenticated; select pg_temp.me('b1'); select pg_temp.t('вход к карточке, которой нет в 1С', pg_temp.lk('{"user":"00000000-0000-0000-0000-0000000000b3","to":"e:8007"}'), 'ок'); reset role;
+select pg_temp.t('у карточки появилось физлицо, то же, что у входа', (select (u.person_id = e.person_id)::text from public.app_users u, public.employees e where u.user_id = '00000000-0000-0000-0000-0000000000b3' and e.id = 8007), 'true'); set local role authenticated;
 -- права
 select pg_temp.me('b2'); select pg_temp.t('бухгалтер только с кассой: закрыто', left(pg_temp.e($q$select public.staff_link('{"op":"find","q":"лісова"}')$q$), 5), '42501');
 reset role; insert into public.user_access(user_id, area, can_view, can_edit) values ('00000000-0000-0000-0000-0000000000b2','ref.staff',true,false) on conflict (user_id, area) do update set can_view = true, can_edit = excluded.can_edit; set local role authenticated; select pg_temp.me('b2');
