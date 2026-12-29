@@ -2,6 +2,7 @@
 // Кто, получили, расход, приход (считается сам). У точки приход = получили + её расходы: «я ввела 1000 получили денег, и рядом в расход… пересчитывается приход в 1200» (Оля, 27.12.2026).
 // Поставщик, водитель, покупатель: расход идёт из кассы, приход не растёт. Строки постоянных точек, покупателей, поставщиков и водителей этого дня недели стоят сами; пустая строка — не ордер.
 // Серым стоит ожидаемое: кто, в этот день и сколько обычно платит (Оля, 27.12.2026: «это как ожидаемое поступление денежных средств»). Считает сервер (cash_expect).
+// Итогов ожидаемого («ждём ещё», «ожидается на день») нет: «Давай уберем цифры вот эти… Они как бы рассеивают внимание», серые подсказки остаются (Оля, 30.12.2026).
 // Само оно не проводится: берётся нажатием на галочку или Enter в пустой ячейке. День вперёд, до недели, открывается только посмотреть.
 // «Провести» отправляет всё одним нажатием через прежний cash_fast: у каждой суммы свой ключ, повтор второй ордер не создаёт.
 // Точки стоят по маршрутам или по алфавиту, как выберет человек.
@@ -232,7 +233,7 @@ window.adonaiCashGrid = (ctx) => {
   const newRow = (n) => `<tr class="cg-r cg-new"><td class="n">${inp("+" + n, "n", "", T("Ещё кто", "Ще хто", "Who else"), { txt: 1, ph: T("Ещё кто", "Ще хто", "Who else") })}</td><td class="s"></td><td class="s"></td><td class="s g"></td><td class="d"></td><td class="j"></td>${ctx.free() ? `<td class="m"></td>` : ""}<td class="x"></td></tr>`;
   const html = () => ctx.can() ? `<section class="card cg fade-in" id="cgBox"><div class="cg-top"><h2 class="cg-h">${esc(T("Черновики дня: приход и расход", "Чернетки дня: надходження і видаток", "Drafts of the day: in and out"))}</h2><select id="cgDesk" data-native aria-label="${esc(T("Касса", "Каса", "Desk"))}"></select><input type="date" id="cgDay" value="${day}" max="${addDays(isoToday(), 7)}" aria-label="${esc(T("Дата", "Дата", "Date"))}"><select id="cgSort" data-native hidden aria-label="${esc(T("Порядок строк", "Порядок рядків", "Row order"))}">${[["route", T("По маршрутам", "За маршрутами", "By route")], ["name", T("По алфавиту", "За абеткою", "By name")]].map(([k, n]) => `<option value="${k}"${k === order ? " selected" : ""}>${esc(n)}</option>`).join("")}</select><div class="c-bal" id="cgBal"></div></div><div class="cg-old" id="cgOld" hidden></div>
       <div class="cg-scr"><table class="cg-t${ctx.free() ? "" : " cg-nom"}"><thead><tr><th class="n">${esc(T("Кто", "Хто", "Who"))}</th><th class="s">${esc(T("Получили", "Отримали", "Received"))}</th><th class="s">${esc(T("Расход", "Видаток", "Out"))}</th><th class="s g">${esc(IN)}</th><th class="d">${esc(H.d)}</th><th class="j">${esc(H.j)}</th>${ctx.free() ? `<th class="m">${esc(H.m)}</th>` : ""}</tr></thead><tbody id="cgBody"><tr><td class="all"><div class="sk sk-line"></div></td></tr></tbody></table></div>
-      <div class="cg-bot"><div class="cg-l"><div id="cgExp"></div><span id="cgSum" role="status" aria-live="polite"></span></div><button type="button" class="btn btn-primary" id="cgPost" disabled>${esc(T("Провести", "Провести", "Post"))}</button></div></section>` : "";
+      <div class="cg-bot"><div class="cg-l"><span id="cgSum" role="status" aria-live="polite"></span></div><button type="button" class="btn btn-primary" id="cgPost" disabled>${esc(T("Провести", "Провести", "Post"))}</button></div></section>` : "";
   const field = (key, k, n) => $$("#cgBody [data-k]").find((e) => e.dataset.r === key && e.dataset.k === k && (e.dataset.n || "") === String(n || ""));
   const trOf = (key) => $$("#cgBody tr[data-row]").find((e) => e.dataset.row === key);
   // куда встать в столбце «Расход»: у точки это кнопка, у остальных ячейка
@@ -276,8 +277,6 @@ window.adonaiCashGrid = (ctx) => {
   }
   function sum() {
     const b = $("#cgPost"), m = $("#cgSum"); if (!b) return; let i = 0, o = 0, g = 0, any = false; R.forEach((r) => { const c = st().c[r.key]; if (!used(c)) return; any = true; i += val(c.i); o += sumO(c); g += gross(r, c); });
-    const x = $("#cgExp"), it = (t, n, k) => `${esc(t)} <b class="num">${F(Number(n))}</b> (${Number(k)})`;
-    if (x) x.innerHTML = X && Number(X.n) ? [it(T("Ожидается на день", "Очікується на день", "Expected"), X.total, X.n), ahead() ? "" : it(T("уже пришло", "вже прийшло", "came"), X.came, X.came_n), ahead() ? "" : it(T("осталось", "залишилось", "left"), X.left, X.left_n)].filter(Boolean).join(", ") + (ctx.why && Number(X.left_n) ? " " + ctx.why.btn("", 'data-why') : "") : "";
     b.hidden = ahead(); if (ahead()) { strip(); m.className = ""; m.textContent = T("Это ожидаемое, только посмотреть. Вносить можно в сам день.", "Це очікуване, лише подивитися. Вносити можна в самий день.", "Expected only. Enter orders on the day itself."); return; }
     strip(); b.textContent = T("Провести", "Провести", "Post") + (old() ? " " + T("за", "за", "for") + " " + dm(day) : ""); b.disabled = busy || !any; const q = ask && !ask.top ? askHtml() : ""; m.className = q ? "w" : note ? note.c : "";
     m.innerHTML = q ? q : note ? esc(note.x) + (note.go ? ` <button type="button" class="btn btn-sm" data-go>${esc(T("Показать в журнале", "Показати в журналі", "Show in the journal"))}</button>` : "") : `${esc(T("Получили", "Отримали", "Received"))} <b class="num">${F(i)}</b>, ${esc(T("расход", "видаток", "out"))} <b class="num">${F(o)}</b>, ${esc(T("приход", "надходження", "in"))} <b class="num">${F(g)}</b>. ${esc(T("В кассу", "У касу", "To the desk"))} <b class="num">${(r2(g - o) > 0 ? "+" : "") + F(r2(g - o))}</b>`;
@@ -354,10 +353,10 @@ window.adonaiCashGrid = (ctx) => {
     R.forEach((z) => {
       const rest = z.g !== 0, name = rest ? REST : RT.size ? routeOf(z) || NOR : T("Точки", "Точки", "Shops"); if (!G.has(name)) G.set(name, { name, rest, n: 0, i: 0, o: 0, g: 0, late: 0, rows: [] });
       const q = G.get(name), i = rec(z), L = z.P.os; q.n += z.done ? 1 : 0; q.i = r2(q.i + i); q.o = r2(q.o + z.P.o); q.g = r2(q.g + z.P.i); q.late += late([...z.P.ins, ...L]).n;
-      q.rows.push({ name: z.name, done: !!z.done || z.P.n > 0, i, o: z.P.o, g: z.P.i, hint: z.done || i ? 0 : hint(z), ...((A) => ({ html: (z.P.n && [...z.P.ins, ...L].every((o) => o.src === "wait") ? TAG : "") + [...new Set(A.map((x) => x.h).filter(Boolean))].join("; "), note: A.map((x) => x.t).filter(Boolean).join(NT ? "\n\n" : "; ") }))([...z.P.ins.map((o) => one(z, o, z.P.ins.length > 1 && NT)), ...L.map((o) => one(z, o, L.length > 1))]) });
+      q.rows.push({ name: z.name, done: !!z.done || z.P.n > 0, i, o: z.P.o, g: z.P.i, ...((A) => ({ html: (z.P.n && [...z.P.ins, ...L].every((o) => o.src === "wait") ? TAG : "") + [...new Set(A.map((x) => x.h).filter(Boolean))].join("; "), note: A.map((x) => x.t).filter(Boolean).join(NT ? "\n\n" : "; ") }))([...z.P.ins.map((o) => one(z, o, z.P.ins.length > 1 && NT)), ...L.map((o) => one(z, o, L.length > 1))]) });
     });
     const mv = D.ops.filter((o) => live(o) && INT.includes(o.kind)), side = (k) => r2(mv.filter((o) => o.direction === k).reduce((a, o) => a + Number(o.amount), 0));
-    return { groups: [...G.values()], moves: { n: mv.length, i: side("in"), o: side("out"), late: late(mv).n }, late: late(D.ops.filter(live)), left: X && day === isoToday() ? { sum: Number(X.left) || 0, n: Number(X.left_n) || 0 } : null };
+    return { groups: [...G.values()], moves: { n: mv.length, i: side("in"), o: side("out"), late: late(mv).n }, late: late(D.ops.filter(live)) };
   }
 
   /* ---------- проведение ---------- */
@@ -600,8 +599,6 @@ window.adonaiCashGrid = (ctx) => {
     dateField($("#cgDay"), (d) => goDay(d)); $("#cgOld").onclick = (e) => { const x = e.target.closest("[data-day]"); if (x) goDay(x.dataset.day); else answer(e); };
     // вписанное лежит в памяти, а не в строках: порядок меняется, суммы остаются
     $("#cgSort").onchange = (e) => { order = e.target.value; try { localStorage.setItem("adonai.cg.sort", order); } catch (_) { /* забудет, не страшно */ } if (D) draw(); const b = $(".cg-scr"); if (b) b.scrollTop = 0; };
-    // откуда взялось «осталось» (assets/cash-why.js)
-    $("#cgExp").onclick = (e) => { if (e.target.closest("[data-why]") && X) ctx.why.open({ desk, name: deskOf().name || "", day, shown: r2(Number(X.left)), sync: () => load(null, true) }); };
     $("#cgPost").onclick = () => post(); $("#cgSum").onclick = (e) => { if (e.target.closest("[data-go]") && note && note.go) return note.go(); answer(e); };
     b.addEventListener("input", onInput); b.addEventListener("keydown", onKey); b.addEventListener("focusout", (e) => { norm(e.target); own(e.target); const q = e.target.dataset && e.target.closest("td.x") && (e.target.closest("tr[data-row]") || {}).dataset; if (q) setTimeout(() => prune(q.row), 0); setTimeout(() => { if (sug && document.activeElement !== sug.e) hide(); }, 120); });
     // кнопки в строке расхода не уводят курсор из поля: строка не закроется раньше нажатия

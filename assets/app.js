@@ -5343,10 +5343,8 @@
       const e = at() || $("#cwBody"); if (e) e.scrollIntoView({ block: "center" });
     }
     // черновики дня в журнале (assets/cash-grid.js): кто, приход, расход
-    let gridX = null, whyX = null;
-    // «ждём ещё ?»: откуда взялась цифра, одно и то же на главной и в черновиках дня (assets/cash-why.js)
-    const cashWhy = () => whyX || (whyX = window.adonaiCashWhy ? window.adonaiCashWhy({ esc, money, Api, errText, lang: L.lang, openDrawer, cp: (id) => Cps.peek(id), doc: (kind, id) => window.adonaiReceipts.openDoc(rcCtx(), kind, id, { push: true }) }) : null);
-    const grid = () => isBook() || !window.adonaiCashGrid ? null : gridX || (gridX = window.adonaiCashGrid({ esc, money, Api, errText, can, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => desk, fit: () => jgFit(), bal: (id) => balHtml(id), refresh, fresh: (ids) => { if (wx()) wx().fresh(ids); }, showDay, why: cashWhy(), free: () => accView("data.free_text"), notes: notes(), depts: () => fast() ? fast().depts() : [],
+    let gridX = null;
+    const grid = () => isBook() || !window.adonaiCashGrid ? null : gridX || (gridX = window.adonaiCashGrid({ esc, money, Api, errText, can, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => desk, fit: () => jgFit(), bal: (id) => balHtml(id), refresh, fresh: (ids) => { if (wx()) wx().fresh(ids); }, showDay, free: () => accView("data.free_text"), notes: notes(), depts: () => fast() ? fast().depts() : [],
       kinds: (d) => CASH_KINDS[d].filter(([k]) => !["from_bank", "to_bank", "from_desk", "to_desk"].includes(k)),
       findCp: async (q) => { const [N, C] = await Promise.all([wx() ? wx().who(q) : [], Api.rpc("spend_recipients", { q })]); return [...N, ...(C || []).map((c) => ({ id: c.id, name: c.name, kind: c.kind, sub: cpSub(c) }))]; } }));
     // касса на главной у директора (Оля, 28.12.2026: «на главную поставить такую форму как у кассира… чтоб он отбирал сам кассу»): assets/cash-home.js.
@@ -5356,7 +5354,7 @@
     function renderHome(pane) {
       if (!homeX) {
         const W = window.adonaiCashWait({ t, esc, money, Api }), m = (v) => money(v).replace(/[.,]00$/, "");
-        homeX = window.adonaiCashHome({ Api, esc, lang: L.lang, money: m, isoToday, errText, desks: () => desks, why: cashWhy(), bal: (id) => balHtml(id, false, W, m), fresh: () => Promise.all([loadDesks(), W.load({ from: isoToday(), to: isoToday() })]),
+        homeX = window.adonaiCashHome({ Api, esc, lang: L.lang, money: m, isoToday, errText, desks: () => desks, bal: (id) => balHtml(id, false, W, m), fresh: () => Promise.all([loadDesks(), W.load({ from: isoToday(), to: isoToday() })]),
           look: window.adonaiCashGrid({ esc, money, Api, errText, can: () => false, view: true, isoToday, lang: L.lang, decimal: L.decimal, desks: () => desks, oneDesk: () => "", free: () => accView("data.free_text"), notes: notes(), depts: () => [], kinds: () => [], fit: () => {}, bal: () => "", refresh: () => {}, findCp: async () => [] }).look });
       }
       return homeX.mount(pane);

@@ -43,7 +43,6 @@
 .ck-t .s i { font-style: normal; font-size: .82em; }
 .ck-t td.ck-in { color: var(--in); font-weight: 600; }
 .ck-t td.ck-out { color: var(--out); font-weight: 600; }
-.ck-t .ck-h { color: var(--text-3); font-weight: 400; }
 .ck-t td.all { grid-column: 1 / -1; color: var(--text-2); padding: 0 12px; }
 .ck-t td.m { color: var(--text-2); font-size: 12.5px; }
 /* комментарий виден целиком: в нём всё, что написано в один-эс (assets/cash-note.js) */

@@ -103,9 +103,7 @@ window.adonaiCashHome = (ctx) => {
     if (!on) return headRow;
 
     const childRows = g.rows.map((r) => {
-      const rIn = r.hint
-        ? `<span class="ck-h" title="${esc(T("Обычно в этот день", "Зазвичай цього дня", "Usual for this day"))}">≈ ${numFmt(Math.round(r.hint))}</span>`
-        : (Number(r.g) ? `+${numFmt(r.g)}` : "");
+      const rIn = Number(r.g) ? `+${numFmt(r.g)}` : "";
       const rOut = Number(r.o) ? `−${numFmt(r.o)}` : "";
       return `<tr class="ck-r${r.done ? " ck-done" : " ck-no"}">
         <td class="n" title="${esc(r.name)}">${esc(r.name)}</td>
@@ -118,20 +116,12 @@ window.adonaiCashHome = (ctx) => {
     return headRow + childRows;
   }
 
-  // «ждём ещё ≈ …» со знаком вопроса: нажал — откуда эта цифра (assets/cash-why.js)
-  const waitHtml = (id, t) => (ctx.why ? ctx.why.btn(t, `data-why="${esc(id)}"`) : t);
-  function openWhy(id) {
-    const d = [...mainDesks, ...extraDesks].find((x) => x.id === id), v = views.get(id);
-    if (ctx.why && d && v && v.left) ctx.why.open({ desk: id, name: d.name, day, shown: Math.round(v.left.sum), round: true, sync: show });
-  }
-
   function renderDeskCard(d) {
     const v = views.get(d.id);
     const op = openingOf(d);
     const cl = closingOf(d);
     const groups = (v && v.groups) || [];
     const M = (v && v.moves) || { n: 0, i: 0, o: 0 };
-    const w = v && v.left;
     const L = (v && v.late) || { n: 0, i: 0, o: 0 };
     const sumOf = (k) => Math.round(groups.reduce((s, g) => s + (Number(g[k]) || 0), 0) * 100) / 100;
     const sumIn = sumOf("g");
@@ -159,7 +149,7 @@ window.adonaiCashHome = (ctx) => {
         <td class="n">${esc(T("Итого за день", "Разом за день", "Day total"))}</td>
         <td class="s ck-in">${sumIn ? `+${numFmt(sumIn)}` : "0"}</td>
         <td class="s ck-out">${sumOut ? `−${numFmt(sumOut)}` : "0"}</td>
-        <td class="m">${w && w.n && w.sum > 0 ? waitHtml(d.id, esc(T("ждём ещё ≈ {s}", "чекаємо ще ≈ {s}", "≈ {s} expected").replace("{s}", money(Math.round(w.sum))))) : ""}</td>
+        <td class="m"></td>
       </tr>`
       + (L.n ? `<tr class="ck-late">
         <td class="n">${esc(T("Из них ждёт 1С", "З них чекає 1С", "Of these, waiting for 1C"))}</td>
@@ -258,7 +248,7 @@ window.adonaiCashHome = (ctx) => {
         if (v) newViews.set(d.id, v);
       } catch (e) {
         if (my !== seq) return;
-        newViews.set(d.id, { groups: [], moves: { n: 0, i: 0, o: 0 }, left: null, error: ctx.errText(e) });
+        newViews.set(d.id, { groups: [], moves: { n: 0, i: 0, o: 0 }, error: ctx.errText(e) });
       }
     }
 
@@ -319,8 +309,6 @@ window.adonaiCashHome = (ctx) => {
       draw();
     };
     const onDeskClick = (e) => {
-      const q = e.target.closest("[data-why]");
-      if (q) { openWhy(q.dataset.why); return; }
       const tr = e.target.closest("tr[data-g]");
       if (!tr) return;
       const deskId = tr.dataset.desk;
