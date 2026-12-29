@@ -1,0 +1,158 @@
+/* Авансовый отчёт 1-в-1 как в 1С (assets/advdoc.css). Строгий CSP: без inline style="" */
+.ao{max-width:1360px;margin:0 auto}
+.ao-top{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;margin-bottom:10px}
+.ao-top .page-title{font-size:21px;margin:0}
+.ao-top-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ao-top-acts .btn{width:auto}
+.ao-bar{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-bottom:10px}
+.ao-bar-l,.ao-bar-r{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ao-search{height:32px;min-width:210px;font-size:12.5px}
+.ao-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.ao-kpi{background:var(--bg-elev);border:1px solid var(--line);border-radius:10px;padding:8px 11px}
+.ao-kpi small{display:block;font-size:11px;color:var(--text-3);margin-bottom:2px}
+.ao-kpi b{font-size:17px;font-weight:800;color:var(--text-1)}
+.ao-kpi.ok b{color:var(--in)}
+.ao-kpi.acc b{color:var(--accent-text)}
+
+/* Журнал */
+.ao-tbl-wrap{background:var(--bg-elev);border:1px solid var(--line);border-radius:12px;overflow-x:auto}
+.ao-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.ao-tbl th,.ao-tbl td{padding:7px 9px;border-top:1px solid var(--line);text-align:left;vertical-align:middle}
+.ao-tbl thead tr th{border-top:0;background:var(--bg-soft);font-size:11.5px;color:var(--text-2);font-weight:700;white-space:nowrap}
+.ao-tbl tbody tr.click{cursor:pointer}
+.ao-tbl tbody tr.click:hover{background:var(--bg-hover)}
+.ao-tbl .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ao-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+.ao-badge.posted{background:var(--in-soft);color:var(--in)}
+.ao-badge.draft{background:var(--warn-soft);color:var(--warn)}
+.ao-badge.cancelled{background:var(--out-soft);color:var(--out)}
+.ao-badge.src1c{background:var(--bg-soft);border:1px solid var(--line);color:var(--text-2)}
+.ao-st-col{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.ao-row-acts{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.ao-row-acts .btn{width:auto;height:26px;padding:0 8px;font-size:11.5px}
+.ao-hint{font-size:11.5px;color:var(--text-3)}
+
+/* Окно документа 1С */
+.ao-win{background:var(--bg-elev);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.ao-win-bar{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;padding:9px 14px;background:var(--bg-soft);border-bottom:1px solid var(--line)}
+.ao-win-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;font-weight:800;color:var(--text-1)}
+.ao-win-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ao-win-acts .btn{width:auto;height:31px;font-size:12.5px;padding:0 11px}
+
+/* Шапка 1С (2 аккуратные колонки) */
+.ao-hdr{display:grid;grid-template-columns:1fr 1fr;gap:8px 20px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.ao-hdr-col{display:flex;flex-direction:column;gap:7px}
+.ao-row{display:grid;grid-template-columns:122px minmax(0,1fr);align-items:center;gap:8px}
+.ao-row-lbl{font-size:12px;color:var(--text-2);font-weight:600;white-space:nowrap}
+.ao-row-val{display:flex;align-items:center;gap:6px;min-width:0}
+.ao-row-val .input,.ao-row-val .select{height:30px;font-size:12.5px;min-width:0}
+.ao-inline-checks{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:12.5px}
+.ao-date-pair{display:flex;align-items:center;gap:6px;width:100%}
+.ao-date-pair .ao-no{max-width:130px;font-weight:700}
+
+/* Кнопка выбора из справочника / дерева (светлая, компактная — вместо тёмного datalist!) */
+.ao-pick{width:100%;height:30px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg-elev);color:var(--text-1);font:inherit;font-size:12.5px;display:flex;align-items:center;justify-content:space-between;gap:6px;cursor:pointer;text-align:left;min-width:0}
+.ao-pick:hover{border-color:var(--accent)}
+.ao-pick:disabled{opacity:.7;cursor:default}
+.ao-pick-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.ao-pick-ph{color:var(--text-3)}
+.ao-pick-ic{color:var(--text-3);font-size:11px;flex-shrink:0}
+
+/* Вкладки документа как в 1С */
+.ao-tabs{display:flex;align-items:center;gap:2px;padding:0 12px;background:var(--bg-soft);border-bottom:1px solid var(--line);overflow-x:auto;white-space:nowrap}
+.ao-tab{border:0;border-bottom:2px solid transparent;background:transparent;color:var(--text-2);font:inherit;font-size:12.5px;font-weight:700;padding:8px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.ao-tab:hover{color:var(--text-1)}
+.ao-tab.on{color:var(--accent-text);border-bottom-color:var(--accent);background:var(--bg-elev)}
+.ao-tab-cnt{font-size:11px;font-weight:600;color:var(--text-3)}
+.ao-tab.on .ao-tab-cnt{color:var(--accent-text)}
+
+/* Командная полоска табличной части 1С */
+.ao-tbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--bg-elev)}
+.ao-tbar-l{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ao-tbar .btn{width:auto;height:28px;font-size:12px;padding:0 10px}
+
+/* Табличная часть 1С (строки таблицы, НЕ карточки!) */
+.ao-grid-wrap{overflow-x:auto;min-height:170px}
+.ao-grid{width:100%;border-collapse:collapse;font-size:12px}
+.ao-grid th{background:var(--bg-soft);color:var(--text-2);font-weight:700;font-size:11.5px;padding:6px 7px;border-bottom:1px solid var(--line);border-right:1px solid var(--line);text-align:left;white-space:nowrap}
+.ao-grid th:last-child{border-right:0}
+.ao-grid td{padding:4px 5px;border-bottom:1px solid var(--line);border-right:1px solid var(--line);vertical-align:top}
+.ao-grid td:last-child{border-right:0}
+.ao-grid .ao-num-col{width:28px;text-align:center;color:var(--text-3);padding-top:9px}
+.ao-grid .ao-del-col{width:28px;text-align:center;padding-top:6px}
+.ao-grid .num{text-align:right;font-variant-numeric:tabular-nums}
+.ao-cell-stack{display:flex;flex-direction:column;gap:3px;min-width:130px}
+.ao-cell-sm{min-width:80px;max-width:110px}
+.ao-cell-amt{min-width:98px;max-width:120px}
+.ao-cinp,.ao-csel{width:100%;height:28px;padding:0 6px;border:1px solid var(--line);border-radius:5px;background:var(--bg-elev);color:var(--text-1);font:inherit;font-size:12px;min-width:0}
+.ao-cinp:focus,.ao-csel:focus{outline:none;border-color:var(--accent)}
+.ao-cinp.num{text-align:right;font-weight:600}
+.ao-cpick{width:100%;height:28px;padding:0 6px;border:1px solid var(--line);border-radius:5px;background:var(--bg-elev);color:var(--text-1);font:inherit;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:4px;cursor:pointer;text-align:left;min-width:120px}
+.ao-cpick:hover{border-color:var(--accent)}
+.ao-cpick:disabled{opacity:.75;cursor:default}
+.ao-empty-row{text-align:center;padding:24px 12px;color:var(--text-3);font-size:12.5px}
+.ao-xbtn{border:0;background:transparent;color:var(--out);cursor:pointer;font-size:13px;padding:2px 5px;border-radius:5px}
+.ao-xbtn:hover{background:var(--out-soft)}
+
+/* Вкладка «Дополнительно» */
+.ao-extra{padding:14px;display:grid;grid-template-columns:1fr 1fr;gap:10px 20px;min-height:170px;align-content:start}
+
+/* Подвал 1С */
+.ao-foot{display:flex;align-items:flex-end;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;padding:11px 14px;background:var(--bg-soft);border-top:1px solid var(--line)}
+.ao-foot-l{flex:1;min-width:260px;display:flex;flex-direction:column;gap:7px}
+.ao-docs-line{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2)}
+.ao-docs-line .input{width:70px;height:28px;text-align:center;font-size:12.5px}
+.ao-foot-r{display:flex;flex-direction:column;gap:3px;min-width:250px;font-size:12.5px}
+.ao-sum-line{display:flex;justify-content:space-between;gap:16px}
+.ao-sum-line b{font-variant-numeric:tabular-nums}
+.ao-sum-line.ok b{color:var(--in)}
+.ao-sum-line.warn b{color:var(--warn)}
+.ao-sum-line.over b{color:var(--out)}
+
+/* Светлая модалка: дерево подразделений 1С и справочники */
+.ao-modal-bg{position:fixed;inset:0;z-index:200;background:rgba(15,18,32,.38);display:flex;align-items:center;justify-content:center;padding:14px}
+.ao-modal{width:100%;max-width:520px;max-height:82vh;background:var(--bg-elev);border:1px solid var(--line);border-radius:13px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 16px 40px rgba(0,0,0,.22)}
+.ao-modal.wide{max-width:700px}
+.ao-modal-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:var(--bg-soft);border-bottom:1px solid var(--line);font-size:13.5px;font-weight:800}
+.ao-modal-s{padding:9px 12px;border-bottom:1px solid var(--line);display:flex;gap:6px}
+.ao-modal-s .input{height:33px;font-size:13px;flex:1}
+.ao-modal-b{padding:8px 10px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:3px}
+.ao-tree-node{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;border-radius:7px;font-size:12.5px}
+.ao-tree-node:hover{background:var(--bg-hover)}
+.ao-tree-l{display:flex;align-items:center;gap:6px;min-width:0;flex:1;cursor:pointer}
+.ao-tree-tog{border:0;background:transparent;color:var(--text-3);width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-size:11px;flex-shrink:0}
+.ao-tree-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ao-tree-folder{font-weight:700;color:var(--text-1)}
+.ao-tree-path{font-size:11px;color:var(--text-3);display:block}
+.ao-tree-cnt{font-size:11px;color:var(--text-3);flex-shrink:0}
+.ao-tree-d1{padding-left:20px}
+.ao-tree-d2{padding-left:38px}
+.ao-tree-d3{padding-left:56px}
+.ao-tree-pick{border:1px solid var(--line);background:var(--bg-elev);color:var(--text-2);font:inherit;font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;cursor:pointer;flex-shrink:0}
+.ao-tree-pick:hover{border-color:var(--accent);color:var(--accent-text)}
+.ao-list-item{width:100%;border:0;background:transparent;color:var(--text-1);text-align:left;padding:7px 9px;border-radius:7px;font:inherit;font-size:12.5px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ao-list-item:hover{background:var(--bg-hover)}
+.ao-rko-pick{border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:var(--bg-soft);display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;text-align:left;width:100%;font:inherit}
+.ao-rko-pick:hover{border-color:var(--accent);background:var(--bg-hover)}
+
+/* Печать (форма авансового отчёта) */
+.ao-print-only{display:none}
+@media (max-width:860px){
+  .ao-hdr,.ao-extra{grid-template-columns:1fr}
+  .ao-row{grid-template-columns:105px minmax(0,1fr)}
+  .ao-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media print{
+  .sidebar,.topbar,.wd-sbar-host,.ai-float,.ao-top,.ao-win{display:none!important}
+  .ao-print-only{display:block!important;color:#111;font-size:12px}
+  .ao-print-only h2{margin:0 0 6px;font-size:16px}
+  .ao-print-meta{margin-bottom:8px;line-height:1.5}
+  .ao-print-sec{margin-top:9px}
+  .ao-print-sec h4{margin:0 0 4px;font-size:12.5px}
+  .ao-print-tbl{width:100%;border-collapse:collapse;font-size:11px}
+  .ao-print-tbl th,.ao-print-tbl td{border:1px solid #444;padding:4px 6px;text-align:left}
+  .ao-print-tbl th{background:#f2f2f2}
+  .ao-print-tbl .num{text-align:right;white-space:nowrap}
+  .ao-print-signs{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:22px;font-size:12px}
+  .ao-print-sign{border-top:1px solid #333;padding-top:4px;margin-top:24px}
+}
