@@ -71,8 +71,8 @@
     }
     function draw() {
       const s = span(m), dn = (iso) => Number(iso.slice(8)), p = shift(m, -1);
-      const col = (x, r) => name(x) + (part(m) ? `, 1–${dn(r[1])}` : "");
-      const hd = (l) => `<div class="cst-r cst-h"><span class="cst-n">${esc(l)}</span><span>${esc(col(m, s.a))}</span><span>${esc(col(p, s.b))}</span><span>${esc(T("разница", "різниця", "change"))}</span></div>`;
+      const col = (x, r) => esc(name(x)) + (part(m) ? `, <span class="cst-nw">1–${dn(r[1])}</span>` : "");
+      const hd = (l) => `<div class="cst-r cst-h"><span class="cst-n">${esc(l)}</span><span>${col(m, s.a)}</span><span>${col(p, s.b)}</span><span>${esc(T("разница", "різниця", "change"))}</span></div>`;
       const R = d ? right(hd) : "";
       box.innerHTML = `<section class="card cst" aria-label="${esc(T("Затраты фирмы", "Витрати фірми", "Company costs"))}">
         <div class="cst-top"><b class="cst-tt">${esc(T("Затраты фирмы", "Витрати фірми", "Company costs"))}</b>
