@@ -22,7 +22,7 @@ const items = (r) => Object.fromEntries((r.cells || []).map((c) => [c.item ?? "n
 const a = rep("a1", D).data;
 T("пустые статьи отнесены: налоги, банк, зарплата, плата за ФОП", srt(items(a)), srt({ 3: 17500, 4: 4200, 13: 150, 16: 77, [PAY]: 12000, 5: 300, 2: 600, none: 4811 }));
 T("из них ФОП: только налоги за себя, свой банк, плата людям", parts(a), { bank: [100, 1], pay: [13500, 4], tax: [1000, 1] });
-T("плата через табель: нет декабря, взят ноябрь и это видно", a.fop_sheet, [{ mon: "2026-12", people: 11, sum: 55000, of: "2026-11" }]);
+T("плата через табель: нет декабря, взят ноябрь и это видно", a.fop_sheet, [{ of: "2026-11", mon: "2026-12", sum: 55000, people: 11 }]);
 const doc = (who, k, p = D) => (rep(who, { ...p, item: k }).data || []).map((x) => [x.src, Number(x.doc), Number(x.amount), x.item_id]).sort((x, y) => x[0].localeCompare(y[0]) || x[1] - y[1]);
 T("документы платы", doc("a1", "f:pay"), [["cash", 7001, 5000, PAY], ["cash", 7002, 5000, PAY], ["cash", 7004, 2000, PAY], ["cash", 7005, 1500, 3]]);
 T("документы налогов и банка", [doc("a1", "f:tax"), doc("a1", "f:bank")], [[["bank", 1, 1000, 4]], [["bank", 4, 100, 13]]]);
@@ -38,7 +38,7 @@ T("отбор по организации, кассе, учёту: табель 
 T("без отчётов: отказ", rep("c1", D).error, "42501 not_allowed");
 T("таблицы закрыты для всех вошедших", ["fop_item", "fop_payee", "fop_sheet"].map((t) => as("a1", `select to_json(count(*)) from app_private.${t}`).error?.slice(0, 5)), ["42501", "42501", "42501"]);
 T("перенос табеля сайтом не вызвать", /42501/.test(as("a1", "select app_private.fop_sheet_put('2026-12-01', 1, 1, '2026-12-01')").error));
-psql("select app_private.fop_sheet_put('2026-12-01', 10, 50000, '2026-12-29'); select app_private.fop_sheet_put('2026-12-01', 12, 60000, '2026-12-30');"); T("новый месяц табеля считается сам, повтор заменяет", rep("a1", D).data.fop_sheet, [{ mon: "2026-12", people: 12, sum: 60000, of: "2026-12" }]);
+psql("select app_private.fop_sheet_put('2026-12-01', 10, 50000, '2026-12-29'); select app_private.fop_sheet_put('2026-12-01', 12, 60000, '2026-12-30');"); T("новый месяц табеля считается сам, повтор заменяет", rep("a1", D).data.fop_sheet, [{ of: "2026-12", mon: "2026-12", sum: 60000, people: 12 }]);
 T("табель принимает только первое число месяца", /23514/.test((() => { try { psql("select app_private.fop_sheet_put('2026-12-02', 1, 1, '2026-12-29')"); return ""; } catch (e) { return String(e.stderr); } })()));
 psql(BACK); const y0 = rep("a1", Y).data; T("итог каждого месяца прежний до копейки, документы не задвоены", tot(y1), tot(y0));
 T("прежние статьи только пополнились", Object.entries(items(rep("a1", D).data)).filter(([k, v]) => k !== "none" && v > (items(a)[k] || 0)), []);

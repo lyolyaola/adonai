@@ -24,16 +24,16 @@
     const part = (x) => x === cur && Number(today.slice(8)) < last(cur);
     const span = (x) => { const p = shift(x, -1), day = part(x) ? Number(today.slice(8)) : 0; return { a: [x + "-01", x === cur ? today : x + "-" + last(x)], b: [p + "-01", p + "-" + pad(day ? Math.min(day, last(p)) : last(p))] }; };
 
-    async function load() {
+    async function load(quiet) {
       const my = ++seq, x = m, s = span(x), hit = cache.get(x);
       if (hit && Date.now() - hit.at < KEEP) { d = hit; err = false; draw(); return; }
-      d = null; err = false; draw();
+      if (!quiet) { d = null; err = false; draw(); }   // после правки статьи прежние цифры стоят, пока не придут новые
       const ask = ([from, to]) => Api.rpc("report_costs", { p: { from, to } });
       try {
         const [a, b] = await Promise.all([ask(s.a), ask(s.b)]), r = { at: Date.now(), a: sum(a), b: sum(b), raw: { a, b } };
         cache.set(x, r); if (my !== seq || !box.isConnected) return;
         if (!mon && x === cur && !r.a.all && r.b.all) { m = shift(cur, -1); return load(); }   // первого числа документов ещё нет: показываем прошлый месяц
-        d = r;
+        d = r; err = false;
       } catch (_) { if (my !== seq || !box.isConnected) return; err = true; }
       draw();
     }
@@ -94,7 +94,7 @@
     box.onclick = (e) => {
       const g = e.target.closest("[data-ch-g]"), c = e.target.closest("[data-ch]"), n = e.target.closest("[data-ch-m]"), s = span(m);
       if (g) { const k = g.dataset.chG; open.has(k) ? open.delete(k) : open.add(k); draw(); const f = box.querySelector(`[data-ch-g="${CSS.escape(k)}"]`); if (f) f.focus(); return; }
-      if (c) { const x = c.dataset.s, r = x === "a" ? s.a : s.b; ctx.docs(c.dataset.ch, { cost: d.raw[x], from: r[0], to: r[1], done: () => { cache.clear(); load(); } }); return; }
+      if (c) { const x = c.dataset.s, r = x === "a" ? s.a : s.b; ctx.docs(c.dataset.ch, { cost: d.raw[x], from: r[0], to: r[1], done: () => { cache.clear(); load(true); } }); return; }
       if (n) { m = shift(m, Number(n.dataset.chM)); mon = m; load(); return; }
       if (e.target.closest("[data-ch-q]")) return help();
       if (e.target.closest("[data-ch-rep]")) ctx.report(s.b[0], s.a[1]);
