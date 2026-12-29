@@ -1,0 +1,64 @@
+/* Универсальный расход и амортизация (assets/expdoc.css). Строгий CSP: без inline style="" */
+.ed{max-width:1320px;margin:0 auto}
+.ed-head{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;margin-bottom:12px}
+.ed-head .page-title{font-size:22px;margin:0}
+.ed-sub{font-size:12.5px;color:var(--text-3);margin-top:2px}
+.ed-head-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ed-head-acts .btn{width:auto}
+.ed-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.ed-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.ed-kpi{background:var(--bg-elev);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.ed-kpi small{display:block;font-size:11.5px;color:var(--text-3);margin-bottom:2px}
+.ed-kpi b{font-size:19px;font-weight:800;color:var(--text-1)}
+.ed-kpi.ok b{color:var(--in)}
+.ed-kpi.acc b{color:var(--accent-text)}
+.ed-card{background:var(--bg-elev);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:12px}
+.ed-tbl-wrap{background:var(--bg-elev);border:1px solid var(--line);border-radius:14px;overflow-x:auto;margin-bottom:12px}
+.ed-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.ed-tbl th,.ed-tbl td{padding:7px 9px;border-top:1px solid var(--line);text-align:left;vertical-align:middle}
+.ed-tbl tr:first-child th{border-top:0;background:var(--bg-soft);font-size:11.5px;color:var(--text-2);font-weight:700;white-space:nowrap}
+.ed-tbl tbody tr.click{cursor:pointer}
+.ed-tbl tbody tr.click:hover{background:var(--bg-hover)}
+.ed-tbl .num{text-align:right;white-space:nowrap}
+.ed-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.ed-badge.posted{background:var(--in-soft);color:var(--in)}
+.ed-badge.draft{background:var(--warn-soft);color:var(--warn)}
+.ed-badge.cancelled{background:var(--out-soft);color:var(--out)}
+.ed-pills{display:flex;flex-wrap:wrap;gap:4px}
+.ed-pill{font-size:11px;padding:2px 6px;border-radius:6px;background:var(--bg-soft);border:1px solid var(--line);color:var(--text-2);white-space:nowrap}
+/* Редактор документа */
+.ed-hdr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px 10px;margin-bottom:12px}
+.ed-fld{display:flex;flex-direction:column;gap:3px;font-size:11.5px;font-weight:600;color:var(--text-2)}
+.ed-fld .input,.ed-fld .select{height:33px;font-size:12.5px}
+.ed-subtabs{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.ed-subtab{border:1px solid var(--line);background:var(--bg-soft);color:var(--text-2);border-radius:10px;padding:6px 11px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.ed-subtab.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.ed-subtab.credit{border-color:color-mix(in srgb,var(--in) 45%,var(--line))}
+.ed-subtab.credit.on{background:var(--in);border-color:var(--in);color:#fff}
+.ed-cnt{font-size:11px;opacity:.85;font-weight:600}
+.ed-lines-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.ed-lines-bar .btn{width:auto;height:32px;font-size:12.5px}
+.ed-hint{font-size:12px;color:var(--text-3)}
+.ed-lines{display:flex;flex-direction:column;gap:8px}
+.ed-line{background:var(--bg-soft);border:1px solid var(--line);border-radius:11px;padding:9px 10px;display:flex;flex-direction:column;gap:7px}
+.ed-line-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--text-3)}
+.ed-line-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:7px 9px;align-items:end}
+.ed-line-grid .ed-fld .input,.ed-line-grid .ed-fld .select{height:32px;font-size:12.5px;background:var(--bg-elev)}
+.ed-depr-live{padding:5px 9px;border-radius:8px;background:var(--accent-soft);color:var(--accent-text);font-size:12px;font-weight:700;align-self:center}
+/* Нижний контрольный баланс Дебет / Кредит */
+.ed-bal{display:flex;align-items:center;justify-content:space-between;gap:12px 18px;flex-wrap:wrap;padding:12px 14px;border-radius:12px;background:var(--bg-soft);border:1px solid var(--line);margin-top:12px}
+.ed-bal-nums{display:flex;gap:14px 22px;flex-wrap:wrap;align-items:baseline}
+.ed-bal-it{display:flex;flex-direction:column;gap:1px}
+.ed-bal-it small{font-size:11px;color:var(--text-3)}
+.ed-bal-it b{font-size:16px;font-weight:800}
+.ed-bal-it.ok b{color:var(--in)}
+.ed-bal-it.warn b{color:var(--warn)}
+.ed-bal-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ed-bal-acts .btn{width:auto;height:36px;font-size:13px}
+.ed-dept-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.ed-dept-chip{padding:5px 10px;border-radius:9px;background:var(--bg-soft);border:1px solid var(--line);font-size:12px}
+.ed-dept-chip b{color:var(--accent-text);margin-left:4px}
+@media (max-width:760px){
+  .ed-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ed-line-grid{grid-template-columns:1fr}
+}

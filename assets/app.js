@@ -236,6 +236,7 @@
     { title: t("Финансы"), mod: "finance", items: [
       { id: "bank", name: t("Банк"), icon: "bank", ready: true, perm: ["bank"] },
       { id: "cash", name: t("Касса"), icon: "cash", ready: true, perm: ["cash"] },
+      { id: "expdoc", name: L.lang === "uk" ? "Універсальний видаток" : L.lang === "en" ? "Universal expense" : "Универсальный расход", icon: "receipt", ready: true, perm: ["cash", "reports", "payments"] },
       { id: "spend", name: t("Заявки на расходы"), icon: "clipboard", ready: true, perm: ["requests", "payments"] },
       { id: "reconcile", name: L.lang==="uk"?"Акти звірок":L.lang==="en"?"Reconciliation":"Акты сверок", icon: "clipboard", ready: true, perm: ["bank"] }
     ]},
@@ -1896,6 +1897,7 @@
     if (id === "cabinet") return window.adonaiCabinet(main, { Api, esc, money, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, openDrawer, closeDrawer, toast, openProfile, ava: Photos.ava });
     if (id === "audit") return Audit.render(main);
     if (id === "cash") return Cash.render(main);
+    if (id === "expdoc") return window.adonaiExpDoc(main, { Api, esc, toast, lang: L.lang });
     if (id === "desks") return Cash.renderDesks(main);
     if (id === "terminals") return Terms.render(main);
     if (id === "cashbook") return Cash.renderBook(main);
