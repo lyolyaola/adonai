@@ -11,35 +11,35 @@ export type SiteTool = {
   run: (c: SiteCtx, i: Row) => Promise<unknown>;
 };
 
-const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
-const clean = (s: unknown, n = 60) => String(s ?? "").replace(/[^\p{L}\p{N} .\-_'’/№]/gu, " ").replace(/\s+/g, " ").trim().slice(0, n);
-const cut = (v: unknown, n = 90) => { const t = String(v ?? "").replace(/[\u0000-\u001f<>]/g, " ").trim().slice(0, n); return t || undefined; };
-const num = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
-const r2 = (v: unknown) => Math.round(num(v) * 100) / 100;
-const lim = (n: unknown, d: number, max: number) => Math.max(1, Math.min(max, Number.isFinite(Number(n)) && n != null ? Math.floor(Number(n)) : d));
-const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10);
+export const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
+export const clean = (s: unknown, n = 60) => String(s ?? "").replace(/[^\p{L}\p{N} .\-_'’/№]/gu, " ").replace(/\s+/g, " ").trim().slice(0, n);
+export const cut = (v: unknown, n = 90) => { const t = String(v ?? "").replace(/[\u0000-\u001f<>]/g, " ").trim().slice(0, n); return t || undefined; };
+export const num = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
+export const r2 = (v: unknown) => Math.round(num(v) * 100) / 100;
+export const lim = (n: unknown, d: number, max: number) => Math.max(1, Math.min(max, Number.isFinite(Number(n)) && n != null ? Math.floor(Number(n)) : d));
+export const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10);
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
-const same = (a: unknown, b: string) => String(a ?? "").toLowerCase().includes(b.toLowerCase());
+export const same = (a: unknown, b: string) => String(a ?? "").toLowerCase().includes(b.toLowerCase());
 const KD = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv", year: "numeric", month: "2-digit", day: "2-digit" });
 const KT = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
-const kday = (v: unknown) => (v ? KD.format(new Date(String(v))) : undefined);
-const ktime = (v: unknown) => (v ? KT.format(new Date(String(v))) : undefined);
+export const kday = (v: unknown) => (v ? KD.format(new Date(String(v))) : undefined);
+export const ktime = (v: unknown) => (v ? KT.format(new Date(String(v))) : undefined);
 export const can = (c: { areas: Record<string, string> }, ...a: string[]) => a.some((x) => Object.hasOwn(c.areas, x));
 
-async function rpc<T>(c: SiteCtx, fn: string, args?: Row): Promise<T> {
+export async function rpc<T>(c: SiteCtx, fn: string, args?: Row): Promise<T> {
   const { data, error } = await c.db.rpc(fn, args);
   if (error) throw new Error(/not_allowed|forbidden|42501/.test(error.message + (error.code || "")) ? "no access: this data is closed to this person" : error.message);
   return data as T;
 }
 // Период: по умолчанию с начала месяца по сегодня.
-function period(c: SiteCtx, i: Row, max: number): { from: string; to: string } | { error: string } {
+export function period(c: SiteCtx, i: Row, max: number): { from: string; to: string } | { error: string } {
   const to = isDate(i.to) ? i.to : isDate(i.from) && i.from > c.today ? i.from : c.today;
   const from = isDate(i.from) ? i.from : to.slice(0, 8) + "01";
   if (from > to) return { error: "from is later than to" };
   if (daysBetween(from, to) >= max) return { error: `period too long: at most ${max} days per call, ask for a part or split it` };
   return { from, to };
 }
-const dates = {
+export const dates = {
   from: { type: "string", description: "Start date YYYY-MM-DD (Kyiv), inclusive; default: the 1st of this month" },
   to: { type: "string", description: "End date YYYY-MM-DD (Kyiv), inclusive; default: today" },
 };
@@ -86,7 +86,7 @@ const costs = async <T>(c: SiteCtx, p: Row): Promise<T> => {
   catch (e) { throw /timeout|57014|canceling statement/i.test(String((e as Error).message)) ? new Error("the report took too long: ask for a shorter period, for example a month or a quarter") : e; }
 };
 // Часть названия → одна запись; точное совпадение главнее. Не нашлось или нашлось несколько — называем, что есть.
-function pick<T extends { name: string }>(l: T[], q: string, what: string): T | { error: string } {
+export function pick<T extends { name: string }>(l: T[], q: string, what: string): T | { error: string } {
   const h = l.filter((x) => same(x.name, q)), one = h.length === 1 ? h[0] : h.find((x) => x.name.toLowerCase() === q.toLowerCase());
   return one || { error: `${what}: ${h.length ? "several match, ask which one" : "not found or not open to this person"}: ${(h.length ? h : l).slice(0, 40).map((x) => x.name).join(", ") || "none"}` };
 }
@@ -418,7 +418,7 @@ Cash, warehouses, milk, costs, counterparties (you have only the tools open to t
 - Sales documents are goods shipped, not money received: money is the bank and the cash desks. Returns are separate documents: when asked for net sales, take them away and say so.
 
 What the site does not have yet: say it in one line, never estimate it
-- Stock balances (остатки товаров на складах) and totals of one product across documents. Offer the documents instead. Movement of goods by warehouse for 30 days is on the page Остатки и цены, moves between warehouses on the page Перемещения: you can't read these two pages, send the person there.
+- Stock balances (остатки товаров на складах) and totals of one product across documents. Offer the documents instead. Movement of goods by warehouse for 30 days is on the page Остатки и цены: you can't read it, send the person there. Moves between warehouses, write-offs and counts: stock_docs.
 - 1C is still used next to this site, so a figure is as fresh as the last exchange. When a result has last_day, newest_document, last_entry, table_up_to, warning, incomplete or state stale, and the question touches later days, say up to which date the data goes. Missing data is not zero.
 - If a tool says «no access» or a topic is closed to this person, say that they have no access and that Оля gives it; don't hint at what is there, and don't try another tool to get around it.`;
 

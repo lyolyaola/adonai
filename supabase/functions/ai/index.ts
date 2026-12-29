@@ -17,6 +17,7 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { freshNote, loadSite, mapPrompt, type Nav, NEWS_TOOL, screenNote, type Site, siteNews, versionNote } from "./site_map.ts";
 import { keep, loadMem, MEM_TOOLS, type Mem, memNote, turns } from "./memory.ts";
 import { can, closedNote, SITE_PROMPT, SITE_TOOLS, type SiteCtx } from "./site_tools.ts";
+import { REPORT_PROMPT, REPORT_TOOLS, REPORT_TOPICS } from "./reports.ts";
 import { STAFF_AREAS, STAFF_TOOLS } from "./staff_people.ts";
 import { type DayForm, dayForm, WORKDAY_MANAGER_TOOLS, WORKDAY_PROMPT, WORKDAY_TOOLS } from "./workday.ts";
 
@@ -569,6 +570,12 @@ const TOOLS: { section: string[]; areas?: string[]; tool: Anthropic.Tool; run: (
 // v14: cash, warehouse documents, milk, counterparties. section is empty, so the staff chat never gets them.
 for (const t of SITE_TOOLS) {
   TOOLS.push({ section: [], areas: t.areas, tool: t.tool as unknown as Anthropic.Tool, run: (c, i) => t.run({ db: c.db, areas: c.areas, today: c.today } as unknown as SiteCtx, i) });
+}
+
+// v36: отчёты остальных страниц (reports.ts). «*» — страницы без своей «области»: пускает или отказывает сама база.
+for (const t of REPORT_TOOLS) {
+  const run: Tool["run"] = (c, i) => t.run({ db: c.db, areas: c.areas, today: c.today } as unknown as SiteCtx, i);
+  TOOLS.push(t.areas[0] === "*" ? { section: ["*"], tool: t.tool as unknown as Anthropic.Tool, run } : { section: [], areas: t.areas, tool: t.tool as unknown as Anthropic.Tool, run });
 }
 
 // The site's release log («что нового», «когда появилось»): about the site, not the company's data; "*" keeps it out of the staff chat.
