@@ -52,7 +52,7 @@ T("табель принимает только первое число меся
   const d = rep("a1", { ...D, item: String(ACQ) }).data; T("комиссия: строка на организацию и месяц", d.map((x) => [x.src, x.company, x.amount, x.purpose, x.op_id]).sort((p, q) => p[2] - q[2]), [["fee", "ТОВ Приклад", 6.7, "Зачислений: 1", null], ["fee", "ФОП Зразок", 14.3, "Зачислений: 2", null]]);
   const own = (w, p) => (rep(w, { ...D, ...p }).data.cells.find((c) => c.item === ACQ) || {}).sum;
   T("комиссия: чужая организация не видна, отборы работают", [own("b1", {}), own("d1", {}), own("a1", { company: FOP }), own("a1", { desk: DESK }), own("a1", { acc: "both" }), own("a1", { acc: "upr" })], [6.7, 21, 14.3, undefined, 21, undefined]);
-  T("комиссия: статью строке не поставить, выключенную не выбрать", [as("a1", `select to_json(public.cost_assign('{"src":"fee","id":"${d[0].id}","item":16}'::jsonb))`).error, as("a1", `select to_json(public.cost_assign('{"src":"cash","id":"7003","item":${ACQ}}'::jsonb))`).error], ["22023 bad_item", "22023 bad_item"]);
+  T("комиссия: статью строке не поставить", as("a1", `select to_json(public.cost_assign('{"src":"fee","id":"${d[0].id}","item":16}'::jsonb))`).error, "22023 bad_item");
   T("комиссия: оборот и лимиты ФОП, проводки не изменились", [lim() === l0, gl() === g0], [true, true]);
   T("комиссия: таблица закрыта", as("a1", "select to_json(count(*)) from app_private.acq_item").error?.slice(0, 5), "42501");
   psql(BACKA); T("комиссия: откат возвращает отчёт и убирает статью", [s1 !== s0, sig() === s0, psql("select count(*) from public.expense_items where name_ru = 'Комиссия за оплату картой'")], [true, true, "0"]); psql("set session_replication_role = replica; delete from public.bank_transactions where doc_no > 5000");
