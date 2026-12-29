@@ -136,6 +136,27 @@ Deno.serve(async (req) => {
     return text("failure\nНеизвестный режим " + mode);
   }
 
+  // Универсальный расход -> пакет стандартных документов 1С (Способ 2, Оля, 29.12.2026).
+  if (type === "expdoc") {
+    const body = new TextDecoder("utf-8").decode(new Uint8Array(await req.arrayBuffer())).replace(/^\uFEFF/, "");
+    if (body.length > 1_000_000) return text("failure\nСлишком длинный запрос");
+    if (mode === "query") {
+      const { data: q, error } = await db.rpc("exchange_expdoc_queue", { p_base: body.trim(), p_limit: 20 });
+      if (error) { await log("expdoc", mode, null, null, false, "Очередь универсальных расходов не отдалась: " + error.message.slice(0, 200)); return text("failure\nНет очереди"); }
+      const st = String((q as Record<string, unknown>)?.status || "off");
+      const n = Number((q as Record<string, unknown>)?.count || 0);
+      if (n || st === "base_no") await log("expdoc", mode, null, null, st !== "base_no", n ? `Пакеты Универсального расхода отданы в один-эс: ${n}` : "Пакеты запросила другая база один-эс, не отданы");
+      return new Response(JSON.stringify(q ?? { status: "off", items: [] }), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+    }
+    if (mode === "ack") {
+      const { data: n, error } = await db.rpc("exchange_expdoc_ack", { p_text: body });
+      if (error) { await log("expdoc", mode, null, body.length, false, "Ответ по пакетам не записался: " + error.message.slice(0, 200)); return text("failure\nОтвет не записан"); }
+      await log("expdoc", mode, null, body.length, true, `Один-эс подтвердила пакеты Универсального расхода: ${n}`);
+      return text("success");
+    }
+    return text("failure\nНеизвестный режим " + mode);
+  }
+
   if (kind === "sale") {
     // Обратно в один-эс ничего не уходит (Оля, 19.12.2026).
     if (mode === "query") { await log(kind, mode, null, null, true, "Заказы в один-эс не отдаём"); return new Response(EMPTY_ORDERS, { headers: { "Content-Type": "application/xml; charset=utf-8" } }); }

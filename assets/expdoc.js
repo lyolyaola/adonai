@@ -41,6 +41,7 @@
     let refs = null;
     let listData = null;
     let assetsData = null;
+    let onecCfg = null;
     let editTab = "rko"; // rko | cost | goods | supplier | asset | person
     let doc = null;
     let editAssetId = null;
@@ -107,13 +108,74 @@
         default_project: src.default_project || "",
         comment: src.comment || "",
         status: "draft",
-        rko_lines: strip(src.rko_lines, ["cash_op_id"]),
+        rko_lines: strip(src.rko_lines, ["cash_op_id", "cash_wait_id", "cash_mode", "wait_status", "wait_op_id", "wait_onec_no", "wait_matched_at"]),
         cost_lines: strip(src.cost_lines, []),
         goods_lines: strip(src.goods_lines, []),
         supplier_lines: strip(src.supplier_lines, []),
         asset_lines: strip(src.asset_lines, ["asset_id"]).map((a) => ({ ...a, start_date: isoToday() })),
         person_lines: strip(src.person_lines, [])
       };
+    }
+
+    function buildClientPacket(d, desks) {
+      const s = calcSums(d);
+      const out = [];
+      const deskBy = (id) => (desks || []).find((k) => k.id === id);
+      (d.rko_lines || []).forEach((ln) => {
+        const amt = num(ln.amount);
+        if (amt <= 0) return;
+        const dk = deskBy(ln.desk_id);
+        const mode = ln.cash_mode || (dk && dk.ledger_mode === "1c" ? "wait_1c" : "adonai");
+        out.push({
+          title: tr("Расходный кассовый ордер (РКО)", "Видатковий касовий ордер (РКО)", "Cash RKO"),
+          summary: [dk ? dk.name : ln.desk_name, ln.receiver, mode === "wait_1c"
+            ? (ln.wait_status === "paired" ? tr("Слит с 1С", "Злитий з 1С", "Paired with 1C") : tr("Ждёт 1С (сольётся сам)", "Чекає 1С (зіллється сам)", "Waits for 1C"))
+            : tr("Касса Адоная", "Каса Адоная", "Adonai Cash")].filter(Boolean).join(" · "),
+          amount: amt
+        });
+      });
+      const cCnt = (d.cost_lines || []).filter((x) => num(x.amount) > 0).length;
+      const gCnt = (d.goods_lines || []).filter((x) => num(x.amount) > 0).length;
+      if (cCnt > 0 || gCnt > 0) {
+        out.push({
+          title: cCnt > 0 && gCnt > 0
+            ? tr("Поступление товаров и услуг", "Надходження товарів і послуг", "Goods & Services Receipt")
+            : gCnt > 0 ? tr("Поступление товаров", "Надходження товарів", "Goods Receipt")
+            : tr("Поступление услуг и затрат", "Надходження послуг і витрат", "Services & Costs Receipt"),
+          summary: [cCnt ? tr("услуг/затрат: ", "послуг/витрат: ", "services: ") + cCnt : "", gCnt ? tr("товаров: ", "товарів: ", "goods: ") + gCnt : "", d.default_dept, d.default_project].filter(Boolean).join(" · "),
+          amount: Math.round((s.cost + s.goods) * 100) / 100
+        });
+      }
+      (d.supplier_lines || []).forEach((ln) => {
+        if (num(ln.amount) <= 0) return;
+        out.push({
+          title: tr("Оплата поставщику (закрытие долга)", "Оплата постачальнику (закриття боргу)", "Supplier payment"),
+          summary: [ln.supplier, ln.contract, ln.doc_ref].filter(Boolean).join(" · ") || "—",
+          amount: num(ln.amount)
+        });
+      });
+      const aCnt = (d.asset_lines || []).filter((x) => num(x.cost) > 0).length;
+      if (aCnt > 0) {
+        out.push({
+          title: tr("Поступление оборудования", "Надходження обладнання", "Equipment receipt"),
+          summary: tr("позиций: ", "позицій: ", "items: ") + aCnt + (d.default_dept ? " · " + d.default_dept : ""),
+          amount: s.asset
+        });
+        out.push({
+          title: tr("Ввод в эксплуатацию ОС (амортизация)", "Введення в експлуатацію ОЗ (амортизація)", "Fixed asset put in use"),
+          summary: tr("Линейная амортизация по ", "Лінійна амортизація по ", "Linear depreciation for ") + aCnt + tr(" поз.", " поз.", " items"),
+          amount: s.asset
+        });
+      }
+      const pCnt = (d.person_lines || []).filter((x) => num(x.amount) > 0).length;
+      if (pCnt > 0) {
+        out.push({
+          title: tr("Выдачи физлицам", "Видачі фізособам", "Person payouts"),
+          summary: tr("получателей: ", "отримувачів: ", "people: ") + pCnt,
+          amount: s.pers
+        });
+      }
+      return out;
     }
 
     function calcSums(d) {
@@ -190,7 +252,8 @@
       topTabs.innerHTML = [
         ["list", "📄 " + tr("Журнал расходов", "Журнал видатків", "Expense log")],
         ["edit", doc && doc.id ? `✏️ ${doc.doc_no}` : "+ " + tr("Новый документ", "Новий документ", "New document")],
-        ["assets", "🏭 " + tr("Оборудование и амортизация", "Обладнання та амортизація", "Equipment & Amortization")]
+        ["assets", "🏭 " + tr("Оборудование и амортизация", "Обладнання та амортизація", "Equipment & Amortization")],
+        ["onec", "🔄 " + tr("Обмен с 1С", "Обмін з 1С", "1C Sync")]
       ].map(([k, lbl]) => `<button type="button" class="${view === k ? "on" : ""}" data-ed-v="${k}">${esc(lbl)}</button>`).join("");
       topTabs.querySelectorAll("[data-ed-v]").forEach((b) => {
         b.onclick = () => {
@@ -212,6 +275,9 @@
         headActs.querySelector("#edMNext").onclick = () => { mon = shiftMon(mon, 1); load(); };
         const nb = headActs.querySelector("#edNewBtn");
         if (nb) nb.onclick = () => { doc = emptyDoc(); editTab = "cost"; view = "edit"; renderTop(); renderEditor(); };
+      } else if (view === "onec") {
+        headActs.innerHTML = `<button type="button" class="btn" id="edBackList">← ${esc(tr("К журналу", "До журналу", "Back to log"))}</button>`;
+        headActs.querySelector("#edBackList").onclick = () => { view = "list"; load(); };
       } else {
         headActs.innerHTML = `
           ${refs && refs.can_edit && doc && doc.id ? `<button type="button" class="btn" id="edCopyDoc">📋 ${esc(tr("Копировать", "Копіювати", "Copy"))}</button>` : ""}
@@ -304,7 +370,7 @@
           <thead><tr>
             <th>${esc(tr("Номер", "Номер", "No."))}</th>
             <th>${esc(tr("Дата", "Дата", "Date"))}</th>
-            <th>${esc(tr("Статус", "Статус", "Status"))}</th>
+            <th>${esc(tr("Статус / 1С", "Статус / 1С", "Status / 1C"))}</th>
             <th>${esc(tr("Подразделение / Комментарий", "Підрозділ / Коментар", "Department / Note"))}</th>
             <th>${esc(tr("Вкладки", "Вкладки", "Tabs"))}</th>
             <th class="num">${esc(tr("РКО (Кредит)", "РКО (Кредит)", "Cash out"))}</th>
@@ -313,6 +379,18 @@
           <tbody>
             ${docs.map((x) => {
               const stLbl = x.status === "posted" ? tr("Проведён", "Проведено", "Posted") : x.status === "draft" ? tr("Черновик", "Чернетка", "Draft") : tr("Отменён", "Скасовано", "Cancelled");
+              const extraSt = [];
+              if (x.status === "posted") {
+                if (x.wait_cnt > 0) extraSt.push(`<span class="ed-badge wait1c">⏳ ${esc(tr("Ждёт 1С", "Чекає 1С", "Waits 1C"))}</span>`);
+                else if (x.paired_cnt > 0) extraSt.push(`<span class="ed-badge paired">🔗 ${esc(tr("Слит с 1С", "Злитий з 1С", "Paired 1C"))}</span>`);
+                if (x.outbox_status === "ok" || x.outbox_status === "draft") {
+                  extraSt.push(`<span class="ed-badge paired">✓ ${esc(x.outbox_status === "draft" ? tr("В 1С (черновик)", "У 1С (чернетка)", "In 1C draft") : tr("В 1С", "У 1С", "In 1C"))}</span>`);
+                } else if (x.outbox_status === "err") {
+                  extraSt.push(`<span class="ed-badge cancelled">! ${esc(tr("Ошибка 1С", "Помилка 1С", "1C error"))}</span>`);
+                } else if (x.packet_count > 0) {
+                  extraSt.push(`<span class="ed-badge pkt">📦 ${esc(tr("Пакет 1С:", "Пакет 1С:", "1C:"))} ${x.packet_count}</span>`);
+                }
+              }
               const pills = [
                 x.rko_cnt ? `💵 РКО: ${x.rko_cnt}` : "",
                 x.cost_cnt ? `🧾 Затраты: ${x.cost_cnt}` : "",
@@ -324,7 +402,7 @@
               return `<tr class="click" data-open-doc="${x.id}">
                 <td><b>${esc(x.doc_no)}</b></td>
                 <td>${esc(fmtDay(x.doc_day))}</td>
-                <td><span class="ed-badge ${esc(x.status)}">${esc(stLbl)}</span></td>
+                <td><div class="ed-st-stack"><span class="ed-badge ${esc(x.status)}">${esc(stLbl)}</span>${extraSt.join("")}</div></td>
                 <td><div><b>${esc(x.default_dept || x.org_name || "—")}</b>${x.default_project ? ` · ${esc(x.default_project)}` : ""}</div>${x.comment ? `<div class="ed-hint">${esc(x.comment)}</div>` : ""}</td>
                 <td><div class="ed-pills">${pills.map((p) => `<span class="ed-pill">${esc(p)}</span>`).join("")}</div></td>
                 <td class="num"><b>${esc(fmtMoney(x.rko_total))}</b></td>
@@ -365,25 +443,33 @@
       let tabBody = "";
       if (editTab === "rko") {
         tabBody = `
-        ${(has1cRko || allDesks1c) ? `<div class="ed-1c-warn">🔒 ${esc(tr("Обратите внимание: выбранная касса сейчас ведётся в 1С — чтобы не задвоить остаток, списание с неё при проведении на сайте заблокировано. Пока кассу не перевели на Адонай, можно сохранить документ как «Черновик» или убрать строку РКО и провести затраты/оборудование без списания с 1С-кассы.", "Зверніть увагу: обрана каса зараз ведеться в 1С — щоб не задвоїти залишок, списання з неї на сайті заблоковано. Можна зберегти як «Чернетку» або прибрати рядок РКО й провести витрати/обладнання без списання з 1С-каси.", "Selected desk is currently managed in 1C. Save as Draft or remove the RKO row to post costs/equipment without duplicating 1C cash."))}</div>` : ""}
+        ${(has1cRko || allDesks1c) ? `<div class="ed-1c-warn">⏳ ${esc(tr("Режим «Ждёт 1С» включён: выбранная касса сейчас ведётся в 1С, поэтому при проведении РКО автоматически встанет в «Кассу» со статусом «Ждёт 1С» и сам сольётся с ордером из 1С — остаток кассы не задвоится. Когда переведёте кассу на Адонай, деньги начнут списываться сразу.", "Режим «Чекає 1С» увімкнено: обрана каса зараз ведеться в 1С, тому при проведенні РКО автоматично стане в «Касу» зі статусом «Чекає 1С» і сам зіллється з ордером із 1С — залишок каси не задвоїться.", "Wait 1C mode active: RKO for a 1C desk will wait in Cash and auto-merge with the 1C order without duplicating balance."))}</div>` : ""}
         <div class="ed-lines-bar">
-          <div class="ed-hint">${esc(tr("Прямо здесь создаются расходные кассовые ордера (РКО): при проведении сумма сразу спишется из выбранных касс без подотчётника.", "Прямо тут створюються видаткові касові ордери (РКО): при проведенні сума одразу спишеться з обраних кас без підзвітної особи.", "Create cash RKO outflows directly here; posting deducts from selected cash desks."))}</div>
+          <div class="ed-hint">${esc(tr("Прямо здесь создаются расходные кассовые ордера (РКО): человек заполняет один документ, а касса и пакет для 1С обновляются сами.", "Прямо тут створюються видаткові касові ордери (РКО): людина заповнює один документ, а каса й пакет для 1С оновлюються самі.", "Create cash RKO outflows directly here; one document updates Cash and 1C packet automatically."))}</div>
           <div class="ed-head-acts">
             ${canEdit ? `<button type="button" class="btn" id="edMatchRko">= ${esc(tr("Сделать РКО на сумму вкладок", "Зробити РКО на суму вкладок", "Match debit total"))} (<span id="edMatchVal">${esc(fmtMoney(s.debit))}</span>)</button>
             <button type="button" class="btn btn-primary" id="edAddLine">+ ${esc(tr("Добавить РКО", "Додати РКО", "Add RKO"))}</button>` : ""}
           </div>
         </div>
         <div class="ed-lines">
-          ${doc.rko_lines.map((ln, i) => `<div class="ed-line" data-i="${i}">
+          ${doc.rko_lines.map((ln, i) => {
+            const lineSt = ln.wait_status === "paired"
+              ? ` · <span class="ed-badge paired">🔗 ${esc(tr("Слит с 1С", "Злитий з 1С", "Paired 1C"))}${ln.wait_onec_no ? " · " + esc(ln.wait_onec_no) : ""}</span>`
+              : ln.cash_wait_id
+                ? ` · <span class="ed-badge wait1c">⏳ ${esc(tr("Ждёт 1С", "Чекає 1С", "Waits 1C"))} #${ln.cash_wait_id}</span>`
+                : ln.cash_op_id
+                  ? ` · <span class="ed-badge paired">✓ ${esc(tr("Проведено в Кассе", "Проведено в Касі", "In Cash"))} #${ln.cash_op_id}</span>`
+                  : "";
+            return `<div class="ed-line" data-i="${i}">
             <div class="ed-line-top">
-              <span><b>РКО #${i + 1}</b>${ln.cash_op_id ? ` · ✓ ${esc(tr("Проведено в Кассе", "Проведено в Касі", "In Cash"))} #${ln.cash_op_id}` : ""}</span>
+              <span><b>РКО #${i + 1}</b>${lineSt}</span>
               ${canEdit ? `<button type="button" class="link-btn" data-del="${i}">✕ ${esc(tr("Убрать", "Прибрати", "Remove"))}</button>` : ""}
             </div>
             <div class="ed-line-grid">
               <label class="ed-fld">${esc(tr("Касса *", "Каса *", "Cash desk *"))}
                 <select class="select input" data-k="desk_id"${canEdit ? "" : " disabled"}>
                   <option value="">— ${esc(tr("выберите кассу", "оберіть касу", "select desk"))} —</option>
-                  ${desks.map((dk) => `<option value="${esc(dk.id)}"${dk.id === ln.desk_id ? " selected" : ""}>${esc(dk.name)}${dk.ledger_mode === "1c" ? ` (${esc(tr("сейчас в 1С", "зараз в 1С", "in 1C"))})` : ""}</option>`).join("")}
+                  ${desks.map((dk) => `<option value="${esc(dk.id)}"${dk.id === ln.desk_id ? " selected" : ""}>${esc(dk.name)}${dk.ledger_mode === "1c" ? ` (${esc(tr("Ждёт 1С", "Чекає 1С", "Wait 1C"))})` : ""}</option>`).join("")}
                 </select>
               </label>
               <label class="ed-fld">${esc(tr("Сумма расхода, ₴ *", "Сума видатку, ₴ *", "Amount, ₴ *"))}
@@ -400,7 +486,8 @@
                 <input class="input" type="text" maxlength="160" data-k="receiver" value="${esc(ln.receiver || "")}" placeholder="${esc(tr("Например: Касса / на запчасти…", "Наприклад: Каса / на запчастини…", "Optional…"))}"${canEdit ? "" : " disabled"}>
               </label>
             </div>
-          </div>`).join("") || `<div class="ed-hint">${esc(tr("Строк РКО пока нет — нажмите «+ Добавить РКО» или «= Сделать РКО на сумму вкладок».", "Рядків РКО поки немає.", "No RKO lines yet."))}</div>`}
+          </div>`;
+          }).join("") || `<div class="ed-hint">${esc(tr("Строк РКО пока нет — нажмите «+ Добавить РКО» или «= Сделать РКО на сумму вкладок».", "Рядків РКО поки немає.", "No RKO lines yet."))}</div>`}
         </div>`;
       } else if (editTab === "cost") {
         tabBody = `
@@ -642,6 +729,47 @@
             ${r.can_edit && doc.id && doc.status === "posted" ? `<button type="button" class="btn btn-danger" id="edCancelBtn">${esc(tr("Отменить документ", "Скасувати документ", "Cancel doc"))}</button>` : ""}
           </div>
         </div>
+
+        ${(() => {
+          const srv = doc.onec_1c || null;
+          const pkt = (doc.status === "posted" && srv && Array.isArray(srv.packet) && srv.packet.length)
+            ? srv.packet
+            : buildClientPacket(doc, desks);
+          const cashChip = srv && doc.status === "posted"
+            ? (srv.cash_mode === "paired"
+                ? `<span class="ed-badge paired">🔗 ${esc(tr("РКО слит с 1С", "РКО злитий з 1С", "RKO paired 1C"))}</span>`
+                : srv.cash_mode === "wait_1c"
+                  ? `<span class="ed-badge wait1c">⏳ ${esc(tr("РКО ждёт 1С", "РКО чекає 1С", "RKO waits 1C"))}</span>`
+                  : srv.cash_mode === "adonai"
+                    ? `<span class="ed-badge paired">💵 ${esc(tr("Списано в кассе Адоная", "Списано в касі Адоная", "In Adonai Cash"))}</span>`
+                    : "")
+            : "";
+          const outChip = srv && doc.status === "posted"
+            ? (srv.outbox_status === "ok"
+                ? `<span class="ed-badge paired">✓ ${esc(tr("Выгружен в 1С", "Вивантажено в 1С", "Exported 1C"))}${Array.isArray(srv.onec_nos) && srv.onec_nos.length ? ": " + esc(srv.onec_nos.join(", ")) : ""}</span>`
+                : srv.outbox_status === "draft"
+                  ? `<span class="ed-badge paired">✓ ${esc(tr("В 1С черновиками", "У 1С чернетками", "In 1C drafts"))}${Array.isArray(srv.onec_nos) && srv.onec_nos.length ? ": " + esc(srv.onec_nos.join(", ")) : ""}</span>`
+                  : srv.outbox_status === "sent"
+                    ? `<span class="ed-badge wait1c">📤 ${esc(tr("Передан в 1С…", "Передано в 1С…", "Sent to 1C…"))}</span>`
+                    : srv.outbox_status === "err"
+                      ? `<span class="ed-badge cancelled">! ${esc(tr("Ошибка 1С", "Помилка 1С", "1C error"))}</span>`
+                      : `<span class="ed-badge pkt">📦 ${esc(srv.send_enabled ? tr("Ждёт забора 1С", "Чекає забору 1С", "Queued for 1C") : tr("Пакет 1С собран (выгрузка выкл.)", "Пакет 1С зібрано (вивантаження вимк.)", "1C packet ready (export off)"))}</span>`)
+            : "";
+          return `<details class="ed-1c-box"${doc.status === "posted" ? " open" : ""}>
+            <summary>
+              <span>🔄 ${esc(tr("Обмен с 1С — автоматическая раскладка в стандартные документы", "Обмін з 1С — автоматична розкладка в стандартні документи", "1C Sync — auto standard 1C documents"))} (<span id="edPktCnt">${pkt.length}</span>)</span>
+              <span class="ed-row-acts">${cashChip}${outChip}</span>
+            </summary>
+            <div class="ed-hint">${esc(tr("Человеку ничего дополнительно создавать не нужно: вы заполняете один этот документ, а сайт сам раскладывает его в стандартные документы 1С.", "Людині нічого додатково створювати не потрібно: ви заповнюєте один цей документ, а сайт сам розкладає його в стандартні документи 1С.", "No manual splitting needed: one document automatically builds the standard 1C document packet."))}</div>
+            <div class="ed-1c-list" id="edPktList">
+              ${pkt.map((it, idx) => `<div class="ed-1c-row">
+                <div class="ed-1c-row-l"><b>${idx + 1}. ${esc(it.title)}</b><span>${esc(it.summary || "—")}</span></div>
+                <b class="num">${esc(fmtMoney(it.amount))}</b>
+              </div>`).join("") || `<div class="ed-hint">${esc(tr("Заполните любую вкладку с суммой — здесь сразу покажется, какие документы соберутся для 1С.", "Заповніть будь-яку вкладку із сумою — тут одразу покажеться пакет для 1С.", "Fill any tab to preview the 1C packet."))}</div>`}
+            </div>
+            ${srv && srv.err ? `<div class="ed-1c-err">${esc(tr("Ответ 1С:", "Відповідь 1С:", "1C error:"))} ${esc(srv.err)}</div>` : ""}
+          </details>`;
+        })()}
       </div>
       ${renderPrintHtml(doc, s, desks)}`;
 
@@ -667,6 +795,15 @@
           const ce = bodyEl.querySelector(`[data-st-cnt="${k}"]`);
           if (ce) ce.textContent = `(${cnt}${sm > 0 ? " · " + fmtMoney(sm) : ""})`;
         });
+        const pList = bodyEl.querySelector("#edPktList"), pCnt = bodyEl.querySelector("#edPktCnt");
+        if (pList) {
+          const pkt = buildClientPacket(doc, desks);
+          if (pCnt) pCnt.textContent = String(pkt.length);
+          pList.innerHTML = pkt.map((it, idx) => `<div class="ed-1c-row">
+            <div class="ed-1c-row-l"><b>${idx + 1}. ${esc(it.title)}</b><span>${esc(it.summary || "—")}</span></div>
+            <b class="num">${esc(fmtMoney(it.amount))}</b>
+          </div>`).join("") || `<div class="ed-hint">${esc(tr("Заполните любую вкладку с суммой — здесь сразу покажется, какие документы соберутся для 1С.", "Заповніть будь-яку вкладку із сумою — тут одразу покажеться пакет для 1С.", "Fill any tab to preview the 1C packet."))}</div>`;
+        }
       }
 
       bodyEl.querySelectorAll("[data-hdr]").forEach((inp) => {
@@ -756,8 +893,14 @@
         try {
           const res = await ctx.Api.rpc("expense_doc_save", { p: { ...doc, status, diff_ok: status === "posted" && Math.abs(cur.diff) >= 0.005 } });
           if (res && res.doc) doc = res.doc;
+          const waitMode = doc && doc.onec_1c && doc.onec_1c.cash_mode === "wait_1c";
+          const pairedMode = doc && doc.onec_1c && doc.onec_1c.cash_mode === "paired";
           ctx.toast(status === "posted"
-            ? tr("Документ ", "Документ ", "Document ") + (res.doc_no || "") + tr(" проведён (РКО в Кассе и амортизация обновлены)!", " проведено!", " posted!")
+            ? tr("Документ ", "Документ ", "Document ") + (res.doc_no || "") + (
+                pairedMode ? tr(" проведён! РКО сразу слился с ордером из 1С, пакет для 1С собран.", " проведено! РКО одразу злився з ордером 1С.", " posted and paired with 1C!")
+                : waitMode ? tr(" проведён! РКО встал в «Ждёт 1С» (остаток не задвоится), пакет для 1С собран.", " проведено! РКО став у «Чекає 1С», пакет для 1С зібрано.", " posted! RKO queued in Wait 1C.")
+                : tr(" проведён (РКО в Кассе, амортизация и пакет 1С обновлены)!", " проведено!", " posted!")
+              )
             : tr("Черновик сохранён", "Чернетку збережено", "Draft saved"));
           renderTop();
           renderEditor();
@@ -771,7 +914,7 @@
       if (pd) pd.onclick = () => saveDoc("posted");
       if (sd) sd.onclick = () => saveDoc("draft");
       if (cn) cn.onclick = async () => {
-        if (!confirm(tr("Отменить документ? Все созданные им РКО в Кассе и записи амортизации тоже будут отменены.", "Скасувати документ? Усі створені ним РКО в Касі й амортизація також будуть скасовані.", "Cancel document and void its RKO & depreciation?"))) return;
+        if (!confirm(tr("Отменить документ? Все созданные им РКО в Кассе, ожидания 1С и записи амортизации тоже будут отменены.", "Скасувати документ? Усі створені ним РКО в Касі, очікування 1С й амортизація також будуть скасовані.", "Cancel document and void its RKO, Wait 1C & depreciation?"))) return;
         cn.disabled = true;
         try {
           await ctx.Api.rpc("expense_doc_cancel", { p: { id: doc.id } });
@@ -779,6 +922,52 @@
           view = "list";
           load();
         } catch (e) { ctx.toast(errText(e)); cn.disabled = false; }
+      };
+    }
+
+    function renderOnecCfg() {
+      const c = onecCfg || {}, st = c.stats || {};
+      bodyEl.innerHTML = `
+      <div class="ed-kpis">
+        <div class="ed-kpi"><small>${esc(tr("РКО ждут 1С (в Кассе)", "РКО чекають 1С", "RKO waiting 1C"))}</small><b>${st.wait_1c || 0}</b></div>
+        <div class="ed-kpi ok"><small>${esc(tr("РКО слились с 1С", "РКО злились з 1С", "RKO paired 1C"))}</small><b>${st.paired_1c || 0}</b></div>
+        <div class="ed-kpi acc"><small>${esc(tr("Пакетов готово для 1С", "Пакетів готово для 1С", "Packets ready for 1C"))}</small><b>${st.ready || 0}</b></div>
+        <div class="ed-kpi ok"><small>${esc(tr("Выгружено в 1С", "Вивантажено в 1С", "Exported to 1C"))}</small><b>${st.ok || 0}${st.err ? ` (ошибок: ${st.err})` : ""}</b></div>
+      </div>
+      <div class="ed-card">
+        <h3 class="sec-h">🔄 ${esc(tr("Как работает «Ждёт 1С» + автоматическая раскладка в 1С", "Як працює «Чекає 1С» + автоматична розкладка в 1С", "How Wait 1C & auto 1C packets work"))}</h3>
+        <div class="ed-hint">${esc(tr("1. Сотрудник на сайте заполняет ТОЛЬКО ОДИН документ — «Универсальный расход» — и нажимает «✓ Провести».", "1. Співробітник на сайті заповнює ЛИШЕ ОДИН документ — «Універсальний видаток» — і натискає «✓ Провести».", "1. Staff create only ONE Universal Expense document."))}</div>
+        <div class="ed-hint">${esc(tr("2. Пока касса ведётся в 1С, строка РКО автоматически встаёт в «Кассу» со статусом «Ждёт 1С» и сама сливается с таким же ордером из 1С — остаток кассы не задваивается.", "2. Поки каса ведеться в 1С, рядок РКО автоматично стає в «Касу» зі статусом «Чекає 1С» і сам зливається з таким самим ордером із 1С.", "2. While desk is in 1C, RKO waits in Cash and auto-merges with 1C."))}</div>
+        <div class="ed-hint">${esc(tr("3. Одновременно сайт сам раскладывает документ в готовый пакет стандартных документов 1С (Поступление услуг/товаров, Оплата поставщику, Поступление оборудования + Ввод в эксплуатацию ОС). По умолчанию документы в 1С ложатся ЧЕРНОВИКАМИ — чтобы бухгалтер проверил и нажал «Провести».", "3. Одночасно сайт сам розкладає документ у готовий пакет стандартних документів 1С (за замовчуванням — чернетками для перевірки бухгалтером).", "3. The site automatically prepares the standard 1C documents packet (as safe drafts by default)."))}</div>
+        ${c.is_owner ? `<form class="ed-cfg-form" id="edOnecForm">
+          <label class="check-row"><input type="checkbox" name="send"${c.send ? " checked" : ""}> <span><b>${esc(tr("Отдавать пакеты «Универсального расхода» в 1С", "Віддавати пакети «Універсального видатку» в 1С", "Enable 1C packet export"))}</b></span></label>
+          <label class="check-row"><input type="checkbox" name="as_draft"${c.as_draft !== false ? " checked" : ""}> <span>${esc(tr("Записывать в 1С как черновики (рекомендуется на первое время)", "Записувати в 1С як чернетки (рекомендовано спершу)", "Write as drafts in 1C (recommended)"))}</span></label>
+          <div class="ed-cfg-grid">
+            <label class="ed-fld">${esc(tr("Имя базы 1С, которой разрешено забирать пакеты", "Ім'я бази 1С, якій дозволено забирати пакети", "Allowed 1C database name"))}
+              <input class="input" type="text" name="base" maxlength="200" value="${esc(c.base || "")}" placeholder="${esc(tr("Точно как в обработке обмена 1С…", "Точно як в обробці обміну 1С…", "Exact 1C base name…"))}">
+            </label>
+            <div class="ed-fld"><span>&nbsp;</span><button type="submit" class="btn btn-primary">${esc(tr("Сохранить настройки 1С", "Зберегти налаштування 1С", "Save 1C settings"))}</button></div>
+          </div>
+          <div class="ed-hint">${c.asked_at ? esc(tr("Последнее обращение 1С за пакетами: ", "Останній запит 1С по пакетах: ", "Last 1C poll: ") + c.asked_at) : esc(tr("Обработка 1С ещё ни разу не забирала пакеты «Универсального расхода».", "Обробка 1С ще жодного разу не забирала пакети.", "1C has not polled Universal Expense packets yet."))}</div>
+        </form>` : `<div class="ed-hint">${esc(tr("Включать и настраивать отправку пакетов в 1С может только владелец.", "Вмикати й налаштовувати відправку пакетів у 1С може лише власник.", "Only the owner can configure 1C export."))}</div>`}
+      </div>`;
+
+      const f = bodyEl.querySelector("#edOnecForm");
+      if (f) f.onsubmit = async (ev) => {
+        ev.preventDefault();
+        const b = f.querySelector("button[type=submit]"); b.disabled = true;
+        try {
+          onecCfg = await ctx.Api.rpc("expense_doc_1c_cfg", {
+            p: {
+              action: "set",
+              send: !!f.elements.send.checked,
+              as_draft: !!f.elements.as_draft.checked,
+              base: f.elements.base.value
+            }
+          });
+          ctx.toast(tr("Настройки обмена с 1С сохранены", "Налаштування обміну з 1С збережено", "1C settings saved"));
+          renderOnecCfg();
+        } catch (e) { ctx.toast(errText(e)); b.disabled = false; }
       };
     }
 
@@ -927,6 +1116,10 @@
           assetsData = await ctx.Api.rpc("fixed_assets_report", { p: { month: mon + "-01" } });
           if (late()) return;
           renderAssets();
+        } else if (view === "onec") {
+          onecCfg = await ctx.Api.rpc("expense_doc_1c_cfg", { p: { action: "get" } });
+          if (late()) return;
+          renderOnecCfg();
         } else {
           listData = await ctx.Api.rpc("expense_docs_list", { p: { month: mon + "-01", all: showAll } });
           if (late()) return;

@@ -49,8 +49,8 @@ k = str(uuid.uuid4()); refused('отказ ничего не оставляет'
 
 # ---- касса и права
 refused('чужая касса: отказ, ничего не записано', 'not_allowed', lambda: doc(desk=1, u='a8')); T('своя касса: можно', isinstance(doc(11, desk=4, u='a8'), dict), True)
-refused('касса, которую ведёт один-эс: отказ', 'desk_1c', lambda: doc(desk=2)); refused('закрытая касса: отказ', 'bad_desk', lambda: doc(desk=6))
-T('касса с переходом: после дня перехода можно', isinstance(doc(12, desk=1), dict), True); refused('касса с переходом: день до перехода остаётся за один-эс', 'desk_1c', lambda: doc(12, desk=1, dt=day(20)))
+w1c = doc(15, desk=2); T('касса, которую ведёт один-эс: РКО встаёт в «Ждёт 1С», cash_ops не тронут', (isinstance(w1c, dict) and w1c['doc']['onec_1c']['cash_mode'], ops(w1c['doc_no'])), ('wait_1c', '0:0:0')); refused('закрытая касса: отказ', 'bad_desk', lambda: doc(desk=6))
+T('касса с переходом: после дня перехода можно', isinstance(doc(12, desk=1), dict), True); w1c2 = doc(12, desk=1, dt=day(20)); T('касса с переходом: день до перехода уходит в «Ждёт 1С»', (isinstance(w1c2, dict) and w1c2['doc']['onec_1c']['cash_mode'], ops(w1c2['doc_no'])), ('wait_1c', '0:0:0'))
 refused('две строки, вторая в чужую кассу: не записано ничего', 'not_allowed', lambda: doc(u='a8', lines=[(4, 10), (1, 20)]))
 for u, n in (('a5', 'кассу только смотрит'), ('a9', 'есть только заявки'), ('a4', 'директор'), ('b0', 'нет прав')): refused(f'не проводит: {n}', 'not_allowed', lambda: doc(u=u))
 refused('черновик тоже не пишет тот, кто только смотрит', 'not_allowed', lambda: doc(u='a5', st='draft'))
