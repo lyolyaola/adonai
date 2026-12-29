@@ -237,6 +237,7 @@
     { title: t("Финансы"), mod: "finance", items: [
       { id: "bank", name: t("Банк"), icon: "bank", ready: true, perm: ["bank"] },
       { id: "cash", name: t("Касса"), icon: "cash", ready: true, perm: ["cash"] },
+      { id: "advdoc", name: L.lang === "uk" ? "Авансові звіти" : L.lang === "en" ? "Advance reports" : "Авансовые отчёты", icon: "clipboard", ready: true, perm: ["cash", "reports", "payments"] },
       { id: "expdoc", name: L.lang === "uk" ? "Універсальний видаток" : L.lang === "en" ? "Universal expense" : "Универсальный расход", icon: "receipt", ready: true, perm: ["cash", "reports", "payments"] },
       { id: "spend", name: t("Заявки на расходы"), icon: "clipboard", ready: true, perm: ["requests", "payments"] },
       { id: "reconcile", name: L.lang==="uk"?"Акти звірок":L.lang==="en"?"Reconciliation":"Акты сверок", icon: "clipboard", ready: true, perm: ["bank"] }
@@ -1922,6 +1923,7 @@
     if (id === "cabinet") return window.adonaiCabinet(main, { Api, esc, money, lang: L.lang, takePhoto, pickFile, shrink: Ai.shrink, openDrawer, closeDrawer, toast, openProfile, ava: Photos.ava });
     if (id === "audit") return Audit.render(main);
     if (id === "cash") return Cash.render(main);
+    if (id === "advdoc") return window.adonaiAdvDoc(main, { Api, esc, toast, lang: L.lang });
     if (id === "expdoc") return window.adonaiExpDoc(main, { Api, esc, toast, lang: L.lang });
     if (id === "desks") return Cash.renderDesks(main);
     if (id === "terminals") return Terms.render(main);
@@ -6064,28 +6066,42 @@
         <p><span class="sgl">${esc(inc ? t("Сдал") : t("Получил"))}:<br>${sigImg(sg, o.id, "party")}</span><span class="sgl">${esc(t("Кассир"))}:<br>${sigImg(sg, o.id, "cashier")}</span></p></div>`;
     }
 
-    // один-эс: какие авансовые отчёты закрывают этот расходный ордер
+    // один-эс и сайт: какие авансовые отчёты закрывают этот расходный ордер
     async function loadAdv1c(o, c) {
       let r = null, bad = ""; try { r = await Api.rpc("cash_op_advance", { p: { op: o.id } }); } catch (e) { bad = errText(e); }
       const b = $("#opAdvBox"); if (!b) return;
       b.innerHTML = r ? advView(o, c, r) : `<div class="adv-box"><div class="adv-h"><b>${esc(t("Авансовый отчёт"))}</b></div><div class="faint">${esc(bad)}</div></div>`;
       const ab = $("#opAdv"); if (ab) ab.onclick = () => openAdvance(o);
+      const af = $("#opAdvFull"); if (af) af.onclick = () => {
+        const dk = deskOf(o.desk_id) || {};
+        const own = Number(o.advance_sum || 0) + Number((r && r.sum) || 0);
+        const rem = Math.max(0, Math.round((Number(o.amount) - own) * 100) / 100);
+        closeDrawer();
+        if (window.adonaiAdvDocFromRko) window.adonaiAdvDocFromRko({
+          op_id: o.id, onec_id: o.onec_id || "", person_name: o.counterparty || "",
+          doc_label: "Расходный кассовый ордер " + noOf(o) + " от " + fmtD(kyiv(o.op_at).d),
+          doc_day: kyiv(o.op_at).d, desk_name: dk.name || "", currency: dk.currency || "UAH",
+          doc_amount: Number(o.amount), remaining: rem > 0 ? rem : Number(o.amount), purpose: o.purpose || ""
+        });
+      };
     }
     function advView(o, c, r1) {
       if (r1) {
         const own = Number(o.advance_sum || 0), d = Math.round((Number(o.amount) - own - Number(r1.sum || 0)) * 100) / 100, L = r1.reports || [];
         const ln = (l) => `<div class="adv-v"><span>${esc(l.item_name || l.who || l.note || "—")}${l.note && l.item_name ? ` <i>${esc(l.note)}</i>` : ""}</span><b class="num">${money(l.amount)}</b></div>`;
         return `<div class="adv-box"><div class="adv-h"><b>${esc(t("Авансовый отчёт"))}</b><span class="num ${d > 0 ? "neg" : "pos"}">${esc(d > 0 ? t("не закрыто {d}", { d: money(d) + " " + c }) : t("закрыт"))}</span></div>
-          ${L.map((x) => `<div class="adv-r"><b>${esc(t("Отчёт {no} от {d} из один-эс", { no: x.no, d: fmtD(kyiv(x.at).d) }))}</b>${Number(x.total) !== Number(x.amount) ? `<i>${esc(t("на {a}, сюда отнесено {b}", { a: money(x.total) + " " + c, b: money(x.amount) + " " + c }))}</i>` : ""}</div>${(x.lines || []).map(ln).join("")}`).join("")}
+          ${L.map((x) => `<div class="adv-r"><b>${esc(x.source === "site" ? (t("Отчёт") + " " + x.no + " от " + fmtD(kyiv(x.at).d) + " (сайт)") : t("Отчёт {no} от {d} из один-эс", { no: x.no, d: fmtD(kyiv(x.at).d) }))}</b>${Number(x.total) !== Number(x.amount) ? `<i>${esc(t("на {a}, сюда отнесено {b}", { a: money(x.total) + " " + c, b: money(x.amount) + " " + c }))}</i>` : ""}</div>${(x.lines || []).map(ln).join("")}`).join("")}
           ${(o.advance || []).map(ln).join("")}
-          ${L.length || own ? "" : `<div class="faint">${esc(t("В один-эс нет отчёта, привязанного к этому ордеру. Общий долг человека: «Отчёты», «Подотчётные лица»."))}</div>`}
-          ${own && can() && !o.cancelled_at ? `<button type="button" class="btn btn-sm" id="opAdv">${esc(t("Изменить отчёт"))}</button>` : ""}</div>`;
+          ${L.length || own ? "" : `<div class="faint">${esc(t("Пока нет авансового отчёта, привязанного к этому ордеру. Общий долг человека: «Отчёты», «Подотчётные лица»."))}</div>`}
+          <div class="row-acts">${can() && !o.cancelled_at ? `<button type="button" class="btn btn-sm btn-primary" id="opAdvFull">📋 ${esc(t("Создать авансовый отчёт"))}</button>` : ""}
+          ${own && can() && !o.cancelled_at ? `<button type="button" class="btn btn-sm" id="opAdv">${esc(t("Изменить отчёт"))}</button>` : ""}</div></div>`;
       }
       const a = Number(o.advance_sum || 0), d = Math.round((Number(o.amount) - a) * 100) / 100, ok = can() && !o.cancelled_at;
       const lines = (o.advance || []).map((l) => `<div class="adv-v"><span>${esc(l.item_name)}${l.note ? ` <i>${esc(l.note)}</i>` : ""}</span><b class="num">${money(l.amount)}</b></div>`).join("");
       return `<div class="adv-box"><div class="adv-h"><b>${esc(t("Авансовый отчёт"))}</b><span class="num ${d > 0 ? "neg" : "pos"}">${d > 0 ? esc(t("долг {d}", { d: money(d) + " " + c })) : esc(t("закрыт"))}</span></div>
         ${lines || `<div class="faint">${esc(t("Пока не отчитался."))}</div>`}
-        ${ok ? `<button type="button" class="btn btn-sm" id="opAdv">${esc(a ? t("Изменить отчёт") : t("Внести отчёт"))}</button>` : ""}</div>`;
+        <div class="row-acts">${ok ? `<button type="button" class="btn btn-sm btn-primary" id="opAdvFull">📋 ${esc(t("Создать авансовый отчёт"))}</button>
+        <button type="button" class="btn btn-sm" id="opAdv">${esc(a ? t("Изменить отчёт") : t("Быстрый отчёт"))}</button>` : ""}</div></div>`;
     }
     async function openAdvance(o) {
       await loadItems();
@@ -6829,7 +6845,7 @@
       try { d = await Api.rpc("report_accountable", { p: { from: st.from, to: st.to, person: r.id } }); } catch (e) { $("#rpDocs").innerHTML = `<p class="muted">${esc(errText(e))}</p>`; return; }
       const docs = (d && d.docs) || [], go = canSee(state.role, "cash");
       $("#rpDocs").innerHTML = docs.length ? docs.map((x) => {
-        if (x.kind === "report_1c") return `<div class="rp-doc"><span class="num">${esc(fmtD(dOf(x.at)))}</span><span class="rp-dw"><b>${esc(t("Авансовый отчёт"))} ${esc(x.onec_no || "")}</b>${x.note ? `<i>${esc(x.note)}</i>` : ""}${(x.advance || []).map((l) => `<i>${esc(l.item_name || l.who || l.note || "—")} ${money(l.amount)}${l.note && l.item_name ? " · " + esc(l.note) : ""}</i>`).join("")}</span><b class="num">${money(x.amount)}</b></div>`;
+        if (x.kind === "report_1c" || x.kind === "report_site") return `<div class="rp-doc"><span class="num">${esc(fmtD(dOf(x.at)))}</span><span class="rp-dw"><b>${esc(t("Авансовый отчёт"))} ${esc(x.onec_no || "")}${x.kind === "report_site" ? " (сайт)" : ""}</b>${x.note ? `<i>${esc(x.note)}</i>` : ""}${(x.advance || []).map((l) => `<i>${esc(l.item_name || l.who || l.note || "—")} ${money(l.amount)}${l.note && l.item_name ? " · " + esc(l.note) : ""}</i>`).join("")}</span><b class="num">${money(x.amount)}</b></div>`;
         const out = x.kind === "accountable", left = out ? Math.round((Number(x.amount) - Number(x.advance_sum || 0)) * 100) / 100 : 0;
         return `<${go ? `button type="button" data-doc="${x.id}" data-desk="${esc(x.desk_id || "")}"` : "div"} class="rp-doc"><span class="num">${esc(fmtD(dOf(x.at)))}</span>
           <span class="rp-dw"><b>${esc(x.doc_no ? docNo(out ? "cash_out" : "cash_in", x.doc_no) : x.onec_no || "")} · ${esc(out ? t("Выдано") : t("Вернул"))}</b><i>${esc(x.desk)}${out ? " · " + esc(left > 0 ? t("не закрыто {d}", { d: money(left) }) : t("закрыт")) : ""}</i>
