@@ -41,6 +41,7 @@
       const m = String(e && e.message || e || "");
       if (m.includes("already_paid")) return tr("Уже выдано кассиром — сначала отмените выдачу, если нужно изменить сумму.", "Вже видано касиром — спочатку скасуйте видачу.", "Already paid; cancel payout first.");
       if (m.includes("bad_desk")) return tr("Выберите кассу для выдачи.", "Оберіть касу для видачі.", "Select a cash desk.");
+      if (m.includes("desk_1c")) return tr("Эту кассу сейчас ведёт один-эс: выдачу внесите там, сюда она придёт сама.", "Цю касу зараз веде один-ес: видачу внесіть там, сюди вона прийде сама.", "This desk is still kept in 1C: enter the payout there.");
       if (m.includes("bad_driver_name")) return tr("Укажите имя и фамилию водителя.", "Вкажіть ім'я та прізвище водія.", "Enter driver name.");
       if (m.includes("not_allowed")) return tr("Недостаточно прав для этого действия.", "Недостатньо прав для цієї дії.", "Not allowed.");
       return tr("Не получилось сохранить. Проверьте связь.", "Не вийшло зберегти. Перевірте зв'язок.", "Failed to save.");
@@ -126,6 +127,7 @@
     function renderDay() {
       const d = dayData;
       const crews = d.crews || [], desks = d.desks || [], routes = d.routes || [], loaders = d.known_loaders || [];
+      if (deskId && !desks.some((x) => x.id === deskId)) deskId = "";   // запомненная касса закрыта или стала чужой: на экране была бы одна, а выдача шла бы из другой
       if (!deskId && desks.length) {
         const kr = desks.find((x) => /кременч/i.test(x.name)) || desks[0];
         deskId = kr ? kr.id : "";
