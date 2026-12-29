@@ -19,13 +19,18 @@ const line = (d, who, kg, price = 10) => ['місяць', typeof d === 'number' 
 let live = [head]; for (let i = 1; i <= 80; i++) live.push(line(-42 + Math.floor((i + 1) / 2), i % 2 ? 'Ферма' : 'Маршрут', 1000 + i));
 const empty = (t) => [['', 'Дата'], [' ', 'Дата']].slice(0, t);
 let broken = false, sent = [], triggers = [], down = false;
-const sheetOf = (gid, rows) => ({ getSheetId: () => gid, getName: () => 'лист ' + gid, getLastRow: () => rows.length, getMaxColumns: () => 30,
-  getRange: (r, c, h, w) => ({ getValues: () => rows.map((x) => Array.from({ length: w }, (_, i) => x[i] ?? '')), getFormulas: () => rows.map((x, i) => Array.from({ length: w }, (_, k) => gid === 1000 && i && [10, 15].includes(k) && x[2] ? '=F' : '')) }) });
+// служба Sheets: числа и даты числом, пустой хвост строк и столбцов не приходит
+const serialOf = (d) => Math.round((Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(d) + 'T00:00:00Z') - Date.UTC(1899, 11, 30)) / 864e5);
+const trim = (l, e) => { const a = [...l]; while (a.length && e(a.at(-1))) a.pop(); return a; };
+const grid = (gid) => (gid === 1000 ? live : other[gid - 1000]);
+const valuesOf = (gid, w, how) => trim(grid(gid).map((x, i) => trim(Array.from({ length: w }, (_, k) => how === 'FORMULA' && gid === 1000 && i && [10, 15].includes(k) && x[2] ? '=F' : x[k] instanceof Date ? serialOf(x[k]) : x[k] ?? ''), (v) => v === '')), (l) => !l.length);
+const Sheets = { Spreadsheets: { get: (id) => { if (broken) throw Error('нет прав'); if (id !== 'ТЕСТ-ТАБЛИЦА') throw Error('чужая'); return { properties: { timeZone: 'Europe/Kiev' }, sheets: [0, 1, 2, 3, 4, 5].map((t) => ({ properties: { sheetId: 1000 + t, title: "лист '" + t, gridProperties: { columnCount: 30 } } })) }; },
+  Values: { get: (id, range, o) => { if (o.dateTimeRenderOption !== 'SERIAL_NUMBER') throw Error('даты'); const m = /^'лист ''(\d)'!A:([A-Z])$/.exec(range); return { values: valuesOf(1000 + +m[1], m[2].charCodeAt(0) - 64, o.valueRenderOption) }; } } } };
 const other = Object.fromEntries([1, 2, 3, 4, 5].map((t) => [t, [['', 'Дата'], ['', 'Дата']]]));
 const fn = path.join(root, 'supabase/functions/milk-sheet/index.ts');
 const call = (q) => { const r = spawnSync('node', ['--no-warnings', '--experimental-strip-types', path.join(here, 'push.mjs'), DB, fn], { input: JSON.stringify(q), encoding: 'utf8', maxBuffer: 1e8 }); if (r.status) throw Error(r.stderr); return JSON.parse(r.stdout); };
 const env = {
-  console: { log() {} }, SpreadsheetApp: { openById: (id) => { if (broken) throw Error('нет прав'); if (id !== 'ТЕСТ-ТАБЛИЦА') throw Error('чужая'); return { getSpreadsheetTimeZone: () => 'Europe/Kiev', getSheets: () => [sheetOf(1000, live), ...[1, 2, 3, 4, 5].map((t) => sheetOf(1000 + t, other[t]))] }; } },
+  console: { log() {} }, Sheets,
   Utilities: { formatDate: (d, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d), DigestAlgorithm: {}, Charset: {}, computeDigest: (a, s) => [...crypto.createHash('md5').update(s).digest()].map((b) => (b > 127 ? b - 256 : b)) },
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
   ScriptApp: { getProjectTriggers: () => triggers, deleteTrigger: (t) => { triggers = triggers.filter((x) => x !== t); }, newTrigger: (f) => ({ timeBased: () => ({ everyHours: (h) => ({ create: () => triggers.push({ getHandlerFunction: () => f, h }) }) }) }) },
@@ -50,7 +55,8 @@ const k = J('milk_sync', 'a1', { action: 'key' });
 T('в базе только отпечаток ключа', [k.key.length, n(`select count(*) from app_private.milk_sync where key_hash like '%${k.key}%' or key_hash is null`)], [48, 0]);
 const code = gs.replace('__URL__', 'http://x').replace('__KEY__', k.key).replace('__FILE__', k.file).replace('__TABS__', JSON.stringify(k.tabs));
 T('права скрипта: таблицы только на чтение', JSON.parse(man).oauthScopes.filter((x) => /spreadsheets|drive/.test(x)), ['https://www.googleapis.com/auth/spreadsheets.readonly']);
-T('скрипт ничего не пишет в таблицу', /setValue|setFormula|appendRow|insertRow|deleteRow|DriveApp|setSharing/.test(gs), false);
+T('таблицу читает служба Sheets: SpreadsheetApp требует права на запись', [/SpreadsheetApp\./.test(gs), JSON.parse(man).dependencies.enabledAdvancedServices.map((x) => x.serviceId + x.version)], [false, ['sheetsv4']]);
+T('скрипт ничего не пишет в таблицу', /batchUpdate|Values\.(update|append|clear)|setValue|setFormula|appendRow|insertRow|deleteRow|DriveApp|setSharing/.test(gs), false);
 vm.createContext(env); vm.runInContext(code, env); const run = () => { sent = []; vm.runInContext('send()', env); return sent.map((x) => x.mode + (x.gid ? x.gid - 1000 : '')); };
 
 // ---- 2. первая загрузка: добавились вчерашние строки

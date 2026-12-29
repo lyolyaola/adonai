@@ -300,7 +300,7 @@ window.milkPage=async(main,{Api,esc,isoToday,edit,openDrawer,closeDrawer,toast,o
   <p>${r.health.mode==='closed'?'':btn('mclose','Таблицу больше не ведём')}${r.health.mode==='auto'?btn('mstop','Остановить загрузку'):''}</p>`);
   const say=t=>body.querySelector('[role=alert]').textContent=t,txt=[];
   body.querySelector('[data-do=mkey]').onclick=async e=>{const b=e.target;b.disabled=true;
-   try{if(!window.milkSheetCode)await new Promise((ok,no)=>{const x=document.createElement('script');x.src='assets/milk-sheet.js?v=187';x.onload=ok;x.onerror=no;document.head.append(x)});const [gs,man]=window.milkSheetCode;
+   try{if(!window.milkSheetCode)await new Promise((ok,no)=>{const x=document.createElement('script');x.src='assets/milk-sheet.js?v=289';x.onload=ok;x.onerror=no;document.head.append(x)});const [gs,man]=window.milkSheetCode;
     const k=await Api.rpc('milk_sync',{p:{action:'key'}});txt[0]=gs.replace('__URL__',()=>window.ADONAI_CONFIG.supabaseUrl+'/functions/v1/milk-sheet').replace('__KEY__',()=>k.key).replace('__FILE__',()=>k.file).replace('__TABS__',()=>JSON.stringify(k.tabs));txt[1]=man;
     body.querySelectorAll('[data-copy]').forEach(x=>x.disabled=false);say('Код готов. Он показывается один раз: скопируйте его сейчас и никому не пересылайте.')}
    catch{b.disabled=false;say('Не получилось, попробуйте ещё раз')}};
