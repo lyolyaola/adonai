@@ -18,7 +18,7 @@
   };
   const BLOCK = {
     already: ["Уже связан с этим человеком.", "Уже зв’язаний із цією людиною.", "Already linked to this person."], card_hidden: ["Карточка этого человека в организации, которая вам не открыта.", "Картка цієї людини в організації, яка вам не відкрита.", "This card is in a company that isn’t open to you."],
-    no_card: ["На сайте у него нет карточки сотрудника, поэтому его и нет в списке. Сначала заведите карточку, потом привяжите.", "На сайті немає його картки співробітника, тому його й немає у списку. Спершу заведіть картку, потім прив’яжіть.", "There is no employee card on the site, so the person isn’t in the list. Add a card first, then link."],
+    no_card: ["Карточки сотрудника на сайте нет, поэтому и в списке нет. Сначала заведите карточку, потом привяжите.", "Картки співробітника на сайті немає, тому й у списку немає. Спершу заведіть картку, потім прив’яжіть.", "There is no employee card on the site, so the person isn’t in the list. Add a card first, then link."],
     pick_card: ["Карточка с таким именем есть, но с 1С не связана. Это он? Выберите:", "Картка з таким іменем є, але з 1С не зв’язана. Це він? Виберіть:", "A card with this name exists but isn’t joined to 1C. Is it the same person? Choose:"],
     no_right: ["Вход на сайт связывает тот, кто меняет пользователей.", "Вхід на сайт зв’язує той, хто змінює користувачів.", "Only someone who manages users can link a sign-in."], read_only: ["Вы только смотрите.", "Ви лише переглядаєте.", "You can only view."],
   };
