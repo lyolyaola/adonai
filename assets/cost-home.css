@@ -12,7 +12,7 @@
 .cst-rep { margin-left: auto; font-size: 12.5px; }
 .cst-g { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 0 28px; align-items: start; }
 .cst-g.one { grid-template-columns: minmax(0, 640px); }
-.cst-r { display: grid; grid-template-columns: minmax(0, 1fr) 98px 98px 80px; gap: 0 8px; align-items: center; min-height: 27px; border-top: 1px solid var(--line); font-size: 13.5px; }
+.cst-r { display: grid; grid-template-columns: minmax(0, 1fr) 92px 92px 74px; gap: 0 8px; align-items: center; min-height: 27px; border-top: 1px solid var(--line); font-size: 13.5px; }
 .cst-r > * { min-width: 0; text-align: right; white-space: nowrap; }
 .cst-r .cst-n { text-align: left; overflow: hidden; text-overflow: ellipsis; }
 .cst-r button { height: 26px; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }

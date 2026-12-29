@@ -60,13 +60,13 @@
         + row("all", ctx.t("Всего затрат"), "cst-t");
     }
     function right(hd) {
-      const sh = (d.raw.a.fop_sheet || [])[0], ppl = sh ? `${sh.people} ${T("чел.", "ос.", "ppl")}${sh.of !== sh.mon ? ", " + T("как в ", "як у ", "as in ") + name(sh.of) : ""}` : "";
+      const sh = (d.raw.a.fop_sheet || [])[0], ppl = sh ? `${sh.people} ${T("чел.", "ос.", "ppl")}` : "", was = sh && sh.of !== sh.mon ? ". " + T("Табель за этот месяц ещё не прочитан, взят ", "Табель за цей місяць ще не прочитаний, узято ", "This month's timesheet is not read yet; taken from ") + name(sh.of) : "";
       if (!d.a["f:all"] && !d.b["f:all"]) return "";
       return hd(T("Из них ФОП", "З них ФОП", "Of which sole proprietors"))
         + row("f:tax", T("Налоги за самих ФОП", "Податки за самих ФОП", "Their own taxes"))
         + row("f:bank", T("Банк их счетов", "Банк їхніх рахунків", "Bank fees"))
         + row("f:pay", T("Плата людям из кассы", "Плата людям з каси", "Pay from the desk"))
-        + (d.a.sheet || d.b.sheet ? row("sheet", T("Плата через табель", "Плата через табель", "Pay via timesheet"), "", { sub: ppl, tip: T("Уже внутри зарплаты", "Уже всередині зарплати", "Already inside salaries") }) : "")
+        + (d.a.sheet || d.b.sheet ? row("sheet", T("Плата через табель", "Плата через табель", "Pay via timesheet"), "", { sub: ppl, tip: T("Уже внутри зарплаты", "Уже всередині зарплати", "Already inside salaries") + was }) : "")
         + row("f:all", T("ФОП, всего", "ФОП, усього", "Total"), "cst-t");
     }
     function draw() {

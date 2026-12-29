@@ -6860,7 +6860,7 @@
         const s = e.target.closest("[data-as]"); if (!s || !s.value) return;
         const r = rows[Number(s.dataset.as)], rem = $(`[data-rem="${s.dataset.as}"]`, box);
         s.disabled = true;
-        try { await Api.rpc("cost_assign", { p: { src: r.src, id: r.id, item: Number(s.value), remember: !!(rem && rem.checked) } }); r.item_id = Number(s.value); toast(rem && rem.checked ? t("Статья сохранена и запомнена для контрагента") : t("Статья сохранена")); if (ext) ext.done(); else reload(); }
+        try { await Api.rpc("cost_assign", { p: { src: r.src, id: r.id, item: Number(s.value), remember: !!(rem && rem.checked) } }); r.item_id = Number(s.value); drawerDirty = false; toast(rem && rem.checked ? t("Статья сохранена и запомнена для контрагента") : t("Статья сохранена")); if (ext) ext.done(); else reload(); }
         catch (ex) { toast(errText(ex)); }
         s.disabled = false;
       };
