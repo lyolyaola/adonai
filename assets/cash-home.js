@@ -79,6 +79,9 @@ window.adonaiCashHome = (ctx) => {
     host.innerHTML = chips.join("");
   }
 
+  // внесено на сайте, а такой же ордер из один-эс ещё не пришёл: в остаток не входит (Оля, 29.12.2026: «Да, сделай пометку»)
+  const lateTag = (n) => (n ? `<span class="ck-w">${esc(T("ждёт 1С: {n}", "чекає 1С: {n}", "waiting for 1C: {n}").replace("{n}", n))}</span>` : "");
+
   function renderGroup(deskId, g, idx) {
     const on = isGroupOpen(deskId, g.name);
     const m = g.rows.length;
@@ -86,6 +89,7 @@ window.adonaiCashHome = (ctx) => {
     const note = g.rest
       ? (g.n ? T("внесено {n}", "внесено {n}", "entered {n}").replace("{n}", g.n) : "")
       : T("внесено {n} из {m}", "внесено {n} з {m}", "entered {n} of {m}").replace("{n}", g.n).replace("{m}", m);
+    const late = lateTag(g.late);
     const inVal = Number(g.g) ? `+${numFmt(g.g)}` : "";
     const outVal = Number(g.o) ? `−${numFmt(g.o)}` : "";
 
@@ -93,7 +97,7 @@ window.adonaiCashHome = (ctx) => {
       <td class="n"><button type="button" aria-expanded="${on}">${esc(g.name)}</button></td>
       <td class="s ck-in">${inVal}</td>
       <td class="s ck-out">${outVal}</td>
-      <td class="m">${esc(note)}</td>
+      <td class="m">${[esc(note), late].filter(Boolean).join(" · ")}</td>
     </tr>`;
 
     if (!on) return headRow;
@@ -128,6 +132,7 @@ window.adonaiCashHome = (ctx) => {
     const groups = (v && v.groups) || [];
     const M = (v && v.moves) || { n: 0, i: 0, o: 0 };
     const w = v && v.left;
+    const L = (v && v.late) || { n: 0, i: 0, o: 0 };
     const sumOf = (k) => Math.round(groups.reduce((s, g) => s + (Number(g[k]) || 0), 0) * 100) / 100;
     const sumIn = sumOf("g");
     const sumOut = sumOf("o");
@@ -148,14 +153,20 @@ window.adonaiCashHome = (ctx) => {
         <td class="n">${esc(T("Перемещения и банк", "Переміщення і банк", "Transfers & bank"))}</td>
         <td class="s ck-in">${Number(M.i) ? `+${numFmt(M.i)}` : ""}</td>
         <td class="s ck-out">${Number(M.o) ? `−${numFmt(M.o)}` : ""}</td>
-        <td class="m">${esc(T("не оборот", "не оборот", "not turnover"))}</td>
+        <td class="m">${[esc(T("не оборот", "не оборот", "not turnover")), lateTag(M.late)].filter(Boolean).join(" · ")}</td>
       </tr>` : "")
       + `<tr class="ck-sum">
         <td class="n">${esc(T("Итого за день", "Разом за день", "Day total"))}</td>
         <td class="s ck-in">${sumIn ? `+${numFmt(sumIn)}` : "0"}</td>
         <td class="s ck-out">${sumOut ? `−${numFmt(sumOut)}` : "0"}</td>
         <td class="m">${w && w.n && w.sum > 0 ? waitHtml(d.id, esc(T("ждём ещё ≈ {s}", "чекаємо ще ≈ {s}", "≈ {s} expected").replace("{s}", money(Math.round(w.sum))))) : ""}</td>
-      </tr>`;
+      </tr>`
+      + (L.n ? `<tr class="ck-late">
+        <td class="n">${esc(T("Из них ждёт 1С", "З них чекає 1С", "Of these, waiting for 1C"))}</td>
+        <td class="s ck-in">${L.i ? `+${numFmt(L.i)}` : ""}</td>
+        <td class="s ck-out">${L.o ? `−${numFmt(L.o)}` : ""}</td>
+        <td class="m">${esc(T("ордеров: {n}, в остаток на конец ещё не вошли", "ордерів: {n}, у залишок на кінець ще не увійшли", "orders: {n}, not in the end balance yet").replace("{n}", L.n))}</td>
+      </tr>` : "");
 
     return `<div class="ck-desk" data-desk-card="${esc(d.id)}">
       <div class="ck-dh">

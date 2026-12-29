@@ -71,6 +71,9 @@
 .ck-t tfoot td { border-bottom: 0; }
 .ck-sum > td { height: 31px; line-height: 30px; background: var(--accent-soft); font-weight: 700; }
 .ck-t .ck-sum > td.m { color: var(--accent-text); font-weight: 600; }
+/* внесено на сайте, из один-эс ещё не пришло */
+.ck-w { display: inline-block; padding: 0 6px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); font-size: 11px; font-weight: 600; line-height: 17px; white-space: nowrap; }
+.ck-late > td, .ck-t .ck-late > td.ck-in, .ck-t .ck-late > td.ck-out { background: var(--warn-soft); color: var(--warn); font-weight: 500; }
 .ck-mv > td, .ck-t .ck-mv > td.ck-in, .ck-t .ck-mv > td.ck-out { color: var(--text-2); font-weight: 400; }
 
 .ck-other { border-top: 1px dashed var(--line); padding: 8px 14px 10px; font-size: 12.5px; color: var(--text-2); }
