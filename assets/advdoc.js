@@ -564,7 +564,7 @@
             ${docs.map((x) => {
               const isSite = x.source === "site";
               const stLbl = x.status === "posted" ? tr("Проведён", "Проведено", "Posted") : x.status === "draft" ? tr("Черновик", "Чернетка", "Draft") : tr("Отменён", "Скасовано", "Cancelled");
-              const openAttr = isSite ? `data-open-site="${x.id}"` : `data-open-1c="${esc(x.onec_id)}"`;
+              const openAttr = isSite ? `data-open-site="${x.id}"` : `data-open-onec="${esc(x.onec_id)}"`;
               const tabsHint = [
                 x.adv_cnt ? `Ав:${x.adv_cnt}` : "",
                 x.goods_cnt ? `Тов:${x.goods_cnt}` : "",
@@ -607,10 +607,17 @@
         qt = setTimeout(() => load(), 260);
       };
       root.querySelectorAll("[data-open-site]").forEach((el) => {
-        el.onclick = (ev) => { if (ev.target.closest("[data-del-id]")) return; openDoc({ id: Number(el.dataset.openSite) }); };
+        el.onclick = (ev) => {
+          if (ev.target.closest("[data-del-id]")) return;
+          if (el.tagName === "BUTTON") ev.stopPropagation();
+          openDoc({ id: Number(el.dataset.openSite) });
+        };
       });
-      root.querySelectorAll("[data-open-1c]").forEach((el) => {
-        el.onclick = () => openDoc({ onec_id: el.dataset.open1c });
+      root.querySelectorAll("[data-open-onec]").forEach((el) => {
+        el.onclick = (ev) => {
+          if (el.tagName === "BUTTON") ev.stopPropagation();
+          openDoc({ onec_id: el.dataset.openOnec });
+        };
       });
       root.querySelectorAll("[data-del-id]").forEach((b) => {
         b.onclick = async (ev) => {
