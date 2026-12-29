@@ -39,6 +39,11 @@
       const m = String(e && e.message || e || "");
       if (m.includes("bad_desk")) return tr("Выберите кассу в каждой строке РКО.", "Оберіть касу в кожному рядку РКО.", "Select a cash desk for every cash line.");
       if (m.includes("empty_doc")) return tr("Добавьте хотя бы одну строку с суммой.", "Додайте хоча б один рядок із сумою.", "Add at least one line with an amount.");
+      if (m.includes("desk_1c")) return tr("Эту кассу сейчас ведёт один-эс: внесите ордер там, сюда он придёт сам.", "Цю касу зараз веде один-ес: внесіть ордер там, сюди він прийде сам.", "This desk is still kept in 1C: enter the order there.");
+      if (m.includes("bad_time")) return tr("Проверьте дату: будущим днём провести нельзя.", "Перевірте дату: майбутнім днем провести не можна.", "Check the date: it cannot be in the future.");
+      if (m.includes("cancelled")) return tr("Документ отменён. Создайте новый.", "Документ скасовано. Створіть новий.", "The document is cancelled. Create a new one.");
+      if (m.includes("need_key")) return tr("Обновите страницу и внесите документ ещё раз.", "Оновіть сторінку і внесіть документ ще раз.", "Reload the page and enter the document again.");
+      if (/\bdiff\b/.test(m)) return tr("Сумма РКО не равна сумме вкладок. Проверьте суммы и нажмите «Провести» ещё раз.", "Сума РКО не дорівнює сумі вкладок. Перевірте суми й натисніть «Провести» ще раз.", "Cash and tab totals differ. Check them and post again.");
       if (m.includes("bad_name")) return tr("Укажите название оборудования.", "Вкажіть назву обладнання.", "Enter equipment name.");
       if (m.includes("not_allowed")) return tr("Недостаточно прав для изменения.", "Недостатньо прав для змін.", "Not allowed.");
       return tr("Не получилось сохранить. Проверьте связь.", "Не вийшло зберегти. Перевірте зв'язок.", "Failed to save.");
@@ -49,6 +54,7 @@
         ? (refs.desks.find((d) => /кременч/i.test(d.name)) || refs.desks[0]) : null;
       return {
         id: null,
+        key: crypto.randomUUID(),   // повтор того же нажатия второй документ не создаёт
         doc_no: tr("Новый", "Новий", "New"),
         doc_day: isoToday(),
         org_name: (refs && refs.orgs && refs.orgs[0]) || "",
@@ -67,7 +73,7 @@
     }
 
     function calcSums(d) {
-      const sum = (arr, k = "amount") => (arr || []).reduce((s, x) => s + Math.max(0, num(x[k])), 0);
+      const sum = (arr, k = "amount") => (arr || []).reduce((s, x) => s + Math.round(Math.max(0, num(x[k])) * 100), 0) / 100;   // копейки в каждой строке, как на сервере
       const rko = sum(d.rko_lines);
       const cost = sum(d.cost_lines);
       const goods = sum(d.goods_lines);
@@ -454,7 +460,7 @@
         </div>`;
       }
 
-      const balOk = Math.abs(s.diff) < 0.01 && s.debit > 0;
+      const balOk = Math.abs(s.diff) < 0.005 && s.debit > 0;
       bodyEl.innerHTML = `
       <datalist id="edOrgsDL">${(r.orgs || []).map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>
       <datalist id="edDeptsDL">${(r.depts || []).map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>
@@ -514,7 +520,7 @@
 
       function updateBalUI() {
         const cur = calcSums(doc);
-        const ok = Math.abs(cur.diff) < 0.01 && cur.debit > 0;
+        const ok = Math.abs(cur.diff) < 0.005 && cur.debit > 0;
         const rEl = bodyEl.querySelector("#edBalRko"), dEl = bodyEl.querySelector("#edBalDeb"), fEl = bodyEl.querySelector("#edBalDiff"), fb = bodyEl.querySelector("#edBalDiffBox");
         if (rEl) rEl.textContent = fmtMoney(cur.rko);
         if (dEl) dEl.textContent = fmtMoney(cur.debit);
@@ -600,13 +606,13 @@
         const cur = calcSums(doc);
         if (status === "posted" && cur.debit > 0 && cur.rko === 0 && desks.length) {
           if (!confirm(tr("Вкладка «РКО / Касса» пустая — провести без списания с кассы? (Если нужно списать с кассы, нажмите Отмена и добавьте строку на вкладке «РКО / Касса».)", "Вкладка «РКО / Каса» порожня — провести без списання з каси?", "Cash RKO tab is empty. Post without cash deduction?"))) return;
-        } else if (status === "posted" && Math.abs(cur.diff) >= 0.01) {
+        } else if (status === "posted" && Math.abs(cur.diff) >= 0.005) {
           if (!confirm(tr("Сумма РКО (", "Сума РКО (", "Cash RKO (") + fmtMoney(cur.rko) + tr(") отличается от суммы вкладок (", ") відрізняється від суми вкладок (", ") differs from debit (") + fmtMoney(cur.debit) + tr("). Всё равно провести?", "). Все одно провести?", "). Post anyway?"))) return;
         }
         const b1 = bodyEl.querySelector("#edPostBtn"), b2 = bodyEl.querySelector("#edSaveDraft");
         if (b1) b1.disabled = true; if (b2) b2.disabled = true;
         try {
-          const res = await ctx.Api.rpc("expense_doc_save", { p: { ...doc, status } });
+          const res = await ctx.Api.rpc("expense_doc_save", { p: { ...doc, status, diff_ok: status === "posted" && Math.abs(cur.diff) >= 0.005 } });
           if (res && res.doc) doc = res.doc;
           ctx.toast(status === "posted"
             ? tr("Документ ", "Документ ", "Document ") + (res.doc_no || "") + tr(" проведён (РКО в Кассе и амортизация обновлены)!", " проведено!", " posted!")
@@ -735,19 +741,20 @@
         renderEditor();
         return;
       }
+      const v0 = view, m0 = mon, late = () => !bodyEl.isConnected || view !== v0 || mon !== m0;   // пока грузилось, человек ушёл в документ или другой месяц
       bodyEl.innerHTML = `<div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`;
       try {
         if (view === "assets") {
           assetsData = await ctx.Api.rpc("fixed_assets_report", { p: { month: mon + "-01" } });
-          if (!bodyEl.isConnected) return;
+          if (late()) return;
           renderAssets();
         } else {
           listData = await ctx.Api.rpc("expense_docs_list", { p: { month: mon + "-01", all: showAll } });
-          if (!bodyEl.isConnected) return;
+          if (late()) return;
           renderList();
         }
       } catch (e) {
-        if (!bodyEl.isConnected) return;
+        if (late()) return;
         bodyEl.innerHTML = `<div class="card wd-empty">${esc(errText(e))}</div>`;
       }
     }

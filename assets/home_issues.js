@@ -45,7 +45,7 @@
     let metricsOpen = false;
     let metricsTab = "money";
     const mountedTabs = new Set();
-    let seq = 0;
+    let seq = 0, seqT = 0;
 
     function buildMetricsTabs() {
       const list = [];
@@ -167,6 +167,8 @@
         if (!main.isConnected || tick !== seq) return;
         data = r || data;
         draw();
+        clearTimeout(seqT);   // идёт восстановление последовательности: раз в 30 секунд смотрим, не закончилось ли
+        if ((data.issues || []).some((it) => it.action && it.action.running)) seqT = setTimeout(function again() { if (!main.isConnected) return; if (openAssignKey) seqT = setTimeout(again, 30000); else load(); }, 30000);
       } catch (_) {
         if (!main.isConnected || tick !== seq) return;
         const box = document.getElementById("hiList");
@@ -325,6 +327,7 @@
               const msg = String((ex && ex.message) || "");
               toast(msg.includes("seq_busy")
                 ? tr("Восстановление последовательности уже идёт", "Відновлення послідовності вже триває", "Sequence restore is already running")
+                : msg.includes("forbidden") ? tr("Нет прав на это действие", "Немає прав на цю дію", "You have no rights for this")
                 : tr("Не удалось запустить восстановление", "Не вдалося запустити відновлення", "Could not start restore"));
               await load();
             }

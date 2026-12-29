@@ -94,8 +94,10 @@
   function owner(rep, file, cos, points) {
     const hay = " " + low(rep.text + " " + String(file || "").replace(/[_\-.]+/g, " ")) + " ", bare = (c) => low(c.k).replace(/^(фоп|тов)[, ]+/, "");
     const one = (a) => { const u = [...new Set(a)]; return u.length === 1 ? u[0] : u.length ? null : undefined; };
-    const code = one(cos.filter((c) => c.code && new RegExp(`(^|\\D)${c.code}(\\D|$)`).test(hay)).map((c) => c.id)); if (code !== undefined) return { co: code, how: "code" };
-    const name = one(cos.filter((c) => bare(c).split(" ").length > 1 && hay.includes(" " + bare(c) + " ")).map((c) => c.id)); if (name !== undefined) return { co: name, how: "name" };
+    const code = one(cos.filter((c) => c.code && new RegExp(`(^|\\D)${c.code}(\\D|$)`).test(hay)).map((c) => c.id));
+    const name = one(cos.filter((c) => bare(c).split(" ").length > 1 && hay.includes(" " + bare(c) + " ")).map((c) => c.id));
+    if (code && name && code !== name) return { co: null, how: "" };   // код одного, имя другого: пусть выберет человек
+    if (code !== undefined) return { co: code, how: "code" }; if (name !== undefined) return { co: name, how: "name" };
     const sets = rep.points.map((x) => points.filter((q) => q.p === keyOf(x.p)).map((q) => q.co)), hit = sets.filter((a) => a.length);
     if (!hit.length) return { co: null, how: "" };
     const common = [...new Set(hit[0])].filter((id) => hit.every((a) => a.includes(id)));
