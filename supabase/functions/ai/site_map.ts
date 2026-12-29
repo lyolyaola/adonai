@@ -53,7 +53,8 @@ export function siteNews(s: Site, i: Row) {
   if (W.length) L = L.map((r) => { const t = text(r); return { r, k: W.filter((w) => t.includes(w)).length }; }).filter((x) => x.k === W.length).map((x) => x.r);
   const head = { site_release: s.site, site_release_date: kday(s.rel[0].at), map_checked_at_release: s.nav.release };
   if (!L.length) return { ...head, state: "empty", note: "no release mentions this. It may still be on the site from the start: look in the list of sections" };
-  return { ...head, found: L.length, releases: L.slice(0, n).map((r) => ({ v: r.v, date: kday(r.at), ...(r.added.length ? { added: r.added } : {}), ...(r.changed.length ? { changed: r.changed } : {}), ...(r.removed.length ? { removed: r.removed } : {}), ...(r.how ? { how: r.how } : {}) })) };
+  // По словам выпусков больше, чем влезло: последние и самый первый, иначе «когда появилось» ответит не тем
+  return { ...head, found: L.length, releases: (W.length && L.length > n ? [...L.slice(0, n - 1), L[L.length - 1]] : L.slice(0, n)).map((r) => ({ v: r.v, date: kday(r.at), ...(r.added.length ? { added: r.added } : {}), ...(r.changed.length ? { changed: r.changed } : {}), ...(r.removed.length ? { removed: r.removed } : {}), ...(r.how ? { how: r.how } : {}) })) };
 }
 export const NEWS_TOOL = {
   name: "site_news",
