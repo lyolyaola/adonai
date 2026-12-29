@@ -45,19 +45,19 @@
       (r.fop_sheet || []).forEach((c) => { add("sheet", c.sum); add("f:all", c.sum); });
       return v;
     }
-    const cell = (k, side) => { const v = d[side][k]; return v && k !== "sheet" ? `<button type="button" class="num" data-ch="${esc(k)}" data-s="${side}">${n0(v)}</button>` : `<span class="num">${n0(v)}</span>`; };
-    const diff = (k, plain) => { const x = Math.round((d.a[k] || 0) - (d.b[k] || 0)); return `<span class="num ch-d${plain || !x ? "" : x > 0 ? " up" : " dn"}">${x ? (x > 0 ? "+" : "−") + n0(Math.abs(x)) : "—"}</span>`; };
+    const cell = (k, side) => { const v = d[side][k]; return v && k !== "sheet" ? `<button type="button" class="num" data-cst="${esc(k)}" data-s="${side}">${n0(v)}</button>` : `<span class="num">${n0(v)}</span>`; };
+    const diff = (k, plain) => { const x = Math.round((d.a[k] || 0) - (d.b[k] || 0)); return `<span class="num cst-d${plain || !x ? "" : x > 0 ? " up" : " dn"}">${x ? (x > 0 ? "+" : "−") + n0(Math.abs(x)) : "—"}</span>`; };
     const row = (k, label, cls, o) => {
       o = o || {};
-      return `<div class="ch-r ${cls || ""}">${o.grp ? `<button type="button" class="ch-n" data-ch-g="${esc(o.grp)}" aria-expanded="${open.has(o.grp)}"><i aria-hidden="true">${open.has(o.grp) ? "▾" : "▸"}</i>${esc(label)}</button>` : `<span class="ch-n" title="${esc(o.tip || label)}">${esc(label)}${o.sub ? ` <em>${esc(o.sub)}</em>` : ""}</span>`}${cell(k, "a")}${cell(k, "b")}${diff(k, o.plain)}</div>`;
+      return `<div class="cst-r ${cls || ""}">${o.grp ? `<button type="button" class="cst-n" data-cst-g="${esc(o.grp)}" aria-expanded="${open.has(o.grp)}"><i aria-hidden="true">${open.has(o.grp) ? "▾" : "▸"}</i>${esc(label)}</button>` : `<span class="cst-n" title="${esc(o.tip || label)}">${esc(label)}${o.sub ? ` <em>${esc(o.sub)}</em>` : ""}</span>`}${cell(k, "a")}${cell(k, "b")}${diff(k, o.plain)}</div>`;
     };
     function left(hd) {
       const items = (d.raw.a.items || []).filter((i) => i.in_costs), grps = [...new Set(items.map((i) => i.grp))].filter((g) => d.a["g:" + g] || d.b["g:" + g]);
       const has = (k) => d.a[k] || d.b[k];
-      if (!has("all")) return `<p class="ch-e">${esc(T("За этот месяц затрат ещё нет.", "За цей місяць витрат ще немає.", "No costs in this month yet."))}</p>`;
-      return hd(T("Статья", "Стаття", "Item")) + grps.map((g) => row("g:" + g, ctx.t(g), "", { grp: g }) + (open.has(g) ? items.filter((i) => i.grp === g && has(String(i.id))).map((i) => row(String(i.id), ctx.t(i.name), "ch-i")).join("") : "")).join("")
-        + (has("none") ? row("none", ctx.t("Без статьи"), "ch-no", { plain: true, tip: T("Эти деньги ещё не разобраны: часть может оказаться не затратами", "Ці гроші ще не розібрані: частина може виявитися не витратами", "Not sorted yet: some may turn out not to be costs") }) : "")
-        + row("all", ctx.t("Всего затрат"), "ch-t");
+      if (!has("all")) return `<p class="cst-e">${esc(T("За этот месяц затрат ещё нет.", "За цей місяць витрат ще немає.", "No costs in this month yet."))}</p>`;
+      return hd(T("Статья", "Стаття", "Item")) + grps.map((g) => row("g:" + g, ctx.t(g), "", { grp: g }) + (open.has(g) ? items.filter((i) => i.grp === g && has(String(i.id))).map((i) => row(String(i.id), ctx.t(i.name), "cst-i")).join("") : "")).join("")
+        + (has("none") ? row("none", ctx.t("Без статьи"), "cst-no", { plain: true, tip: T("Эти деньги ещё не разобраны: часть может оказаться не затратами", "Ці гроші ще не розібрані: частина може виявитися не витратами", "Not sorted yet: some may turn out not to be costs") }) : "")
+        + row("all", ctx.t("Всего затрат"), "cst-t");
     }
     function right(hd) {
       const sh = (d.raw.a.fop_sheet || [])[0], ppl = sh ? `${sh.people} ${T("чел.", "ос.", "ppl")}${sh.of !== sh.mon ? ", " + T("как в ", "як у ", "as in ") + name(sh.of) : ""}` : "";
@@ -67,23 +67,23 @@
         + row("f:bank", T("Банк их счетов", "Банк їхніх рахунків", "Bank fees"))
         + row("f:pay", T("Плата людям из кассы", "Плата людям з каси", "Pay from the desk"))
         + (d.a.sheet || d.b.sheet ? row("sheet", T("Плата через табель", "Плата через табель", "Pay via timesheet"), "", { sub: ppl, tip: T("Уже внутри зарплаты", "Уже всередині зарплати", "Already inside salaries") }) : "")
-        + row("f:all", T("ФОП, всего", "ФОП, усього", "Total"), "ch-t");
+        + row("f:all", T("ФОП, всего", "ФОП, усього", "Total"), "cst-t");
     }
     function draw() {
       const s = span(m), dn = (iso) => Number(iso.slice(8)), p = shift(m, -1);
       const col = (x, r) => name(x) + (part(m) ? `, 1–${dn(r[1])}` : "");
-      const hd = (l) => `<div class="ch-r ch-h"><span class="ch-n">${esc(l)}</span><span>${esc(col(m, s.a))}</span><span>${esc(col(p, s.b))}</span><span>${esc(T("разница", "різниця", "change"))}</span></div>`;
+      const hd = (l) => `<div class="cst-r cst-h"><span class="cst-n">${esc(l)}</span><span>${esc(col(m, s.a))}</span><span>${esc(col(p, s.b))}</span><span>${esc(T("разница", "різниця", "change"))}</span></div>`;
       const R = d ? right(hd) : "";
-      box.innerHTML = `<section class="card ch" aria-label="${esc(T("Затраты фирмы", "Витрати фірми", "Company costs"))}">
-        <div class="ch-top"><b class="ch-tt">${esc(T("Затраты фирмы", "Витрати фірми", "Company costs"))}</b>
-          <span class="ch-nav"><button type="button" data-ch-m="-1" aria-label="${esc(T("Прошлый месяц", "Минулий місяць", "Previous month"))}">‹</button><span>${esc(name(m))}</span><button type="button" data-ch-m="1" aria-label="${esc(T("Следующий месяц", "Наступний місяць", "Next month"))}"${m >= cur ? " disabled" : ""}>›</button></span>
-          <button type="button" class="ch-q" data-ch-q title="${esc(T("Откуда эти цифры", "Звідки ці цифри", "Where these numbers come from"))}" aria-label="${esc(T("Откуда эти цифры", "Звідки ці цифри", "Where these numbers come from"))}">?</button>
-          <button type="button" class="link-btn ch-rep" data-ch-rep>${esc(T("Отчёт", "Звіт", "Report"))}</button></div>
-        ${err ? `<p class="ch-e">${esc(T("Не получилось загрузить. Нажмите «Обновить».", "Не вдалося завантажити. Натисніть «Оновити».", "Could not load. Press Refresh."))}</p>` : !d ? `<div class="ch-e"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`
-          : `<div class="ch-g${R ? "" : " one"}"><div class="ch-tb">${left(hd)}</div>${R ? `<div class="ch-tb">${R}</div>` : ""}</div>`}</section>`;
+      box.innerHTML = `<section class="card cst" aria-label="${esc(T("Затраты фирмы", "Витрати фірми", "Company costs"))}">
+        <div class="cst-top"><b class="cst-tt">${esc(T("Затраты фирмы", "Витрати фірми", "Company costs"))}</b>
+          <span class="cst-nav"><button type="button" data-cst-m="-1" aria-label="${esc(T("Прошлый месяц", "Минулий місяць", "Previous month"))}">‹</button><span>${esc(name(m))}</span><button type="button" data-cst-m="1" aria-label="${esc(T("Следующий месяц", "Наступний місяць", "Next month"))}"${m >= cur ? " disabled" : ""}>›</button></span>
+          <button type="button" class="cst-q" data-cst-q title="${esc(T("Откуда эти цифры", "Звідки ці цифри", "Where these numbers come from"))}" aria-label="${esc(T("Откуда эти цифры", "Звідки ці цифри", "Where these numbers come from"))}">?</button>
+          <button type="button" class="link-btn cst-rep" data-cst-rep>${esc(T("Отчёт", "Звіт", "Report"))}</button></div>
+        ${err ? `<p class="cst-e">${esc(T("Не получилось загрузить. Нажмите «Обновить».", "Не вдалося завантажити. Натисніть «Оновити».", "Could not load. Press Refresh."))}</p>` : !d ? `<div class="cst-e"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`
+          : `<div class="cst-g${R ? "" : " one"}"><div class="cst-tb">${left(hd)}</div>${R ? `<div class="cst-tb">${R}</div>` : ""}</div>`}</section>`;
     }
     function help() {
-      const P = (x) => `<p class="ch-p">${x}</p>`, b = (x) => `<b>${esc(x)}</b>`;
+      const P = (x) => `<p class="cst-p">${x}</p>`, b = (x) => `<b>${esc(x)}</b>`;
       ctx.openDrawer(`<h2 class="d-title">${esc(T("Откуда эти цифры", "Звідки ці цифри", "Where these numbers come from"))}</h2>`
         + P(esc(T("Это отчёт «Затраты» за месяц: платежи банка, выдачи из кассы и авансовые отчёты. Нажмите на сумму, и откроются документы.", "Це звіт «Витрати» за місяць: платежі банку, видачі з каси та авансові звіти. Натисніть на суму, і відкриються документи.", "This is the Costs report for the month: bank payments, cash payouts and expense reports. Press a sum to see the documents.")))
         + P(b(T("С чем сравниваем.", "З чим порівнюємо.", "Comparison.")) + " " + esc(T("Пока месяц идёт, прошлый взят по то же число. Месяц закончился: оба целиком.", "Поки місяць триває, минулий узято по те саме число. Місяць закінчився: обидва повністю.", "While the month is running, the previous one is taken up to the same day.")))
@@ -92,12 +92,12 @@
         + P(b(T("Чего здесь нет.", "Чого тут немає.", "Not included.")) + " " + esc(T("Товара и сырья, переводов между своими счетами, снятия наличных. Процент банка за оплату картой удержан из выручки и сюда не попадает.", "Товару й сировини, переказів між своїми рахунками, зняття готівки. Відсоток банку за оплату карткою утримано з виручки, сюди він не потрапляє.", "Goods and materials, transfers between own accounts, cash withdrawals, and the card-payment percentage the bank keeps from revenue."))));
     }
     box.onclick = (e) => {
-      const g = e.target.closest("[data-ch-g]"), c = e.target.closest("[data-ch]"), n = e.target.closest("[data-ch-m]"), s = span(m);
-      if (g) { const k = g.dataset.chG; open.has(k) ? open.delete(k) : open.add(k); draw(); const f = box.querySelector(`[data-ch-g="${CSS.escape(k)}"]`); if (f) f.focus(); return; }
-      if (c) { const x = c.dataset.s, r = x === "a" ? s.a : s.b; ctx.docs(c.dataset.ch, { cost: d.raw[x], from: r[0], to: r[1], done: () => { cache.clear(); load(true); } }); return; }
-      if (n) { m = shift(m, Number(n.dataset.chM)); mon = m; load(); return; }
-      if (e.target.closest("[data-ch-q]")) return help();
-      if (e.target.closest("[data-ch-rep]")) ctx.report(s.b[0], s.a[1]);
+      const g = e.target.closest("[data-cst-g]"), c = e.target.closest("[data-cst]"), n = e.target.closest("[data-cst-m]"), s = span(m);
+      if (g) { const k = g.dataset.cstG; open.has(k) ? open.delete(k) : open.add(k); draw(); const f = box.querySelector(`[data-cst-g="${CSS.escape(k)}"]`); if (f) f.focus(); return; }
+      if (c) { const x = c.dataset.s, r = x === "a" ? s.a : s.b; ctx.docs(c.dataset.cst, { cost: d.raw[x], from: r[0], to: r[1], done: () => { cache.clear(); load(true); } }); return; }
+      if (n) { m = shift(m, Number(n.dataset.cstM)); mon = m; load(); return; }
+      if (e.target.closest("[data-cst-q]")) return help();
+      if (e.target.closest("[data-cst-rep]")) ctx.report(s.b[0], s.a[1]);
     };
     load();
   };
