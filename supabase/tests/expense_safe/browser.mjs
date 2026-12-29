@@ -7,7 +7,7 @@ const D = (n) => '00000000-0000-0000-0000-00000000d00' + n, day = (n) => one(`se
 const cnt = () => one("select (select count(*) from public.expense_docs) || ':' || (select count(*) from public.cash_ops where cancelled_at is null)"), Y9 = await day(9), Y1 = await day(1);
 const saves = () => S.log.filter((x) => x.f === 'expense_doc_save');
 let asked = [];
-const page = async (u, o) => { const p = await S.open(u, o); p.on('dialog', (d) => { asked.push(d.message()); d.accept(); }); return p; };
+const page = async (u, o) => { const p = await S.open(u, o); p.on('dialog', (d) => { asked.push(d.message()); d.accept(); }); await until(() => p.evaluate(() => { const b = [...document.querySelectorAll('button')].find((e) => /просто посмотреть/.test(e.innerText)); if (b) b.click(); return !!b; }), 4000); return p; };   // окно «Начать рабочий день» закрывает собой страницу
 const put = (p, s, v) => p.$eval(s, (e, v) => { e.value = v; for (const n of ['input', 'change']) e.dispatchEvent(new Event(n, { bubbles: true })); }, v);
 const hit = (p, s) => p.$eval(s, (e) => e.click()), body = (p) => p.evaluate(() => document.body.innerText.replace(/[\s\u00a0\u202f]+/g, ' '));
 const said = (p, re) => until(async () => re.test(await body(p)), 5000);
