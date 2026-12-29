@@ -40,9 +40,17 @@ r = await send([u("1", [J, J, J]), as, u("2", [J, J])]); t("снимки: бол
 r = await send([u("1"), { ...as, images: [J] }, u("2")]); t("снимки: в ответах помощника не принимаются", first()[1].content === "Ответ", first());
 // Итог дня (v25): инструменты есть у каждого, даже без единого раздела; в чате сотрудников их нет; текст уходит в браузер, ничего не сдаётся.
 const wd = (x) => [...new Set(x.filter((n) => /^workday/.test(n)))].sort().join();
-r = await ask({ sections: [], areas: {} }, q); t("итог дня: оба инструмента есть и без разделов", wd(r.names) === "workday_facts,workday_fill", r.names); t("итог дня: правила у модели есть", /You never submit it/.test(r.sys) && /help with their own daily wrap-up/.test(r.sys), r.sys.slice(-300));
+r = await ask({ sections: [], areas: {} }, q); t("итог дня: оба инструмента есть и без разделов", wd(r.names) === "workday_facts,workday_fill", r.names); t("итог дня: правила у модели есть", /You never submit a wrap-up/.test(r.sys) && /help with their own daily wrap-up/.test(r.sys), r.sys.slice(-300));
 r = await ask({ sections: SEC, areas: A, scope: { ok: true, kind: "all", readers: 4, all_sections: true, sections: [] }, use: ["workday_facts", {}] }, { mode: "chat", room: 1, lang: "ru" }); t("итог дня: в чате сотрудников недоступен", wd(r.names) === "" && !S.rpc.includes("workday_facts"), r.names);
 { const kd = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kyiv" }).format(new Date());
   r = await ask({ sections: [], areas: {}, use: ["workday_facts", { user_id: "x" }] }, { ...q, workday: { day: kd, done: { text: "Моё", own: true } } }); t("итог дня: читает функция базы, форма видна модели", S.rpc.includes("workday_facts") && /"own":true/.test(r.last.content[0].content) && r.sys.includes("form is open for " + kd), r.last);
   r = await ask({ sections: [], areas: {}, use: ["workday_fill", { done: "1. Раз" }] }, q); t("итог дня: текст ушёл сайту, запись в базу не вызвана", r.j.workday?.done === "1. Раз" && r.j.workday.day === kd && S.rpc.every((f) => f === "app_my_access"), [r.j, S.rpc]); }
+// Что на экране и новости сайта (DONAI-001): уходят только в личный разговор, как данные; без связи с сайтом работает вшитый список.
+r = await ask(o, { ...q, screen: { at: "cash", name: "Касса", tabs: ["Журнал"], win: "Новый ордер", acts: ["Сохранить"] }, menu: [{ id: "garage", name: "Гараж" }] });
+t("экран: раздел, окно и кнопки видны модели, новый раздел меню назван", ["On their screen now", "[[cash]]", "Новый ордер", "Сохранить", "[[garage]] Гараж"].every((x) => r.sys.includes(x)), r.sys.slice(-600));
+t("список разделов и четыре разных ответа у модели есть", ["[[crews]]", "[[expdoc]]", "Not connected", "Not loaded"].every((x) => r.sys.includes(x)) && !/undefined|\$\{/.test(r.sys), r.sys.slice(-300));
+for (const screen of [null, 5, [], { acts: 7, tabs: {} }]) { r = await ask(o, { ...q, screen, menu: "x" }); t("экран: странное не ломает ответ " + JSON.stringify(screen), r.j.text === "готово" && !/On their screen now/.test(r.sys), r.j); }
+r = await ask({ ...o, use: ["site_news", { q: "экипажи" }] }, q); t("новости сайта: журнал не открылся — так и сказано", /source_not_loaded/.test(r.last.content[0].content), r.last);
+r = await ask({ sections: SEC, areas: A, scope: { ok: true, kind: "all", readers: 4, all_sections: true, sections: [] } }, { mode: "chat", room: 1, lang: "ru", screen: { name: "Касса", win: "Тайное" } }); t("чат сотрудников: ни экрана, ни новостей сайта", !r.names.includes("site_news") && !/Тайное/.test(r.sys), r.names);
+r = await ask(o, { ...q, mode: "другой" }); t("незнакомый режим не ломает функцию", r.j.text === "готово", r.j);
 console.log(bad ? `${bad} FAIL` : "все ok"); process.exit(bad ? 1 : 0);

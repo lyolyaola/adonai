@@ -24,7 +24,8 @@
 
   window.adonaiExpDoc = async function (main, ctx) {
     const tr = trOf(ctx.lang), esc = ctx.esc;
-    let view = "list";   // list | edit | assets
+    const go = window.donaiGo && window.donaiGo("expdoc");   // Donai: «Открыть» нужную вкладку
+    let view = go && go.tab === "assets" ? "assets" : "list";   // list | edit | assets
     let mon = isoToday().slice(0, 7);
     let showAll = false;
     let refs = null;

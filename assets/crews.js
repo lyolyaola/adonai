@@ -22,7 +22,8 @@
 
   window.adonaiCrews = async function (main, ctx) {
     const tr = trOf(ctx.lang), esc = ctx.esc;
-    let tab = "day";
+    const go = window.donaiGo && window.donaiGo("crews");   // Donai: «Открыть» нужную вкладку
+    let tab = go && ["month", "roster"].includes(go.tab) ? go.tab : "day";
     let day = isoToday();
     let mon = day.slice(0, 7);
     let deskId = "";
