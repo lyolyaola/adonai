@@ -13,6 +13,7 @@ export const seed = ({ cur, prev, day = "01", late }) => `set session_replicatio
 delete from public.cash_ops; delete from public.bank_transactions; delete from public.bank_tx_items; delete from public.item_rules; delete from public.expense_items; delete from app_private.fop_item; delete from app_private.fop_payee; delete from app_private.fop_sheet;
 insert into public.expense_items(id, name_ru, name_uk, name_en, grp, in_costs, active, sort) overriding system value values ${ITEMS.map(([i, n, g, c, s]) => `(${i}, '${n}', '${n}', '${n}', '${g}', ${c}, true, ${s})`)};
 insert into app_private.fop_item(item_id) values (${PAY});
+select setval(pg_get_serial_sequence('public.expense_items', 'id'), 100);
 insert into public.bank_companies(id, tax_id, name, active, token_secret_name) values ('${TOV}','11111111','ТОВ Приклад',true,'t1'),('${FOP}','22222222','ФОП Зразок',true,'t2') on conflict do nothing;
 update public.bank_companies set tax_group = case when id = '${FOP}' then 2 end where id in ('${TOV}', '${FOP}');
 insert into public.cash_desks(id, name, currency, balance, active, company_id) values ('${DESK}','Каса Тест-1','UAH',1000,true,'${TOV}') on conflict do nothing;
@@ -33,4 +34,6 @@ export const ACQ = [[1, 2, 987, "cmps: 14    ,Точка 1 Кiльк тр 10шт
 export const seedAcq = ({ cur, prev }) => `set session_replication_role = replica;
 ${[[cur, 0], [prev, 100]].map(([m, k]) => ACQ.map(([i, c, a, p, d, nam]) => `insert into public.bank_transactions(id, connection_id, owner_tax_id, account, currency, bank_ref, bank_ref_line, direction, amount, amount_uah, source_aut_cntr_crf, source_aut_cntr_acc, source_aut_cntr_nam, source_num_doc, source_dat_od, source_osnd, doc_no, acc)
  values (md5('ca${k + i}')::uuid, '${u("e" + c)}', '${c === 1 ? "11111111" : "22222222"}', 'UA00000000000000000000000009${c}', 'UAH', 'A${k + i}', '1', 'C', ${a}, ${a}, '30000299', 'UA2', '${nam || (p.startsWith("cmps") ? "Розрахунки з еквайрингу" : "Покупець")}', '${k + i}', '${d}.${m.slice(5)}.${m.slice(0, 4)}', '${p}', ${5000 + k + i}, 'both');`).join("\n")).join("\n")}
+do $s$ begin if to_regclass('app_private.acq_item') is not null then
+  insert into public.expense_items(id, name_ru, name_uk, name_en, grp, in_costs, active, sort) overriding system value values (90, 'Комиссия за оплату картой', 'Комісія за оплату карткою', 'Card payment fees', 'Прочие расходы', true, false, 131); update app_private.acq_item set item_id = 90 where one; end if; end $s$;
 set session_replication_role = origin;`;
