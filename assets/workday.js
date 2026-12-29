@@ -292,6 +292,7 @@
   window.adonaiWorkday = function (main, ctx) {
     const tr = trOf(ctx.lang), esc = ctx.esc;
     let tab = "day", day = isoToday(), mon = day.slice(0, 7), seq = 0;
+    const go = window.donaiGo && window.donaiGo("workday"); if (go && go.tab === "month") tab = "month";   // Donai: «Открыть» нужную вкладку
     let dayData = null, monData = null;
     // переход с Главной («Кто сколько работает»): #/workday?d=2026-12-23&who=… или ?m=2026-12&who=…
     const link = new URLSearchParams((location.hash.split("?")[1]) || "");

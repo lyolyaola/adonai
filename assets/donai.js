@@ -1,15 +1,18 @@
 /* Donai — справочник «где что находится» (DONAI-001, фаза 1, 24.12.2026). Простой вопрос о разделе получает ответ отсюда, без ИИ-модели.
    Здесь только устройство сайта: ни данных фирмы, ни имён, ни сумм. Названия разделов берутся из самого меню, здесь — вкладки, слова-синонимы и шаги.
    Правило: пункта нет в меню, он закрыт или не готов — не угадываем, а честно говорим. Каждый выпуск: tests/donai/check.mjs открывает каждую ссылку
-   в браузере и сверяет меню и вкладки со справочником; затем node supabase/tests/donai/build.mjs обновляет список для ИИ (functions/ai/nav.ts). */
+   в браузере и сверяет меню и вкладки со справочником; затем node supabase/tests/donai/build.mjs обновляет список для ИИ (functions/ai/nav.ts и assets/donai-nav.json),
+   а gate.mjs без браузера проверяет, что меню, справочник и последний выпуск совпадают. */
 (() => {
-  const V = "2026-12-28.3";
+  const V = "2026-12-29.2";
   // [id, раздел меню, права на вкладку, {tab, hash, d: понимает даты}, [ru, uk, en] вкладки, [ru, uk, en] что делать, слова]
   // слова: начало слова; фраза через пробел — нужны все слова; варианты через «|»
   const I = [
     ["home", "home", "", {}, null, ["Графики и главное на сегодня.", "Графіки й головне на сьогодні.", "Charts and today's summary."], "главн страниц|главн|график|головн сторінк|графік|home page|chart|dashboard"],
+    ["home.team", "home", "", { need: "workday" }, ["Кто сколько работает", "Хто скільки працює", "Who works how much"], ["Блок на «Главной»: по подразделениям и людям видно часы, документы в один-эс и работу на сайте.", "Блок на «Головній»: за підрозділами й людьми видно години, документи в один-ес і роботу на сайті.", "A block on the home page: hours, 1C documents and site work by department and person."], "кто сколько работ|сколько работа|хто скільки прац|who works"],
+    ["home.costs", "home", "home.costs", {}, ["Затраты фирмы", "Витрати фірми", "Company costs"], ["Блок на «Главной»: затраты месяца по группам и прошлый месяц за те же дни. Сумма открывает документы.", "Блок на «Головній»: витрати місяця за групами й минулий місяць за ті самі дні. Сума відкриває документи.", "A block on the home page: this month's costs by group against last month."], "затрат фирм|блок затрат|витрат фірм|блок витрат|company cost"],
     ["cabinet", "cabinet", "", {}, null, ["Ваша зарплата, табель, документы и вопросы.", "Ваша зарплата, табель, документи й питання.", "Your pay, timesheet, documents and questions."], "мой кабинет|личн кабинет|кабинет|мо документ|мо зарплат|мій кабінет|кабінет|мої документ|моя зарплат|my cabinet|cabinet"],
-    ["cabinet.myday", "cabinet", "", { tab: "myday" }, ["Мой день", "Мій день", "My day"], ["Начало и конец рабочего дня и итог дня. «Помочь написать» — Donai соберёт ваши дела и вставит текст, сдаёте вы сами.", "Початок і кінець робочого дня та підсумок дня. «Допомогти написати» — Donai збере ваші справи й вставить текст, здаєте ви самі.", "Start and end of your workday and the daily wrap-up. Help me write: Donai gathers what you did and fills in the text, you submit it."], "мой день|рабоч день|начать день|закончить день|мій день|робоч день|почати день|закінчити день|my day|workday|daily wrap"],
+    ["cabinet.myday", "cabinet", "", { tab: "myday" }, ["Мой день", "Мій день", "My day"], ["Ваши смены и итог дня. Начать день — в окне при входе на сайт, закончить — в зелёной полоске вверху. «Помочь написать» — Donai соберёт ваши дела и вставит текст, сдаёте вы сами.", "Ваші зміни та підсумок дня. Почати день — у вікні при вході на сайт, закінчити — у зеленій смужці вгорі. «Допомогти написати» — Donai збере ваші справи й вставить текст, здаєте ви самі.", "Your shifts and the daily wrap-up. Start the day in the window at sign-in, end it in the green bar on top. Help me write: Donai gathers what you did and fills in the text, you submit it."], "мой день|рабоч день|начать день|закончить день|мій день|робоч день|почати день|закінчити день|my day|workday|daily wrap"],
     ["tasks", "tasks", "", {}, null, ["Ваши задания и те, что дали вы.", "Ваші завдання й ті, що дали ви.", "Tasks given to you and by you."], "задани|задач|поручени|завданн|доручен|task"],
     ["chat", "chat", "", {}, null, ["Переписка сотрудников.", "Листування співробітників.", "Staff messages."], "чат|переписк|сообщени|листуванн|повідомлен|chat|message"],
     ["mail", "mail", "", {}, null, ["Письма из почты фирмы: заказы, возвраты, документы. Реклама отдельно.", "Листи з пошти фірми: замовлення, повернення, документи. Реклама окремо.", "Company mail: orders, returns, documents. Ads kept apart."], "почт фирм|почта фирм|письм|пошт фірм|пошта фірм|лист фірм|mail|letter"],
@@ -20,11 +23,14 @@
     ["reconcile", "reconcile", "bank.recon", {}, null, ["Загрузите акт поставщика или откройте прежний: сайт сам сверит его с базой.", "Завантажте акт постачальника або відкрийте попередній: сайт сам звірить його з базою.", "Upload a supplier's act or open an earlier one."], "акт сверк|сверк|акт звір|звірк|reconcil"],
     ["cash", "cash", "cash.journal", { d: 1 }, ["Журнал", "Журнал", "Journal"], ["Приход и расход наличных. Новый ордер — кнопки «Приход» и «Расход».", "Прихід і витрата готівки. Новий ордер — кнопки «Прихід» і «Витрата».", "Cash in and out. New order: the In and Out buttons."], "касс|кассов документ|кассов журнал|кассов ордер|пко|рко|приходн ордер|расходн ордер|наличн|кас|касов|готівк|прибутков ордер|видатков ордер|cash|cash order"],
     ["cashbook", "cash", "cash.book", { hash: "cashbook" }, ["Кассовая книга", "Касова книга", "Cash book"], ["Остаток на начало и конец каждого дня и подсчёт денег.", "Залишок на початок і кінець кожного дня та підрахунок грошей.", "Opening and closing balance of each day."], "кассов книг|остатк касс|подсчет денег|касов книг|залишк кас|cash book"],
+    ["expdoc", "expdoc", "", {}, null, ["Один документ на всё: касса, затраты, товары, поставщик, оборудование, выплаты людям. Новый — кнопка «+ Новый расход», в конце «Провести». Если кассу ведёт один-эс, ордер вносят там.", "Один документ на все: каса, витрати, товари, постачальник, обладнання, виплати людям. Новий — кнопка «+ Новий видаток», наприкінці «Провести». Якщо касу веде один-ес, ордер вносять там.", "One document for cash, costs, goods, supplier, equipment and payouts. Press + New expense, then Post. If 1C runs the desk, enter the order there."], "универсальн расход|универсальн документ|нов расход|журнал расход|універсальн видат|нов видат|журнал видат|universal expense|expense log"],
+    ["expdoc.assets", "expdoc", "", { tab: "assets" }, ["Оборудование и амортизация", "Обладнання та амортизація", "Equipment & Amortization"], ["Реестр оборудования, износ по месяцам и остаточная стоимость.", "Реєстр обладнання, знос за місяцями й залишкова вартість.", "Equipment register, monthly amortization and residual value."], "оборудован|амортизац|основн средств|износ|обладнан|амортизаці|основн засоб|знос|equipment|amortization|fixed asset"],
     ["spend", "spend", "", {}, ["Заявки", "Заявки", "Requests"], ["Нажмите «Новая заявка», приложите счёт. Одобряет владелец.", "Натисніть «Нова заявка», додайте рахунок. Погоджує власник.", "Press New request and attach the invoice."], "заявк|заявок|заявк расход|заявк оплат|оплат счет поставщик|согласован|погодженн|request|expense request|approval"],
     ["spend.calendar", "spend", "spend.all!", { hash: "spend/calendar" }, ["Календарь", "Календар", "Calendar"], ["Кому и когда платить, хватит ли денег на каждый день.", "Кому й коли платити, чи вистачить грошей на кожен день.", "Whom to pay and when, and whether the money is enough."], "календар|календар платеж|платежн календар|график платеж|календар оплат|календар платеж|платіжн календар|payment calendar|calendar"],
     ["spend.docs", "spend", "doc.spend", { hash: "spend/docs" }, ["Из один-эс", "З один-ес", "From 1C"], ["Заявки на расход и авансовые отчёты из один-эс, только просмотр.", "Заявки на витрати й авансові звіти з один-ес, лише перегляд.", "Requests and advance reports from 1C, view only."], "заявк один эс|заявк 1с|заявк один ес|requests 1c"],
     ["payroll", "payroll", "salary.sheet", {}, ["Табель", "Табель", "Timesheet"], ["Часы по дням. Месяц переключается стрелками.", "Години за днями. Місяць перемикається стрілками.", "Hours by day. Arrows switch the month."], "табел|зарплат|рабоч час|зарплатн|робоч час|timesheet|payroll|salar"],
     ["workday", "workday", "", {}, null, ["День каждого сотрудника по часам и сданные итоги дня. Для руководителя.", "День кожного співробітника за годинами й здані підсумки дня. Для керівника.", "Each employee's day by hour and submitted wrap-ups. For managers."], "фотографи дня|фотографи рабоч дня|фотографі дня|фотографі робоч дня|отчет сотрудник|звіт співробітник|workday photo"],
+    ["workday.month", "workday", "", { tab: "month" }, ["Месяц и премии (в Зарплату)", "Місяць і премії (у Зарплату)", "Month & bonuses"], ["Итог месяца по каждому сотруднику и премия в ведомость зарплаты.", "Підсумок місяця за кожним співробітником і премія у відомість зарплати.", "Monthly totals per employee and the bonus for the pay sheet."], "преми|премі|месяц преми|місяць премі|bonus"],
     ["paysheet", "payroll", "salary.sheet", { hash: "paysheet" }, ["Ведомость", "Відомість", "Pay sheet"], ["Начислено, удержано и к выплате за месяц.", "Нараховано, утримано й до виплати за місяць.", "Accrued, withheld and payable for the month."], "ведомост|зарплатн ведомост|начислен зарплат|відомост|нарахован зарплат|pay sheet"],
     ["privpay", "payroll", "salary.bank", { hash: "privpay" }, ["Ведомости Привата", "Відомості Привату", "Privat payrolls"], ["Выплаты зарплаты из Приватбанка, только просмотр.", "Виплати зарплати з Приватбанку, лише перегляд.", "Salary payouts from PrivatBank, view only."], "ведомост приват|зарплат приват|выплат зарплат|відомост приват|виплат зарплат|privat payroll"],
     ["handover", "handover", "", { d: 1 }, null, ["Точка сдаёт выручку, касса принимает.", "Точка здає виторг, каса приймає.", "Shops hand in takings, the desk accepts."], "сдач выручк|сдат выручк|выручк|инкассац|здач виторг|здат виторг|виторг|інкасац|takings|revenue handover"],
@@ -53,6 +59,9 @@
     ["fleet.drivers", "fleet", "fleet", { tab: "drivers" }, ["Водители", "Водії", "Drivers"], ["Список водителей и их данные.", "Список водіїв та їхні дані.", "The list of drivers."], "водител|шофер|водії|водій|водія|driver"],
     ["fleet.load", "fleet", "fleet", { tab: "load" }, ["Погрузка", "Завантаження", "Loading"], ["Погрузочный лист маршрута на день.", "Завантажувальний лист маршруту на день.", "The route's loading sheet for a day."], "погрузк|погрузок|погрузочн лист|загрузк машин|завантажен|завантажувальн лист|loading"],
     ["trips", "trips", "fleet", {}, null, ["Выезд, возврат, накладные и топливо водителя.", "Виїзд, повернення, накладні й пальне водія.", "Departure, return, deliveries and fuel."], "путев лист|путевк|топлив|рейс|путевок|подорожн лист|дорожн лист|пальн|trip sheet|waybill|fuel"],
+    ["crews", "crews", "", {}, ["Ведомость дня", "Відомість дня", "Daily payout sheet"], ["Водители и грузчики на день: маршрут, часы, подмены и выдача денег грузчикам из кассы. Если эту кассу ведёт один-эс, выдачу вносят там.", "Водії й вантажники на день: маршрут, години, підміни та видача грошей вантажникам із каси. Якщо цю касу веде один-ес, видачу вносять там.", "Drivers and loaders for the day: route, hours, substitutes and payouts from the desk. If 1C runs this desk, enter the payout there."], "экипаж|грузчик|ведомост грузчик|выдач грузчик|екіпаж|вантажник|відомост вантажник|crew|loader"],
+    ["crews.month", "crews", "", { tab: "month" }, ["Табель месяца", "Табель місяця", "Monthly timesheet"], ["Табель водителей и грузчиков по дням и сверка с один-эс за выбранный день.", "Табель водіїв і вантажників за днями та звірка з один-ес за обраний день.", "Drivers' and loaders' timesheet by day and a check with 1C."], "табел водител|табел грузчик|табел экипаж|табел водії|табел вантажник|табел екіпаж|crew timesheet"],
+    ["crews.roster", "crews", "", { tab: "roster" }, ["Состав экипажей", "Склад екіпажів", "Crew roster"], ["Кто с кем ездит: водитель, постоянный грузчик и маршрут.", "Хто з ким їздить: водій, постійний вантажник і маршрут.", "Who rides with whom: driver, regular loader and route."], "состав экипаж|склад екіпаж|crew roster"],
     ["companies", "companies", "ref.companies", {}, null, ["Свои ФОП и ТОВ, счета и токены банка.", "Свої ФОП і ТОВ, рахунки й токени банку.", "Own companies and their accounts."], "организац|предприят|фоп|тов|організац|підприємств|compan|entit"],
     ["counterparties", "counterparties", "ref.cps", {}, null, ["Начните вводить название или код. В карточке договоры и долги.", "Почніть вводити назву або код. У картці договори й борги.", "Type a name or code. The card shows contracts and debts."], "контрагент|клиент|покупател|клієнт|покупц|customer|поставщик|справочник контрагент|договор|терминал|постачальник|довідник контрагент|договір|термінал|counterpart|supplier|contract"],
     ["desks", "desks", "ref.desks", {}, null, ["Список касс, их точки и кто принимает деньги.", "Список кас, їхні точки й хто приймає гроші.", "Cash desks and their shops."], "справочник касс|список касс|настройк касс|довідник кас|список кас|desk list"],
@@ -66,7 +75,7 @@
     ["ledger.contracts", "ledger", "acc.ledger", { tab: "contracts" }, ["Договоры", "Договори", "Contracts"], ["Договоры контрагентов по организациям.", "Договори контрагентів за організаціями.", "Contracts by company."], "журнал договор|список договор|журнал договорів|contract list"],
     ["reports.acc", "reports", "acc.reports", { tab: "acc", d: 1 }, ["Подотчётные лица", "Підзвітні особи", "Accountable persons"], ["Кому выданы деньги под отчёт и что ещё не закрыто.", "Кому видано гроші під звіт і що ще не закрито.", "Who has advances and what is open."], "авансов отчет|авансов отчёт|подотчет|подотчёт|аванс|авансов звіт|підзвіт|advance|accountable"],
     ["reports.cost", "reports", "acc.reports", { tab: "cost", d: 1 }, ["Затраты", "Витрати", "Costs"], ["Расходы по статьям, сверху отбор по организации и кассе. Отбора по подразделению (например ГП) здесь пока нет.", "Витрати за статтями, угорі відбір за організацією й касою. Відбору за підрозділом (наприклад ГП) тут поки немає.", "Costs by item, with company and desk filters. No department filter yet."], "затрат|расход|отчет расход|расход стат|гп расход|расход подразделен|витрат|звіт витрат|гп витрат|cost|expense"],
-    ["reports.gl", "reports", "acc.reports", { tab: "gl", d: 1 }, ["Оборотно-сальдовая ведомость", "Оборотно-сальдова відомість", "Trial balance"], ["Проводки по счетам с раскрытием до документов, здесь же восстановление последовательности.", "Проведення за рахунками з розкриттям до документів, тут же відновлення послідовності.", "Accounts down to documents; restoring the posting order is here too."], "отчет осв|отчёт осв|последовательност|восстановлен последовательност|звіт осв|послідовніст"],
+    ["reports.gl", "reports", "acc.reports", { tab: "gl", d: 1 }, ["Оборотно-сальдовая ведомость", "Оборотно-сальдова відомість", "Trial balance"], ["Проводки по счетам с раскрытием до документов, здесь же восстановление последовательности.", "Проведення за рахунками з розкриттям до документів, тут же відновлення послідовності.", "Accounts down to documents; restoring the posting order is here too."], "восстанов последовательност|последовательност провод|последовательност|віднов послідовност|послідовност|restore sequence|отчет осв|отчёт осв|последовательност|восстановлен последовательност|звіт осв|послідовніст"],
     ["reports.debts", "reports", "acc.reports", { hash: "reports/debts" }, ["Задолженность контрагентов", "Заборгованість контрагентів", "Counterparty debts"], ["Кто должен нам и кому должны мы, на выбранную дату.", "Хто винен нам і кому винні ми, на обрану дату.", "Who owes us and whom we owe on a date."], "задолженност|задолженност контрагент|заборгован контрагент|долг|дебиторк|кредиторк|взаиморасчет|взаиморасчёт|заборгован|борг|дебіторк|debt|receivable|payable"],
     ["reports.drivers", "reports", "cash.journal", { tab: "drivers" }, ["Водители", "Водії", "Drivers"], ["Чеки водителей за день и отчёт по ним: выберите дату и кассу.", "Чеки водіїв за день і звіт за ними: оберіть дату й касу.", "Drivers' receipts by day and their report."], "чек водител|отчет водител|водител|чек водії|звіт водії|водії|driver|driver receipt"],
     ["taxnews", "taxnews", "", {}, null, ["Изменения налоговых законов по официальным источникам и что по ним сделано.", "Зміни податкових законів за офіційними джерелами й що за ними зроблено.", "Tax law changes from official sources and what was done."], "налогов изменен|изменен налог|налогов закон|изменен закон|податков змін|змін податк|податков закон|змін закон|tax legislation|tax law"],
@@ -82,6 +91,26 @@
     // в меню есть, но раздел ещё готовится
     ["production", "production", "", { no: 1 }, null, null, "производств|рецептур|виробництв|production|recipe"]
   ].map(([id, s, a, x, tab, how, syn]) => ({ id, s, a, ...x, name: tab, how, syn: syn.split("|").map((p) => p.split(" ")) }));
+
+  /* Откуда данные на странице, факт это или план и чем Donai может их прочитать (имена инструментов функции ai).
+     Нет инструмента — Donai так и говорит, а не гадает. Ключ — пункт или раздел меню; проверяет tests/donai/gate.mjs. */
+  const B = "банк", C = "один-эс", A = "Адонай", F = "факт", P = "план";
+  const SRC = {
+    home: [`${B}, ${C}, ${A}`, `${F} и ${P}`, "query_data home_charts"], "home.team": [`${C}, ${A}`, F, "workday_team_analysis"], "home.costs": [`${B}, ${A}`, F, "cost_report"],
+    cabinet: [A, F, ""], "cabinet.myday": [`${A}, ${C}`, F, "workday_facts"], tasks: [A, F, ""], chat: [A, F, ""], mail: ["почта фирмы", F, ""], contacts: [A, F, ""],
+    bank: [B, F, "accounts query_data"], "bank.all": [B, F, "operations operations_totals"], "bank.card": [`${B}, ${A}`, F, ""], reconcile: [`акты поставщиков, ${C}`, F, ""],
+    cash: [A, F, "cash_operations cash_expected"], cashbook: [A, F, "cash_desks cash_operations"], expdoc: [A, F, ""],
+    spend: [A, P, "spend_requests"], "spend.calendar": [`${A}, ${C}, ${B}`, P, ""], "spend.docs": [C, F, ""],
+    payroll: [`${A}, таблица табеля`, F, ""], privpay: [B, F, ""], workday: [`${A}, ${C}`, F, "workday_team_analysis"], staff: [A, F, ""], handover: [A, F, "cash_handovers"],
+    sales: [A, P, ""], "sales.sale": [C, F, "goods_docs goods_doc"], "sales.ret": [C, F, "goods_docs goods_doc"], "sales.invoice": [C, P, ""], prices: [C, F, "goods"], saleskpi: [C, "предварительно", ""],
+    receipts: [C, F, "goods_docs goods_doc"], transfers: [C, F, ""], stock: [C, F, "goods"], fleet: [`${A}, ${C}`, F, ""], trips: [A, F, ""], crews: [A, F, ""],
+    lab: [A, F, ""], milk: [`${A}, таблица «Молоко»`, F, "milk_intake"], "milk.check": [`${A}, ${C}`, F, "milk_check"], "milk.years": [`${A}, таблица «Молоко»`, F, "milk_report"],
+    ledger: [`${B}, ${A}`, F, ""], "ledger.contracts": [C, F, ""], buhaudit: [`${B}, ${C}, ${A}`, F, ""], taxnews: ["официальные источники", F, ""],
+    reports: [`${B}, ${A}`, F, ""], "reports.cost": [`${B}, ${A}`, F, "cost_report"], "reports.debts": [C, F, "debts"],
+    companies: [B, F, "companies"], counterparties: [`${C}, ${B}`, F, "counterparties counterparty_card"], desks: [A, F, "cash_desks"], items: [C, F, "goods"],
+    users: [A, F, ""], modules: [A, F, ""], audit: [A, F, ""], feedback: [A, F, ""], security: [A, F, ""]
+  };
+  const src = (x) => SRC[x.id] || SRC[x.s] || null;
 
   const norm = (t) => String(t || "").toLowerCase().replace(/ё/g, "е").replace(/['’`]/g, "").replace(/[^\p{L}\p{N}.]+/gu, " ").replace(/\.(?!\d)/g, " ").trim();
   const HEY = /^\s*@?(donai|донай|донаи|донаю|ии|ai|ші|помощник|помічник)[\s,:!.?]+/iu;
@@ -103,12 +132,15 @@
     if (has(/ (недел\p{L}*|тиждень|тижні|week) /u)) return { from: add(today, -6), to: today };
     return null;
   }
-  const hit = (words, stem) => words.findIndex((w) => w.startsWith(norm(stem)));
-  function rank(q) {
+  // одна опечатка в слове от пяти букв: пропущена, лишняя, другая или соседние местами
+  const near = (w, s) => { if (s.length < 5 || w.length < s.length - 1) return false; let i = 0; while (i < s.length && w[i] === s[i]) i++; const a = w.slice(i), b = s.slice(i);
+    return !b || a.slice(1).startsWith(b.slice(1)) || a.slice(1).startsWith(b) || a.startsWith(b.slice(1)) || (a[0] === b[1] && a[1] === b[0] && a.slice(2).startsWith(b.slice(2))); };
+  const hit = (words, stem, typo) => { const s = norm(stem); return words.findIndex((w) => w.startsWith(s) || (typo && near(w, s))); };
+  function rank(q, typo) {
     const words = q.split(" ").filter(Boolean), out = [];
-    for (const x of I) {
+    for (const x of [...I, ...menu]) {
       let best = 0, used = [];
-      for (const p of x.syn) { const at = p.map((s) => hit(words, s)); if (at.some((i) => i < 0) || new Set(at).size < at.length) continue; const sc = p.reduce((n, s) => n + s.length, 0) + p.length * 4; if (sc > best) { best = sc; used = at; } }
+      for (const p of x.syn) { const at = p.map((s) => hit(words, s, typo)); if (at.some((i) => i < 0) || new Set(at).size < at.length) continue; const sc = p.reduce((n, s) => n + s.length, 0) + p.length * 4; if (sc > best) { best = sc; used = at; } }
       if (best) out.push({ x, sc: best, used: used.map((i) => words[i]) });
     }
     return out.sort((a, b) => b.sc - a.sc);
@@ -118,21 +150,32 @@
     none: ["Такого раздела я не вижу. Спросите другими словами или откройте меню.", "Такого розділу я не бачу. Спитайте іншими словами або відкрийте меню.", "I couldn't find that section. Try other words or open the menu."],
     soon: ["Этого раздела на сайте пока нет, он готовится.", "Цього розділу на сайті поки немає, він готується.", "This section isn't on the site yet."],
     many: ["Уточните, что открыть:", "Уточніть, що відкрити:", "Which one do you mean?"],
-    when: ["Период", "Період", "Period"]
+    when: ["Период", "Період", "Period"],
+    fresh: ["Новый раздел из меню. Подробного описания у меня пока нет, откройте его.", "Новий розділ із меню. Докладного опису в мене поки немає, відкрийте його.", "A new section from the menu. I have no detailed notes on it yet, open it."]
   };
   const li = (lang) => lang === "uk" ? 1 : lang === "en" ? 2 : 0;
   /* c: {lang, today, sections: [{id, name, ready}], see(sectionId), area(code)} — всё берётся из самого сайта в момент вопроса */
   const known = (x, c) => c.sections.find((s) => s.id === x.s);
-  const open = (x, c) => { const s = known(x, c); return !!(s && s.ready && !x.no && c.see(x.s) && (!x.a || c.area(x.a))); };
+  const open = (x, c) => { const s = known(x, c); return !!(s && s.ready && !x.no && c.see(x.s) && (!x.need || c.see(x.need)) && (!x.a || c.area(x.a))); };
+  // новый раздел появился в меню раньше, чем в справочнике: находим его по названию из меню и честно говорим, что подробностей ещё нет
+  const inMap = new Set(I.map((x) => x.s)); let menu = [];
+  const fresh = (c) => c.sections.filter((s) => s.ready && !inMap.has(s.id) && c.see(s.id)).map((s) => ({ id: s.id, s: s.id, a: "", name: null, fresh: true, how: W.fresh, syn: [norm(s.name).split(" ").filter((w) => w.length > 2).map((w) => w.length > 5 ? w.slice(0, -2) : w)].filter((p) => p.length) }));
+  const find = (id) => I.find((x) => x.id === id) || menu.find((x) => x.id === id);
   const title = (x, c) => { const s = known(x, c), n = s ? s.name : x.s, t = x.name && x.name[li(c.lang)]; return t && t !== n ? n + " → " + t : n; };
   // null — это не вопрос о том, где что находится: пусть отвечает ИИ
   function answer(text, c) {
     const q = norm(String(text || "").replace(HEY, "")); if (!q || q.length > 160) return null;
-    const R = rank(q), ask = ASK.test(" " + q + " "), i = li(c.lang);
-    if (DATA.test(" " + q + " ")) return null;
-    const rest = q.split(" ").filter((w) => !FILL.test(w)), covered = R.length && rest.length <= 4 && rest.every((w) => R[0].used.includes(w));
+    menu = fresh(c);
+    let R = rank(q); const ask = ASK.test(" " + q + " "), i = li(c.lang);
+    const rest = q.split(" ").filter((w) => !FILL.test(w));
+    if (rest.length && rest.length <= 4 && !(R.length && rest.every((w) => R[0].used.includes(w)))) { const Z = rank(q, true); if (Z.length && (!R.length || Z[0].used.length > R[0].used.length)) R = Z; }
+    // названа сама вкладка, слово в слово: ведём на неё, даже если в названии есть «сколько»
+    const named = [...I, ...menu].find((x) => x.name && open(x, c) && x.name.some((nm) => { const w = norm(nm); return w.includes(" ") && (w === q || w === rest.join(" ") || w === q.replace(ASK, " ").trim()); }));
+    if (named && !R.some((r) => r.x === named && r.sc >= R[0].sc)) R = [{ x: named, sc: 999, used: q.split(" ") }];
+    if (!named && DATA.test(" " + q + " ")) return null;
+    const covered = R.length && rest.length <= 4 && rest.every((w) => R[0].used.includes(w));
     if (!ask && !covered) return null;
-    if (!R.length) return rest.length && rest.length <= 2 ? { text: W.none[i], go: [] } : null;
+    if (!R.length) return rest.length && rest.length <= 2 && !(c.onPage && c.onPage(rest)) ? { text: W.none[i], go: [] } : null;   // слово есть на открытой странице — пусть отвечает ИИ
     if (!covered && R[0].used.length < rest.length / 2) return null;           // в вопросе много непонятного — не угадываем
     const top = R.filter((r) => r.sc >= R[0].sc - 1), able = top.filter((r) => open(r.x, c));
     if (!able.length) return { text: top.some((r) => { const s = known(r.x, c); return s && (!s.ready || r.x.no); }) ? W.soon[i] : W.closed[i], go: [] };
@@ -143,12 +186,13 @@
   }
   const KEY = "adonai.go";
   window.Donai = {
-    v: V, items: I, answer, HEY,
-    find: (id) => I.find((x) => x.id === id), open, title,
+    v: V, items: I, answer, HEY, src, find, open, title, norm,
+    // названия открытых человеку разделов, которых ещё нет в справочнике: их узнаёт и ИИ
+    fresh: (c) => { menu = fresh(c); return menu.map((x) => ({ id: x.id, name: known(x, c).name })); },
     hash: (x) => "#/" + (x.hash || x.s),
     // «Открыть»: вкладка и период передаются странице один раз
     go(g) {
-      const x = I.find((y) => y.id === g.id); if (!x) return;
+      const x = find(g.id); if (!x) return;
       try { sessionStorage.setItem(KEY, JSON.stringify({ s: x.s, tab: x.tab || "", from: g.from || "", to: g.to || "" })); } catch (_) { /* откроется раздел без вкладки */ }
       const h = "#/" + (x.hash || x.s); if (location.hash === h) window.dispatchEvent(new Event("hashchange")); else location.hash = h;
     }

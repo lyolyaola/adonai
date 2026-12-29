@@ -1007,12 +1007,15 @@
     const fmt = (s) => esc(s).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
     const box = () => $("#aiBox");
     // Donai (assets/donai.js): где что находится. Меню, готовность и права берутся с сайта в момент вопроса и ещё раз при показе кнопки
-    const nav = () => ({ lang: L.lang, today: isoToday(), sections: allSections, see: (id) => canSee(state.role, id), area: (c) => c.endsWith("!") ? accEdit(c.slice(0, -1)) || !!state.director : accView(c) });
+    const nav = () => ({ lang: L.lang, today: isoToday(), sections: allSections, see: (id) => canSee(state.role, id), area: (c) => c === "home.costs" ? (state.role === "owner" || !!state.director) && accView("acc.reports") : c.endsWith("!") ? accEdit(c.slice(0, -1)) || !!state.director : accView(c), onPage: (w) => !!pageAt && pageAt.has(w) });
+    // где человек сейчас: раздел, вкладка, открытое окно, кнопки (assets/donai-page.js); уходит вместе с вопросом
+    const pageAt = window.adonaiDonaiPage ? window.adonaiDonaiPage({ route: () => state.route, name: () => here().name, rec: () => drawerRec }) : null;
+    const screenOf = () => { try { return { screen: pageAt ? pageAt.look() : null, menu: window.Donai ? Donai.fresh(nav()) : [] }; } catch (_) { return {}; } };
     // «Итог дня» (assets/workday-help.js): текст уже в полях формы; кнопка ведёт к ней, если её не видно
     const wdH = window.adonaiWorkdayHelp;
     const wdBtn = (m) => wdH && m.wd && m === [...msgs].reverse().find((x) => x.wd) && (phone() || !wdH.isOpen(m.wd)) ? `<div class="ai-go"><button type="button" class="btn" data-wdh-go="${esc(m.wd)}">${I.open}<span>${t("Открыть «Мой день»")}</span></button></div>` : "";
     const goBtns = (m) => wdBtn(m) + goList(m);
-    const goList = (m) => { if (!window.Donai || !Array.isArray(m.go)) return ""; const c = nav(), L1 = m.go.filter((g) => !(m.wd && g && g.id === "cabinet.myday")).map((g) => [g, Donai.find(g && g.id)]).filter(([, x]) => x && Donai.open(x, c));
+    const goList = (m) => { if (!window.Donai || !Array.isArray(m.go)) return ""; const c = nav(); Donai.fresh(c); const L1 = m.go.filter((g) => !(m.wd && g && g.id === "cabinet.myday")).map((g) => [g, Donai.find(g && g.id)]).filter(([, x]) => x && Donai.open(x, c));
       return L1.length ? `<div class="ai-go">${L1.map(([g, x]) => `<button type="button" class="btn" data-go="${esc(JSON.stringify({ id: x.id, from: g.from, to: g.to }))}">${I.open}<span>${m.go.length > 1 ? esc(Donai.title(x, c)) : t("Открыть")}</span></button>`).join("")}</div>` : ""; };
     function draw() {
       const log = $("#aiLog"); if (!log) return;
@@ -1233,14 +1236,14 @@
       [...turns].reverse().forEach((m) => { const l = seen.get(m); if (l && l.length <= room) { keep.set(m, l); room -= l.length; } });
       const hist = turns.map((m) => ({ role: m.role, text: (m.lead ? m.lead + "\n" : "") + (m.pics && !keep.has(m) ? "[К этому вопросу был снимок, сейчас его уже не видно.]\n" : "") + m.text, ...(keep.has(m) ? { images: keep.get(m).map((p) => p.data) } : {}) }));
       const sentPics = 4 - room;
-      const h = here();
+      const h = here(), sc = screenOf();
       let wd = null; const setDay = (x) => { if (!wd && wdH && x) wd = wdH.fill(x); };
       const setCharts = (list) => { if (!Array.isArray(list)) return; state.charts = list; state.chartsDefault = false; if (state.route === "home") Home.render($("#main")); };
       let paint = 0;
       const later = () => { if (!paint) paint = requestAnimationFrame(() => { paint = 0; draw(); }); };
       let r;
       try {
-        r = await Api.fnStream("ai", { lang: L.lang, messages: hist, page: location.hash || "#/", section: h.section, device: `${window.innerWidth}×${window.innerHeight} · ${navigator.userAgent}`, ...(wdH && wdH.state() ? { workday: wdH.state() } : {}) }, (ev) => {
+        r = await Api.fnStream("ai", { lang: L.lang, messages: hist, page: location.hash || "#/", section: h.section, ...sc, device: `${window.innerWidth}×${window.innerHeight} · ${navigator.userAgent}`, ...(wdH && wdH.state() ? { workday: wdH.state() } : {}) }, (ev) => {
           if (ev.t === "delta" && typeof ev.d === "string") { live.text += ev.d; live.st = ""; later(); }
           else if (ev.t === "status") { if (ev.br && live.text && !/\n\n$/.test(live.text)) live.text += "\n\n"; live.st = String(ev.s || ""); later(); }
           else if (ev.t === "charts") setCharts(ev.charts);
