@@ -40,14 +40,16 @@ window.adonaiWorkContacts = async function(main, {Api, lang, route}) {
       if(okPhone(r.phone)){phoneCell.append(telLink(r.phone));if(!r.phone_verified)phoneCell.append(phoneMark());}
       if(okMail(r.email)){mailCell.append(mailLink(r.email));if(r.email_shared)mailCell.append(mailMark());}
       card.append(phoneCell,mailCell);
-      if(Number.isSafeInteger(r.contact_id)){
+      const mayEdit=Number.isSafeInteger(r.contact_id);
+      const personal=el('div','wc-private');
+      if(okMail(r.personal_email)){
+        personal.append(el('span','wc-private-t',tr('Личная почта:','Особиста пошта:','Personal email:')),mailLink(r.personal_email));
+      }
+      if(mayEdit&&okPhone(r.personal_phone)){
+        personal.append(el('span','wc-private-t',tr('Личный телефон:','Особистий телефон:','Personal phone:')),telLink(r.personal_phone));
+      }
+      if(mayEdit){
         const edit=el('button','btn wc-edit');edit.type='button';edit.append(icon('M4 20h4L19 9l-4-4L4 16v4M13 7l4 4'),el('span',null,tr('Уточнить','Уточнити','Edit')));card.append(edit);
-        const personal=el('div','wc-private');card.append(personal);
-        if(r.personal_email||r.personal_phone){
-          personal.append(el('span','wc-private-t',tr('Личное:','Особисте:','Personal:')));
-          if(r.personal_email)personal.append(el('span',null,r.personal_email));
-          if(r.personal_phone)personal.append(el('span',null,r.personal_phone));
-        }
         edit.onclick=()=>{
           if(personal.querySelector('form'))return;
           const form=el('form','wc-private-form'),email=el('input','input'),phone=el('input','input'),check=el('input'),label=el('label'),save=el('button','btn btn-primary',tr('Сохранить','Зберегти','Save')),cancel=el('button','btn',tr('Отмена','Скасувати','Cancel')),status=el('span','page-sub');
@@ -64,6 +66,7 @@ window.adonaiWorkContacts = async function(main, {Api, lang, route}) {
           }catch(ex){status.textContent=String(ex?.message||ex).includes('shared_mail_not_personal')?tr('Это общая почта отдела, а не личная.','Це спільна пошта відділу, не особиста.','This is a shared department email, not personal.'):tr('Не удалось сохранить. Проверьте почту и телефон.','Не вдалося зберегти. Перевірте пошту й телефон.','Could not save. Check email and phone.');save.disabled=false;}};
         };
       }
+      if(mayEdit||personal.childNodes.length)card.append(personal);
       box.append(card);
     }
   };
