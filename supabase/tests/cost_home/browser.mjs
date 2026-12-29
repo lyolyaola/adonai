@@ -1,5 +1,5 @@
 // «Затраты фирмы» на Главной настоящего сайта стенда: вход людей настоящий, база настоящая. Запускает adonai-qa. Люди и данные выдуманы.
-import { spawnSync } from "node:child_process"; import { devices } from "/opt/runner/node_modules/playwright/index.mjs"; import { T, OUT, login, hosts, done } from "/qa/tests/lib.mjs"; import { u, seed } from "./data.mjs";
+import { spawnSync } from "node:child_process"; import { devices } from "/opt/runner/node_modules/playwright/index.mjs"; import { T, OUT, login, hosts, done } from "/qa/tests/lib.mjs"; import { u, seed, seedAcq } from "./data.mjs";
 const sql = (q) => { const r = spawnSync("psql", ["-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-d", "postgres"], { input: q, encoding: "utf8" }); if (r.status) throw Error(r.stderr); return r.stdout.trim(); };
 const today = sql("select (now() at time zone 'Europe/Kyiv')::date"), cur = today.slice(0, 7), prev = sql(`select to_char(date '${cur}-01' - 1, 'YYYY-MM')`), prevEnd = sql(`select date '${cur}-01' - 1`);
 const whole = sql(`select (date '${today}' = (date_trunc('month', date '${today}') + interval '1 month - 1 day')::date or extract(day from date '${today}') >= extract(day from date '${prevEnd}'))`) === "t";
@@ -48,8 +48,16 @@ for (const w of ["b1", "c1"]) { // с отчётами, но не директо
   for (const [l, a, b] of [["uk", "Витрати фірми", "ФОП, усього"], ["en", "Company costs", "Total"]]) { sql(`update public.app_users set lang = '${l}' where user_id = '${u("a1")}'`); await pg.addInitScript((x) => localStorage.setItem("adonai.lang", x), l); await pg.reload(); await ready(pg); T(`язык ${l}`, [await txt(pg, ".cst-tt"), (await rows(pg, 1)).at(-1)[0]], [a, b]); }
   sql(`update public.app_users set lang = 'ru' where user_id = '${u("a1")}'`); T("ошибок страницы нет, телефон", pg.errs, []); await pg.context().close();
 }
+{ // комиссия банка за оплату картой: своя статья, документы по организациям, итог равен отчёту
+  sql(seedAcq({ cur, prev })); const pg = await login("a1", "#/home", PC, { patch }); await ready(pg); await pg.click('[data-cst-g="Прочие расходы"]');
+  const L = await rows(pg, 0), v = (n) => (L.find((r) => r[0] === n) || [])[1]; T("комиссия отдельной статьёй в «Прочих расходах»", [v("Прочие расходы"), v("Комиссия за оплату картой"), v("Банковские услуги")], ["1 048", "21", "150"]);
+  await pg.locator(".cst").scrollIntoViewIfNeeded(); await pg.locator(".cst").screenshot({ path: OUT + "/затраты фирмы — комиссия.png" });
+  await pg.locator('.cst-r:has-text("Комиссия за оплату картой") [data-s="a"]').click(); await pg.waitForSelector(".rc-doc"); T("комиссия: строки организаций, статью не меняют", [(await pg.locator(".rc-doc").allInnerTexts()).map((x) => clean(x).replace(/^\S+ \S+ /, "")).sort(), await pg.locator(".rc-doc select, .rc-doc a").count()], [["Банк удержал с оплат картой ТОВ Приклад Зачислений: 1 6,70", "Банк удержал с оплат картой ФОП Зразок Зачислений: 2 14,30"], 0]); await pg.screenshot({ path: OUT + "/затраты — комиссия, строки.png" });
+  await pg.keyboard.press("Escape"); await pg.click("[data-cst-q]"); await pg.waitForSelector(".cst-p"); T("«?» объясняет комиссию", /Банк берёт её с каждой оплаты картой/.test((await pg.locator(".cst-p").allInnerTexts()).join(" ")), true); await pg.keyboard.press("Escape");
+  const all = L.at(-1)[1]; await pg.click("[data-cst-rep]"); await pg.waitForSelector(".rc-tot", { timeout: 20000 }); T("с комиссией блок равен отчёту", clean(await pg.locator(`.rc-tot .rc-c[data-m="${cur}"]`).innerText()), all); T("ошибок страницы нет, комиссия", pg.errs, []); await pg.context().close();
+}
 { // месяц только начался: документов нет, показан прошлый
-  sql(`set session_replication_role = replica; delete from public.cash_ops where id < 7100; delete from public.bank_transactions where doc_no < 100;`); const pg = await login("a1", "#/home", PC, { patch }); await ready(pg);
+  sql(`set session_replication_role = replica; delete from public.cash_ops where id < 7100; delete from public.bank_transactions where doc_no < 100 or doc_no > 5000;`); const pg = await login("a1", "#/home", PC, { patch }); await ready(pg);
   T("пустой месяц: показан прошлый целиком", [await pg.isDisabled('[data-cst-m="1"]'), (await rows(pg, 0)).at(-1)[1]], [false, N(57400 + 100000 + 600 + 454 + 9622)]); await pg.context().close();
 }
 T("браузер обращался только к стенду", [...hosts.keys()].filter((h) => h && !h.startsWith("gateway:")), []); await done();
