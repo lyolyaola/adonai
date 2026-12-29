@@ -311,6 +311,7 @@ window.adonaiCashGrid = (ctx) => {
     if (!L.some((d) => d.id === desk) || one) desk = (L.find((d) => d.id === (one || s)) || L.find((d) => d.is_main) || L[0] || {}).id || "";
     if (day > isoToday() || (!dirty() && !picked)) { day = isoToday(); picked = false; } $("#cgDay").value = day; $("#cgDay").max = addDays(isoToday(), 7);
     $("#cgDesk").innerHTML = L.map((d) => `<option value="${esc(d.id)}"${d.id === desk ? " selected" : ""}>${esc(d.name)}</option>`).join("");
+    $("#cgDesk").disabled = !!one;
     bal(); wire(box); await load();
   }
 
@@ -620,5 +621,17 @@ window.adonaiCashGrid = (ctx) => {
       if (l) { const r = rowOf(l.dataset.row), c = cell(r.key); c.e = (c.e || []).filter((_, i) => i !== l.dataset.less - 1); c.err = ""; c.chk = 0; if (quiet(r, c)) whole(r); else side(r); sum(); return to(field(r.key, "o", c.e.length) || outAt(r.key)); }
       const x = e.target.closest("[data-seg]"); if (!x) return; const n = x.dataset.n, r = rowOf(x.dataset.seg), row = cell(r.key), c = n ? (row.e || [])[n - 1] : row; if (!c) return; if (c.k !== x.dataset.v) { c.k = x.dataset.v; c.p = ""; c.cp = ""; c.oct = ""; c.g = 1; const s = c.k === "salary" && D.sellers.filter((z) => nm(z.dept) === nm(r.dn)); if (s && s.length === 1) { c.p = s[0].counterparty; c.cp = s[0].key; } } row.err = ""; row.chk = 0; side(r); const f = field(r.key, c.k === "point" ? (ctx.free() ? "m" : "c") : "p", n); if (f) to(f); });
   }
-  return { html, mount, dirty, bal, look, fix: fixOp, day: () => (old() && $("#cgBody") ? day : ""), load: () => (D && $("#cgBody") && !busy ? load(null, true) : null) };
+  function syncJournal() {
+    const sel = $("#cgDesk"); if (!sel || busy) return; const one = ctx.oneDesk();
+    sel.disabled = !!one;
+    if (!one || one === desk || !ctx.desks().some(d => d.id === one && d.active)) return;
+    desk = one; sel.value = one; hide(); note = ask = null;
+    // Invalidate the previous desk immediately; no entry/post while loading a different desk.
+    D = null; R = []; X = null; XM = new Map(); RT = new Map();
+    const body = $("#cgBody"), postBtn = $("#cgPost");
+    if (body) body.innerHTML = '<tr><td class="all"><div class="sk sk-line"></div></td></tr>';
+    if (postBtn) postBtn.disabled = true;
+    tell(); bal(); load();
+  }
+  return { html, mount, dirty, bal, look, syncJournal, fix: fixOp, day: () => (old() && $("#cgBody") ? day : ""), load: () => (D && $("#cgBody") && !busy ? load(null, true) : null) };
 };

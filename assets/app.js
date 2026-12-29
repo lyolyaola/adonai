@@ -5062,6 +5062,7 @@
       if (lb) lb.classList.remove("jg-busy");
       fltRemember();
       drawHead(); drawBal(); drawBank(); drawList();
+      if (grid() && grid().syncJournal) grid().syncJournal();
       if (openAfter) { const id = openAfter; openAfter = null; openOp(id); }
     }
     // «Не оприходовано из банка»: cash taken out of (or paid into) a bank account that no desk has yet.
@@ -5284,7 +5285,7 @@
       { k: "b", n: () => t("Б"), tip: () => t("Бухгалтерский учёт"), w: 30, al: "c", cf: "acc" },
       { k: "tm", n: () => t("Дата"), w: 116, cf: "tm" },
       { k: "who", n: () => t("Контрагент"), w: 180, cf: "who" },
-      { k: "sum", n: () => t("Сумма"), w: 94, al: "r", cf: "sum" },
+      { k: "sum", n: () => isBook() ? t("Сумма") : t("Приход") + " / " + t("Расход"), w: 208, al: "r", cf: "sum" },
       { k: "no", n: () => t("Номер"), w: 112, cf: "no" },
       { k: "src", n: () => t("Источник"), tip: () => t("Ордер внесён в один-эс, на сайте Адонай или в обоих местах"), w: 88 },
       { k: "doc", n: () => t("Вид документа"), w: 46, cf: "no" },
@@ -5305,26 +5306,27 @@
     // a phone keeps its own settings: there the counterparty and the sum come first, the narrow marks are hidden
     const jgPhone = () => innerWidth <= 640;
     const jgTail = () => jgPhone() ? 0 : 60;  // пусто справа: последний столбец не прячется под круглыми кнопками чата и Donai
-    const jgKey = () => "adonai.jg.cash." + (jgPhone() ? "m." : "") + ((Api.user && Api.user.id) || "anon");
+    const jgKey = () => "adonai.jg.cash." + (isBook() ? "" : "compact1.") + (jgPhone() ? "m." : "") + ((Api.user && Api.user.id) || "anon");
     function jgCfg() {
       let s = null; try { s = JSON.parse(localStorage.getItem(jgKey()) || "null"); } catch (_) { s = null; }
       s = s && typeof s === "object" ? s : {};
       const all = JG.map((c) => c.k);
-      const base = jgPhone() ? ["u", "tm", "who", "sum", "comment", "purpose", "no", "src", "kind", "desk", "bal", "co", "item", "dept", "ct", "pays", "pers", "whos", "note", "b", "doc"] : all;
+      const simple = ["tm", "who", "sum", "bal", "comment"];
+      const base = !isBook() ? [...simple, ...all.filter((k) => !simple.includes(k))] : jgPhone() ? ["u", "tm", "who", "sum", "comment", "purpose", "no", "src", "kind", "desk", "bal", "co", "item", "dept", "ct", "pays", "pers", "whos", "note", "b", "doc"] : all;
       const seen = !!s.src2;  // «Источник» раньше был спрятан в конце: один раз показываем его рядом с номером, дальше как поставит человек
       const order = (Array.isArray(s.order) ? s.order : base).filter((k) => all.includes(k) && (seen || k !== "src"));
       base.forEach((k, i) => { if (!order.includes(k)) order.splice(Math.min(i, order.length), 0, k); });
       if (!seen && Array.isArray(s.order)) { order.splice(order.indexOf("src"), 1); order.splice(order.indexOf("no") + 1, 0, "src"); }
       // «контрагент… в самом начале, сразу после даты» (Оля, 27.12.2026): один раз переставляем и тем, у кого порядок уже сохранён; дальше как поставит человек
       if (!s.who1 && Array.isArray(s.order)) { ["who", "sum"].forEach((k) => order.splice(order.indexOf(k), 1)); order.splice(order.indexOf("tm") + 1, 0, "who", "sum"); }
-      const hide = (Array.isArray(s.hide) ? s.hide : jgPhone() ? ["b", "doc"] : []).filter((k) => seen || k !== "src");
+      const hide = (Array.isArray(s.hide) ? s.hide : !isBook() ? all.filter((k) => !simple.includes(k)) : jgPhone() ? ["b", "doc"] : []).filter((k) => !isBook() || seen || k !== "src");
       return { order, src2: 1, who1: 1, w: s.w && typeof s.w === "object" ? s.w : {}, hide: hide.filter((k) => all.includes(k)) };
     }
     const jgSave = (c) => { try { localStorage.setItem(jgKey(), JSON.stringify(c)); } catch (_) { /* the browser forgets, the journal still works */ } };
     // ввод строками (assets/cash-fast.js): что ему нужно от журнала
     let fastX = null, waitX = null;
     // ордера сайта, которые ждут такие же из один-эс (assets/cash-wait.js)
-    function wx() { return waitX || !window.adonaiCashWait ? waitX : (waitX = window.adonaiCashWait({ t, esc, money, Api, lang: L.lang, fix: (o) => { const g = grid(); if (g && g.fix) g.fix(o); }, KIND_NAME: CASH_KIND, toast, errText, can, noOf, stamp, refresh, openDrawer, closeDrawer, cell: jgCell, signPad, SIGN_ROLE,
+    function wx() { return waitX || !window.adonaiCashWait ? waitX : (waitX = window.adonaiCashWait({ t, esc, money, Api, lang: L.lang, fix: (o) => { const g = grid(); if (g && g.fix) { const p = $("#cDayPanel"); if (p) p.open = true; g.fix(o); } }, KIND_NAME: CASH_KIND, toast, errText, can, noOf, stamp, refresh, openDrawer, closeDrawer, cell: jgCell, signPad, SIGN_ROLE,
       curOf: (id) => cur((deskOf(id) || {}).currency || "UAH"), copy: (o) => { const F = fast(); if (F) F.copyOp(o); } })); }
     // водители: чеки и отчёт (assets/cash-day.js)
     let dayX = null, dayW = null, dayRe = null;
@@ -5386,7 +5388,7 @@
     const dropAll = () => Object.assign(flt, { dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [], c: [] });
     const sortTxt = () => flt.sort.map((x) => fldOf(x.f).n + (x.d === "d" ? " ↓" : " ↑")).join(", ");
     const jgCols = (c) => c.order.filter((k) => !c.hide.includes(k)).map((k) => JG.find((x) => x.k === k));
-    const jgW = (c, col) => Math.max(24, Math.min(900, Number(c.w[col.k]) || (jgPhone() && { tm: 74, who: Math.max(110, Math.min(190, innerWidth - 238)) }[col.k]) || col.w));
+    const jgW = (c, col) => Math.max(!isBook() && col.k === "sum" ? 180 : 24, Math.min(900, Number(c.w[col.k]) || (jgPhone() && { tm: 74, who: 120 }[col.k]) || col.w));
     const editedTxt = (o) => t("изменён {at}, {who}", { at: stamp(o.edited_at), who: o.edited_by_name || "—" });
     // что стоит в один-эс там, где на сайте поменяли своё
     const ownTxt = (o, k) => { const v = (o.own || {})[k]; return v === false ? t("закрыто правами") : k === "co" && v === "none" ? t("МК") : v || "—"; };
@@ -5414,9 +5416,9 @@
         case "doc": { const s = inc ? t("ПКО") : t("РКО"); return [esc(s), s]; }
         case "kind": { const s = CASH_KIND[o.kind] || ""; return [esc(s), s]; }
         case "desk": { const s = o.desk_name || ""; return [esc(s), s]; }
-        case "sum": { const s = (inc ? "+" : "−") + money(o.amount) + curTxt; return [`<b class="${inc ? "in-text" : "out-text"}">${esc(s)}</b>`, s]; }
-        case "bal": { const s = x ? "" : money(o.balance_after); return [esc(s), s]; }
-        case "who": { const s = who(o); return [esc(s), s]; }
+        case "sum": { const s = (inc ? "+" : "−") + money(o.amount) + curTxt; const h = `<b class="${inc ? "in-text" : "out-text"}">${esc(s)}</b>`; return [isBook() ? h : `<span class="jg-split-money"><span>${inc ? h : ""}</span><span>${inc ? "" : h}</span></span>`, s]; }
+        case "bal": { const s = x || o.balance_after == null ? "" : money(o.balance_after); return [esc(s), s]; }
+        case "who": { const s = who(o), d = !desk && !isBook() ? (o.desk_name || (deskOf(o.desk_id) || {}).name || "") : ""; return [`<span>${esc(s)}</span>${d ? `<small class="jg-draft-desk">${esc(d)}</small>` : ""}`, s + (d ? " · "+d : "")]; }
         case "purpose": { const s = o.purpose || ""; return [esc(s), s]; }
         case "co": { const s = o.internal ? t("не оборот") : o.company || t("МК"); return [esc(s), s]; }
         case "whos": { const s = o.entered_by_name || ""; return [esc(s), s]; }
@@ -5455,11 +5457,6 @@
       const on = anyFlt();
       const F = fast();
       if (F) F.stop();
-      if (!rows.length && !can()) {
-        box.innerHTML = `<div class="card empty"><div class="big">${I.cash}</div><h3>${on ? t("Нет записей по этим отборам.") : t("За этот период записей нет")}</h3><p>${on ? `<button type="button" class="btn" data-reset>${t("Сбросить")}</button>` : t("Нажмите «Приход» или «Расход», чтобы внести запись.")}</p></div>`;
-        const r = $("[data-reset]", box); if (r) r.onclick = reset;
-        return;
-      }
       const cfg = jgCfg(), cols = jgCols(cfg);
       let body = rows.map((o) => jgRow(o, cols)).join("");  // без строк по дням: место дороже, остаток виден в колонке (Оля, 24.12.2026)
       const tt = data.totals || {}, c = esc(cur(dCur()));
@@ -5478,8 +5475,8 @@
       box.innerHTML = `<div class="card jg-card">
         <div class="jg-wrap" id="cGrid"><table class="jg">
           <colgroup>${cols.map((col) => `<col data-k="${col.k}">`).join("")}<col></colgroup>
-          <thead><tr>${cols.map((col) => `<th class="${col.al ? "jg-" + col.al : ""}" data-k="${col.k}" draggable="true" title="${esc((col.tip ? col.tip() : col.n()) + ". " + t("Потяните заголовок, чтобы переставить колонку, а его край — чтобы изменить ширину"))}">${esc(col.n())}${flt.sort.filter((x) => x.f === col.k).map((x) => `<b class="jg-ar">${x.d === "d" ? "↓" : "↑"}</b>`).join("")}<span class="jg-rs" data-rs="${col.k}"></span></th>`).join("")}<th class="jg-fill"></th></tr></thead>
-          ${F ? F.html(cols) : ""}${wx() && !isBook() ? wx().html(cols, anyFlt()) : ""}<tbody>${body}</tbody>
+          <thead><tr>${cols.map((col) => `<th class="${col.al ? "jg-" + col.al : ""}" data-k="${col.k}" draggable="true" title="${esc((col.tip ? col.tip() : col.n()) + ". " + t("Потяните заголовок, чтобы переставить колонку, а его край — чтобы изменить ширину"))}">${col.k === "sum" && !isBook() ? `<span class="jg-split-money jg-split-head"><span>${esc(t("Приход"))}</span><span>${esc(t("Расход"))}</span></span>` : esc(col.n())}${flt.sort.filter((x) => x.f === col.k).map((x) => `<b class="jg-ar">${x.d === "d" ? "↓" : "↑"}</b>`).join("")}<span class="jg-rs" data-rs="${col.k}"></span></th>`).join("")}<th class="jg-fill"></th></tr></thead>
+          ${F ? F.html(cols) : ""}${wx() && !isBook() ? wx().html(cols, hasWaitFilter()) : ""}<tbody>${body}</tbody>
         </table></div>
         <div class="jg-bar"><div class="jg-tot">${foot}</div>
           <span class="fadd"><button type="button" class="link-btn jg-colbtn" id="cCols" aria-haspopup="true">${esc(t("Колонки"))}</button></span></div>
@@ -5506,7 +5503,8 @@
         const px = (s, f) => { jgCx.font = f + " " + ff; return jgCx.measureText(s.replace(/\d/g, "0")).width; }, H = {}, C = {};
         cols.forEach((c) => { H[c.k] = Math.ceil(px(c.n(), "700 11.5px")) + 13 + (flt.sort.some((x) => x.f === c.k) ? 12 : 0); C[c.k] = []; });
         $$("tr[data-op], tr[data-wt], tr[data-dr]", tbl).slice(0, 150).forEach((tr) => { for (const td of tr.children) { const s = td.dataset.k && td.textContent.trim(); if (s) C[td.dataset.k].push(Math.ceil(px(s, "600 12.5px")) + (td.dataset.k === "src" ? 26 : td.dataset.k === "no" ? 18 : 13)); } });
-        const own = cols.filter((c) => Number(cfg.w[c.k])), auto = cols.filter((c) => !Number(cfg.w[c.k])), low = {}, top = {};
+        const fixed = (c) => Number(cfg.w[c.k]) || (!isBook() && ["tm", "who", "sum", "bal", "comment"].includes(c.k));
+        const own = cols.filter(fixed), auto = cols.filter((c) => !fixed(c)), low = {}, top = {};
         own.forEach((c) => { W[c.k] = jgW(cfg, c); });
         auto.forEach((c) => {
           const L = C[c.k].sort((a, b) => a - b), max = L[L.length - 1] || 0, m = JG_MIN[c.k];
@@ -5541,7 +5539,7 @@
           e.preventDefault(); e.stopPropagation();
           const k = h.dataset.rs, col = $(`col[data-k="${k}"]`, tbl), x0 = e.clientX, w0 = parseFloat(col.style.width);
           h.setPointerCapture(e.pointerId); tbl.classList.add("jg-sizing");
-          const mv = (ev) => { col.style.width = Math.max(24, Math.min(900, Math.round(w0 + ev.clientX - x0))) + "px"; width(); };
+          const mv = (ev) => { col.style.width = Math.max(!isBook() && k === "sum" ? 180 : 24, Math.min(900, Math.round(w0 + ev.clientX - x0))) + "px"; width(); };
           const up = () => { h.removeEventListener("pointermove", mv); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up); tbl.classList.remove("jg-sizing");
             const c = jgCfg(); c.w[k] = parseFloat(col.style.width); jgSave(c); };
           h.addEventListener("pointermove", mv); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
@@ -5601,6 +5599,8 @@
     }
     const dCur = () => (data && data.desk && data.desk.currency) || (deskOf() || {}).currency || "UAH";
     const anyFlt = () => !!(fltC().length || flt.desks.length || flt.cos.length || flt.kinds.length || flt.whos.length || flt.items.length || flt.dir || flt.kind || flt.acc || flt.q || flt.cp || flt.head || flt.amin || flt.amax);
+    // One desk is the journal scope, not a filter that should hide its waiting rows.
+    const hasWaitFilter = () => !!(fltC().length || flt.desks.length > 1 || flt.cos.length || flt.kinds.length || flt.whos.length || flt.items.length || flt.dir || flt.kind || flt.acc || flt.q || flt.cp || flt.head || flt.amin || flt.amax);
     const kindName = (k) => k === "internal" ? t("Перемещения и банк") : CASH_KIND[k] || k;
     const CPT = { user: t("сотрудник"), point: t("точка"), name: t("из кассы") };
     // Every chosen filter shows as a small chip with ×; «+ Отбор» adds one.
@@ -5679,7 +5679,19 @@
       const opt = (v, l, c) => `<option value="${esc(v)}"${String(c) === String(v) ? " selected" : ""}>${esc(l)}</option>`;
       const per = `<select class="sel-sm" id="cPer">${(isBook() ? BPER : PER).map(([k, n]) => opt(k, n, flt.period)).join("")}${opt("custom", t("Свои даты"), flt.period)}</select>${dateRange("cDates", flt.from, flt.to)}`;
       const ch = chips();
-      $("#cFlt").innerHTML = `${per}
+      const simpleFilters = !isBook();
+      const quick = (pairs) => pairs.filter(([k]) => k !== "desk" || desks.length > 1).map(([k, n]) => `<span class="fadd"><button type="button" class="fq-btn" data-fq="${k}" aria-haspopup="true">${esc(n)} ▾</button></span>`).join("");
+      $("#cFlt").classList.toggle("cash-simple-filters", simpleFilters);
+      if (simpleFilters) {
+        const current = flt.desks.length === 1 ? flt.desks[0] : flt.desks.length ? "__multi" : "";
+        $("#cFlt").innerHTML = `<select class="sel-sm" id="cDeskSimple" aria-label="${esc(t("Касса"))}">${opt("", t("Все кассы"), current)}${flt.desks.length > 1 ? opt("__multi", t("Выбрано несколько касс"), current) : ""}${desks.map(d => opt(d.id,d.name,current)).join("")}</select>${per}
+        <input class="input in-sm au-q" id="cQ" type="search" placeholder="${esc(t("Поиск: №, кто, назначение"))}" autocomplete="off">
+        <button type="button" class="fadd-btn" id="cAdd" aria-haspopup="dialog">${esc(t("Отбор и сортировка"))}</button>
+        <details class="cash-more-filters"><summary>${esc(t("Ещё фильтры"))}</summary><div class="cash-more-body"><div class="seg seg-sm" id="cDir">${[["", t("Все")], ["in", t("Приход")], ["out", t("Расход")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${flt.dir === k ? "on" : ""}">${n}</button>`).join("")}</div>${quick(QUICK)}</div></details>
+        ${ch.filter(([k])=>!k.startsWith("desks:") || flt.desks.length!==1).map(([k,l,v]) => `<span class="fchip" title="${esc(l+": "+v)}"><i>${esc(l)}:</i><b>${esc(v)}</b><button type="button" data-drop="${k}" aria-label="${esc(t("Убрать отбор"))}">×</button></span>`).join("")}
+        <button type="button" class="link-btn ${anyFlt() || flt.sort.length || flt.period !== "today" ? "" : "hidden"}" id="cReset">${t("Сбросить")}</button>`;
+        $("#cDeskSimple").onchange = (e) => { if (e.target.value === "__multi") return; flt.desks = e.target.value ? [e.target.value] : []; drawFilters(); reload(); };
+      } else $("#cFlt").innerHTML = `${per}
         <div class="seg seg-sm" id="cDir">${[["", t("Все")], ["in", t("Приход")], ["out", t("Расход")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${flt.dir === k ? "on" : ""}">${n}</button>`).join("")}</div>
         <input class="input in-sm au-q" id="cQ" type="search" placeholder="${esc(t("Поиск: №, кто, назначение"))}" autocomplete="off">
         ${QUICK.filter(([k]) => k !== "desk" || desks.length > 1).map(([k, n]) => `<span class="fadd"><button type="button" class="fq-btn" data-fq="${k}" aria-haspopup="true">${esc(n)} ▾</button></span>`).join("")}
@@ -5730,8 +5742,9 @@
         </div>
         <div id="cPend"></div>
         <div id="cBank"></div>
-        ${grid() && c ? grid().html() : `<div class="c-bal" id="cBal"></div>`}
+        <div class="c-bal" id="cBal"></div>
         <div class="r-flt fade-in" id="cFlt"></div>
+        ${grid() && c ? `<details class="cash-day-disclosure" id="cDayPanel"${grid().dirty() ? " open" : ""}><summary>${esc(t("Черновики дня"))} · ${esc(t("Приход"))} / ${esc(t("Расход"))}</summary>${grid().html()}</details>` : ""}
         ${fast() ? fast().bar() : ""}
         <div id="cList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
       const ai = $("#cAddIn"); if (ai) ai.onclick = () => openForm(null, "in");
@@ -5742,6 +5755,7 @@
       };
       cellMenu($("#cList"), "tr[data-op], tr[data-dr]", rowMenu);
       jgMaxWire();
+      const dayPanel = $("#cDayPanel"); if (dayPanel) dayPanel.addEventListener("toggle", () => { jgFit(); });
       if (!jgFitOn) { jgFitOn = true; addEventListener("resize", () => jgFit()); }
       // журнал кассы, как и кассовая книга, открывается за сегодня (Оля, 28.12.2026: «период по умолчанию «сегодня»»); выбранный человеком период не трогаем
       if (flt.def) setPer("today");

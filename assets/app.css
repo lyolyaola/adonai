@@ -2838,3 +2838,21 @@ body.jg-max .main.main-full { padding-top: 14px; }
 .msg-actions-preview { min-height:90px; max-height:38vh; resize:vertical; white-space:pre-wrap; }
 .msg-actions-warn,.msg-actions-status { font-size:13px; line-height:1.4; margin:6px 0; }
 .msg-actions-dialog > .btn { margin-top:8px; }
+
+/* Compact cash journal, one layout for all desks; the main page and accounting controls are unchanged. */
+.jg-split-money {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:100%;align-items:center;column-gap:0;}
+.jg-split-money > span {display:block;min-width:0;min-height:1em;text-align:right;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.jg-split-money > span + span {border-inline-start:1px solid var(--line,#e2e8f0);}
+.jg-split-head > span {text-align:center;}
+.cash-simple-filters {gap:8px;align-items:center;}
+.cash-more-filters {position:relative;flex:0 0 auto;}
+.cash-more-filters > summary,.cash-day-disclosure > summary {cursor:pointer;font-size:13px;font-weight:600;padding:7px 10px;color:var(--text,#334155);border:1px solid var(--line,#e2e8f0);border-radius:7px;background:var(--card,#fff);}
+.cash-more-body {display:flex;flex-wrap:wrap;gap:6px;padding:8px 0;}
+.cash-day-disclosure {margin:8px 0 12px;}
+.cash-day-disclosure[open] > summary {margin-bottom:8px;}
+.cash-day-disclosure > summary {display:list-item;width:max-content;max-width:100%;}
+@media(max-width:640px){.cash-simple-filters {flex-wrap:wrap;}.cash-simple-filters #cDeskSimple {max-width:100%;}.cash-more-body {max-width:100%;}}
+
+.jg-draft-desk{display:block;color:var(--muted,#68788c);font-size:10px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cf-draft-title td{font-size:11px;font-weight:600;color:var(--muted,#68788c);background:var(--card,#fff)}
+
+.cf-more {position:relative;display:inline-block}.cf-more>summary{cursor:pointer;user-select:none;font-size:12px;font-weight:600;color:var(--muted,#68788c);padding:5px 8px}.cf-more-body{display:flex;flex-wrap:wrap;gap:5px;max-width:100%}

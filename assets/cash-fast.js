@@ -149,7 +149,8 @@ window.adonaiCashFast = (ctx) => {
       case "ct": { const s = ctTxt(r); return [esc(s), s]; }
       case "whos": { const c = ctRow(r), s = c && (c.info || {}).agent || ""; return [`<span class="faint">${esc(s)}</span>`, s ? t("Ответственный из договора") + ": " + s : ""]; }
       case "doc": { const s = r.in ? t("ПКО") : r.out ? t("РКО") : ""; return [esc(s), s]; }
-      case "sum": { const s = r.in ? "+" + money(r.in) : r.out ? "−" + money(r.out) : ""; return [`<b class="${r.out ? "out-text" : "in-text"}">${esc(s)}</b>`, s]; }
+      case "who": { const s=r.cpn||"", d=(deskOf(r.desk)||{}).name||t("Касса не выбрана"); return [`<span>${esc(s)}</span><small class="jg-draft-desk">${esc(d)}</small>`, s+" · "+d]; }
+      case "sum": { const s = r.in ? "+" + money(r.in) : r.out ? "−" + money(r.out) : ""; const h = `<b class="${r.out ? "out-text" : "in-text"}">${esc(s)}</b>`; return [`<span class="jg-split-money"><span>${r.in ? h : ""}</span><span>${r.out ? h : ""}</span></span>`, s]; }
       default: { const s = k === "desk" ? (deskOf(r.desk) || {}).name || "" : k === "who" ? r.cpn || "" : k === "kind" ? KIND_NAME[r.kind] || "" : k === "co" ? coName(r.co) : k === "dept" ? deptName(r.dept) : k === "item" ? itTxt(r) : AUTO[k] ? r[AUTO[k]] || "" : k === "note" ? r.err || "" : ""; return [esc(s), s]; }
     }
   }
@@ -162,20 +163,21 @@ window.adonaiCashFast = (ctx) => {
   };
   // пустая строка появляется по «+ Строка»: черновики дня стоят в таблице выше (assets/cash-grid.js)
   const body = () => rows.filter((r) => used(r) || r.show).map(tr).join("");
-  const html = (c) => { cols = c; return ctx.can() ? `<tbody id="cfBody">${body()}</tbody>` : ""; };
+  const draftBody = () => { const h=body(); return h ? `<tr class="cf-draft-title"><td colspan="${cols.length+1}">${esc(t("Черновики строк · все кассы. + приход, − расход."))}</td></tr>`+h : ""; };
+  const html = (c) => { cols = c; return ctx.can() ? `<tbody id="cfBody">${draftBody()}</tbody>` : ""; };
   // перерисовать только черновики; открытую правку не трогаем
-  function draw() { if (ed) return tools(); const b = $("#cfBody"); if (b) b.innerHTML = body(); ctx.fit(); marks(); tools(); say(); }
+  function draw() { if (ed) return tools(); const b = $("#cfBody"); if (b) b.innerHTML = draftBody(); ctx.fit(); marks(); tools(); say(); }
   function paint(r) { if (ed && ed.r === r) return; const e = $(`#cfBody tr[data-dr="${r.id}"]`); if (e) { const x = document.createElement("tbody"); x.innerHTML = tr(r); e.replaceWith(x.firstElementChild); } tools(); }
   const marks = () => { $$("#cGrid tr[data-op]").forEach((e) => { const on = !!act && act.id === "o" + e.dataset.op; e.classList.toggle("jg-sel", on); $$("td.cf-act", e).forEach((x) => x.classList.remove("cf-act")); if (on) { const c = $(`td[data-k="${act.k}"]`, e); if (c) c.classList.add("cf-act"); } }); };
 
   /* ---------- кнопки и строка сообщений ---------- */
   const bar = () => ctx.can() ? `<div class="cf-bar" id="cfBar">${[["add", t("+ Строка"), "Ins"], ["copy", t("Копировать"), "F9"], ["open", t("Открыть"), "F2"], ["del", t("Удалить"), "Del"]].map(([k, n, h]) => `<button type="button" class="btn btn-sm" data-cf-b="${k}">${esc(n)} <kbd>${h}</kbd></button>`).join("")}
-      <button type="button" class="btn btn-sm btn-primary" data-cf-b="post">${esc(t("Провести"))}</button><span class="cf-sep"></span>${fbtns()}</div><div class="cf-msg" id="cfMsg" role="status" aria-live="polite"></div>` : `<div class="cf-bar" id="cfBar"><button type="button" class="btn btn-sm" data-cf-b="open">${esc(t("Открыть"))} <kbd>F2</kbd></button>${fbtns()}</div>`;
-  const fbtns = () => `<button type="button" class="btn btn-sm" data-cf-b="val" title="${esc(t("Нажмите на ячейку, потом сюда"))}">${esc(t("Отбор по ячейке"))}</button><button type="button" class="btn btn-sm" data-cf-b="hist">${esc(t("История отборов"))}</button><button type="button" class="btn btn-sm" data-cf-b="own" title="${esc(t("Ордера, где на сайте поменяли контрагента, организацию или назначение, а в один-эс стоит другое"))}">${esc(t("Отличия от один-эс"))}</button><button type="button" class="btn btn-sm" data-cf-b="off">${esc(t("Снять отбор"))}</button>`;
+      <button type="button" class="btn btn-sm btn-primary" data-cf-b="post" title="${esc(t("Провести готовые черновики всех касс"))}">${esc(t("Провести"))}</button><span class="cf-sep"></span>${fbtns()}</div><div class="cf-msg" id="cfMsg" role="status" aria-live="polite"></div>` : `<div class="cf-bar" id="cfBar"><button type="button" class="btn btn-sm" data-cf-b="open">${esc(t("Открыть"))} <kbd>F2</kbd></button>${fbtns()}</div>`;
+  const fbtns = () => `<details class="cf-more"><summary>${esc(t("Дополнительно"))}</summary><div class="cf-more-body"><button type="button" class="btn btn-sm" data-cf-b="val" title="${esc(t("Нажмите на ячейку, потом сюда"))}">${esc(t("Отбор по ячейке"))}</button><button type="button" class="btn btn-sm" data-cf-b="hist">${esc(t("История отборов"))}</button><button type="button" class="btn btn-sm" data-cf-b="own" title="${esc(t("Ордера, где на сайте поменяли контрагента, организацию или назначение, а в один-эс стоит другое"))}">${esc(t("Отличия от один-эс"))}</button><button type="button" class="btn btn-sm" data-cf-b="off">${esc(t("Снять отбор"))}</button></div></details>`;
   function tools() {
     const b = (k) => $(`#cfBar [data-cf-b="${k}"]`); if (!$("#cfBar")) return;
     const r = act && row(act.id), o = act && op(act.id), n = rows.filter(ready).length, set = (k, off) => { const e = b(k); if (e) e.disabled = !!off; };
-    const p = b("post"); if (p) { p.textContent = n ? t("Провести готовые: {n}", { n }) : t("Провести"); p.disabled = busy || !rows.some(used); }
+    const p = b("post"); if (p) { p.textContent = n ? t("Провести все готовые: {n}", { n }) : t("Провести"); p.disabled = busy || !rows.some(used); }
     set("copy", !(r ? used(r) : o && ctx.copyable(o))); set("open", !(r || o)); set("del", !(r ? used(r) : o && !o.cancelled_at && !o.spend_request_id && !o.onec_no)); set("val", !(o && ctx.valFilter(o, act.k)));
     set("off", !ctx.anyFlt()); set("hist", !ctx.history().length);
   }
