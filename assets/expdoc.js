@@ -6,7 +6,7 @@
    - Вкладка 4: 🤝 Оплата поставщику (поставщик, договор/документ, проект, сумма)
    - Вкладка 5: 🏭 Оборудование и амортизация (авто-расчёт амортизации и реестр ОС)
    - Вкладка 6: 👤 Физлица / Выплаты (грузчики, мастера, подмены, разовые выплаты)
-   Плюс отдельная вкладка «🏭 Оборудование и амортизация» с расчётом по месяцам и подразделениям.
+   Плюс отдельная вкладка «🏭 Оборудование и амортизация» с расчётом по месяцам, правкой ОС и печатной формой документа.
    Строгий CSP: без inline style="" и onclick="". */
 (function () {
   const KYIV = "Europe/Kyiv";
@@ -21,6 +21,16 @@
   const fmtDay = (iso) => iso ? String(iso).slice(0, 10).split("-").reverse().join(".") : "";
   const fmtMoney = (v) => Number(v || 0).toLocaleString("uk-UA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ₴";
   const num = (v) => { const n = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
+  function newUuid() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+    const b = new Uint8Array(16);
+    if (typeof crypto !== "undefined" && crypto.getRandomValues) crypto.getRandomValues(b);
+    else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  }
 
   window.adonaiExpDoc = async function (main, ctx) {
     const tr = trOf(ctx.lang), esc = ctx.esc;
@@ -33,6 +43,7 @@
     let assetsData = null;
     let editTab = "rko"; // rko | cost | goods | supplier | asset | person
     let doc = null;
+    let editAssetId = null;
     let searchTimers = {};
 
     function errText(e) {
@@ -49,12 +60,19 @@
       return tr("Не получилось сохранить. Проверьте связь.", "Не вийшло зберегти. Перевірте зв'язок.", "Failed to save.");
     }
 
+    function pickDefaultDesk() {
+      const ds = (refs && refs.desks) || [];
+      if (!ds.length) return null;
+      return ds.find((d) => d.ledger_mode === "adonai")
+        || ds.find((d) => /кременч/i.test(d.name))
+        || ds[0];
+    }
+
     function emptyDoc() {
-      const firstDesk = refs && refs.desks && refs.desks.length
-        ? (refs.desks.find((d) => /кременч/i.test(d.name)) || refs.desks[0]) : null;
+      const firstDesk = pickDefaultDesk();
       return {
         id: null,
-        key: crypto.randomUUID(),   // повтор того же нажатия второй документ не создаёт
+        key: newUuid(),   // повтор того же нажатия второй документ не создаёт
         doc_no: tr("Новый", "Новий", "New"),
         doc_day: isoToday(),
         org_name: (refs && refs.orgs && refs.orgs[0]) || "",
@@ -72,6 +90,32 @@
       };
     }
 
+    function cloneDocAsNew(src) {
+      const strip = (arr, dropKeys) => (Array.isArray(arr) ? arr : []).map((x) => {
+        const o = { ...x };
+        dropKeys.forEach((k) => { delete o[k]; });
+        return o;
+      });
+      return {
+        id: null,
+        key: newUuid(),
+        doc_no: tr("Новый (копия)", "Новий (копія)", "New (copy)"),
+        doc_day: isoToday(),
+        org_name: src.org_name || "",
+        default_dept: src.default_dept || "",
+        default_warehouse: src.default_warehouse || "",
+        default_project: src.default_project || "",
+        comment: src.comment || "",
+        status: "draft",
+        rko_lines: strip(src.rko_lines, ["cash_op_id"]),
+        cost_lines: strip(src.cost_lines, []),
+        goods_lines: strip(src.goods_lines, []),
+        supplier_lines: strip(src.supplier_lines, []),
+        asset_lines: strip(src.asset_lines, ["asset_id"]).map((a) => ({ ...a, start_date: isoToday() })),
+        person_lines: strip(src.person_lines, [])
+      };
+    }
+
     function calcSums(d) {
       const sum = (arr, k = "amount") => (arr || []).reduce((s, x) => s + Math.round(Math.max(0, num(x[k])) * 100), 0) / 100;   // копейки в каждой строке, как на сервере
       const rko = sum(d.rko_lines);
@@ -80,8 +124,50 @@
       const sup = sum(d.supplier_lines);
       const asset = sum(d.asset_lines, "cost");
       const pers = sum(d.person_lines);
-      const debit = cost + goods + sup + asset + pers;
+      const debit = Math.round((cost + goods + sup + asset + pers) * 100) / 100;
       return { rko, cost, goods, sup, asset, pers, debit, diff: Math.round((rko - debit) * 100) / 100 };
+    }
+
+    function matchRkoToDebit() {
+      const cur = calcSums(doc);
+      const firstDesk = pickDefaultDesk();
+      if (!doc.rko_lines.length) {
+        doc.rko_lines.push({ desk_id: firstDesk ? firstDesk.id : "", desk_name: firstDesk ? firstDesk.name : "", amount: cur.debit, op_kind: "other_out", receiver: "", note: "" });
+      } else if (doc.rko_lines.length === 1) {
+        doc.rko_lines[0].amount = cur.debit;
+      } else {
+        const last = doc.rko_lines.length - 1;
+        const otherSum = doc.rko_lines.slice(0, last).reduce((s, x) => s + Math.round(Math.max(0, num(x.amount)) * 100), 0) / 100;
+        const rem = Math.round((cur.debit - otherSum) * 100) / 100;
+        if (rem >= 0) {
+          doc.rko_lines[last].amount = rem;
+        } else {
+          doc.rko_lines[0].amount = cur.debit;
+          for (let i = 1; i < doc.rko_lines.length; i++) doc.rko_lines[i].amount = 0;
+        }
+      }
+      renderEditor();
+    }
+
+    async function openDocById(id) {
+      try {
+        const loaded = await ctx.Api.rpc("expense_doc_get", { p: { id: Number(id) } });
+        if (loaded) {
+          doc = {
+            ...loaded,
+            rko_lines: Array.isArray(loaded.rko_lines) ? loaded.rko_lines : [],
+            cost_lines: Array.isArray(loaded.cost_lines) ? loaded.cost_lines : [],
+            goods_lines: Array.isArray(loaded.goods_lines) ? loaded.goods_lines : [],
+            supplier_lines: Array.isArray(loaded.supplier_lines) ? loaded.supplier_lines : [],
+            asset_lines: Array.isArray(loaded.asset_lines) ? loaded.asset_lines : [],
+            person_lines: Array.isArray(loaded.person_lines) ? loaded.person_lines : []
+          };
+          editTab = "rko";
+          view = "edit";
+          renderTop();
+          renderEditor();
+        }
+      } catch (e) { ctx.toast(errText(e)); }
     }
 
     main.innerHTML = `<section class="ed">
@@ -127,8 +213,19 @@
         const nb = headActs.querySelector("#edNewBtn");
         if (nb) nb.onclick = () => { doc = emptyDoc(); editTab = "cost"; view = "edit"; renderTop(); renderEditor(); };
       } else {
-        headActs.innerHTML = `<button type="button" class="btn" id="edBackList">← ${esc(tr("К журналу", "До журналу", "Back to log"))}</button>`;
+        headActs.innerHTML = `
+          ${refs && refs.can_edit && doc && doc.id ? `<button type="button" class="btn" id="edCopyDoc">📋 ${esc(tr("Копировать", "Копіювати", "Copy"))}</button>` : ""}
+          <button type="button" class="btn" id="edPrintDoc">🖨 ${esc(tr("Печать", "Друк", "Print"))}</button>
+          <button type="button" class="btn" id="edBackList">← ${esc(tr("К журналу", "До журналу", "Back to log"))}</button>`;
         headActs.querySelector("#edBackList").onclick = () => { view = "list"; load(); };
+        headActs.querySelector("#edPrintDoc").onclick = () => window.print();
+        const cp = headActs.querySelector("#edCopyDoc");
+        if (cp) cp.onclick = () => {
+          doc = cloneDocAsNew(doc);
+          ctx.toast(tr("Создана копия документа — проверьте дату и суммы", "Створено копію документа — перевірте дату й суми", "Copy created — review date & amounts"));
+          renderTop();
+          renderEditor();
+        };
       }
     }
 
@@ -146,6 +243,47 @@
           } catch (_) {}
         }, 220);
       });
+    }
+
+    function renderPrintHtml(d, s, desks) {
+      const deskName = (id, fb) => { const x = (desks || []).find((k) => k.id === id); return (x && x.name) || fb || "—"; };
+      const stLbl = d.status === "posted" ? tr("Проведён", "Проведено", "Posted") : d.status === "cancelled" ? tr("Отменён", "Скасовано", "Cancelled") : tr("Черновик", "Чернетка", "Draft");
+      return `<div class="ed-print-only">
+        <h2>${esc(tr("Универсальный расход", "Універсальний видаток", "Universal Expense"))} ${esc(d.doc_no || "")} ${esc(tr("от", "від", "of"))} ${esc(fmtDay(d.doc_day))} (${esc(stLbl)})</h2>
+        <div class="ed-print-meta">
+          ${d.org_name ? `<b>${esc(tr("Организация:", "Організація:", "Company:"))}</b> ${esc(d.org_name)} · ` : ""}
+          ${d.default_dept ? `<b>${esc(tr("Подразделение:", "Підрозділ:", "Department:"))}</b> ${esc(d.default_dept)} · ` : ""}
+          ${d.default_project ? `<b>${esc(tr("Проект:", "Проєкт:", "Project:"))}</b> ${esc(d.default_project)} · ` : ""}
+          ${d.comment ? `<div><b>${esc(tr("Комментарий:", "Коментар:", "Comment:"))}</b> ${esc(d.comment)}</div>` : ""}
+        </div>
+        ${d.rko_lines.length ? `<div class="ed-print-sec"><h4>${esc(tr("1. Списано по РКО / Касса (Кредит)", "1. Списано по РКО / Каса (Кредит)", "1. Cash RKO (Credit)"))}</h4>
+          <table class="ed-print-tbl"><thead><tr><th>№</th><th>${esc(tr("Касса", "Каса", "Desk"))}</th><th>${esc(tr("Кому / Пояснение", "Кому / Пояснення", "Receiver"))}</th><th class="num">${esc(tr("Сумма", "Сума", "Amount"))}</th></tr></thead>
+          <tbody>${d.rko_lines.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(deskName(x.desk_id, x.desk_name))}</td><td>${esc(x.receiver || x.note || "—")}</td><td class="num">${esc(fmtMoney(x.amount))}</td></tr>`).join("")}</tbody></table></div>` : ""}
+        ${d.cost_lines.length ? `<div class="ed-print-sec"><h4>${esc(tr("Затраты и услуги", "Витрати та послуги", "Costs & services"))}</h4>
+          <table class="ed-print-tbl"><thead><tr><th>№</th><th>${esc(tr("Подразделение", "Підрозділ", "Dept"))}</th><th>${esc(tr("Статья / Группа", "Стаття / Група", "Item"))}</th><th>${esc(tr("Содержание", "Зміст", "Details"))}</th><th class="num">${esc(tr("Сумма", "Сума", "Amount"))}</th></tr></thead>
+          <tbody>${d.cost_lines.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.dept || d.default_dept || "—")}</td><td>${esc([x.item, x.analytics, x.project].filter(Boolean).join(" · ") || "—")}</td><td>${esc(x.content || "—")}${x.counterparty ? ` (${esc(x.counterparty)})` : ""}</td><td class="num">${esc(fmtMoney(x.amount))}</td></tr>`).join("")}</tbody></table></div>` : ""}
+        ${d.goods_lines.length ? `<div class="ed-print-sec"><h4>${esc(tr("Товары на склад", "Товари на склад", "Goods"))}</h4>
+          <table class="ed-print-tbl"><thead><tr><th>№</th><th>${esc(tr("Товар", "Товар", "Item"))}</th><th>${esc(tr("Склад", "Склад", "Warehouse"))}</th><th class="num">${esc(tr("Кол-во", "К-сть", "Qty"))}</th><th class="num">${esc(tr("Цена", "Ціна", "Price"))}</th><th class="num">${esc(tr("Сумма", "Сума", "Amount"))}</th></tr></thead>
+          <tbody>${d.goods_lines.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.item || "—")}</td><td>${esc(x.warehouse || d.default_warehouse || "—")}</td><td class="num">${esc(x.qty)} ${esc(x.unit || "")}</td><td class="num">${esc(fmtMoney(x.price))}</td><td class="num">${esc(fmtMoney(x.amount))}</td></tr>`).join("")}</tbody></table></div>` : ""}
+        ${d.supplier_lines.length ? `<div class="ed-print-sec"><h4>${esc(tr("Оплата поставщикам", "Оплата постачальникам", "Supplier payments"))}</h4>
+          <table class="ed-print-tbl"><thead><tr><th>№</th><th>${esc(tr("Поставщик", "Постачальник", "Supplier"))}</th><th>${esc(tr("Документ / Содержание", "Документ / Зміст", "Reference"))}</th><th class="num">${esc(tr("Сумма", "Сума", "Amount"))}</th></tr></thead>
+          <tbody>${d.supplier_lines.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.supplier || "—")}</td><td>${esc([x.doc_ref, x.content, x.project].filter(Boolean).join(" · ") || "—")}</td><td class="num">${esc(fmtMoney(x.amount))}</td></tr>`).join("")}</tbody></table></div>` : ""}
+        ${d.asset_lines.length ? `<div class="ed-print-sec"><h4>${esc(tr("Оборудование и амортизация", "Обладнання та амортизація", "Equipment & depreciation"))}</h4>
+          <table class="ed-print-tbl"><thead><tr><th>№</th><th>${esc(tr("Оборудование", "Обладнання", "Asset"))}</th><th>${esc(tr("Подразделение", "Підрозділ", "Dept"))}</th><th>${esc(tr("Срок / Ввод", "Строк / Введення", "Life"))}</th><th class="num">${esc(tr("В мес.", "В міс.", "Monthly"))}</th><th class="num">${esc(tr("Стоимость", "Вартість", "Cost"))}</th></tr></thead>
+          <tbody>${d.asset_lines.map((x, i) => {
+            const mm = Math.max(1, Math.round(num(x.useful_months) || 36));
+            return `<tr><td>${i + 1}</td><td>${esc(x.name || "—")}</td><td>${esc(x.dept || d.default_dept || "—")}</td><td>${mm} ${esc(tr("мес.", "міс.", "mo"))} · ${esc(fmtDay(x.start_date || d.doc_day))}</td><td class="num">${esc(fmtMoney(num(x.cost) / mm))}</td><td class="num">${esc(fmtMoney(x.cost))}</td></tr>`;
+          }).join("")}</tbody></table></div>` : ""}
+        ${d.person_lines.length ? `<div class="ed-print-sec"><h4>${esc(tr("Выплаты физлицам", "Виплати фізособам", "Person payouts"))}</h4>
+          <table class="ed-print-tbl"><thead><tr><th>№</th><th>${esc(tr("Физлицо", "Фізособа", "Person"))}</th><th>${esc(tr("Подразделение / Маршрут / Статья", "Підрозділ / Маршрут / Стаття", "Details"))}</th><th class="num">${esc(tr("Сумма", "Сума", "Amount"))}</th></tr></thead>
+          <tbody>${d.person_lines.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.person_name || "—")}</td><td>${esc([x.dept || d.default_dept, x.route, x.item, x.note].filter(Boolean).join(" · ") || "—")}</td><td class="num">${esc(fmtMoney(x.amount))}</td></tr>`).join("")}</tbody></table></div>` : ""}
+        <div class="ed-print-sec"><b>${esc(tr("ИТОГО РКО (Кредит):", "РАЗОМ РКО (Кредит):", "Total Cash RKO:"))} ${esc(fmtMoney(s.rko))} · ${esc(tr("ИТОГО Дебет:", "РАЗОМ Дебет:", "Total Debit:"))} ${esc(fmtMoney(s.debit))} · ${esc(tr("Разница:", "Різниця:", "Diff:"))} ${esc(fmtMoney(s.diff))}</b></div>
+        <div class="ed-print-signs">
+          <div class="ed-print-sign">${esc(tr("Составил(а)", "Склав(ла)", "Prepared by"))}</div>
+          <div class="ed-print-sign">${esc(tr("Кассир", "Касир", "Cashier"))}</div>
+          <div class="ed-print-sign">${esc(tr("Утвердил(а)", "Затвердив(ла)", "Approved by"))}</div>
+        </div>
+      </div>`;
     }
 
     function renderList() {
@@ -199,26 +337,7 @@
 
       bodyEl.querySelector("#edShowAll").onchange = (e) => { showAll = e.target.checked; load(); };
       bodyEl.querySelectorAll("[data-open-doc]").forEach((trEl) => {
-        trEl.onclick = async () => {
-          try {
-            const loaded = await ctx.Api.rpc("expense_doc_get", { p: { id: Number(trEl.dataset.openDoc) } });
-            if (loaded) {
-              doc = {
-                ...loaded,
-                rko_lines: Array.isArray(loaded.rko_lines) ? loaded.rko_lines : [],
-                cost_lines: Array.isArray(loaded.cost_lines) ? loaded.cost_lines : [],
-                goods_lines: Array.isArray(loaded.goods_lines) ? loaded.goods_lines : [],
-                supplier_lines: Array.isArray(loaded.supplier_lines) ? loaded.supplier_lines : [],
-                asset_lines: Array.isArray(loaded.asset_lines) ? loaded.asset_lines : [],
-                person_lines: Array.isArray(loaded.person_lines) ? loaded.person_lines : []
-              };
-              editTab = "rko";
-              view = "edit";
-              renderTop();
-              renderEditor();
-            }
-          } catch (e) { ctx.toast(errText(e)); }
-        };
+        trEl.onclick = () => openDocById(trEl.dataset.openDoc);
       });
     }
 
@@ -228,6 +347,11 @@
       const canEdit = !!r.can_edit && doc.status !== "cancelled";
       const s = calcSums(doc);
       const desks = r.desks || [];
+      const has1cRko = doc.rko_lines.some((ln) => {
+        const dk = desks.find((d) => d.id === ln.desk_id);
+        return dk && dk.ledger_mode === "1c" && num(ln.amount) > 0;
+      });
+      const allDesks1c = desks.length > 0 && desks.every((d) => d.ledger_mode === "1c");
 
       const subtabs = [
         ["rko", "💵 " + tr("РКО / Касса", "РКО / Каса", "Cash RKO"), doc.rko_lines.length, s.rko, true],
@@ -241,10 +365,11 @@
       let tabBody = "";
       if (editTab === "rko") {
         tabBody = `
+        ${(has1cRko || allDesks1c) ? `<div class="ed-1c-warn">🔒 ${esc(tr("Обратите внимание: выбранная касса сейчас ведётся в 1С — чтобы не задвоить остаток, списание с неё при проведении на сайте заблокировано. Пока кассу не перевели на Адонай, можно сохранить документ как «Черновик» или убрать строку РКО и провести затраты/оборудование без списания с 1С-кассы.", "Зверніть увагу: обрана каса зараз ведеться в 1С — щоб не задвоїти залишок, списання з неї на сайті заблоковано. Можна зберегти як «Чернетку» або прибрати рядок РКО й провести витрати/обладнання без списання з 1С-каси.", "Selected desk is currently managed in 1C. Save as Draft or remove the RKO row to post costs/equipment without duplicating 1C cash."))}</div>` : ""}
         <div class="ed-lines-bar">
           <div class="ed-hint">${esc(tr("Прямо здесь создаются расходные кассовые ордера (РКО): при проведении сумма сразу спишется из выбранных касс без подотчётника.", "Прямо тут створюються видаткові касові ордери (РКО): при проведенні сума одразу спишеться з обраних кас без підзвітної особи.", "Create cash RKO outflows directly here; posting deducts from selected cash desks."))}</div>
           <div class="ed-head-acts">
-            ${canEdit ? `<button type="button" class="btn" id="edMatchRko">= ${esc(tr("Сделать РКО на сумму вкладок", "Зробити РКО на суму вкладок", "Match debit total"))} (${esc(fmtMoney(s.debit))})</button>
+            ${canEdit ? `<button type="button" class="btn" id="edMatchRko">= ${esc(tr("Сделать РКО на сумму вкладок", "Зробити РКО на суму вкладок", "Match debit total"))} (<span id="edMatchVal">${esc(fmtMoney(s.debit))}</span>)</button>
             <button type="button" class="btn btn-primary" id="edAddLine">+ ${esc(tr("Добавить РКО", "Додати РКО", "Add RKO"))}</button>` : ""}
           </div>
         </div>
@@ -258,7 +383,7 @@
               <label class="ed-fld">${esc(tr("Касса *", "Каса *", "Cash desk *"))}
                 <select class="select input" data-k="desk_id"${canEdit ? "" : " disabled"}>
                   <option value="">— ${esc(tr("выберите кассу", "оберіть касу", "select desk"))} —</option>
-                  ${desks.map((dk) => `<option value="${esc(dk.id)}"${dk.id === ln.desk_id ? " selected" : ""}>${esc(dk.name)}</option>`).join("")}
+                  ${desks.map((dk) => `<option value="${esc(dk.id)}"${dk.id === ln.desk_id ? " selected" : ""}>${esc(dk.name)}${dk.ledger_mode === "1c" ? ` (${esc(tr("сейчас в 1С", "зараз в 1С", "in 1C"))})` : ""}</option>`).join("")}
                 </select>
               </label>
               <label class="ed-fld">${esc(tr("Сумма расхода, ₴ *", "Сума видатку, ₴ *", "Amount, ₴ *"))}
@@ -499,7 +624,7 @@
         </div>
 
         <div class="ed-subtabs">
-          ${subtabs.map(([k, lbl, cnt, sm, isCred]) => `<button type="button" class="ed-subtab${editTab === k ? " on" : ""}${isCred ? " credit" : ""}" data-st="${k}">${esc(lbl)} <span class="ed-cnt">(${cnt}${sm > 0 ? " · " + fmtMoney(sm) : ""})</span></button>`).join("")}
+          ${subtabs.map(([k, lbl, cnt, sm, isCred]) => `<button type="button" class="ed-subtab${editTab === k ? " on" : ""}${isCred ? " credit" : ""}" data-st="${k}">${esc(lbl)} <span class="ed-cnt" data-st-cnt="${k}">(${cnt}${sm > 0 ? " · " + fmtMoney(sm) : ""})</span></button>`).join("")}
         </div>
 
         ${tabBody}
@@ -511,12 +636,14 @@
             <div class="ed-bal-it ${balOk ? "ok" : "warn"}" id="edBalDiffBox"><small>${esc(tr("Разница", "Різниця", "Difference"))}</small><b class="num" id="edBalDiff">${balOk ? "0,00 ₴ ✓" : esc(fmtMoney(s.diff))}</b></div>
           </div>
           <div class="ed-bal-acts">
+            ${canEdit && Math.abs(s.diff) >= 0.005 && s.debit > 0 ? `<button type="button" class="btn" id="edBalMatch">= ${esc(tr("Выровнять РКО", "Вирівняти РКО", "Match RKO"))}</button>` : ""}
             ${canEdit ? `<button type="button" class="btn" id="edSaveDraft">${esc(tr("Черновик", "Чернетка", "Save draft"))}</button>
             <button type="button" class="btn btn-primary" id="edPostBtn">✓ ${esc(doc.id && doc.status === "posted" ? tr("Перепровести", "Перепровести", "Re-post") : tr("Провести (РКО + Затраты)", "Провести (РКО + Витрати)", "Post document"))}</button>` : ""}
             ${r.can_edit && doc.id && doc.status === "posted" ? `<button type="button" class="btn btn-danger" id="edCancelBtn">${esc(tr("Отменить документ", "Скасувати документ", "Cancel doc"))}</button>` : ""}
           </div>
         </div>
-      </div>`;
+      </div>
+      ${renderPrintHtml(doc, s, desks)}`;
 
       function updateBalUI() {
         const cur = calcSums(doc);
@@ -526,6 +653,20 @@
         if (dEl) dEl.textContent = fmtMoney(cur.debit);
         if (fEl) fEl.textContent = ok ? "0,00 ₴ ✓" : fmtMoney(cur.diff);
         if (fb) { fb.classList.toggle("ok", ok); fb.classList.toggle("warn", !ok); }
+        const mv = bodyEl.querySelector("#edMatchVal");
+        if (mv) mv.textContent = fmtMoney(cur.debit);
+        const tabCounts = {
+          rko: [doc.rko_lines.length, cur.rko],
+          cost: [doc.cost_lines.length, cur.cost],
+          goods: [doc.goods_lines.length, cur.goods],
+          supplier: [doc.supplier_lines.length, cur.sup],
+          asset: [doc.asset_lines.length, cur.asset],
+          person: [doc.person_lines.length, cur.pers]
+        };
+        Object.entries(tabCounts).forEach(([k, [cnt, sm]]) => {
+          const ce = bodyEl.querySelector(`[data-st-cnt="${k}"]`);
+          if (ce) ce.textContent = `(${cnt}${sm > 0 ? " · " + fmtMoney(sm) : ""})`;
+        });
       }
 
       bodyEl.querySelectorAll("[data-hdr]").forEach((inp) => {
@@ -539,21 +680,14 @@
       const curArr = doc[arrMap[editTab]];
 
       const matchBtn = bodyEl.querySelector("#edMatchRko");
-      if (matchBtn) matchBtn.onclick = () => {
-        const cur = calcSums(doc);
-        const firstDesk = desks.find((d) => /кременч/i.test(d.name)) || desks[0];
-        if (!doc.rko_lines.length) {
-          doc.rko_lines.push({ desk_id: firstDesk ? firstDesk.id : "", desk_name: firstDesk ? firstDesk.name : "", amount: cur.debit, op_kind: "other_out", receiver: "", note: "" });
-        } else {
-          doc.rko_lines[0].amount = Math.round(cur.debit * 100) / 100;
-        }
-        renderEditor();
-      };
+      if (matchBtn) matchBtn.onclick = matchRkoToDebit;
+      const balMatchBtn = bodyEl.querySelector("#edBalMatch");
+      if (balMatchBtn) balMatchBtn.onclick = matchRkoToDebit;
 
       const addBtn = bodyEl.querySelector("#edAddLine");
       if (addBtn) addBtn.onclick = () => {
         if (editTab === "rko") {
-          const firstDesk = desks.find((d) => /кременч/i.test(d.name)) || desks[0];
+          const firstDesk = pickDefaultDesk();
           const cur = calcSums(doc);
           const rem = Math.max(0, Math.round((cur.debit - cur.rko) * 100) / 100);
           curArr.push({ desk_id: firstDesk ? firstDesk.id : "", desk_name: firstDesk ? firstDesk.name : "", amount: rem, op_kind: "other_out", receiver: "", note: "" });
@@ -583,11 +717,19 @@
           if (inp.dataset.search === "item") wireLiveSearch(inp, "item", "edItemSearchDL");
           const onCh = () => {
             curArr[idx][k] = (inp.type === "number") ? num(inp.value) : inp.value;
-            if (editTab === "goods" && (k === "qty" || k === "price")) {
-              const autoAmt = Math.round(num(curArr[idx].qty) * num(curArr[idx].price) * 100) / 100;
-              curArr[idx].amount = autoAmt;
-              const aInp = row.querySelector('[data-k="amount"]');
-              if (aInp) aInp.value = autoAmt || "";
+            if (editTab === "goods") {
+              const q = num(curArr[idx].qty), pr = num(curArr[idx].price), am = num(curArr[idx].amount);
+              if (k === "price" || (k === "qty" && pr > 0)) {
+                const autoAmt = Math.round(q * pr * 100) / 100;
+                curArr[idx].amount = autoAmt;
+                const aInp = row.querySelector('[data-k="amount"]');
+                if (aInp) aInp.value = autoAmt || "";
+              } else if ((k === "qty" || k === "amount") && q > 0 && am > 0 && (k === "amount" || pr === 0)) {
+                const autoPr = Math.round((am / q) * 100) / 100;
+                curArr[idx].price = autoPr;
+                const pInp = row.querySelector('[data-k="price"]');
+                if (pInp) pInp.value = autoPr || "";
+              }
             }
             if (editTab === "asset" && (k === "cost" || k === "useful_months")) {
               const m = Math.max(1, Math.min(600, Math.round(num(curArr[idx].useful_months) || 36)));
@@ -643,6 +785,7 @@
     function renderAssets() {
       const a = assetsData || {}, tot = a.totals || {}, list = a.assets || [], byDept = a.by_dept || [];
       const r = refs || {};
+      const curA = editAssetId ? list.find((x) => x.id === editAssetId) : null;
       bodyEl.innerHTML = `
       <datalist id="edDeptsDL2">${(r.depts || []).map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>
       <datalist id="edProjDL2">${(r.projects || []).map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>
@@ -654,34 +797,40 @@
         <div class="ed-kpi ok"><small>${esc(tr("Остаточная стоимость", "Залишкова вартість", "Residual value"))}</small><b class="num">${esc(fmtMoney(tot.residual || 0))}</b></div>
       </div>
       ${byDept.length ? `<div class="ed-dept-chips">${byDept.map((x) => `<span class="ed-dept-chip">${esc(x.dept)} (${x.count}): <b class="num">${esc(fmtMoney(x.month_depr))} / ${esc(tr("мес.", "міс.", "mo"))}</b></span>`).join("")}</div>` : ""}
-      ${a.can_edit ? `<details class="ed-card">
-        <summary><b>+ ${esc(tr("Внести уже имеющееся оборудование (для расчёта амортизации)", "Внести наявне обладнання (для розрахунку амортизації)", "Add existing equipment manually"))}</b></summary>
+      ${a.can_edit ? `<details class="ed-card"${curA ? " open" : ""}>
+        <summary><b>${curA ? "✏️ " + esc(tr("Изменить оборудование: ", "Змінити обладнання: ", "Edit equipment: ") + curA.name) : "+ " + esc(tr("Внести уже имеющееся оборудование (для расчёта амортизации)", "Внести наявне обладнання (для розрахунку амортизації)", "Add existing equipment manually"))}</b></summary>
         <form class="ed-hdr-grid" id="edAssetAddForm">
           <label class="ed-fld">${esc(tr("Название оборудования *", "Назва обладнання *", "Equipment name *"))}
-            <input class="input" type="text" name="name" list="edAssets1cDL2" required maxlength="200">
+            <input class="input" type="text" name="name" list="edAssets1cDL2" required maxlength="200" value="${esc(curA ? curA.name : "")}">
           </label>
           <label class="ed-fld">${esc(tr("Подразделение / Цех", "Підрозділ / Цех", "Department"))}
-            <input class="input" type="text" name="dept" list="edDeptsDL2" maxlength="160">
+            <input class="input" type="text" name="dept" list="edDeptsDL2" maxlength="160" value="${esc(curA ? curA.dept : "")}">
           </label>
           <label class="ed-fld">${esc(tr("Проект", "Проєкт", "Project"))}
-            <input class="input" type="text" name="project" list="edProjDL2" maxlength="160">
+            <input class="input" type="text" name="project" list="edProjDL2" maxlength="160" value="${esc(curA ? curA.project : "")}">
           </label>
           <label class="ed-fld">${esc(tr("Стоимость, ₴ *", "Вартість, ₴ *", "Cost, ₴ *"))}
-            <input class="input num" type="number" step="0.01" min="0" name="initial_cost" required>
+            <input class="input num" type="number" step="0.01" min="0" name="initial_cost" required value="${esc(curA ? curA.initial_cost : "")}">
           </label>
           <label class="ed-fld">${esc(tr("Срок службы (мес.) *", "Строк служби (міс.) *", "Useful months *"))}
-            <input class="input num" type="number" step="1" min="1" max="600" name="useful_months" value="36" required>
+            <input class="input num" type="number" step="1" min="1" max="600" name="useful_months" value="${esc(curA ? curA.useful_months : 36)}" required>
           </label>
           <label class="ed-fld">${esc(tr("Дата ввода", "Дата введення", "Start date"))}
-            <input class="input" type="date" name="start_date" value="${esc(isoToday())}">
+            <input class="input" type="date" name="start_date" value="${esc(curA ? curA.start_date : isoToday())}">
           </label>
           <label class="ed-fld">${esc(tr("Начисление с…", "Нарахування з…", "Start from…"))}
             <select class="select input" name="start_mode">
-              <option value="next_month">${esc(tr("Со следующего месяца", "З наступного місяця", "Next month"))}</option>
-              <option value="same_month">${esc(tr("С месяца ввода", "З місяця введення", "Same month"))}</option>
+              <option value="next_month"${!curA || curA.start_mode === "next_month" ? " selected" : ""}>${esc(tr("Со следующего месяца", "З наступного місяця", "Next month"))}</option>
+              <option value="same_month"${curA && curA.start_mode === "same_month" ? " selected" : ""}>${esc(tr("С месяца ввода", "З місяця введення", "Same month"))}</option>
             </select>
           </label>
-          <div class="ed-fld"><span>&nbsp;</span><button type="submit" class="btn btn-primary">+ ${esc(tr("Добавить в реестр", "Додати в реєстр", "Add asset"))}</button></div>
+          <label class="ed-fld">${esc(tr("Примечание", "Примітка", "Note"))}
+            <input class="input" type="text" name="note" maxlength="240" value="${esc(curA ? curA.note : "")}">
+          </label>
+          <div class="ed-fld"><span>&nbsp;</span><div class="ed-row-acts">
+            <button type="submit" class="btn btn-primary">${esc(curA ? tr("Сохранить", "Зберегти", "Save") : "+ " + tr("Добавить в реестр", "Додати в реєстр", "Add asset"))}</button>
+            ${curA ? `<button type="button" class="btn" id="edAssetCancel">${esc(tr("Отмена", "Скасувати", "Cancel"))}</button>` : ""}
+          </div></div>
         </form>
       </details>` : ""}
       <div class="ed-tbl-wrap">
@@ -694,20 +843,47 @@
             <th class="num">${esc(tr("За этот мес.", "За цей міс.", "This month"))}</th>
             <th class="num">${esc(tr("Накоплено", "Накопичено", "Accumulated"))}</th>
             <th class="num">${esc(tr("Остаток", "Залишок", "Residual"))}</th>
+            ${a.can_edit ? `<th></th>` : ""}
           </tr></thead>
           <tbody>
             ${list.map((x) => `<tr>
-              <td><b>${esc(x.name)}</b>${x.doc_no ? ` <span class="ed-pill">${esc(x.doc_no)}</span>` : ""}${x.note ? `<div class="ed-hint">${esc(x.note)}</div>` : ""}</td>
+              <td><b>${esc(x.name)}</b>${x.doc_no && x.expense_doc_id ? ` <button type="button" class="ed-doc-link" data-jump-doc="${x.expense_doc_id}">${esc(x.doc_no)}</button>` : ""}${x.note ? `<div class="ed-hint">${esc(x.note)}</div>` : ""}</td>
               <td>${esc(x.dept || "—")}${x.project ? `<div class="ed-hint">${esc(x.project)}</div>` : ""}</td>
               <td>${esc(fmtDay(x.start_date))} · ${x.useful_months} ${esc(tr("мес.", "міс.", "mo"))}<div class="ed-hint">${esc(tr("осталось", "залишилось", "left"))} ${x.months_left} ${esc(tr("мес.", "міс.", "mo"))}</div></td>
               <td class="num">${esc(fmtMoney(x.initial_cost))}</td>
               <td class="num"><b>${esc(fmtMoney(x.month_depr))}</b></td>
               <td class="num">${esc(fmtMoney(x.accum_depr))}</td>
               <td class="num">${esc(fmtMoney(x.residual))}</td>
-            </tr>`).join("") || `<tr><td colspan="7" class="wd-empty">${esc(tr("В реестре пока нет оборудования. Добавьте его через вкладку «🏭 Оборудование / ОС» в Универсальном расходе или кнопкой выше.", "У реєстрі поки немає обладнання.", "No equipment yet."))}</td></tr>`}
+              ${a.can_edit ? `<td><div class="ed-row-acts">
+                <button type="button" class="btn btn-sm" data-a-edit="${x.id}" title="${esc(tr("Изменить", "Змінити", "Edit"))}">✏️</button>
+                <button type="button" class="btn btn-sm" data-a-del="${x.id}" title="${esc(tr("Убрать из реестра", "Прибрати з реєстру", "Archive"))}">🗑</button>
+              </div></td>` : ""}
+            </tr>`).join("") || `<tr><td colspan="${a.can_edit ? 8 : 7}" class="wd-empty">${esc(tr("В реестре пока нет оборудования. Добавьте его через вкладку «🏭 Оборудование / ОС» в Универсальном расходе или кнопкой выше.", "У реєстрі поки немає обладнання.", "No equipment yet."))}</td></tr>`}
           </tbody>
         </table>
       </div>`;
+
+      bodyEl.querySelectorAll("[data-jump-doc]").forEach((b) => {
+        b.onclick = () => openDocById(b.dataset.jumpDoc);
+      });
+      bodyEl.querySelectorAll("[data-a-edit]").forEach((b) => {
+        b.onclick = () => { editAssetId = Number(b.dataset.aEdit); renderAssets(); };
+      });
+      bodyEl.querySelectorAll("[data-a-del]").forEach((b) => {
+        b.onclick = async () => {
+          const it = list.find((x) => x.id === Number(b.dataset.aDel));
+          if (!it || !confirm(tr("Убрать оборудование «", "Прибрати обладнання «", "Archive «") + it.name + tr("» из реестра амортизации?", "» з реєстру амортизації?", "» from registry?"))) return;
+          try {
+            await ctx.Api.rpc("fixed_asset_save", { p: { ...it, active: false } });
+            if (editAssetId === it.id) editAssetId = null;
+            ctx.toast(tr("Оборудование убрано из реестра", "Обладнання прибрано з реєстру", "Asset archived"));
+            load();
+          } catch (e) { ctx.toast(errText(e)); }
+        };
+      });
+
+      const ac = bodyEl.querySelector("#edAssetCancel");
+      if (ac) ac.onclick = () => { editAssetId = null; renderAssets(); };
 
       const af = bodyEl.querySelector("#edAssetAddForm");
       if (af) af.onsubmit = async (ev) => {
@@ -716,16 +892,19 @@
         try {
           const r2 = await ctx.Api.rpc("fixed_asset_save", {
             p: {
+              id: curA ? curA.id : null,
               name: af.elements.name.value,
               dept: af.elements.dept.value,
               project: af.elements.project.value,
               initial_cost: num(af.elements.initial_cost.value),
               useful_months: Math.round(num(af.elements.useful_months.value)) || 36,
               start_date: af.elements.start_date.value,
-              start_mode: af.elements.start_mode.value
+              start_mode: af.elements.start_mode.value,
+              note: af.elements.note ? af.elements.note.value : ""
             }
           });
-          ctx.toast(tr("Оборудование добавлено · амортизация ", "Обладнання додано · амортизація ", "Asset added · ") + fmtMoney(r2.monthly_depr) + "/" + tr("мес.", "міс.", "mo"));
+          editAssetId = null;
+          ctx.toast((curA ? tr("Оборудование обновлено · ", "Обладнання оновлено · ", "Updated · ") : tr("Оборудование добавлено · ", "Обладнання додано · ", "Added · ")) + tr("амортизация ", "амортизація ", "depreciation ") + fmtMoney(r2.monthly_depr) + "/" + tr("мес.", "міс.", "mo"));
           load();
         } catch (e) { ctx.toast(errText(e)); b.disabled = false; }
       };
