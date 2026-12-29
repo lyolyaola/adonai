@@ -16,9 +16,11 @@ T('вкладки по ссылкам есть на страницах', D.items
 // 2. файлы для ИИ собраны из этого справочника и последнего выпуска
 const b = spawnSync(process.execPath, [new URL('build.mjs', import.meta.url).pathname, '--check'], { encoding: 'utf8' }); T('файлы для ИИ свежие и того же выпуска', b.status, 0);
 // 3. источники и инструменты
-const code = ['index.ts', 'site_tools.ts', 'workday.ts', 'site_map.ts'].map((f) => rd('supabase/functions/ai/' + f)).join('\n'), tools = new Set([...code.matchAll(/\bname: "([a-z_]+)"/g)].map((m) => m[1]));
+const code = ['index.ts', 'site_tools.ts', 'workday.ts', 'site_map.ts', 'reports.ts'].map((f) => rd('supabase/functions/ai/' + f)).join('\n'), tools = new Set([...code.matchAll(/\bname: "([a-z_]+)"|^  tool\([^\n]*?\], "([a-z_]+)"|^  tool\(.*?\], "([a-z_]+)", "/gm)].map((m) => m[1] || m[2] || m[3]));
 T('у каждого пункта назван источник', D.items.filter((x) => !x.no && !(D.src(x) && D.src(x)[0] && D.src(x)[1])).map((x) => x.id), []);
 T('инструменты в справочнике настоящие', [...new Set(D.items.filter((x) => !x.no).flatMap((x) => D.src(x)[2].split(' ').filter(Boolean)))].filter((x) => !tools.has(x)), []);
+{ const names = new Set(D.items.filter((x) => !x.no).flatMap((x) => { const m = rd('assets/donai-nav.json').includes(x.id) && JSON.parse(rd('assets/donai-nav.json')).list.match(new RegExp('\\[\\[' + x.id.replace('.', '\\.') + '\\]\\] ([^:\\n]+):')); return m ? [m[1]] : []; }));
+  const pages = [...rd('supabase/functions/ai/reports.ts').matchAll(/\bpage(?:: | = )(?:i\.what === "assets" \? )?"([^"]+)"/g)].map((m) => m[1]).filter((x) => x !== "0"); T('страницы, которые называют отчёты, есть на сайте', [pages.length > 15, pages.filter((x) => !names.has(x))], [true, []]); }
 // 4. новый раздел в меню, которого нет в справочнике
 const c = { lang: 'ru', today: '2026-12-29', sections: [...ready.map((id) => ({ id, name: id, ready: true })), { id: 'garage', name: 'Гаражный кооператив', ready: true }, { id: 'hidden', name: 'Скрытый раздел', ready: true }], see: (s) => s !== 'hidden', area: () => true };
 T('новый раздел из меню находится сам', D.answer('где гаражный кооператив', c)?.go, [{ id: 'garage' }]); T('закрытый новый раздел не называется', [D.answer('где скрытый раздел', c)?.go || [], D.fresh(c).map((x) => x.id)], [[], ['garage']]);

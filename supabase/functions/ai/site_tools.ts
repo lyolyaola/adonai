@@ -425,6 +425,7 @@ What the site does not have yet: say it in one line, never estimate it
 const TOPICS: [string, string[]][] = [
   ["bank", ["bank.journal"]], ["cash desk journal", ["cash.journal"]], ["warehouse documents", DOC_AREAS], ["product catalogue", ["sales.orders"]], ["milk register", ["milk.docs"]],
   ["milk by month and year", ["milk.report"]], ["milk check", ["milk.check"]], ["counterparties and their contracts", ["ref.cps"]], ["reports and debts", ["acc.reports"]],
+  ["payment calendar", ["spend.all"]], ["ledger and trial balance", ["acc.ledger"]], ["timesheet and pay sheet", ["salary.sheet"]], ["PrivatBank salary payouts", ["salary.bank"]], ["driver trips", ["fleet"]], ["reconciliation acts", ["bank.recon"]], ["milk lab", ["milk.lab"]],
 ];
 export const closedNote = (c: { areas: Record<string, string> }) => {
   const l = TOPICS.filter(([, a]) => !can(c, ...a)).map(([t]) => t);

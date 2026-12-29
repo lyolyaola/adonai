@@ -17,7 +17,7 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { freshNote, loadSite, mapPrompt, type Nav, NEWS_TOOL, screenNote, type Site, siteNews, versionNote } from "./site_map.ts";
 import { keep, loadMem, MEM_TOOLS, type Mem, memNote, turns } from "./memory.ts";
 import { can, closedNote, SITE_PROMPT, SITE_TOOLS, type SiteCtx } from "./site_tools.ts";
-import { REPORT_PROMPT, REPORT_TOOLS, REPORT_TOPICS } from "./reports.ts";
+import { REPORT_PROMPT, REPORT_TOOLS } from "./reports.ts";
 import { STAFF_AREAS, STAFF_TOOLS } from "./staff_people.ts";
 import { type DayForm, dayForm, WORKDAY_MANAGER_TOOLS, WORKDAY_PROMPT, WORKDAY_TOOLS } from "./workday.ts";
 
@@ -659,6 +659,7 @@ Tools
 - Apart from charts, remarks and the draft of their own daily wrap-up you only read data: you cannot create, approve, send, link or pay anything. If asked, say where on the site they can do it.
 - People: staff_find reads the 1C directory «Физические лица» with every job and the site's employee cards. Say which company and position you mean, never merge people by surname, and when several fit, ask. To link a login or a sign-in: staff_logins, staff_find, then staff_link_offer puts a button under your answer; the person checks and presses it.
 ${SITE_PROMPT}
+${REPORT_PROMPT}
 ${WORKDAY_PROMPT}
 
 ${mapPrompt(nav)}
@@ -891,7 +892,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
     const site = ctx.site = await siteP;
     const sectionsNote = allowed.some((t) => !t.section.includes("*"))
       ? `This person's open sections: ${ctx.sections.join(", ") || "none"}. Tools for other data are not available to them; if they ask about such data, say they have no access to it.${closedNote(ctx)}`
-      : "This person has no data sections open, so you can only explain how the site works, manage their home page and help with their own daily wrap-up.";
+      : "This person has no data sections open, so apart from crews and expense_docs (the database itself decides what they see there) you can only explain how the site works, manage their home page and help with their own daily wrap-up.";
     const system: Anthropic.TextBlockParam[] = [
       { type: "text", text: systemStatic(site.nav), cache_control: { type: "ephemeral" } },
       {
