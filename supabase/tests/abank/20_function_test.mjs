@@ -41,7 +41,12 @@ const srv = http.createServer((req, res) => {
       const n = mode === "trunc" ? 100 : 1;
       return send({ result: "ok", payments: ds.flatMap((day) => Array.from({ length: n }, (_, i) => ({ payment_ref: "R" + day + "-" + i, payment_num: "1", date: day, date_create: day + " 10:00:00",
         oper: { type: "402" }, title: "Оплата " + day, amount: 100, currency: 980, amount_eq: 100, process_flag: "3",
-        debit: { okpo: "12345678", iban: OTHER, name: "Клієнт" }, credit: { okpo: "45672673", iban: IBAN, name: "АДОНАЙ" } }))) });
+        debit: { okpo: "12345678", iban: OTHER, name: "Клієнт" }, credit: { okpo: "45672673", iban: IBAN, name: "АДОНАЙ" } })))
+        .flatMap((p) => mode === "daily" ? [p, { ...p }, { ...p, payment_ref: "M" + p.date, title: "Полночь", amount: 7, amount_eq: 7, date_create: p.date + " 00:00:00" }] : [p])
+        // банк может включать 00:00:00 конечной даты: операция ровно в полночь следующего дня приходит и в этот ответ
+        .concat(mode === "daily" ? [{ payment_ref: "M" + body.date_to.slice(0, 10), payment_num: "1", date: body.date_to.slice(0, 10), date_create: body.date_to.slice(0, 10) + " 00:00:00",
+          oper: { type: "402" }, title: "Полночь", amount: 7, currency: 980, amount_eq: 7, process_flag: "3",
+          debit: { okpo: "12345678", iban: OTHER, name: "Клієнт" }, credit: { okpo: "45672673", iban: IBAN, name: "АДОНАЙ" } }] : []) });
     }
     send({ result: "error", error: { status: "not_found" } }, 404);
   });
@@ -186,6 +191,26 @@ check(x.body.ok === false && x.body.error === "disabled" && !JSON.stringify(x.bo
 check(psql("select count(*) from vault.secrets where secret = 'tokLATE00001'") === "0", "F12 токен не сохранён");
 x = await J(await m.handle(req({ action: "sync" }, S), deps));
 check(x.body.ok === false && x.body.error === "disabled", "F12 после отката загрузки нет");
+
+// F13 этап 3 (ежедневная загрузка): все дни с даты начала по вчера, сегодня не читается; копии строк и строки полуночи не мешают
+if (psql("select position('abank_daily' in pg_get_functiondef('public.abank_save_payments(uuid,date,date,jsonb,boolean)'::regprocedure))") !== "0") {
+  const f0 = add(today, -10);
+  psql(`update bank_private.abank_tokens set disabled = false, pilot_iban = null, load_from = null, load_to = null; update bank_private.abank_allowed set enabled = true;
+        update bank_private.abank_switch set stage = 3, allowed_from = '${f0}', allowed_to = null, closed_to = '${add(f0, -1)}'`);
+  mode = "daily"; calls.length = 0;
+  x = await J(await m.handle(req({ action: "sync" }, S), deps)); c0 = x.body.companies[0];
+  check(x.body.stage === 3 && c0.days === 7 && c0.errors.includes("time_limit") && !c0.errors.includes("incomplete_rows"), "F13 первый запуск: 7 дней, копии и полночь не портят дни " + JSON.stringify(c0));
+  x = await J(await m.handle(req({ action: "sync" }, S), deps)); c0 = x.body.companies[0];
+  check(x.body.complete === true && c0.days === 3, "F13 второй запуск догрузил по вчера " + JSON.stringify(c0));
+  check(!calls.some((c) => c.path.endsWith("payments-list") && c.body.date_from.slice(0, 10) >= today), "F13 сегодняшний день не запрашивался");
+  check(psql(`select count(*) from public.bank_transactions where bank_ref like 'M%'`) === "10" && psql(`select count(*) from bank_private.abank_rejects where resolved_at is null and kind = 'payment' and payment_ref like 'M%'`) === "1",
+        "F13 строки полуночи легли в свой день, ждёт только строка сегодняшнего дня");
+  check(psql(`select count(*) from public.abank_coverage() where status in ('не загружен','неполно','устарело')`) === "0", "F13 полнота: все дни с даты начала по вчера загружены");
+  calls.length = 0;
+  x = await J(await m.handle(req({ action: "sync" }, S), deps)); c0 = x.body.companies[0];
+  check(c0.state === "pilot_done" && c0.days === 0 && !calls.some((c) => c.path.endsWith("payments-list")), "F13 всё загружено — выписки повторно не запрашиваются " + JSON.stringify(c0));
+  mode = "ok";
+}
 
 srv.close();
 console.log(fails.length ? `ПРОВАЛЕНО: ${fails.length}` : "ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ");
