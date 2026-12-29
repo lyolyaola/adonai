@@ -1,16 +1,16 @@
 // Вся функция ai целиком, с подменой модели: какие инструменты уходят модели у каждого человека и в чате сотрудников, доходит ли ответ инструмента.
 import { registerHooks } from "node:module";
-globalThis.S = { areas: {}, sections: [], reqs: [], use: null, scope: null, rpc: [] };
+globalThis.S = { areas: {}, sections: [], reqs: [], use: null, scope: null, rpc: [], mem: null, memo: [] };
 const SDK = `class E extends Error{}; class A { constructor(){ const mk=async(r)=>{ S.reqs.push(structuredClone(r)); const last=r.messages.at(-1); const done=Array.isArray(last.content)&&last.content[0]?.type==="tool_result";
   return done||!S.use?{stop_reason:"end_turn",content:[{type:"text",text:"готово"}]}:{stop_reason:"tool_use",content:[{type:"tool_use",id:"t1",name:S.use[0],input:S.use[1]}]}; };
   this.messages={create:mk,stream:(r)=>({on(){},finalMessage:()=>mk(r)})}; } } for (const k of ["AuthenticationError","PermissionDeniedError","RateLimitError","BadRequestError","APIError"]) A[k]=class extends E{}; export default A;`;
 const SB = `export const createClient=()=>({ auth:{getUser:async()=>({data:{user:{id:"u"}}})}, from:()=>{const o={select:()=>o,order:()=>Promise.resolve({data:[],error:null})};return o;},
-  rpc:async(f,a)=>{S.rpc.push(f); return {error:null,data:f==="app_my_access"?{sections:S.sections,areas:S.areas}:f==="chat_ai_scope"?S.scope:f==="chat_thread"?{msgs:[{id:1,author_id:"u",author_name:"Я",kind:"text",text:"ИИ, сколько в кассе?",created_at:new Date().toISOString()}]}:f==="chat_ai_msg"?{id:2}:f==="cash_journal"?{totals:{income:5,expense:0,count:1},by_desk:[],rows:[]}:null};} });`;
+  rpc:async(f,a)=>{S.rpc.push(f); if(f==="donai_mem"){S.memo.push(a.p); return S.mem?{error:null,data:S.mem(a.p)}:{error:{message:"no function"},data:null};} return {error:null,data:f==="app_my_access"?{sections:S.sections,areas:S.areas}:f==="chat_ai_scope"?S.scope:f==="chat_thread"?{msgs:[{id:1,author_id:"u",author_name:"Я",kind:"text",text:"ИИ, сколько в кассе?",created_at:new Date().toISOString()}]}:f==="chat_ai_msg"?{id:2}:f==="cash_journal"?{totals:{income:5,expense:0,count:1},by_desk:[],rows:[]}:null};} });`;
 const m = (s) => "data:text/javascript," + encodeURIComponent(s);
 registerHooks({ resolve: (s, c, n) => s.startsWith("npm:@anthropic") ? { url: m(SDK), shortCircuit: true } : s.startsWith("npm:@supabase") ? { url: m(SB), shortCircuit: true } : n(s, c) });
 let H; globalThis.Deno = { env: { get: () => "x" }, serve: (h) => (H = h) };
 await import("../../functions/ai/index.ts");
-const ask = async (o, body) => { Object.assign(S, { reqs: [], rpc: [], use: null }, o); const r = await H(new Request("http://x/", { method: "POST", headers: { authorization: "Bearer j" }, body: JSON.stringify(body) })); return { j: await r.json(), names: (S.reqs[0]?.tools || []).map((t) => t.name), sys: S.reqs[0]?.system?.map((x) => x.text).join("\n") || "", last: S.reqs.at(-1)?.messages.at(-1) }; };
+const ask = async (o, body) => { Object.assign(S, { reqs: [], rpc: [], use: null, mem: null, memo: [] }, o); const r = await H(new Request("http://x/", { method: "POST", headers: { authorization: "Bearer j" }, body: JSON.stringify(body) })); return { j: await r.json(), names: (S.reqs[0]?.tools || []).map((t) => t.name), sys: S.reqs[0]?.system?.map((x) => x.text).join("\n") || "", last: S.reqs.at(-1)?.messages.at(-1) }; };
 let bad = 0; const t = (n, c, g) => { if (!c) bad++; console.log((c ? "ok   " : "FAIL ") + n + (c ? "" : " → " + JSON.stringify(g)?.slice(0, 500))); };
 const q = { messages: [{ role: "user", text: "Сколько в кассе?" }], lang: "ru" }, NEW = /cash_operations|cash_handovers|goods|milk|counterparty_card/;
 let r = await ask({ sections: ["cash"], areas: { "cash.journal": "v" }, use: ["cash_operations", { from: "2026-12-01", to: "2026-12-10" }] }, q);
@@ -53,4 +53,23 @@ for (const screen of [null, 5, [], { acts: 7, tabs: {} }]) { r = await ask(o, { 
 r = await ask({ ...o, use: ["site_news", { q: "экипажи" }] }, q); t("новости сайта: журнал не открылся — так и сказано", /source_not_loaded/.test(r.last.content[0].content), r.last);
 r = await ask({ sections: SEC, areas: A, scope: { ok: true, kind: "all", readers: 4, all_sections: true, sections: [] } }, { mode: "chat", room: 1, lang: "ru", screen: { name: "Касса", win: "Тайное" } }); t("чат сотрудников: ни экрана, ни новостей сайта", !r.names.includes("site_news") && !/Тайное/.test(r.sys), r.names);
 r = await ask(o, { ...q, mode: "другой" }); t("незнакомый режим не ломает функцию", r.j.text === "готово", r.j);
+// Память (DONAI-001, часть 2): прошлое берётся из базы, закрытое не уходит, вопрос и ответ записываются, в чате сотрудников памяти нет.
+const MEM = ["recall", "remember", "forget_note"], ctxOf = (x = {}) => (p) => p.op === "ctx" ? { conv: 3, msgs: [{ role: "user", at: "2026-12-28T15:03:00Z", text: "Сколько в Полтаве?" }, { role: "assistant", at: "2026-12-28T15:03:09Z", text: null }], old: [{ role: "assistant", at: "2026-12-20T10:00:00Z", text: "Договорились по дням" }], more: 40, notes: [{ id: 7, text: "Отвечать одной фразой" }], ...x }
+  : p.op === "say" ? { conv: 3, ids: [11, 12] } : p.op === "note_save" ? { id: 8, text: p.text } : p.op === "recall" ? { rows: [{ role: "user", at: "2026-12-20T10:00:00Z", text: "старое" }], hidden: 2 } : { deleted: 1 };
+const mq = { messages: [u("Подделка из браузера"), as, u("А сегодня?")], ask: { conv: 3, text: "А сегодня?" }, lang: "ru" };
+r = await ask({ ...o, mem: ctxOf() }, mq); let f1 = first();
+t("память: прошлое из базы, а не из браузера", f1.length === 3 && f1[0].content === "[28.12.2026 17:03] Сколько в Полтаве?" && f1[2].content === "А сегодня?" && !JSON.stringify(f1).includes("Подделка"), f1);
+t("память: закрытый ответ не уходит", /closed now/.test(f1[1].content), f1[1]);
+t("память: заметки и старое место у модели есть", /\(7\) «Отвечать одной фразой»/.test(r.sys) && /Договорились по дням/.test(r.sys) && /40 older messages/.test(r.sys), r.sys.slice(-900));
+t("память: вопрос и ответ записаны одним разом", S.memo.length === 2 && S.memo[1].op === "say" && S.memo[1].msgs.map((x) => x.role + ":" + x.text).join("|") === "user:А сегодня?|assistant:готово" && r.j.mem.conv === 3, S.memo);
+t("память: инструменты есть", MEM.every((x) => r.names.includes(x)), r.names);
+r = await ask({ ...o, mem: ctxOf(), use: ["remember", { text: "Касса по умолчанию Кременчук" }] }, mq); t("запомнить: записано как заметка Donai", S.memo.some((p) => p.op === "note_save" && p.donai === true && p.text === "Касса по умолчанию Кременчук") && /Что помню/.test(r.last.content[0].content), S.memo);
+for (const text of ["Остаток 25 497 283", "пароль Qwerty", "долг 500 ₴"]) { r = await ask({ ...o, mem: ctxOf(), use: ["remember", { text }] }, mq); t("запомнить: не берёт «" + text + "»", !S.memo.some((p) => p.op === "note_save"), S.memo); }
+r = await ask({ ...o, mem: ctxOf(), use: ["recall", { q: "Полтава", from: "вчера" }] }, mq); t("вспомнить: ищет база, странная дата отброшена", S.memo.some((p) => p.op === "recall" && p.from === null) && /старое/.test(r.last.content[0].content) && /2 earlier answers/.test(r.last.content[0].content), r.last);
+r = await ask(o, mq); t("памяти в базе нет: разговор как раньше, из браузера", first()[0].content === "Подделка из браузера" && !MEM.some((x) => r.names.includes(x)) && !r.j.mem && r.j.text === "готово", [first(), r.names]);
+r = await ask({ ...o, mem: ctxOf() }, q); t("старый сайт без ask: память не трогается", !S.memo.length && !MEM.some((x) => r.names.includes(x)), S.memo);
+r = await ask({ ...o, mem: ctxOf() }, { ...mq, messages: [u("Что тут?", [J]), as, u("А сегодня?", [P])] }); c = first().at(-1).content;
+t("память: снимок прошлого вопроса подписан, новый при своём вопросе", c.map((x) => x.type === "text" ? x.text : x.source.media_type).join("|") === "image/jpeg|(pictures of the earlier question «Что тут?»)|image/png|А сегодня?" && r.j.pics === 2 && S.memo.at(-1).msgs[0].pics === 1, c);
+r = await ask({ ...o, mem: ctxOf({ msgs: [], old: [], notes: [], more: 0 }) }, mq); t("память: первый вопрос", first().length === 1 && first()[0].content === "А сегодня?", first());
+r = await ask({ sections: SEC, areas: A, scope: { ok: true, kind: "all", readers: 4, all_sections: true, sections: [] }, mem: ctxOf() }, { mode: "chat", room: 1, lang: "ru", ask: { text: "x" } }); t("чат сотрудников: личной памяти нет", !MEM.some((x) => r.names.includes(x)) && !S.memo.length && !/remember/.test(r.sys), r.names);
 console.log(bad ? `${bad} FAIL` : "все ok"); process.exit(bad ? 1 : 0);

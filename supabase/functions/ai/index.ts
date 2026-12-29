@@ -3,6 +3,7 @@
 // so row-level security limits the answer to the sections that person may see.
 // One write: a remark the person asks to record goes into their own feedback, with their login.
 // Second write: charts on this person's own home page (Главная), added, changed or removed when their message asks.
+// Память (DONAI-001, часть 2): memory.ts, разговор и заметки человека хранит база, видит только он сам.
 // v25 (28.12.2026, Оля «научи его… сдавать итоги дня»; «вставляет в эти ячейки, но не отправляет»): workday_facts and workday_fill (workday.ts), the person's own day only, personal chat only; the text goes to their form, they submit it.
 // v16 (28.12.2026, замечание № 5, Оля «Почини помощника»): cash figures work again (the database reads them with the rights of the cash journal), dataset cash_plan and tool cash_expected: money expected at the cash desks.
 // v15 (27.12.2026, Оля «прикрепление скрина»): a question may carry up to 4 pictures; they go to the model with the question and are not stored.
@@ -14,6 +15,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { freshNote, loadSite, mapPrompt, type Nav, NEWS_TOOL, screenNote, type Site, siteNews, versionNote } from "./site_map.ts";
+import { keep, loadMem, MEM_TOOLS, type Mem, memNote, turns } from "./memory.ts";
 import { can, closedNote, SITE_PROMPT, SITE_TOOLS, type SiteCtx } from "./site_tools.ts";
 import { type DayForm, dayForm, WORKDAY_MANAGER_TOOLS, WORKDAY_PROMPT, WORKDAY_TOOLS } from "./workday.ts";
 
@@ -569,6 +571,8 @@ for (const t of SITE_TOOLS) {
 }
 
 // The site's release log («что нового», «когда появилось»): about the site, not the company's data; "*" keeps it out of the staff chat.
+// память (memory.ts): только личный разговор и только когда база её отдаёт; в чате сотрудников этих инструментов нет
+for (const t of MEM_TOOLS) TOOLS.push({ section: ["*"], tool: t.tool as unknown as Anthropic.Tool, run: (c, i) => t.run(c, i) });
 TOOLS.push({ section: ["*"], tool: NEWS_TOOL as unknown as Anthropic.Tool, run: async (c, i) => siteNews(c.site || await loadSite(SITE), i) });
 
 // The person's own day («Итог дня»): for everyone signed in; "*" keeps both tools out of the staff chat.
@@ -847,8 +851,23 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
     }
     while (messages.length && messages[0].role !== "user") messages.shift();
     if (!messages.length || messages[messages.length - 1].role !== "user") return reply(req, { error: "bad_body" }, 400);
+    // Память: сайт прислал сам вопрос отдельно (ask), прошлое берём из базы, а не из браузера. Снимки прошлых вопросов есть только в браузере: идут с пометкой.
+    const ask = body.ask && typeof body.ask === "object" ? body.ask as Record<string, unknown> : null;
+    const question = ask ? String(ask.text ?? "").trim().slice(0, 4000) : "";
+    const mem: Mem | null = question ? await loadMem(db, ask!.conv, question) : null;
+    if (mem) {
+      const lastPics = pictures(hist[hist.length - 1]?.images) || [], before: Anthropic.ContentBlockParam[] = [];
+      for (const m of hist.slice(0, -1)) if (m.role !== "assistant" && m.images) before.push(...(pictures(m.images) || []), { type: "text", text: `(pictures of the earlier question «${String(m.text || "").slice(0, 200)}»)` });
+      const past: Anthropic.MessageParam[] = [];
+      for (const t of turns(mem)) { const l = past[past.length - 1]; if (l && l.role === t.role) l.content += "\n" + t.text; else past.push({ role: t.role, content: t.text }); }
+      while (past.length && past[0].role !== "user") past.shift();
+      const now = `${ask!.lead ? String(ask!.lead).slice(0, 600) + "\n" : ""}${question}`, l = past[past.length - 1];
+      const content = before.length || lastPics.length ? [...before, ...lastPics, { type: "text" as const, text: now }] : now;
+      if (l && l.role === "user") past.push({ role: "assistant", content: "(no answer was given then)" });
+      messages.splice(0, messages.length, ...past, { role: "user", content });
+    }
 
-    const allowed = TOOLS.filter((t) => (t.areas ? can(ctx, ...t.areas) : has(ctx, ...t.section)));
+    const allowed = TOOLS.filter((t) => (mem || !MEM_TOOLS.some((x) => x.tool.name === t.tool.name)) && (t.areas ? can(ctx, ...t.areas) : has(ctx, ...t.section)));
     const tools = allowed.map((t, n) => (n === allowed.length - 1 ? { ...t.tool, cache_control: { type: "ephemeral" } } : t.tool)) as Anthropic.Tool[];
 
     // Own companies: payments between them are internal moves, not turnover.
@@ -868,7 +887,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
         text: `Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME[lang]}. ` +
           `The person is on the page: ${ctx.section || "—"}. ${ctx.form ? `Their «Мой день» form is open for ${ctx.form.day}. ` : ""}${sectionsNote}` +
           (own ? `\nOwn companies (ФОП/ТОВ), money between them is an internal move: ${own}.` : "") +
-          versionNote(site) + freshNote(body.menu, site.nav) + screenNote(body.screen, site.nav),
+          versionNote(site) + freshNote(body.menu, site.nav) + screenNote(body.screen, site.nav) + (mem ? memNote(mem) : ""),
       },
     ];
 
@@ -916,7 +935,8 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
       if (!text && ctx.saved) text = lang === "en" ? "Saved." : "Записано.";
       if (!text && ctx.workday) text = lang === "en" ? "The text is in the fields. Check it and submit it yourself." : lang === "uk" ? "Текст у комірках. Перевірте й здайте самі." : "Текст в ячейках. Проверьте и сдайте сами.";
       if (!text && ctx.charts) text = lang === "en" ? "Done, see the home page." : lang === "uk" ? "Готово, дивіться на головній." : "Готово, смотрите на главной.";
-      return { text: text || null, ...(pics ? { pics } : {}), ...(ctx.saved ? { saved_feedback: true } : {}), ...(ctx.charts ? { charts: ctx.charts } : {}), ...(ctx.workday ? { workday: ctx.workday } : {}), ...(text ? {} : { error: "no_answer" }) };
+      const kept = mem && text ? await keep(db, mem.conv, { ...ask!, pics: pictures(hist[hist.length - 1]?.images)?.length || null }, question, text, ctx.workday ? String(ctx.workday.day) : undefined) : null;
+      return { text: text || null, ...(kept ? { mem: kept } : {}), ...(pics ? { pics } : {}), ...(ctx.saved ? { saved_feedback: true } : {}), ...(ctx.charts ? { charts: ctx.charts } : {}), ...(ctx.workday ? { workday: ctx.workday } : {}), ...(text ? {} : { error: "no_answer" }) };
     };
 
     if (body.stream) {

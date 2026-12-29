@@ -161,6 +161,7 @@
     hBack: ic('<path d="M15 5l-7 7 7 7"/>'),
     hFwd: ic('<path d="M9 5l7 7-7 7"/>'),
     logo: ic('<path d="M4 20 12 4l8 16"/><path d="M8 14h8"/>'),
+    note: ic('<path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"/>'),
     pen: ic('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
     bank: ic('<path d="M12 3 3 8h18z"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 21h18"/>'),
     cash: ic('<rect x="2" y="6" width="20" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6 10v.01M18 14v.01"/>'),
@@ -998,9 +999,19 @@
     const keyFor = () => KEY + "." + ((Api.user && Api.user.id) || "anon");
     function load() {
       const k = keyFor(); if (owner === k) return; owner = k;
-      try { msgs = JSON.parse(localStorage.getItem(k) || sessionStorage.getItem(KEY) || "[]").filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string").slice(-40); } catch (_) { msgs = []; }
+      try { msgs = JSON.parse(localStorage.getItem(k) || "[]").filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string").slice(-40); } catch (_) { msgs = []; }
+      pull(msgs);
     }
-    const store = () => { try { localStorage.setItem(owner || keyFor(), JSON.stringify(msgs.slice(-40))); } catch (_) {} };
+    // Память на сервере (assets/donai-mem.js): разговор берём оттуда, из этого браузера стираем
+    const memo = window.adonaiDonaiMem ? window.adonaiDonaiMem({ Api, esc, I, lang: () => L.lang, toast }) : null;
+    let pulled = 0;
+    async function pull(local) {
+      if (!memo) return; const my = ++pulled, k = keyFor(), was = msgs, n = was.length, r = await memo.pull(local && local.slice());
+      if (!r || my !== pulled || owner !== k || msgs !== was) return;
+      r.msgs.forEach((m) => { const o = m.pics && was.find((w) => w.text === m.text && seen.get(w)); if (o) seen.set(m, seen.get(o)); });
+      msgs = r.msgs.concat(was.slice(n)); store(); draw();   // вопрос, заданный, пока память грузилась, остаётся последним
+    }
+    const store = () => { try { if (memo && memo.on()) { localStorage.removeItem(owner || keyFor()); return; } localStorage.setItem(owner || keyFor(), JSON.stringify(msgs.slice(-40))); } catch (_) {} };
     const externalAiEnabled = true; // paused 16.12 «для защиты данных», switched back on 20.12 (Оля: «Да, включаем»)
     const canSay = false;
     let speak = false; // reading answers aloud was taken out (Dec 12): she found it confusing
@@ -1023,12 +1034,14 @@
       if (fb) $("#aiPics").classList.add("hidden"); else pics.paint();
       drawAbout();
       const fbBtn = $('[data-ai="fb"]'); if (fbBtn) fbBtn.classList.toggle("on", !!fb);
+      const mb = $('[data-ai="memo"]'); if (mb) mb.classList.toggle("on", !!(memo && memo.shown()));
+      if (memo && memo.shown() && !fb) { if (f) f.classList.add("hidden"); log.innerHTML = memo.html(); const i = $("[data-dm-f] input", log); if (i && !touch() && i.value) i.focus(); return; }
       if (fb) { drawFb(log); return; }
       const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
       const think = (st) => `<span class="ai-think"><i></i><i></i><i></i>${st ? `<em>${esc(st)}</em>` : ""}</span>`;
       const typing = busy ? (live && live.text ? `<div class="ai-msg ai-live">${fmt(live.text)}${live.st ? `<div>${think(live.st)}</div>` : ""}</div>`
         : `<div class="ai-msg typing">${think(live && live.st ? live.st : t("Думаю…"))}</div>`) : "";
-      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())} ${esc(aiInp())}</div>` + (msgs.length || busy ? msgs.map((m, idx) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err ? "err" : ""}">${m.about ? `<small class="ai-re">${esc(m.about)}</small>` : ""}${m.pics ? seen.get(m) ? `<span class="ai-pics-in">${seen.get(m).map((p) => `<img src="${p.url}" alt="">`).join("")}</span>` : `<small class="ai-re">${esc(t("Снимков: {n}", { n: m.pics }))}</small>` : ""}${fmt(m.text)}<button type="button" class="msg-actions-btn" data-ai="msg-actions" data-msg-index="${idx}" title="${esc(L.lang === "uk" ? "Дії з повідомленням" : L.lang === "en" ? "Message actions" : "Действия с сообщением")}" aria-label="${esc(L.lang === "uk" ? "Дії з повідомленням" : L.lang === "en" ? "Message actions" : "Действия с сообщением")}">···</button></div>${goBtns(m)}`).join("") + typing
+      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())} ${esc(aiInp())}</div>` + (msgs.length || busy ? msgs.map((m, idx) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err || m.hid ? "err" : ""}">${m.about ? `<small class="ai-re">${esc(m.about)}</small>` : ""}${m.pics ? seen.get(m) ? `<span class="ai-pics-in">${seen.get(m).map((p) => `<img src="${p.url}" alt="">`).join("")}</span>` : `<small class="ai-re">${esc(t("Снимков: {n}", { n: m.pics }))}</small>` : ""}${fmt(m.text)}<button type="button" class="msg-actions-btn" data-ai="msg-actions" data-msg-index="${idx}" title="${esc(L.lang === "uk" ? "Дії з повідомленням" : L.lang === "en" ? "Message actions" : "Действия с сообщением")}" aria-label="${esc(L.lang === "uk" ? "Дії з повідомленням" : L.lang === "en" ? "Message actions" : "Действия с сообщением")}">···</button></div>${goBtns(m)}`).join("") + typing
         : about ? "" : `<div class="ai-intro">${t("Спрашивайте про деньги, операции, заявки и кассы: отвечу цифрами. Попросите график, и я поставлю его на главную. Ничего не плачу и не отправляю.")}</div>
            <div class="ai-hints">${[t("Где акты сверки?"), t("Сколько денег на счетах?"), t("Топ-10 получателей платежей за месяц"), t("Приход по каждому ФОП по неделям за 3 месяца"), t("Расходы по контрагентам за прошлый месяц, круговая"), t("Заявки на согласовании")].map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>
 `);
@@ -1052,12 +1065,13 @@
       i.style.overflowY = i.scrollHeight + 2 > max ? "auto" : "hidden";
     }
     function open() {
-      load();
+      if (owner === keyFor() && memo && memo.on() && !box()) pull(null); else load();   // на другом устройстве разговор мог продолжиться
       if (box()) { $("#aiIn").focus(); return; }
       const el = document.createElement("section");
       el.id = "aiBox"; el.className = "ai"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Donai");
       el.innerHTML = `<div class="ai-grab" data-ai="grow" aria-hidden="true"></div><div class="ai-head">${I.sparkle}<b>Donai</b>
         <button type="button" class="chip ai-fb" data-ai="fb" title="${t("Сообщить о проблеме или идее")}">${I.pen}<span>${t("Замечание")}</span></button>
+        ${memo ? `<button type="button" class="icon-btn" data-ai="memo" title="${esc(memo.title())}" aria-label="${esc(memo.title())}">${I.note}</button>` : ""}
         <button type="button" class="icon-btn" data-ai="clear" title="${t("Новый разговор")}" aria-label="${t("Новый разговор")}">${I.plus}</button>
         <button type="button" class="icon-btn ai-grow" data-ai="grow" title="${t("Развернуть")}" aria-label="${t("Развернуть")}">${I.chevron || "↕"}</button>
         <button type="button" class="icon-btn" data-ai="close" aria-label="${t("Закрыть")}">${I.x}</button></div>
@@ -1071,7 +1085,7 @@
           <button type="submit" class="icon-btn ai-send" aria-label="${t("Отправить")}">${I.send}</button></form>`;
       document.body.appendChild(el);
       document.body.classList.add("ai-open");
-      el.addEventListener("click", onClick);
+      el.addEventListener("click", onClick); if (memo) el.addEventListener("submit", memo.submit);
       document.addEventListener("paste", onPaste); pics.wire(el);
       // Swipe the top edge: up opens it taller, down makes it smaller or closes it.
       let y0 = null;
@@ -1170,14 +1184,14 @@
           device: `${window.innerWidth}×${window.innerHeight} · ${navigator.userAgent}`, screenshot_path: path } });
       } catch (_) { fb.busy = false; drawFb($("#aiLog")); status(t("Не получилось. Попробуйте ещё раз."), true); return; }
       fb = null;
-      msgs.push({ role: "assistant", text: t("Замечание {n} записано. Спасибо!", { n: docNo("fb", r && r.doc_no) }) }); store();
+      msgs.push({ role: "assistant", text: t("Замечание {n} записано. Спасибо!", { n: docNo("fb", r && r.doc_no) }) }); store(); if (memo) memo.add([msgs[msgs.length - 1]]);
       draw(); Fb.count();
     }
     function close() {
       const b = box(); if (!b) return;
       voice.drop(); pics.clear(); document.removeEventListener("paste", onPaste);
       if (canSay) speechSynthesis.cancel();
-      fb = null; about = null;
+      fb = null; about = null; if (memo) memo.shut();
       if (window.visualViewport) { visualViewport.removeEventListener("resize", fit); visualViewport.removeEventListener("scroll", fit); }
       big = false;
       b.remove(); document.body.classList.remove("ai-open");
@@ -1187,6 +1201,7 @@
       if (wg) { if (phone()) close(); if (!wdH.go(wg.dataset.wdhGo)) Donai.go({ id: "cabinet.myday" }); return; }
       const g = e.target.closest("[data-go]");
       if (g) { let x = null; try { x = JSON.parse(g.dataset.go); } catch (_) {} if (x) { if (phone()) close(); Donai.go(x); } return; }
+      if (e.target.closest("[data-dm]")) { if (memo) memo.click(e); return; }
       const h = e.target.closest("[data-ai-hint]");
       if (h) { $("#aiIn").value = h.textContent; send(); return; }
       const lg = e.target.closest("[data-ai-lang]"); if (lg) { voice.setLang(lg.dataset.aiLang); return; }
@@ -1205,7 +1220,8 @@
       }
       if (a === "close") close();
       if (a === "grow") grow();
-      if (a === "clear") { if (busy) return; msgs = []; store(); if (canSay) speechSynthesis.cancel(); draw(); $("#aiIn").focus(); }
+      if (a === "memo") { if (busy) return; voice.drop(); status(""); fb = null; if (memo.shown()) { memo.shut(); draw(); } else memo.open({ draw, reload: async () => { msgs = []; await pull(null); draw(); } }); return; }
+      if (a === "clear") { if (busy) return; pulled++; if (memo) { memo.shut(); memo.fresh(); } msgs = []; store(); if (canSay) speechSynthesis.cancel(); draw(); $("#aiIn").focus(); }
       if (a === "speak") {
         speak = !speak; try { localStorage.setItem(SPK, speak ? "1" : "0"); } catch (_) {}
         b.classList.toggle("on", speak); b.setAttribute("aria-pressed", String(speak));
@@ -1214,7 +1230,7 @@
       if (a === "mic") voice.toggle();
       if (a === "pic") attachPick(b).then((f) => { if (f) pics.add([f]); });
       if (a === "noabout") { about = null; draw(); $("#aiIn").focus(); }
-      if (a === "fb") { voice.drop(); status(""); if (fb) { fb = null; draw(); } else openFb(); }
+      if (a === "fb") { voice.drop(); status(""); if (memo) memo.shut(); if (fb) { fb = null; draw(); } else openFb(); }
       if (a === "fbcancel") { voice.drop(); status(""); fb = null; draw(); }
       if (a === "fbatt") addPhoto(attachPick(b));
       if (a === "fbnophoto") { fb.photo = null; fb.preview = ""; drawFb($("#aiLog")); }
@@ -1226,16 +1242,17 @@
       const q = i.value.trim() || (pics.count() ? t("Что на снимке?") : ""); if (!q) return;
       // простой вопрос «где это» — сразу из справочника: без ИИ, без сети и бесплатно; вопрос о записи или со снимком — всегда к ИИ
       const local = window.Donai && !about && !pics.count() ? Donai.answer(q, nav()) : null;
-      if (local) { voice.drop(); status(""); i.value = ""; sizeIn(); msgs.push({ role: "user", text: q }, { role: "assistant", text: local.text, go: local.go }); store(); draw(); return; }
+      if (local) { voice.drop(); status(""); i.value = ""; sizeIn(); msgs.push({ role: "user", text: q }, { role: "assistant", text: local.text, go: local.go }); store(); if (memo) memo.add(msgs.slice(-2)); draw(); return; }
       if (!externalAiEnabled) return status(aiPause(), true);
       voice.drop(); status("");
       const shots = pics.take();
       i.value = ""; sizeIn(); msgs.push({ role: "user", text: q, ...(about ? { about: about.kind + " · " + about.name + (about.cell ? " · " + about.cell : ""), lead: about.lead } : {}), ...(shots.length ? { pics: shots.length } : {}) }); if (shots.length) seen.set(msgs[msgs.length - 1], shots); about = null; busy = true; live = { text: "", st: "" }; store(); draw();
+      if (memo) await memo.ready();
       // последние снимки разговора уходят снова, чтобы можно было переспросить; не больше четырёх
       let room = 4; const keep = new Map(); const turns = msgs.filter((m) => !m.err).slice(-20);
       [...turns].reverse().forEach((m) => { const l = seen.get(m); if (l && l.length <= room) { keep.set(m, l); room -= l.length; } });
       const hist = turns.map((m) => ({ role: m.role, text: (m.lead ? m.lead + "\n" : "") + (m.pics && !keep.has(m) ? "[К этому вопросу был снимок, сейчас его уже не видно.]\n" : "") + m.text, ...(keep.has(m) ? { images: keep.get(m).map((p) => p.data) } : {}) }));
-      const sentPics = 4 - room;
+      const sentPics = 4 - room, me4 = msgs[msgs.length - 1] || {}, askOf = { conv: memo ? memo.conv() : null, text: q, about: me4.about || null, lead: me4.lead || null };
       const h = here(), sc = screenOf();
       let wd = null; const setDay = (x) => { if (!wd && wdH && x) wd = wdH.fill(x); };
       const setCharts = (list) => { if (!Array.isArray(list)) return; state.charts = list; state.chartsDefault = false; if (state.route === "home") Home.render($("#main")); };
@@ -1243,7 +1260,7 @@
       const later = () => { if (!paint) paint = requestAnimationFrame(() => { paint = 0; draw(); }); };
       let r;
       try {
-        r = await Api.fnStream("ai", { lang: L.lang, messages: hist, page: location.hash || "#/", section: h.section, ...sc, device: `${window.innerWidth}×${window.innerHeight} · ${navigator.userAgent}`, ...(wdH && wdH.state() ? { workday: wdH.state() } : {}) }, (ev) => {
+        r = await Api.fnStream("ai", { lang: L.lang, messages: hist, ...(memo && memo.on() ? { ask: askOf } : {}), page: location.hash || "#/", section: h.section, ...sc, device: `${window.innerWidth}×${window.innerHeight} · ${navigator.userAgent}`, ...(wdH && wdH.state() ? { workday: wdH.state() } : {}) }, (ev) => {
           if (ev.t === "delta" && typeof ev.d === "string") { live.text += ev.d; live.st = ""; later(); }
           else if (ev.t === "status") { if (ev.br && live.text && !/\n\n$/.test(live.text)) live.text += "\n\n"; live.st = String(ev.s || ""); later(); }
           else if (ev.t === "charts") setCharts(ev.charts);
@@ -1253,7 +1270,7 @@
       busy = false; live = null;
       if (sentPics && r && !r.error && r.pics !== sentPics) r = { error: "no_pics" }; // ответ без снимка хуже, чем честная ошибка
       if (shots.length && r && r.error) pics.back(shots);
-      if (r && typeof r.text === "string" && r.text.trim()) { setDay(r.workday); msgs.push({ ...marks(r.text.trim()), ...(wd ? { wd: wd.day } : {}) }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
+      if (r && typeof r.text === "string" && r.text.trim()) { setDay(r.workday); if (memo) memo.seen(r.mem); msgs.push({ ...marks(r.text.trim()), ...(wd ? { wd: wd.day } : {}) }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
       else msgs.push({ role: "assistant", text: aiErr(r && r.error), err: true });
       store(); draw();
     }
