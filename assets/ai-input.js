@@ -7,6 +7,11 @@ window.adonaiAiVoice = ({ t, $, esc, lang, touch, field, grew, note, fallback })
   const LANGS = { ru: ["ru-RU", "RU"], uk: ["uk-UA", "UA"], en: ["en-US", "EN"] };
   // Chrome на Android в непрерывном режиме повторяет слова: там слушаем по фразе и включаем снова сами
   const android = /Android/i.test(navigator.userAgent), FATAL = ["not-allowed", "service-not-allowed", "audio-capture", "network", "language-not-supported"];
+  // Сайт с экрана «Домой» на iPhone (Оля, 30.12.2026: «никакие кнопки не отвечали»): там Apple распознавание речи сайту не даёт,
+  // запуск молчит без ответа и ошибки (WebKit 225298, 321436). Поэтому его там не запускаем, говорить можно через микрофон клавиатуры.
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const homeApp = () => ios && (navigator.standalone === true || matchMedia("(display-mode: standalone)").matches);
+  const WAIT = 12000, DEAF = 25000; // сколько ждём включения микрофона и первых слов, потом отменяем сами
   let s = null;
   const saved = () => { let v = ""; try { v = localStorage.getItem(KEY); } catch (_) { /* private mode */ } return LANGS[v] ? v : LANGS[lang()] ? lang() : "ru"; };
   const join = (a, b) => (a.trim() + " " + b.trim()).trim();
@@ -21,9 +26,12 @@ window.adonaiAiVoice = ({ t, $, esc, lang, touch, field, grew, note, fallback })
   }
   const put = (v) => { const i = field(); if (i) { i.value = v; grew(); i.scrollTop = i.scrollHeight; } };
   function drop() { // отпустить микрофон; набранное остаётся в поле
-    const x = s; s = null; if (!x) return; clearTimeout(x.tm);
-    if (x.rec) { x.rec.onend = x.rec.onresult = x.rec.onerror = x.rec.onstart = null; try { x.rec.abort(); } catch (_) { /* already off */ } }
-    paint();
+    const x = s; s = null; if (!x) return; clearTimeout(x.tm); clearTimeout(x.dog);
+    paint(); // сначала экран, потом распознаватель: его сбой не мешает закрыть панель
+    const r = x.rec; if (!r) return;
+    const off = () => { try { r.abort(); } catch (_) { /* already off */ } };
+    r.onend = r.onresult = r.onerror = null; r.onstart = off; // включился уже после отмены: сразу выключаем
+    off();
   }
   function finish(err) {
     const got = s && s.got; drop();
@@ -32,6 +40,7 @@ window.adonaiAiVoice = ({ t, $, esc, lang, touch, field, grew, note, fallback })
     else if (err === "service-not-allowed") fallback(t("Голосовой ввод на этом устройстве выключен."));
     else if (err === "language-not-supported") fallback(t("Этот язык браузер на слух не понимает."));
     else if (err === "network") fallback(t("Нет связи с распознаванием речи."));
+    else if (err === "cancel") note("");
     else if (err === "audio-capture" || err === "start") fallback(t("Микрофон не включился."));
     else fallback(t("Не расслышал."));
   }
@@ -39,7 +48,7 @@ window.adonaiAiVoice = ({ t, $, esc, lang, touch, field, grew, note, fallback })
     const me = s; let r, text = "", err = "";
     try { r = new SR(); } catch (_) { finish("start"); return; }
     me.rec = r; r.lang = LANGS[me.lang][0]; r.interimResults = true; r.continuous = !android; r.maxAlternatives = 1;
-    r.onstart = () => { if (s === me && !me.live) { me.live = true; clearTimeout(me.tm); note(""); paint(); } };
+    r.onstart = () => { if (s !== me) return; me.up = true; watch(me, DEAF); if (!me.live) { me.live = true; clearTimeout(me.tm); note(""); paint(); } };
     // весь текст этой записи каждый раз заново: так фразы не задваиваются, как бы браузер их ни делил
     r.onresult = (e) => { if (s !== me || me.rec !== r) return; text = [...e.results].map((x) => x[0].transcript).reduce(join, ""); if (text) { me.got = true; me.quiet = 0; put(join(me.base, text)); } };
     r.onerror = (e) => { err = e.error || "error"; };
@@ -49,18 +58,23 @@ window.adonaiAiVoice = ({ t, $, esc, lang, touch, field, grew, note, fallback })
       // пауза в речи: браузер замолчал сам, слушаем дальше, пока человек не нажал «Готово»
       if (me.end || FATAL.includes(err) || me.quiet > 1 || document.hidden) finish(err); else me.tm = setTimeout(() => { if (s === me) run(); }, 120);
     };
+    me.up = false; watch(me, WAIT);
     try { r.start(); } catch (_) { finish("start"); }
   }
+  // Браузер может не ответить вовсе: ни «включился», ни ошибки, или слушать и ничего не слышать. Тогда отменяем сами.
+  function watch(me, ms) { clearTimeout(me.dog); me.dog = setTimeout(() => { if (s !== me) return; if (!me.up) finish("start"); else if (!me.got) finish(); }, ms); }
   function start(keep) {
     if (!SR) { fallback(t("Этот браузер не распознаёт голос.")); return; }
+    if (homeApp()) { fallback(t("С экрана «Домой» iPhone не даёт сайту слушать голос.")); return; }
     const i = field(); if (!i) return; if (touch()) i.blur();
-    s = { base: i.value.trim(), lang: keep || saved(), got: false, live: false, quiet: 0, end: false, rec: null, tm: 0 };
-    s.tm = setTimeout(() => { if (s && !s.live) note(t("Разрешите сайту микрофон, если браузер спрашивает.")); }, 6000);
+    s = { base: i.value.trim(), lang: keep || saved(), got: false, live: false, up: false, quiet: 0, end: false, rec: null, tm: 0, dog: 0 };
+    s.tm = setTimeout(() => { if (s && !s.live) note(t("Разрешите сайту микрофон, если браузер спрашивает.")); }, 4000);
     note(""); paint(); run();
   }
   function toggle() {
     if (!s) { start(); return; }
-    const me = s; me.end = true; clearTimeout(me.tm); try { me.rec.stop(); } catch (_) { /* already off */ }
+    const me = s; if (!me.live || me.end) { finish("cancel"); return; } // ещё не включился или нажали второй раз: закрываем сразу
+    me.end = true; clearTimeout(me.tm); try { me.rec.stop(); } catch (_) { /* already off */ }
     me.tm = setTimeout(() => { if (s === me) finish(); }, 1500); // Safari иногда не говорит, что закончил
   }
   function setLang(k) { if (!LANGS[k]) return; try { localStorage.setItem(KEY, k); } catch (_) { /* private mode */ } const got = s && s.got; drop(); start(k); if (s) s.got = !!got; }

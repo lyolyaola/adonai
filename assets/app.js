@@ -1129,7 +1129,7 @@
     }
     // No speech service, or it failed: the keyboard's own microphone still works.
     function typeInstead(text) {
-      status(text + " " + (touch() ? t("Нажмите микрофон на клавиатуре и говорите.") : fb ? t("Напишите текст.") : t("Напишите вопрос.")), true);
+      status(text + " " + (touch() ? t("Нажмите на поле вопроса, потом микрофон на клавиатуре, и говорите.") : fb ? t("Напишите текст.") : t("Напишите вопрос.")), true);
       const i = input(); if (i) i.focus();
     }
     const input = () => fb ? $("#fbText") : $("#aiIn");
