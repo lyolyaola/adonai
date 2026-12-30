@@ -17,6 +17,7 @@ window.adonaiCashHome = (ctx) => {
   let extraDesks = [];
   let views = new Map();     // deskId -> look() result
   let books = new Map();     // deskId -> { opening, closing }
+  let closings = new Map();  // deskId -> { closed, day_count, last_count, book }
   let openGroups = new Map(); // deskId -> Set(groupName)
   let allExpanded = get(ALL_KEY) === "1";
   let extraOpen = false;
@@ -116,6 +117,39 @@ window.adonaiCashHome = (ctx) => {
     return headRow + childRows;
   }
 
+  function renderFactBadge(d) {
+    const st = closings.get(d.id);
+    const isToday = day === isoToday();
+    const dc = st && st.day_count;
+    const lc = (st && st.last_count) || (isToday ? d.last_count : null);
+    const href = `#/cash/${encodeURIComponent(d.id)}`;
+    const fmtShortDay = (s) => (s && s.length >= 10 ? `${s.slice(8, 10)}.${s.slice(5, 7)}` : "");
+    if (dc) {
+      const df = Math.round(Number(dc.live_diff != null ? dc.live_diff : dc.diff) * 100) / 100;
+      if (Math.abs(df) < 0.005) {
+        return `<a class="ck-fact ck-fact-ok" href="${href}" title="${esc(T("Факт по купюрам сходится с документами", "Факт по купюрах збігається з документами", "Fact matches book"))}">${esc(T("Факт:", "Факт:", "Fact:"))} <b>${fmtBal(dc.counted, d)}</b> · ✓</a>`;
+      }
+      const cls = df < 0 ? "ck-fact-short" : "ck-fact-over";
+      const lbl = df < 0 ? T("недостача", "нестача", "shortage") : T("излишек", "надлишок", "surplus");
+      const sgn = df < 0 ? "−" : "+";
+      return `<a class="ck-fact ${cls}" href="${href}" title="${esc(T("Факт отличается от остатка по документам", "Факт відрізняється від залишку за документами", "Fact differs from book"))}">${esc(T("Факт:", "Факт:", "Fact:"))} <b>${fmtBal(dc.counted, d)}</b> · ${esc(lbl)} <b>${sgn}${fmtBal(Math.abs(df), d)}</b></a>`;
+    }
+    if (isToday) {
+      const out = [`<a class="ck-fact ck-fact-warn" href="${href}">${esc(T("Сегодня не закрыта", "Сьогодні не закрита", "Not closed today"))}</a>`];
+      if (lc) {
+        const df = Math.round(Number(lc.live_diff != null ? lc.live_diff : lc.diff) * 100) / 100;
+        if (Math.abs(df) >= 0.005) {
+          const cls = df < 0 ? "ck-fact-short" : "ck-fact-over";
+          const lbl = df < 0 ? T("недостача", "нестача", "shortage") : T("излишек", "надлишок", "surplus");
+          const sgn = df < 0 ? "−" : "+";
+          out.push(`<a class="ck-fact ${cls}" href="${href}" title="${esc(T("Последний внесённый факт:", "Останній внесений факт:", "Last fact:") + " " + fmtBal(lc.counted, d))}">${esc(T("Факт", "Факт", "Fact"))} ${esc(fmtShortDay(lc.day))}: ${esc(lbl)} <b>${sgn}${fmtBal(Math.abs(df), d)}</b></a>`);
+        }
+      }
+      return out.join("");
+    }
+    return `<span class="ck-fact ck-fact-none">${esc(T("Факт не внесён", "Факт не внесено", "No fact"))}</span>`;
+  }
+
   function renderDeskCard(d) {
     const v = views.get(d.id);
     const op = openingOf(d);
@@ -161,11 +195,12 @@ window.adonaiCashHome = (ctx) => {
     return `<div class="ck-desk" data-desk-card="${esc(d.id)}">
       <div class="ck-dh">
         <div class="ck-dh-l">
-          <a class="ck-dn" href="#/cash">${esc(d.name)}</a>
+          <a class="ck-dn" href="#/cash/${encodeURIComponent(d.id)}">${esc(d.name)}</a>
         </div>
         <div class="ck-dh-r num">
           <span class="ck-b">${esc(T("На начало:", "На початок:", "Start:"))} <b>${fmtBal(op, d)}</b></span>
           <span class="ck-b ck-b-end">${esc(T("На конец:", "На кінець:", "End:"))} <b>${fmtBal(cl, d)}</b></span>
+          ${renderFactBadge(d)}
         </div>
       </div>
       <table class="ck-t">
@@ -227,6 +262,15 @@ window.adonaiCashHome = (ctx) => {
     }
   }
 
+  async function fetchClosings() {
+    if (!Api) return null;
+    try {
+      return await Api.rpc("cash_closing_status", { p_day: day });
+    } catch (_) {
+      return null;
+    }
+  }
+
   async function show() {
     const my = ++seq;
     const box = $("#ckBox");
@@ -235,8 +279,9 @@ window.adonaiCashHome = (ctx) => {
 
     const targets = extraOpen ? [...mainDesks, ...extraDesks] : [...mainDesks];
 
-    // Fetch exact start/end balances for the chosen day in parallel
+    // Fetch exact start/end balances and daily closing facts in parallel
     const bookPromises = targets.map((d) => fetchBook(d.id).then((bk) => [d.id, bk]));
+    const closingPromise = fetchClosings();
 
     // Fetch look() sequentially because cash-grid.js shares module-level seq state
     const newViews = new Map(views);
@@ -252,9 +297,12 @@ window.adonaiCashHome = (ctx) => {
       }
     }
 
-    const bkPairs = await Promise.all(bookPromises);
+    const [bkPairs, clRes] = await Promise.all([Promise.all(bookPromises), closingPromise]);
     if (my !== seq) return;
     bkPairs.forEach(([id, bk]) => { if (bk) books.set(id, bk); });
+    const nextClosings = new Map();
+    ((clRes && clRes.desks) || []).forEach((x) => { if (x && x.desk_id) nextClosings.set(x.desk_id, x); });
+    closings = nextClosings;
 
     views = newViews;
     at = Date.now();
@@ -300,6 +348,7 @@ window.adonaiCashHome = (ctx) => {
       if (!/^\d{4}-\d\d-\d\d$/.test(d) || d > isoToday()) { e.target.value = day; return; }
       day = d;
       books = new Map();
+      closings = new Map();
       show();
     };
     $("#ckAll").onclick = () => {
@@ -354,6 +403,7 @@ window.adonaiCashHome = (ctx) => {
     day = isoToday();
     views = new Map();
     books = new Map();
+    closings = new Map();
     openGroups = new Map();
     extraOpen = false;
     pane.innerHTML = html();

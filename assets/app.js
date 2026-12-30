@@ -4957,25 +4957,38 @@
     const num = (v) => { const s = String(v || "").replace(/\s/g, "").replace(",", "."); return s === "" ? null : Number(s); };
     Object.assign(ERR, { pur_acc_new: t("Номер счёта в назначении указан не полностью. Впишите его целиком."), pur_acc_same: t("Номера счетов в назначении показаны не полностью. Верните назначение, как было, или впишите номера целиком.") });
     Object.assign(ERR, { need_cp: t("Выберите контрагента."), bad_counterparty: t("Выберите контрагента."), bad_row: t("Проверьте сумму и дату в строке."), bad_dept: t("Такого подразделения больше нет в один-эс."), desk_1c: t("Касса ведётся в один-эс, документ придёт оттуда сам."), from_1c: t("Эту ячейку ведёт один-эс: правку здесь стёр бы ближайший обмен. Меняются подсвеченные ячейки."), cell_form: t("Это меняется в самом ордере: откройте его щелчком по номеру."), cell_no_ct: t("У этого вида операции договора нет."), cell_bills: t("Сумма посчитана по купюрам: откройте ордер и поправьте купюры."), cell_adv: t("По ордеру есть отчёт подотчётника: откройте ордер и сначала поправьте отчёт."), cell_bank: t("Ордер связан с выпиской банка, в таблице он не меняется."), cell_changed: t("Этот ордер уже изменили в другом окне. Показаны новые данные, повторите правку."), cell_hidden: t("Часть текста закрыта вашими правами, поэтому здесь он не меняется."), cell_bux: t("Ордер в бухучёте: организация должна совпадать с кассой. Откройте ордер и сначала смените учёт."), cell_no_item: t("Статья нужна только для оплаты поставщику, зарплаты и прочего расхода."), use_form: t("Банк и перемещение вносятся кнопкой «Приход» или «Расход»."), too_many_drafts: t("Слишком много непроведённых строк. Проведите или удалите лишние.") });
-    Object.assign(ERR, { bad_bills: t("Количество купюр — целое число."), no_bills: t("Впишите купюры или сумму.") });
-    // «Покупюрно»: how many notes of each kind; the sum counts itself. Optional: a plain sum is enough.
+    Object.assign(ERR, { bad_bills: t("Количество купюр — целое число."), no_bills: t("Впишите купюры или сумму."), need_bills: t("Введите количество купюр или отметьте «В кассе пусто».") });
+    // «Покупюрно»: how many notes of each kind; the sum counts itself.
     const DENOMS = ["1000", "500", "200", "100", "50", "20", "10", "5", "2", "1"];
-    const billsBlock = (id, b, open) => `<details class="bills" id="${id}"${open ? " open" : ""}><summary>${esc(t("Покупюрно"))} <span class="bills-sum num"></span></summary>
-      <div class="bills-grid">${DENOMS.map((d) => `<label><span>${d}</span><input class="input num" inputmode="numeric" data-den="${d}" value="${b && b[d] ? esc(String(b[d])) : ""}" aria-label="${esc(t("Купюр по {d}", { d }))}"></label>`).join("")}
-        <label class="bills-coins"><span>${esc(t("монеты"))}</span><input class="input num" inputmode="decimal" data-den="coins" value="${b && b.coins ? esc(String(b.coins).replace(".", L.decimal)) : ""}" aria-label="${esc(t("Монеты, сумма"))}"></label></div></details>`;
+    const billsBlock = (id, b, open, locked) => `<details class="bills${locked ? " bills-locked" : ""}" id="${id}"${open || locked ? " open" : ""}><summary>${esc(t("Покупюрно"))} <span class="bills-sum num"></span></summary>
+      <div class="bills-grid">${DENOMS.map((d) => `<label><span>${d}</span><input class="input num" inputmode="numeric" data-den="${d}" value="${b && b[d] ? esc(String(b[d])) : ""}" placeholder="0" aria-label="${esc(t("Купюр по {d}", { d }))}"><em class="bills-sub num" data-sub="${d}"></em></label>`).join("")}
+        <label class="bills-coins"><span>${esc(t("монеты"))}</span><input class="input num" inputmode="decimal" data-den="coins" value="${b && b.coins ? esc(String(b.coins).replace(".", L.decimal)) : ""}" placeholder="0" aria-label="${esc(t("Монеты, сумма"))}"><em class="bills-sub num" data-sub="coins"></em></label></div></details>`;
     const billsRead = (el) => {
       const b = {}; let sum = 0, bad = false;
       $$("[data-den]", el).forEach((i) => {
-        const v = num(i.value); if (v === null || v === 0) return;
+        const subEl = $(`[data-sub="${i.dataset.den}"]`, el);
+        const v = num(i.value);
+        if (v === null || v === 0) { i.classList.remove("bad"); if (subEl) subEl.textContent = ""; return; }
         const ok = Number.isFinite(v) && v > 0 && (i.dataset.den === "coins" || Number.isInteger(v));
-        i.classList.toggle("bad", !ok); if (!ok) { bad = true; return; }
-        b[i.dataset.den] = v; sum += i.dataset.den === "coins" ? v : Number(i.dataset.den) * v;
+        i.classList.toggle("bad", !ok);
+        if (!ok) { bad = true; if (subEl) subEl.textContent = ""; return; }
+        const part = i.dataset.den === "coins" ? v : Number(i.dataset.den) * v;
+        b[i.dataset.den] = v; sum += part;
+        if (subEl) subEl.textContent = i.dataset.den === "coins" ? "" : money(part);
       });
-      $$("[data-den]", el).forEach((i) => { if (num(i.value) === null) i.classList.remove("bad"); });
       sum = Math.round(sum * 100) / 100;
       return { bills: b, sum, any: Object.keys(b).length > 0, bad };
     };
+    const billsFmt = (b) => {
+      if (!b || typeof b !== "object") return "";
+      const parts = DENOMS.filter((d) => Number(b[d]) > 0).map((d) => `${d}×${b[d]}`);
+      if (Number(b.coins) > 0) parts.push(`${t("монеты")} ${money(b.coins)}`);
+      return parts.join(" · ");
+    };
     function wireBills(el, onChange) {
+      if (el.classList.contains("bills-locked")) {
+        const s = $("summary", el); if (s) s.onclick = (e) => e.preventDefault();
+      }
       const upd = () => { const r = billsRead(el); $(".bills-sum", el).textContent = r.any ? "= " + money(r.sum) : ""; onChange(r); };
       el.addEventListener("input", upd); upd();
     }
@@ -5052,10 +5065,98 @@
       const one = d.ledger === "1c", c = esc(cur(d.currency)), w = one && W ? W.waits(id) : null, n = (v) => `<b class="num">${m(v)}</b>`, last = one && d.last_op_at ? stamp(d.last_op_at) : "";
       return `<span class="bal-i">${named ? `<i>${esc(d.name)}</i> ` : ""}<span class="bal-m"${last ? ` title="${esc(t("Последний ордер из один-эс: {at}", { at: last }))}"` : ""}>${esc(one ? t("Остаток по 1С") : t("Остаток"))} ${n(d.balance)} ${c}${last ? ` <i>${esc(t("на {d}", { d: last.slice(0, 5) }))}</i>` : ""}</span>${w && w.n ? `<span class="bal-w" title="${esc(t("Внесено на сайте. В остаток войдёт, когда такой же ордер придёт из один-эс"))}">${esc(t("ждёт 1С"))}${w.in ? ` <b class="num in-text">+${m(w.in)}</b>` : ""}${w.out ? ` <b class="num out-text">−${m(w.out)}</b>` : ""}</span><span class="bal-t">${esc(t("вместе"))} ${n(Number(d.balance) + w.in - w.out)} ${c}</span>` : ""}</span>`;
     }
-    // у того, кто вносит, остаток стоит в шапке черновиков (cash-grid.js); у того, кто только смотрит, — строкой под заголовком
+    // Полоса итогов прямо над документами (Оля, 30.12.2026):
+    // Строго 4 цифры по порядку: Остаток на начало → Приход → Расход → Остаток на конец + Факт и Недостача/Излишек.
+    function fmtDiffTag(diff, curStr) {
+      const n = Math.round(Number(diff) * 100) / 100;
+      if (!Number.isFinite(n)) return "";
+      if (Math.abs(n) < 0.005) return `<span class="c-diff-ok">✓ ${esc(t("Сходится"))}</span>`;
+      if (n < 0) return `<span class="c-diff-short">${esc(t("Недостача"))} <b class="num">−${money(Math.abs(n))}</b> ${curStr}</span>`;
+      return `<span class="c-diff-over">${esc(t("Излишек"))} <b class="num">+${money(n)}</b> ${curStr}</span>`;
+    }
+    function updateCloseBtn() {
+      const btn = $("#cCount"); if (!btn) return;
+      const scope = desks.filter((d) => d.active && (!desk || d.id === desk));
+      if (!scope.length) return;
+      const unclosed = scope.filter((d) => !(d.last_count && d.last_count.closed_today));
+      const mismatch = scope.filter((d) => d.last_count && Math.abs(Number(d.last_count.live_diff || 0)) >= 0.005);
+      btn.classList.remove("jb-close-warn", "jb-close-bad", "jb-close-ok");
+      if (mismatch.length) {
+        btn.classList.add("jb-close-bad");
+        btn.innerHTML = `${I.cash}<span>${esc(t("Закрыть кассу"))}</span><i class="c-dot-bad" aria-hidden="true"></i>`;
+        btn.title = t("Есть расхождение факта с документами — открыть закрытие кассы");
+      } else if (unclosed.length) {
+        btn.classList.add("jb-close-warn");
+        btn.innerHTML = `${I.cash}<span>${esc(t("Закрыть кассу"))}</span><i class="c-dot-warn" aria-hidden="true"></i>`;
+        btn.title = t("Касса сегодня ещё не закрыта — внести факт по купюрам");
+      } else {
+        btn.classList.add("jb-close-ok");
+        btn.innerHTML = `${I.cash}<span>${esc(t("Касса закрыта"))} ✓</span>`;
+        btn.title = t("Сегодняшний факт внесён и сходится — открыть историю закрытий");
+      }
+    }
     function drawBal() {
       if (grid()) grid().bal();
-      const b = $("#cBal"); if (b) b.innerHTML = desks.filter((d) => d.active && (!desk || d.id === desk)).map((d) => balHtml(d.id, true)).join("");
+      updateCloseBtn();
+      const b = $("#cBal"); if (!b) return;
+      const scope = desks.filter((d) => d.active && (!desk || d.id === desk));
+      if (!data && !scope.length) { b.innerHTML = ""; return; }
+      const c = esc(cur(dCur()));
+      const tt = (data && data.totals) || {};
+      const mvIn = Number(tt.moves_in) || 0, mvOut = Number(tt.moves_out) || 0;
+      const inTot = Math.round(((Number(tt.income) || 0) + mvIn) * 100) / 100;
+      const outTot = Math.round(((Number(tt.expense) || 0) + mvOut) * 100) / 100;
+      const showBook = !!(data && !data.filtered && data.opening != null && data.closing != null);
+      const openVal = showBook ? `${money(data.opening)} <small>${c}</small>` : `<span class="faint">—</span>`;
+      const closeVal = showBook ? `${money(data.closing)} <small>${c}</small>` : `<span class="faint">—</span>`;
+      const dOne = desk ? deskOf(desk) : (scope.length === 1 ? scope[0] : null);
+      const wOne = dOne && dOne.ledger === "1c" && wx() ? wx().waits(dOne.id) : null;
+
+      // Блок факта и недостачи/излишка (фиксированный факт по купюрам)
+      let factHtml = "";
+      if (dOne) {
+        const lc = dOne.last_count;
+        const dc = esc(cur(dOne.currency));
+        if (lc) {
+          const ld = Number(lc.live_diff != null ? lc.live_diff : lc.diff) || 0;
+          const bad = Math.abs(ld) >= 0.005;
+          const when = lc.closed_today ? t("сегодня") + " " + kyiv(lc.at).tm : stamp(lc.at);
+          const cls = bad ? (ld < 0 ? "cs-fact cs-fact-short" : "cs-fact cs-fact-over") : (lc.closed_today ? "cs-fact cs-fact-ok" : "cs-fact cs-fact-warn");
+          factHtml = `<button type="button" class="${cls}" data-open-count="${esc(dOne.id)}" title="${esc(t("Нажмите, чтобы закрыть кассу по купюрам или посмотреть историю"))}">
+            <span class="cs-lbl">${esc(t("Факт в кассе"))} <i>${esc(when)}${lc.has_bills ? " · " + esc(t("по купюрам")) : ""}</i></span>
+            <span class="cs-fact-row"><b class="num">${money(lc.counted)} <small>${dc}</small></b>${fmtDiffTag(ld, dc)}</span>
+            ${!lc.closed_today ? `<span class="cs-unclosed">${esc(t("Сегодня касса ещё не закрыта"))}</span>` : ""}
+          </button>`;
+        } else {
+          factHtml = `<button type="button" class="cs-fact cs-fact-warn" data-open-count="${esc(dOne.id)}" title="${esc(t("Внести фактический остаток по купюрам"))}">
+            <span class="cs-lbl">${esc(t("Факт в кассе"))}</span>
+            <span class="cs-fact-row"><b class="cs-warn-txt">${esc(t("Не закрыта"))}</b><span class="cs-cta">${esc(t("Закрыть по купюрам"))} →</span></span>
+          </button>`;
+        }
+      } else if (scope.length > 1) {
+        const pills = scope.map((x) => {
+          const lc = x.last_count, xc = esc(cur(x.currency));
+          if (!lc) return `<button type="button" class="cs-pill cs-pill-warn" data-open-count="${esc(x.id)}"><b>${esc(x.name)}:</b> <span>${esc(t("не закрыта"))}</span></button>`;
+          const ld = Number(lc.live_diff != null ? lc.live_diff : lc.diff) || 0;
+          const bad = Math.abs(ld) >= 0.005;
+          const cls = bad ? (ld < 0 ? "cs-pill cs-pill-short" : "cs-pill cs-pill-over") : (lc.closed_today ? "cs-pill cs-pill-ok" : "cs-pill cs-pill-warn");
+          const st = bad ? `${ld < 0 ? t("недостача −") : t("излишек +")}${money(Math.abs(ld))} ${xc}` : (lc.closed_today ? `✓ ${t("сходится")}` : t("сегодня не закрыта"));
+          return `<button type="button" class="${cls}" data-open-count="${esc(x.id)}" title="${esc(t("Факт") + " " + money(lc.counted) + " " + cur(x.currency) + " · " + stamp(lc.at))}"><b>${esc(x.name)}:</b> <span class="num">${esc(st)}</span></button>`;
+        }).join("");
+        factHtml = `<div class="cs-fact cs-fact-multi"><span class="cs-lbl">${esc(t("Закрытие касс (факт)"))}</span><div class="cs-pills">${pills}</div></div>`;
+      }
+
+      b.innerHTML = `<div class="c-strip">
+        <div class="cs-cell"><span class="cs-lbl">${esc(t("Остаток на начало"))}</span><b class="cs-val num">${openVal}</b></div>
+        <div class="cs-cell"><span class="cs-lbl">${esc(t("Приход"))}</span><b class="cs-val num in-text">+${money(inTot)} <small>${c}</small></b>${mvIn ? `<span class="cs-sub num">${esc(t("в т.ч. перемещ."))} ${money(mvIn)}</span>` : ""}</div>
+        <div class="cs-cell"><span class="cs-lbl">${esc(t("Расход"))}</span><b class="cs-val num out-text">−${money(outTot)} <small>${c}</small></b>${mvOut ? `<span class="cs-sub num">${esc(t("в т.ч. перемещ."))} ${money(mvOut)}</span>` : ""}</div>
+        <div class="cs-cell cs-cell-end"><span class="cs-lbl">${esc(t("Остаток на конец"))}</span><b class="cs-val num">${closeVal}</b>${wOne && wOne.n ? `<span class="cs-sub cs-wait" title="${esc(t("Внесено на сайте, в остаток войдёт после обмена с 1С"))}">${esc(t("ждёт 1С"))} ${wOne.in ? "+" + money(wOne.in) : ""}${wOne.out ? " −" + money(wOne.out) : ""}</span>` : ""}</div>
+        ${factHtml}
+      </div>`;
+      b.onclick = (e) => {
+        const btn = e.target.closest("[data-open-count]");
+        if (btn) openCount(btn.dataset.openCount);
+      };
     }
     async function loadPoints() {
       try { const r = await Api.rpc("cash_points_list"); points = (r && r.points) || []; } catch (_) { points = []; }
@@ -5159,7 +5260,7 @@
     function drawHead() {
       if (!$("#cTitle")) return;  // пока ждали ответ, ушли на другую страницу
       const d = deskOf();
-      $("#cTitle").textContent = t("Журнал кассовых документов");
+      $("#cTitle").textContent = t("Касса");
       $("#cSub").textContent = d ? d.name + " · " + (d.company || t("МК")) : "";
       const pb = $("#cPend"), pn = data && data.pending;
       pb.innerHTML = pn && Number(pn.n) ? `${d ? `<button type="button" class="cash-pend" id="cPendGo">` : `<a class="cash-pend" href="#/handover">`}${I.clock}<span>${esc(t("Ждут приёма от точек"))}:</span><b>${Number(pn.n)} · ${money(pn.sum)} ${esc(cur(dCur()))}</b>${d && can() ? `<em>${esc(t("Принять ПКО"))}</em>` : ""}${d ? "</button>" : "</a>"}` : "";
@@ -5372,7 +5473,7 @@
     // ввод строками (assets/cash-fast.js): что ему нужно от журнала
     let fastX = null, waitX = null;
     // ордера сайта, которые ждут такие же из один-эс (assets/cash-wait.js)
-    function wx() { return waitX || !window.adonaiCashWait ? waitX : (waitX = window.adonaiCashWait({ t, esc, money, Api, lang: L.lang, fix: (o) => { const g = grid(); if (g && g.fix) { const p = $("#cDayPanel"); if (p) p.open = true; g.fix(o); } }, KIND_NAME: CASH_KIND, toast, errText, can, noOf, stamp, refresh, openDrawer, closeDrawer, cell: jgCell, signPad, SIGN_ROLE,
+    function wx() { return waitX || !window.adonaiCashWait ? waitX : (waitX = window.adonaiCashWait({ t, esc, money, Api, lang: L.lang, fix: (o) => { const g = grid(); if (g && g.fix) { setCashTab("grid"); g.fix(o); } }, KIND_NAME: CASH_KIND, toast, errText, can, noOf, stamp, refresh, openDrawer, closeDrawer, cell: jgCell, signPad, SIGN_ROLE,
       curOf: (id) => cur((deskOf(id) || {}).currency || "UAH"), copy: (o) => { const F = fast(); if (F) F.copyOp(o); } })); }
     // водители: чеки и отчёт (assets/cash-day.js)
     let dayX = null, dayW = null, dayRe = null;
@@ -5432,7 +5533,7 @@
     const dropAll = () => Object.assign(flt, { dir: "", kind: "", acc: "", q: "", cp: null, head: null, amin: "", amax: "", desks: [], cos: [], kinds: [], whos: [], items: [], c: [] });
     const sortTxt = () => flt.sort.map((x) => fldOf(x.f).n + (x.d === "d" ? " ↓" : " ↑")).join(", ");
     const jgCols = (c) => c.order.filter((k) => !c.hide.includes(k)).map((k) => JG.find((x) => x.k === k));
-    const jgW = (c, col) => Math.max(!isBook() && col.k === "sum" ? 180 : 24, Math.min(900, Number(c.w[col.k]) || (jgPhone() && { tm: 74, who: 120 }[col.k]) || col.w));
+    const jgW = (c, col) => Math.max(!isBook() && col.k === "sum" ? (jgPhone() ? 144 : 180) : 24, Math.min(900, Number(c.w[col.k]) || (jgPhone() && { tm: 68, who: 136, sum: 148, bal: 86, comment: 170 }[col.k]) || col.w));
     const editedTxt = (o) => t("изменён {at}, {who}", { at: stamp(o.edited_at), who: o.edited_by_name || "—" });
     // что стоит в один-эс там, где на сайте поменяли своё
     const ownTxt = (o, k) => { const v = (o.own || {})[k]; return v === false ? t("закрыто правами") : k === "co" && v === "none" ? t("МК") : v || "—"; };
@@ -5547,19 +5648,29 @@
         const px = (s, f) => { jgCx.font = f + " " + ff; return jgCx.measureText(s.replace(/\d/g, "0")).width; }, H = {}, C = {};
         cols.forEach((c) => { H[c.k] = Math.ceil(px(c.n(), "700 11.5px")) + 13 + (flt.sort.some((x) => x.f === c.k) ? 12 : 0); C[c.k] = []; });
         $$("tr[data-op], tr[data-wt], tr[data-dr]", tbl).slice(0, 150).forEach((tr) => { for (const td of tr.children) { const s = td.dataset.k && td.textContent.trim(); if (s) C[td.dataset.k].push(Math.ceil(px(s, "600 12.5px")) + (td.dataset.k === "src" ? 26 : td.dataset.k === "no" ? 18 : 13)); } });
-        const fixed = (c) => Number(cfg.w[c.k]) || (!isBook() && ["tm", "who", "sum", "bal", "comment"].includes(c.k));
+        const fixed = (c) => Number(cfg.w[c.k]) || (!isBook() && ["tm", "sum", "bal"].includes(c.k));
         const own = cols.filter(fixed), auto = cols.filter((c) => !fixed(c)), low = {}, top = {};
         own.forEach((c) => { W[c.k] = jgW(cfg, c); });
         auto.forEach((c) => {
           const L = C[c.k].sort((a, b) => a - b), max = L[L.length - 1] || 0, m = JG_MIN[c.k];
           if (!m) { W[c.k] = low[c.k] = top[c.k] = Math.max(Math.min(H[c.k], c.al === "c" ? 26 : c.k === "doc" ? 42 : 60), Math.min(max, 170)); return; }
           if (!max && !ed) { W[c.k] = top[c.k] = Math.min(H[c.k], 58); low[c.k] = 34; return; }          // во всех строках пусто
-          const floor = ed ? Math.max(m, 84) : m; low[c.k] = Math.min(floor, Math.max(max, ed ? floor : 40)); top[c.k] = Math.max(low[c.k], Math.min(max, 280));
+          const floor = ed ? Math.max(m, 84) : m; low[c.k] = Math.min(floor, Math.max(max, ed ? floor : 40)); top[c.k] = Math.max(low[c.k], Math.min(max, 420));
           W[c.k] = Math.max(low[c.k], Math.min(L[Math.floor(L.length * .85)] || 0, c.w));                 // одна длинная строка колонку не растягивает
         });
         // место, которое осталось или которого не хватает, делят колонки с текстом
         const free = w.clientWidth - jgTail() - cols.reduce((a, c) => a + W[c.k], 0), to = free < 0 ? low : top, room = auto.reduce((a, c) => a + Math.abs(to[c.k] - W[c.k]), 0), k = room ? Math.min(1, Math.abs(free) / room) : 0;
         auto.forEach((c) => { W[c.k] = Math.floor(W[c.k] + (to[c.k] - W[c.k]) * k); });
+        // если на широком экране всё ещё остаётся пустое место — равномерно отдаём его текстовым колонкам (контрагент, комментарий, назначение)
+        const left = w.clientWidth - jgTail() - cols.reduce((a, c) => a + W[c.k], 0);
+        if (left > 12) {
+          const grow = auto.filter((c) => ["who", "comment", "purpose"].includes(c.k));
+          const pool = grow.length ? grow : auto;
+          if (pool.length) {
+            const add = Math.floor(left / pool.length);
+            pool.forEach((c) => { W[c.k] = Math.min(720, W[c.k] + add); });
+          }
+        }
       }
       // widths go in through the style property: the site's rules do not allow style="" in the page text
       cols.forEach((c) => { const el = $(`col[data-k="${c.k}"]`, tbl); if (el) el.style.width = W[c.k] + "px"; });
@@ -5718,23 +5829,42 @@
     }
     // the filters people use most, one tap each, on the same line as the period (as in 1С)
     const QUICK = [["company", t("Организация")], ["desk", t("Касса")], ["cp", t("Контрагент")], ["item", t("Статья")], ["kind", t("Вид")]];
+    let fltOpen = false;
     function drawFilters() {
       closePick();
       const opt = (v, l, c) => `<option value="${esc(v)}"${String(c) === String(v) ? " selected" : ""}>${esc(l)}</option>`;
-      const per = `<select class="sel-sm" id="cPer">${(isBook() ? BPER : PER).map(([k, n]) => opt(k, n, flt.period)).join("")}${opt("custom", t("Свои даты"), flt.period)}</select>${dateRange("cDates", flt.from, flt.to)}`;
+      const per = `<select class="sel-sm" id="cPer">${(isBook() ? BPER : PER).map(([k, n]) => opt(k, n, flt.period)).join("")}${opt("custom", t("Свои даты"), flt.period)}</select><span class="c-dates-wrap${flt.period === "custom" ? " is-custom" : ""}">${dateRange("cDates", flt.from, flt.to)}</span>`;
       const ch = chips();
       const simpleFilters = !isBook();
       const quick = (pairs) => pairs.filter(([k]) => k !== "desk" || desks.length > 1).map(([k, n]) => `<span class="fadd"><button type="button" class="fq-btn" data-fq="${k}" aria-haspopup="true">${esc(n)} ▾</button></span>`).join("");
       $("#cFlt").classList.toggle("cash-simple-filters", simpleFilters);
       if (simpleFilters) {
         const current = flt.desks.length === 1 ? flt.desks[0] : flt.desks.length ? "__multi" : "";
-        $("#cFlt").innerHTML = `<select class="sel-sm" id="cDeskSimple" aria-label="${esc(t("Касса"))}">${opt("", t("Все кассы"), current)}${flt.desks.length > 1 ? opt("__multi", t("Выбрано несколько касс"), current) : ""}${desks.map(d => opt(d.id,d.name,current)).join("")}</select>${per}
-        <input class="input in-sm au-q" id="cQ" type="search" placeholder="${esc(t("Поиск: №, кто, назначение"))}" autocomplete="off">
-        <button type="button" class="fadd-btn" id="cAdd" aria-haspopup="dialog">${esc(t("Отбор и сортировка"))}</button>
-        <details class="cash-more-filters"><summary>${esc(t("Ещё фильтры"))}</summary><div class="cash-more-body"><div class="seg seg-sm" id="cDir">${[["", t("Все")], ["in", t("Приход")], ["out", t("Расход")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${flt.dir === k ? "on" : ""}">${n}</button>`).join("")}</div>${quick(QUICK)}</div></details>
-        ${ch.filter(([k])=>!k.startsWith("desks:") || flt.desks.length!==1).map(([k,l,v]) => `<span class="fchip" title="${esc(l+": "+v)}"><i>${esc(l)}:</i><b>${esc(v)}</b><button type="button" data-drop="${k}" aria-label="${esc(t("Убрать отбор"))}">×</button></span>`).join("")}
-        <button type="button" class="link-btn ${anyFlt() || flt.sort.length || flt.period !== "today" ? "" : "hidden"}" id="cReset">${t("Сбросить")}</button>`;
+        const visibleChips = ch.filter(([k]) => !k.startsWith("desks:") || flt.desks.length !== 1);
+        const extraCnt = visibleChips.length + (flt.dir ? 1 : 0) + (flt.q ? 1 : 0);
+        if (flt.q) fltOpen = true;
+        const openNow = fltOpen;
+        $("#cFlt").innerHTML = `<div class="c-flt-main">
+          <select class="sel-sm" id="cDeskSimple" aria-label="${esc(t("Касса"))}">${opt("", t("Все кассы"), current)}${flt.desks.length > 1 ? opt("__multi", t("Выбрано несколько касс"), current) : ""}${desks.map((d) => opt(d.id, d.name, current)).join("")}</select>
+          ${per}
+          <button type="button" class="btn-sm c-flt-btn${openNow ? " on" : ""}${extraCnt ? " has-n" : ""}" id="cFltToggle" aria-expanded="${openNow}">${esc(t("Фильтры"))}${extraCnt ? ` <b>${extraCnt}</b>` : ""}</button>
+          <button type="button" class="link-btn ${anyFlt() || flt.sort.length || flt.period !== "today" ? "" : "hidden"}" id="cReset">${t("Сбросить")}</button>
+        </div>
+        ${visibleChips.length ? `<div class="c-flt-chips">${visibleChips.map(([k, l, v]) => `<span class="fchip" title="${esc(l + ": " + v)}"><i>${esc(l)}:</i><b>${esc(v)}</b><button type="button" data-drop="${k}" aria-label="${esc(t("Убрать отбор"))}">×</button></span>`).join("")}</div>` : ""}
+        <div class="c-flt-more${openNow ? "" : " hidden"}" id="cFltMore">
+          <input class="input in-sm au-q" id="cQ" type="search" placeholder="${esc(t("Поиск: №, кто, назначение"))}" autocomplete="off">
+          <div class="seg seg-sm" id="cDir">${[["", t("Все")], ["in", t("Приход")], ["out", t("Расход")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${flt.dir === k ? "on" : ""}">${n}</button>`).join("")}</div>
+          ${quick(QUICK)}
+          <button type="button" class="fadd-btn" id="cAdd" aria-haspopup="dialog">${esc(t("Отбор и сортировка"))}</button>
+        </div>`;
         $("#cDeskSimple").onchange = (e) => { if (e.target.value === "__multi") return; flt.desks = e.target.value ? [e.target.value] : []; drawFilters(); reload(); };
+        $("#cFltToggle").onclick = () => {
+          fltOpen = !fltOpen;
+          const m = $("#cFltMore"), b = $("#cFltToggle");
+          if (m) m.classList.toggle("hidden", !fltOpen);
+          if (b) { b.classList.toggle("on", fltOpen); b.setAttribute("aria-expanded", String(fltOpen)); }
+          jgFit();
+        };
       } else $("#cFlt").innerHTML = `${per}
         <div class="seg seg-sm" id="cDir">${[["", t("Все")], ["in", t("Приход")], ["out", t("Расход")]].map(([k, n]) => `<button type="button" data-k="${k}" class="${flt.dir === k ? "on" : ""}">${n}</button>`).join("")}</div>
         <input class="input in-sm au-q" id="cQ" type="search" placeholder="${esc(t("Поиск: №, кто, назначение"))}" autocomplete="off">
@@ -5758,6 +5888,33 @@
       drawFilters(); reload();
     }
 
+    // Две вкладки во всю ширину (Оля, 30.12.2026 — Вариант А): «Журнал» и «Таблица дня»
+    let cashTab = "journal";
+    function setCashTab(tab) {
+      cashTab = tab === "grid" ? "grid" : "journal";
+      const jPane = $("#cTabPaneJournal"), gPane = $("#cDayPanel");
+      $$("#cTabs [data-ctab]").forEach((b) => {
+        const on = b.dataset.ctab === cashTab;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-selected", String(on));
+      });
+      if (gPane) {
+        if (cashTab === "grid") {
+          gPane.classList.remove("cash-tab-hidden");
+          gPane.open = true;
+          if (jPane) jPane.classList.add("cash-tab-hidden");
+        } else {
+          gPane.classList.add("cash-tab-hidden");
+          gPane.open = false;
+          if (jPane) jPane.classList.remove("cash-tab-hidden");
+          jgFit();
+        }
+      } else if (jPane) {
+        jPane.classList.remove("cash-tab-hidden");
+        jgFit();
+      }
+    }
+
     // «На весь экран», как развернуть окно в один-эс: меню слева прячется, журнал занимает всё окно; выбор запоминается
     let jgFitOn = false;
     const JG_MAX = "adonai.jg.max";
@@ -5778,28 +5935,42 @@
       const go = window.donaiGo && donaiGo("cash"); if (go && go.from) { flt.def = false; setPer("custom"); flt.from = go.from; flt.to = go.to; }
       syncDesk();
       const ld = linkDay(); if (ld) { flt.def = false; flt.period = "custom"; flt.from = flt.to = ld; }
-      const c = can();
+      const c = can(), hasGrid = !!(grid() && c);
+      if (hasGrid && grid().dirty()) cashTab = "grid";
+      else if (!hasGrid) cashTab = "journal";
       main.innerHTML = `
-        <div class="page-head fade-in cash-head">
-          <div><h1 class="page-title" id="cTitle">${t("Касса")}</h1><div class="page-sub" id="cSub"></div></div>
-          <div class="cash-acts">${c ? `<button class="btn jb jb-in" id="cAddIn"><b>+</b>${t("Приход")}</button><button class="btn jb jb-out" id="cAddOut"><b>−</b>${t("Расход")}</button><button class="btn jb" id="cCount" title="${esc(t("Пересчитать деньги в кассе"))}">${I.cash}${t("Внести факт")}</button>` : ""}<a class="btn jb jb-wide" href="#/cashbook" aria-pressed="false" title="${esc(t("Собрать эти документы в кассовую книгу"))}">${I.clipboard}${t("Кассовая книга")}</a>${jgMaxBtn()}</div>
+        <div class="page-head fade-in cash-head cash-head-compact">
+          <div class="cash-head-l"><h1 class="page-title" id="cTitle">${t("Касса")}</h1><div class="page-sub" id="cSub"></div></div>
+          <div class="cash-acts">${c ? `<button class="btn jb jb-in" id="cAddIn"><b>+</b>${t("Приход")}</button><button class="btn jb jb-out" id="cAddOut"><b>−</b>${t("Расход")}</button><button class="btn jb jb-wide jb-close" id="cCount" title="${esc(t("Закрыть кассу и внести факт по купюрам"))}">${I.cash}<span>${t("Закрыть кассу")}</span></button>` : ""}<a class="btn jb jb-wide" href="#/cashbook" aria-pressed="false" title="${esc(t("Собрать эти документы в кассовую книгу"))}">${I.clipboard}${t("Кассовая книга")}</a>${jgMaxBtn()}</div>
         </div>
         <div id="cPend"></div>
         <div id="cBank"></div>
-        <div class="c-bal" id="cBal"></div>
         <div class="r-flt fade-in" id="cFlt"></div>
-        ${grid() && c ? `<details class="cash-day-disclosure" id="cDayPanel"${grid().dirty() ? " open" : ""}><summary>${esc(t("Черновики дня"))} · ${esc(t("Приход"))} / ${esc(t("Расход"))}</summary>${grid().html()}</details>` : ""}
-        ${fast() ? fast().bar() : ""}
-        <div id="cList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
+        <div class="c-bal" id="cBal"></div>
+        ${hasGrid ? `<div class="cash-tabs" id="cTabs" role="tablist">
+          <button type="button" role="tab" class="cash-tab${cashTab === "journal" ? " on" : ""}" id="cTabJournal" data-ctab="journal" aria-selected="${cashTab === "journal"}">${esc(t("Журнал документов"))}</button>
+          <button type="button" role="tab" class="cash-tab${cashTab === "grid" ? " on" : ""}" id="cTabGrid" data-ctab="grid" aria-selected="${cashTab === "grid"}">${esc(t("Таблица дня"))}</button>
+        </div>` : ""}
+        ${hasGrid ? `<details class="cash-day-disclosure cash-tab-pane${cashTab === "grid" ? "" : " cash-tab-hidden"}" id="cDayPanel"${cashTab === "grid" ? " open" : ""}><summary>${esc(t("Таблица дня"))} · ${esc(t("Приход"))} / ${esc(t("Расход"))}</summary>${grid().html()}</details>` : ""}
+        <div id="cTabPaneJournal" class="${hasGrid && cashTab === "grid" ? "cash-tab-hidden" : ""}">
+          ${fast() ? fast().bar() : ""}
+          <div id="cList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>
+        </div>`;
       const ai = $("#cAddIn"); if (ai) ai.onclick = () => openForm(null, "in");
       const ao = $("#cAddOut"); if (ao) ao.onclick = () => openForm(null, "out");
       const cc = $("#cCount"); if (cc) cc.onclick = () => openCount();
+      const tabs = $("#cTabs");
+      if (tabs) tabs.onclick = (e) => { const b = e.target.closest("[data-ctab]"); if (b) setCashTab(b.dataset.ctab); };
       $("#cList").onclick = (e) => {
         const k = e.target.closest("[data-chk]"); if (k) { e.preventDefault(); e.stopPropagation(); markChecked(Number(k.dataset.chk)); return; }
       };
       cellMenu($("#cList"), "tr[data-op], tr[data-dr]", rowMenu);
       jgMaxWire();
-      const dayPanel = $("#cDayPanel"); if (dayPanel) dayPanel.addEventListener("toggle", () => { jgFit(); });
+      const dayPanel = $("#cDayPanel");
+      if (dayPanel) dayPanel.addEventListener("toggle", () => {
+        if (dayPanel.open) dayPanel.classList.remove("cash-tab-hidden");
+        jgFit();
+      });
       if (!jgFitOn) { jgFitOn = true; addEventListener("resize", () => jgFit()); }
       // журнал кассы, как и кассовая книга, открывается за сегодня (Оля, 28.12.2026: «период по умолчанию «сегодня»»); выбранный человеком период не трогаем
       if (flt.def) setPer("today");
@@ -6462,50 +6633,131 @@
       if (!o) setTimeout(() => { if (!(window.matchMedia && matchMedia("(pointer: coarse)").matches)) { amtIn.focus(); if (src) amtIn.select(); } }, 300);
     }
 
-    // «Пересчёт кассы»: the cashier counts the money (by notes or as one sum); the desk compares it with the balance by documents.
+    // «Закрыть кассу» (Оля, 30.12.2026): обязательный ввод факта по купюрам; факт фиксируется навсегда и сравнивается с остатком по документам.
     async function openCount(id) {
       const act = desks.filter((x) => x.active);
       const d0 = desks.find((x) => x.id === (id || desk)) || act[0]; if (!d0) return;
-      let info = { book: null, rows: [] };
+      let info = { book: null, today: isoToday(), rows: [] };
       try { info = await Api.rpc("cash_counts_list", { p_desk: d0.id }) || info; } catch (ex) { toast(errText(ex)); return; }
       const c = cur(d0.currency);
       const diffTxt = (d) => `${d > 0 ? "+" : d < 0 ? "−" : ""}${money(Math.abs(d))}`;
-      const hist = (info.rows || []).map((r) => `<div class="cnt-row"><span class="num">${esc(stamp(r.at))}</span><b class="num">${money(r.counted)}</b><span class="num ${Math.abs(Number(r.diff)) > 0.004 ? "neg" : "pos"}">${Math.abs(Number(r.diff)) > 0.004 ? esc(diffTxt(Number(r.diff))) : "✓"}</span><i>${esc([r.bills ? t("по купюрам") : "", r.who || "", r.note || ""].filter(Boolean).join(" · "))}</i></div>`).join("");
-      openDrawer(`<h2 class="d-title">${esc(t("Пересчёт кассы"))} · ${!desk && act.length > 1 ? `<select class="sel-sm" id="kDesk">${act.map((x) => `<option value="${esc(x.id)}"${x.id === d0.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>` : esc(d0.name)}</h2>
-        <form id="kForm" class="cf" autocomplete="off">
-          <div class="cnt-book"><span>${esc(t("По документам сейчас"))}</span><b class="num">${money(info.book)} ${esc(c)}</b></div>
-          <div class="field"><label for="kAmt">${t("Сколько денег в кассе")}</label><input class="input num cf-amt" id="kAmt" inputmode="decimal" placeholder="0${esc(L.decimal)}00">
-            ${billsBlock("kBills", null, false)}<div class="field-note cf-diff hidden" id="kDiff"></div></div>
-          <div class="field"><label for="kNote">${t("Комментарий")}</label><input class="input" id="kNote" maxlength="300"></div>
-          <div class="d-actions"><button class="btn btn-primary" type="submit">${t("Записать пересчёт")}</button></div>
-        </form>
-        ${hist ? `<div class="d-section">${esc(t("Прошлые пересчёты"))}</div><div class="cnt-list">${hist}</div>` : ""}`);
-      const amt = $("#kAmt"); let br = { bills: {}, sum: 0, any: false };
-      const diff = () => {
-        const box = $("#kDiff"), a = br.any ? br.sum : num(amt.value);
-        box.classList.toggle("hidden", a === null || !Number.isFinite(a));
-        if (a === null || !Number.isFinite(a)) return;
-        const d = Math.round((a - Number(info.book)) * 100) / 100;
-        box.classList.toggle("bad", d !== 0);
-        box.innerHTML = d === 0 ? `<span>${esc(t("Сходится с документами"))}</span><b class="num">✓</b>` : `<span>${esc(d > 0 ? t("Лишние деньги") : t("Не хватает"))}</span><b class="num">${diffTxt(d)}</b>`;
-      };
-      wireBills($("#kBills"), (r) => { br = r; amt.readOnly = r.any; if (r.any) amt.value = String(r.sum).replace(".", L.decimal); diff(); });
-      amt.addEventListener("input", diff);
+      const canClose = can();
+      const todayKey = info.today || isoToday();
+      const closedToday = (info.rows || []).some((r) => (r.day || kyiv(r.at).d) === todayKey);
+      const hist = (info.rows || []).map((r, idx) => {
+        const dAt = Number(r.diff) || 0;
+        const dLive = r.live_diff != null ? Number(r.live_diff) : dAt;
+        const bText = billsFmt(r.bills);
+        const diffCls = Math.abs(dAt) >= 0.005 ? (dAt < 0 ? "neg" : "over") : "pos";
+        const diffLabel = Math.abs(dAt) >= 0.005 ? `${dAt < 0 ? t("недостача") : t("излишек")} ${diffTxt(dAt)}` : `✓ ${t("сходится")}`;
+        const drifted = idx === 0 && Math.abs(dLive - dAt) >= 0.005;
+        return `<div class="cnt-row">
+          <div class="cnt-top">
+            <span class="num cnt-at">${esc(stamp(r.at))}</span>
+            <b class="num cnt-val">${money(r.counted)} ${esc(c)}</b>
+            <span class="num cnt-diff ${diffCls}">${esc(diffLabel)}</span>
+          </div>
+          ${drifted ? `<div class="cnt-drift">${esc(t("С учётом более поздних документов сейчас:"))} <b class="num ${dLive < 0 ? "neg" : "over"}">${esc(dLive < 0 ? t("недостача") : t("излишек"))} ${esc(diffTxt(dLive))} ${esc(c)}</b></div>` : ""}
+          ${bText ? `<div class="cnt-bills num">${esc(bText)}</div>` : ""}
+          <i>${esc([r.who || "", r.note || ""].filter(Boolean).join(" · "))}</i>
+        </div>`;
+      }).join("");
+
+      openDrawer(`<h2 class="d-title">${esc(t("Закрыть кассу"))} · ${act.length > 1 ? `<select class="sel-sm" id="kDesk">${act.map((x) => `<option value="${esc(x.id)}"${x.id === d0.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>` : esc(d0.name)}</h2>
+        <div class="cnt-lead">${esc(t("Посчитайте деньги в кассе по купюрам. Внесённый факт сохраняется навсегда и не зависит от правок в документах."))}</div>
+        ${closedToday ? `<div class="cnt-banner cnt-banner-ok">✓ ${esc(t("Сегодня по этой кассе факт уже внесён. Можно пересчитать и зафиксировать ещё раз."))}</div>`
+          : `<div class="cnt-banner cnt-banner-warn">${esc(t("Касса сегодня ещё не закрыта — внесите остаток по купюрам."))}</div>`}
+        ${canClose ? `<form id="kForm" class="cf" autocomplete="off">
+          <div class="cnt-summary">
+            <div class="cnt-book"><span>${esc(t("По документам сейчас"))}</span><b class="num">${money(info.book)} ${esc(c)}</b></div>
+            <div class="cnt-book cnt-fact-line"><span>${esc(t("Факт по купюрам"))}</span><b class="num" id="kFactSum">0${esc(L.decimal)}00 ${esc(c)}</b></div>
+          </div>
+          <div class="field">
+            ${billsBlock("kBills", null, true, true)}
+            <label class="cnt-empty-chk"><input type="checkbox" id="kEmpty"><span>${esc(t("В кассе пусто (ровно 0"))} ${esc(c)})</span></label>
+            <div class="field-note cf-diff cnt-diff-box hidden" id="kDiff"></div>
+          </div>
+          <div class="field"><label for="kNote">${t("Комментарий (если есть расхождение — укажите причину)")}</label><input class="input" id="kNote" maxlength="300" placeholder="${esc(t("Например: передали водителю без ордера"))}"></div>
+          <div class="d-actions"><button class="btn btn-primary" type="submit" id="kSubmit">${esc(t("Зафиксировать факт и закрыть кассу"))}</button></div>
+        </form>` : `<div class="cnt-book"><span>${esc(t("По документам сейчас"))}</span><b class="num">${money(info.book)} ${esc(c)}</b></div>`}
+        ${hist ? `<div class="d-section">${esc(t("История закрытий кассы"))}</div><div class="cnt-list">${hist}</div>` : `<div class="faint cnt-none">${esc(t("По этой кассе закрытий ещё не было."))}</div>`}`);
+
       const kd = $("#kDesk"); if (kd) kd.onchange = () => openCount(kd.value);
+      if (!canClose) return;
+
+      const emptyChk = $("#kEmpty"), factEl = $("#kFactSum"), diffBox = $("#kDiff"), billsEl = $("#kBills");
+      let br = { bills: {}, sum: 0, any: false, bad: false };
+      const updateDiff = () => {
+        const isEmpty = !!(emptyChk && emptyChk.checked);
+        const ready = isEmpty || br.any;
+        const val = isEmpty ? 0 : br.sum;
+        if (factEl) factEl.textContent = `${money(val)} ${c}`;
+        diffBox.classList.toggle("hidden", !ready);
+        if (!ready) return;
+        const d = Math.round((val - Number(info.book)) * 100) / 100;
+        diffBox.classList.toggle("bad", Math.abs(d) >= 0.005);
+        diffBox.classList.toggle("is-short", d < -0.004);
+        diffBox.classList.toggle("is-over", d > 0.004);
+        if (Math.abs(d) < 0.005) {
+          diffBox.innerHTML = `<span>${esc(t("Сходится с документами"))}</span><b class="num">✓ 0${esc(L.decimal)}00 ${esc(c)}</b>`;
+        } else if (d < 0) {
+          diffBox.innerHTML = `<span>${esc(t("Недостача"))}</span><b class="num">−${money(Math.abs(d))} ${esc(c)}</b>`;
+        } else {
+          diffBox.innerHTML = `<span>${esc(t("Излишек"))}</span><b class="num">+${money(d)} ${esc(c)}</b>`;
+        }
+      };
+      wireBills(billsEl, (r) => {
+        br = r;
+        if (r.any && emptyChk && emptyChk.checked) emptyChk.checked = false;
+        updateDiff();
+      });
+      if (emptyChk) {
+        emptyChk.onchange = () => {
+          if (emptyChk.checked) {
+            $$("[data-den]", billsEl).forEach((i) => { i.value = ""; });
+            billsEl.dispatchEvent(new Event("input"));
+          }
+          updateDiff();
+        };
+      }
       $("#kForm").onsubmit = async (e) => {
         e.preventDefault();
-        if (br.bad) { toast(ERR.bad_bills); return; }
-        const a = num(amt.value);
-        if (!br.any && (a === null || !Number.isFinite(a) || a < 0)) { toast(ERR.no_bills); amt.focus(); return; }
-        const b = $("button[type=submit]", e.target); b.disabled = true;
+        const isEmpty = !!(emptyChk && emptyChk.checked);
+        if (!isEmpty && br.bad) { toast(ERR.bad_bills); return; }
+        if (!isEmpty && !br.any) {
+          toast(ERR.need_bills);
+          const first = $("[data-den]", billsEl); if (first) first.focus();
+          return;
+        }
+        const b = $("#kSubmit"); b.disabled = true;
         try {
-          const r = await Api.rpc("cash_count_save", { p: { desk_id: d0.id, bills: br.any ? br.bills : null, amount: br.any ? null : a, note: $("#kNote").value.trim() } });
+          const r = await Api.rpc("cash_count_save", {
+            p: {
+              desk_id: d0.id,
+              bills: isEmpty ? null : br.bills,
+              empty_desk: isEmpty,
+              require_bills: true,
+              note: $("#kNote").value.trim()
+            }
+          });
           const d = Number(r && r.diff) || 0;
-          toast(Math.abs(d) < 0.005 ? t("Пересчёт записан: сходится") : t("Пересчёт записан: разница {d}", { d: diffTxt(d) + " " + c }));
-          openCount();
+          toast(Math.abs(d) < 0.005
+            ? t("Касса закрыта: факт сходится с документами")
+            : (d < 0
+              ? t("Касса закрыта: зафиксирована недостача {d}", { d: "−" + money(Math.abs(d)) + " " + c })
+              : t("Касса закрыта: зафиксирован излишек {d}", { d: "+" + money(d) + " " + c })));
+          try { await loadDesks(); } catch (_) {}
+          drawBal();
+          drawHead();
+          openCount(d0.id);
         } catch (ex) { b.disabled = false; toast(errText(ex)); }
       };
-      setTimeout(() => { if (!(window.matchMedia && matchMedia("(pointer: coarse)").matches)) amt.focus(); }, 300);
+      setTimeout(() => {
+        if (!(window.matchMedia && matchMedia("(pointer: coarse)").matches)) {
+          const first = $("[data-den='1000']", billsEl) || $("[data-den]", billsEl);
+          if (first) first.focus();
+        }
+      }, 250);
     }
 
     /* ---------- «Справочники» → «Кассы»: a list; each desk opens in its card ---------- */
@@ -6724,34 +6976,57 @@
       const d = ((book && book.days) || []).find((x) => x.day === day); if (!d) return;
       const k = d.count, c = cur((book.desk && book.desk.currency) || "UAH");
       openDrawer(`<h2 class="d-title">${esc(t("Фактический остаток"))} · ${esc(longDate(day))}</h2>
+        <div class="cnt-lead">${esc(t("Введите остаток в кассе по купюрам. Внесённый факт фиксируется и не зависит от правок в документах."))}</div>
         <form id="fxForm" class="cf" autocomplete="off">
-          <div class="cnt-book"><span>${esc(t("По книге на конец дня"))}</span><b class="num">${money(d.closing)} ${esc(c)}</b></div>
-          <div class="field"><label for="fxAmt">${t("Сколько денег в кассе")}</label><input class="input num cf-amt" id="fxAmt" inputmode="decimal" placeholder="0${esc(L.decimal)}00" value="${k && !k.bills ? esc(String(k.counted).replace(".", L.decimal)) : ""}">
-            ${billsBlock("fxBills", k && k.bills, !!(k && k.bills))}<div class="field-note cf-diff hidden" id="fxDiff"></div>
-            <div class="field-note">${esc(t("Можно ввести покупюрно или одной суммой."))}</div></div>
+          <div class="cnt-summary">
+            <div class="cnt-book"><span>${esc(t("По книге на конец дня"))}</span><b class="num">${money(d.closing)} ${esc(c)}</b></div>
+            <div class="cnt-book cnt-fact-line"><span>${esc(t("Факт по купюрам"))}</span><b class="num" id="fxFactSum">0${esc(L.decimal)}00 ${esc(c)}</b></div>
+          </div>
+          <div class="field">
+            ${billsBlock("fxBills", k && k.bills, true, true)}
+            <label class="cnt-empty-chk"><input type="checkbox" id="fxEmpty"><span>${esc(t("В кассе пусто (ровно 0"))} ${esc(c)})</span></label>
+            <div class="field-note cf-diff cnt-diff-box hidden" id="fxDiff"></div>
+          </div>
           <div class="field"><label for="fxNote">${t("Комментарий")}</label><input class="input" id="fxNote" maxlength="300" value="${esc((k && k.note) || "")}"></div>
-          <div class="d-actions"><button class="btn btn-primary" type="submit">${t("Записать")}</button></div>
+          <div class="d-actions"><button class="btn btn-primary" type="submit">${t("Зафиксировать факт")}</button></div>
         </form>`);
-      const amt = $("#fxAmt"); let br = { bills: {}, sum: 0, any: false };
+      const emptyChk = $("#fxEmpty"), factEl = $("#fxFactSum"), diffBox = $("#fxDiff"), billsEl = $("#fxBills");
+      let br = { bills: {}, sum: 0, any: false, bad: false };
       const diff = () => {
-        const box = $("#fxDiff"), a = br.any ? br.sum : num(amt.value);
-        box.classList.toggle("hidden", a === null || !Number.isFinite(a));
-        if (a === null || !Number.isFinite(a)) return;
+        const isEmpty = !!(emptyChk && emptyChk.checked);
+        const ready = isEmpty || br.any;
+        const a = isEmpty ? 0 : br.sum;
+        if (factEl) factEl.textContent = `${money(a)} ${c}`;
+        diffBox.classList.toggle("hidden", !ready);
+        if (!ready) return;
         const df = Math.round((a - Number(d.closing)) * 100) / 100;
-        box.classList.toggle("bad", df !== 0);
-        box.innerHTML = df === 0 ? `<span>${esc(t("Сходится с книгой"))}</span><b class="num">✓</b>` : `<span>${esc(df > 0 ? t("Лишние деньги") : t("Не хватает"))}</span><b class="num">${money(Math.abs(df))}</b>`;
+        diffBox.classList.toggle("bad", Math.abs(df) >= 0.005);
+        diffBox.classList.toggle("is-short", df < -0.004);
+        diffBox.classList.toggle("is-over", df > 0.004);
+        diffBox.innerHTML = Math.abs(df) < 0.005
+          ? `<span>${esc(t("Сходится с книгой"))}</span><b class="num">✓ 0${esc(L.decimal)}00 ${esc(c)}</b>`
+          : `<span>${esc(df < 0 ? t("Недостача") : t("Излишек"))}</span><b class="num">${df < 0 ? "−" : "+"}${money(Math.abs(df))} ${esc(c)}</b>`;
       };
-      wireBills($("#fxBills"), (r) => { br = r; amt.readOnly = r.any; if (r.any) amt.value = String(r.sum).replace(".", L.decimal); diff(); });
-      amt.addEventListener("input", diff); diff();
+      wireBills(billsEl, (r) => { br = r; if (r.any && emptyChk && emptyChk.checked) emptyChk.checked = false; diff(); });
+      if (emptyChk) {
+        emptyChk.onchange = () => {
+          if (emptyChk.checked) {
+            $$("[data-den]", billsEl).forEach((i) => { i.value = ""; });
+            billsEl.dispatchEvent(new Event("input"));
+          }
+          diff();
+        };
+      }
+      diff();
       $("#fxForm").onsubmit = async (e) => {
         e.preventDefault();
-        if (br.bad) { toast(ERR.bad_bills); return; }
-        const a = num(amt.value);
-        if (!br.any && (a === null || !Number.isFinite(a) || a < 0)) { toast(ERR.no_bills); amt.focus(); return; }
-        const p = { desk_id: book.desk.id, bills: br.any ? br.bills : null, amount: br.any ? null : a, note: $("#fxNote").value.trim() };
+        const isEmpty = !!(emptyChk && emptyChk.checked);
+        if (!isEmpty && br.bad) { toast(ERR.bad_bills); return; }
+        if (!isEmpty && !br.any) { toast(ERR.need_bills); return; }
+        const p = { desk_id: book.desk.id, bills: isEmpty ? null : br.bills, empty_desk: isEmpty, require_bills: true, note: $("#fxNote").value.trim() };
         if (day !== isoToday()) p.at = new Date(Date.parse(toIso(day, "23:59")) + 59000).toISOString();
         const btn = $("button[type=submit]", e.target); btn.disabled = true;
-        try { await Api.rpc("cash_count_save", { p }); closeDrawer(); toast(t("Фактический остаток записан")); await loadBook(); }
+        try { await Api.rpc("cash_count_save", { p }); closeDrawer(); toast(t("Фактический остаток зафиксирован")); await loadBook(); }
         catch (ex) { btn.disabled = false; toast(errText(ex)); }
       };
     }
