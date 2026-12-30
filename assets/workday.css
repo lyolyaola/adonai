@@ -170,7 +170,7 @@
 /* Верхняя полоса смены и приветственное окно при входе на сайт */
 .wd-sbar-host:empty{display:none}
 .wd-sbar{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;padding:7px clamp(14px,3vw,44px);font-size:12.5px;border-bottom:1px solid var(--line);background:var(--bg-elev);max-width:1320px;width:100%;margin:0 auto}
-.wd-sbar.live{background:var(--in-soft);border-bottom-color:color-mix(in srgb,var(--in) 28%,var(--line))}
+.wd-sbar.wd-sbar-live{background:var(--in-soft);border-bottom-color:color-mix(in srgb,var(--in) 28%,var(--line))}
 .wd-sbar.done{background:var(--accent-soft);border-bottom-color:color-mix(in srgb,var(--accent) 26%,var(--line))}
 .wd-sbar-info{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;min-width:0}
 .wd-sbar-info b{color:var(--text-1)}
@@ -200,3 +200,18 @@
 .sl-tag{font-size:11.5px;padding:1px 7px;border-radius:8px;border:1px solid var(--line-strong);color:var(--text-3)}.sl-tag.ok{color:#1b7f4b}.sl-tag.no{color:#b4452f}
 .sl-card{padding:9px 11px;border:1px solid var(--line-strong);border-radius:12px;display:grid;gap:4px}.sl-card p,.sl-note,.sl-stop{margin:0;font-size:13px}.sl-note{color:var(--text-3)}.sl-stop{color:#b4452f}
 .sl-foot .btn{width:auto;flex:none}.sl .sl-warn li{padding:5px 9px;margin-top:4px;border-radius:9px;background:rgba(214,146,26,.13)}.sl-foot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+
+
+/* Mobile shift header: keep the bar in document flow; no collision with global status dot. */
+@media (max-width:760px){
+  .wd-sbar-host:not(:empty){display:block;min-width:0;max-width:100%}
+  .wd-sbar{height:auto;min-height:0;box-sizing:border-box;border-radius:0;gap:10px;padding:10px 14px;align-items:stretch}
+  .wd-sbar-info{width:100%;min-width:0;gap:6px 8px;line-height:1.45}
+  .wd-sbar-info>span:first-child{flex:1 0 100%;min-width:0;overflow-wrap:anywhere}
+  .wd-sbar-info .wd-geo{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+  .wd-sbar-acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,132px),1fr));gap:8px;width:100%}
+  .wd-sbar-acts .btn{min-height:44px;height:auto;padding:8px 10px;white-space:normal;line-height:1.3;width:100%;min-width:0}
+  .wd-sbar-cin{gap:8px}
+  .wd-sbar-cin input{flex:1 0 100%;min-width:0;width:100%;min-height:44px;height:auto}
+  .wd-sbar-cin .btn{min-height:44px;height:auto}
+}

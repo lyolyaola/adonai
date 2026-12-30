@@ -1076,7 +1076,7 @@
 
       if (actLive) {
         const dur = fmtMin(Math.max(1, Math.round((Date.now() - new Date(act.started_at).getTime()) / 60000)), tr);
-        barEl.innerHTML = `<div class="wd-sbar live">
+        barEl.innerHTML = `<div class="wd-sbar wd-sbar-live">
           <div class="wd-sbar-info">
             <span>🟢 <b>${esc(tr("На работе с ", "На роботі з ", "Working since ") + fmtHM(act.started_at))}</b> (${esc(dur)})</span>
             ${geoBadge(act.geo_status, act.loc_name, act.dist_m, act.lat, act.lng, tr, esc)}
