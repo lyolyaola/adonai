@@ -299,6 +299,9 @@
       if (m.includes("need_person")) return tr("Укажите физ. лицо (подотчётника) в шапке документа.", "Вкажіть фіз. особу (підзвітну особу).", "Select accountable person.");
       if (m.includes("empty_doc")) return tr("Добавьте хотя бы одну строку расхода (Товары, Оплата или Прочее).", "Додайте хоча б один рядок витрат.", "Add at least one expense line.");
       if (m.includes("bad_time")) return tr("Проверьте дату: будущим днём провести нельзя.", "Перевірте дату: майбутнім днем провести не можна.", "Date cannot be in the future.");
+      if (m.includes("advance_over")) return tr("По этому РКО столько не осталось: часть уже закрыта другим отчётом. Проверьте вкладку «Авансы».", "За цим РКО стільки не залишилось: частину вже закрито іншим звітом. Перевірте вкладку «Аванси».", "This cash order has less left: part of it is already closed by another report. Check the Advances tab.");
+      if (m.includes("advance_person")) return tr("РКО во вкладке «Авансы» выдан другому человеку.", "РКО у вкладці «Аванси» видано іншій людині.", "The cash order in Advances was issued to another person.");
+      if (m.includes("advance_bad")) return tr("РКО во вкладке «Авансы» отменён или не найден. Подберите его заново.", "РКО у вкладці «Аванси» скасовано або не знайдено. Підберіть його знову.", "The cash order in Advances is cancelled or not found. Pick it again.");
       if (m.includes("cancelled")) return tr("Документ отменён. Создайте новый.", "Документ скасовано. Створіть новий.", "Document is cancelled.");
       if (m.includes("need_key")) return tr("Обновите страницу и повторите сохранение.", "Оновіть сторінку й повторіть.", "Reload and try again.");
       if (m.includes("not_allowed")) return tr("Недостаточно прав для изменения.", "Недостатньо прав для змін.", "Not allowed.");
@@ -433,27 +436,31 @@
       const body = bg.querySelector("#aoRkoBody");
       const chkAll = bg.querySelector("#aoRkoAll");
 
+      let turn = 0; // галочку переключили до ответа: показываем только последний список
       async function loadOpen() {
+        const my = ++turn;
         body.innerHTML = `<div class="ao-empty-row">${esc(tr("Загрузка…", "Завантаження…", "Loading…"))}</div>`;
         try {
           const rows = await ctx.Api.rpc("advance_report_open_advances", {
             p: { person_1c: doc.person_1c || "", person_name: doc.person_name || "", exclude_doc_id: doc.id, all: !!chkAll.checked }
           }) || [];
+          if (my !== turn) return;
           body.innerHTML = rows.map((r, i) => `<button type="button" class="ao-rko-pick" data-rp="${i}">
             <div>
               <div><b>${esc(r.doc_label)}</b> · ${esc(r.desk_name)}</div>
               <div class="ao-hint">${esc(r.purpose || "—")} · ${esc(tr("Выдано:", "Видано:", "Issued:"))} ${esc(fmtMoney(r.doc_amount))}${Number(r.already_reported) > 0 ? ` · ${esc(tr("уже закрыто:", "вже закрито:", "closed:"))} ${esc(fmtMoney(r.already_reported))}` : ""}</div>
             </div>
-            <div class="num"><b>${esc(fmtMoney(r.remaining > 0 ? r.remaining : r.doc_amount))}</b><div class="ao-hint">${esc(tr("остаток", "залишок", "left"))}</div></div>
+            <div class="num"><b>${esc(fmtMoney(r.remaining))}</b><div class="ao-hint">${esc(tr("остаток", "залишок", "left"))}</div></div>
           </button>`).join("") || `<div class="ao-empty-row">${esc(tr("Открытых выдач РКО для этого физлица не найдено. Включите галочку выше или добавьте строку вручную.", "Відкритих видач РКО не знайдено.", "No open RKOs found."))}</div>`;
           body.querySelectorAll("[data-rp]").forEach((b) => {
             b.onclick = () => {
               const r = rows[Number(b.dataset.rp)];
               const dup = doc.advance_lines.some((x) => (r.op_id && x.op_id === r.op_id) || (r.wait_id && x.wait_id === r.wait_id) || (r.onec_id && x.onec_id === r.onec_id));
               if (dup) { ctx.toast(tr("Этот РКО уже добавлен в таблицу", "Цей РКО вже додано", "Already added")); return; }
+              if (!(r.remaining > 0)) { ctx.toast(tr("По этому РКО уже отчитались полностью.", "За цим РКО вже відзвітували повністю.", "This cash order is already fully reported.")); return; }
               const s = calcSums(doc);
               const need = Math.max(0, Math.round((s.rep - s.adv) * 100) / 100);
-              const avail = r.remaining > 0 ? r.remaining : r.doc_amount;
+              const avail = r.remaining;
               const spent = need > 0 ? Math.min(avail, need) : avail;
               doc.advance_lines.push({
                 op_id: r.op_id,
@@ -1002,7 +1009,8 @@
         let rest = calcSums(doc).rep;
         doc.advance_lines.forEach((ln, idx) => {
           const cap = num(ln.issued_amount) || num(ln.doc_amount) || rest;
-          if (idx === doc.advance_lines.length - 1) {
+          const linked = ln.op_id || ln.wait_id || ln.onec_id; // по выданному РКО больше остатка не закрываем, перерасход остаётся в разнице
+          if (idx === doc.advance_lines.length - 1 && !linked) {
             ln.spent_amount = Math.max(0, Math.round(rest * 100) / 100);
           } else {
             const take = Math.min(cap, Math.max(0, rest));

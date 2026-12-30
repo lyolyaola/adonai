@@ -5881,7 +5881,7 @@
         ${kv(t("Заявка"), o.spend_request_id ? docNo("spend", o.spend_request_id) : "")}
         ${o.onec_no ? "" : kv(t("Статья"), o.item_name) + kv(t("Подразделение"), o.onec_dept)}${kv(t("Проект"), o.project)}
         ${wx() ? wx().box(o) : ""}${onecBox(o, c)}<div id="opSplit"></div>${x1c().box(o)}
-        ${o.kind === "accountable" ? `<div id="opAdvBox">${o.onec_no ? `<div class="adv-box"><div class="adv-h"><b>${esc(t("Авансовый отчёт"))}</b></div><div class="sk sk-line"></div></div>` : advView(o, c)}</div>` : ""}
+        ${o.kind === "accountable" ? `<div id="opAdvBox"><div class="adv-box"><div class="adv-h"><b>${esc(t("Авансовый отчёт"))}</b></div><div class="sk sk-line"></div></div></div>` : ""}
         ${o.auto ? autoBox(o) : ""}
         ${kv(t("Внесено"), stamp(o.entered_at) + (o.entered_by_name ? ", " + o.entered_by_name : ""))}
         ${o.own ? `<div class="op-hist" id="opOwn"><div class="d-section">${esc(t("В один-эс стоит другое"))}</div>${["who", "co", "purpose"].filter((k) => k in o.own).map((k) => `<div class="op-h op-own"><p><i>${esc({ who: t("Контрагент"), co: t("Организация"), purpose: t("Назначение") }[k])}:</i> <b>${esc(ownTxt(o, k))}</b></p>${ok && o.own[k] !== false ? `<button type="button" class="btn btn-sm" data-own="${k}">${esc(t("Вернуть как в один-эс"))}</button>` : ""}</div>`).join("")}</div>` : ""}
@@ -5908,7 +5908,7 @@
       x1c().wire($("#drawerBody")); if (o.kind === "buyer" && !o.onec_no) csp().box($("#opSplit"), o.id);
       if (!o.cancelled_at) { wireSigns(o); wirePhotos(o); }
       const pr = $("#opPrint"); if (pr) pr.onclick = async () => { let sg = []; try { sg = (await Api.rpc("cash_op_signs", { p: { ops: [o.id] } })) || []; } catch (_) { /* print without them */ } printDocs(orderHtml(o, sg)); };
-      if (o.kind === "accountable" && o.onec_no) loadAdv1c(o, c);
+      if (o.kind === "accountable") loadAdv1c(o, c);   // у ордера с сайта тоже: его могли закрыть авансовым отчётом сайта
       const cn = $("#opCancel");
       if (cn) cn.onclick = () => cancelOp(o, cn);
     }
@@ -6115,50 +6115,43 @@
       let r = null, bad = ""; try { r = await Api.rpc("cash_op_advance", { p: { op: o.id } }); } catch (e) { bad = errText(e); }
       const b = $("#opAdvBox"); if (!b) return;
       b.innerHTML = r ? advView(o, c, r) : `<div class="adv-box"><div class="adv-h"><b>${esc(t("Авансовый отчёт"))}</b></div><div class="faint">${esc(bad)}</div></div>`;
-      const ab = $("#opAdv"); if (ab) ab.onclick = () => openAdvance(o);
+      const ab = $("#opAdv"); if (ab) ab.onclick = () => openAdvance(o, Math.round((Number(o.amount) - Number((r && r.sum) || 0)) * 100) / 100);
       const af = $("#opAdvFull"); if (af) af.onclick = () => {
         const dk = deskOf(o.desk_id) || {};
         const own = Number(o.advance_sum || 0) + Number((r && r.sum) || 0);
         const rem = Math.max(0, Math.round((Number(o.amount) - own) * 100) / 100);
+        if (!(rem > 0)) { toast(t("По этому РКО уже отчитались полностью.")); return; }
         closeDrawer();
         if (window.adonaiAdvDocFromRko) window.adonaiAdvDocFromRko({
           op_id: o.id, onec_id: o.onec_id || "", person_name: o.counterparty || "",
           doc_label: "Расходный кассовый ордер " + noOf(o) + " от " + fmtD(kyiv(o.op_at).d),
           doc_day: kyiv(o.op_at).d, desk_name: dk.name || "", currency: dk.currency || "UAH",
-          doc_amount: Number(o.amount), remaining: rem > 0 ? rem : Number(o.amount), purpose: o.purpose || ""
+          doc_amount: Number(o.amount), remaining: rem, purpose: o.purpose || ""
         });
       };
     }
     function advView(o, c, r1) {
-      if (r1) {
-        const own = Number(o.advance_sum || 0), d = Math.round((Number(o.amount) - own - Number(r1.sum || 0)) * 100) / 100, L = r1.reports || [];
-        const ln = (l) => `<div class="adv-v"><span>${esc(l.item_name || l.who || l.note || "—")}${l.note && l.item_name ? ` <i>${esc(l.note)}</i>` : ""}</span><b class="num">${money(l.amount)}</b></div>`;
-        return `<div class="adv-box"><div class="adv-h"><b>${esc(t("Авансовый отчёт"))}</b><span class="num ${d > 0 ? "neg" : "pos"}">${esc(d > 0 ? t("не закрыто {d}", { d: money(d) + " " + c }) : t("закрыт"))}</span></div>
+      const own = Number(o.advance_sum || 0), d = Math.round((Number(o.amount) - own - Number(r1.sum || 0)) * 100) / 100, L = r1.reports || [];
+      const ln = (l) => `<div class="adv-v"><span>${esc(l.item_name || l.who || l.note || "—")}${l.note && l.item_name ? ` <i>${esc(l.note)}</i>` : ""}</span><b class="num">${money(l.amount)}</b></div>`;
+      return `<div class="adv-box"><div class="adv-h"><b>${esc(t("Авансовый отчёт"))}</b><span class="num ${d > 0 ? "neg" : "pos"}">${esc(d > 0 ? t(o.onec_no ? "не закрыто {d}" : "долг {d}", { d: money(d) + " " + c }) : t("закрыт"))}</span></div>
           ${L.map((x) => `<div class="adv-r"><b>${esc(x.source === "site" ? (t("Отчёт") + " " + x.no + " от " + fmtD(kyiv(x.at).d) + " (сайт)") : t("Отчёт {no} от {d} из один-эс", { no: x.no, d: fmtD(kyiv(x.at).d) }))}</b>${Number(x.total) !== Number(x.amount) ? `<i>${esc(t("на {a}, сюда отнесено {b}", { a: money(x.total) + " " + c, b: money(x.amount) + " " + c }))}</i>` : ""}</div>${(x.lines || []).map(ln).join("")}`).join("")}
           ${(o.advance || []).map(ln).join("")}
-          ${L.length || own ? "" : `<div class="faint">${esc(t("Пока нет авансового отчёта, привязанного к этому ордеру. Общий долг человека: «Отчёты», «Подотчётные лица»."))}</div>`}
+          ${L.length || own ? "" : !o.onec_no ? `<div class="faint">${esc(t("Пока не отчитался."))}</div>` : `<div class="faint">${esc(t("Пока нет авансового отчёта, привязанного к этому ордеру. Общий долг человека: «Отчёты», «Подотчётные лица»."))}</div>`}
           <div class="row-acts">${can() && !o.cancelled_at ? `<button type="button" class="btn btn-sm btn-primary" id="opAdvFull">📋 ${esc(t("Создать авансовый отчёт"))}</button>` : ""}
-          ${own && can() && !o.cancelled_at ? `<button type="button" class="btn btn-sm" id="opAdv">${esc(t("Изменить отчёт"))}</button>` : ""}</div></div>`;
-      }
-      const a = Number(o.advance_sum || 0), d = Math.round((Number(o.amount) - a) * 100) / 100, ok = can() && !o.cancelled_at;
-      const lines = (o.advance || []).map((l) => `<div class="adv-v"><span>${esc(l.item_name)}${l.note ? ` <i>${esc(l.note)}</i>` : ""}</span><b class="num">${money(l.amount)}</b></div>`).join("");
-      return `<div class="adv-box"><div class="adv-h"><b>${esc(t("Авансовый отчёт"))}</b><span class="num ${d > 0 ? "neg" : "pos"}">${d > 0 ? esc(t("долг {d}", { d: money(d) + " " + c })) : esc(t("закрыт"))}</span></div>
-        ${lines || `<div class="faint">${esc(t("Пока не отчитался."))}</div>`}
-        <div class="row-acts">${ok ? `<button type="button" class="btn btn-sm btn-primary" id="opAdvFull">📋 ${esc(t("Создать авансовый отчёт"))}</button>
-        <button type="button" class="btn btn-sm" id="opAdv">${esc(a ? t("Изменить отчёт") : t("Быстрый отчёт"))}</button>` : ""}</div></div>`;
+          ${(own || !o.onec_no && d > 0) && can() && !o.cancelled_at ? `<button type="button" class="btn btn-sm" id="opAdv">${esc(own ? t("Изменить отчёт") : t("Быстрый отчёт"))}</button>` : ""}</div></div>`;
     }
-    async function openAdvance(o) {
+    async function openAdvance(o, max = Number(o.amount)) {
       await loadItems();
       const c = cur((deskOf(o.desk_id) || {}).currency || "UAH");
       openDrawer(`<h2 class="d-title">${esc(t("Авансовый отчёт"))} · ${esc(noOf(o))}</h2>
         <div class="d-sub">${esc(o.counterparty || "")} · ${esc(t("выдано {s}", { s: money(o.amount) + " " + c }))} · ${esc(stamp(o.op_at))}</div>
         <form id="aForm" class="cf"><div id="aEd"></div><div class="d-actions"><button class="btn btn-primary" type="submit">${t("Сохранить")}</button></div></form>`);
-      const ed = advEditor($("#aEd"), o.advance && o.advance.length ? o.advance : [{ amount: o.amount }], () => Number(o.amount));
+      const ed = advEditor($("#aEd"), o.advance && o.advance.length ? o.advance : [{ amount: max }], () => max);
       $("#aForm").onsubmit = async (e) => {
         e.preventDefault();
         const r = ed.read();
         if (r.bad) { toast(ERR.bad_lines); return; }
-        if (r.sum > Number(o.amount)) { toast(ERR.advance_over); return; }
+        if (r.sum > max) { toast(ERR.advance_over); return; }
         const b = $("button[type=submit]", e.target); b.disabled = true;
         try { await Api.rpc("cash_advance_save", { p: { op: o.id, lines: r.lines } }); closeDrawer(); toast(t("Сохранено")); await refresh(); }
         catch (ex) { b.disabled = false; toast(errText(ex)); }

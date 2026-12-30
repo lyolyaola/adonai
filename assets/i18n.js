@@ -2043,6 +2043,7 @@
     "Кассир принял {a}, а точки сдали {b}.": ["Касир прийняв {a}, а точки здали {b}.", "The cashier received {a}, the points handed over {b}."],
     "Кассы и точки": ["Каси й точки", "Cash desks and points"],
     "Выберите подотчётное лицо из списка.": ["Виберіть підзвітну особу зі списку.", "Pick the accountable person from the list."],
+    "По этому РКО уже отчитались полностью.": ["За цим РКО вже відзвітували повністю.", "This cash order is already fully reported."],
     "В отчёте больше, чем выдали.": ["У звіті більше, ніж видали.", "The report is more than was given out."],
     "Выберите статью затрат.": ["Виберіть статтю витрат.", "Choose a cost item."],
     "Проверьте строки отчёта.": ["Перевірте рядки звіту.", "Check the report lines."],
