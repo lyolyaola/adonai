@@ -311,6 +311,7 @@
           <h1 class="page-title">${esc(tr("Фотография рабочего дня", "Фотографія робочого дня", "Workday photo"))}</h1>
           <div class="wd-head-acts" id="wdHeadActs"></div>
         </div>
+        <div id="wdDonai" role="region" aria-label="${esc(tr("Donai и сотрудники", "Donai і співробітники", "Donai and staff"))}"></div>
         <div class="wd-tabs">
           <button type="button" class="chip${tab === "day" ? " on" : ""}" data-wd-tab="day">📸 ${esc(tr("День по часам", "День по годинах", "Hourly day"))}</button>
           <button type="button" class="chip${tab === "month" ? " on" : ""}" data-wd-tab="month">🏆 ${esc(tr("Месяц и премии (в Зарплату)", "Місяць і премії (у Зарплату)", "Month & bonuses"))}</button>
@@ -321,6 +322,7 @@
         b.onclick = () => { if (tab !== b.dataset.wdTab) { tab = b.dataset.wdTab; shell(); load(); } };
       });
       renderHeadActs();
+      if (ctx.owner && window.adonaiDonaiTeam) window.adonaiDonaiTeam(main.querySelector("#wdDonai"), ctx);
     }
 
     function renderHeadActs() {

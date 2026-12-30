@@ -1941,7 +1941,7 @@
     if (id === "tasks") return Tasks.render(main);
     if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, route: () => state.route });
     if (id === "staff") return Pay.renderStaff(main);
-    if (id === "workday") return window.adonaiWorkday(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, openEmpCard: (eid) => Pay.openCard(eid), staffLink, askAi: (txt) => Ai.ask(txt) });
+    if (id === "workday") return window.adonaiWorkday(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, owner: state.role === "owner", openEmpCard: (eid) => Pay.openCard(eid), staffLink, askAi: (txt) => Ai.ask(txt) });
     if (id === "crews") return window.adonaiCrews(main, { Api, esc, toast, lang: L.lang });
     if (id === "payroll") return Pay.render(main);
     if (id === "paysheet") return Pay.renderSheet(main);
