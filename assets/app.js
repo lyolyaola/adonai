@@ -6658,7 +6658,7 @@
             <b class="num cnt-val">${money(r.counted)} ${esc(c)}</b>
             <span class="num cnt-diff ${diffCls}">${esc(diffLabel)}</span>
           </div>
-          ${drifted ? `<div class="cnt-drift">${esc(t("С учётом более поздних документов сейчас:"))} <b class="num ${dLive < 0 ? "neg" : "over"}">${esc(dLive < 0 ? t("недостача") : t("излишек"))} ${esc(diffTxt(dLive))} ${esc(c)}</b></div>` : ""}
+          ${drifted ? `<div class="cnt-drift">${esc(t("С учётом документов, внесённых позже за это же время:"))} <b class="num ${dLive < 0 ? "neg" : "over"}">${esc(dLive < 0 ? t("недостача") : t("излишек"))} ${esc(diffTxt(dLive))} ${esc(c)}</b></div>` : ""}
           ${bText ? `<div class="cnt-bills num">${esc(bText)}</div>` : ""}
           <i>${esc([r.who || "", r.note || ""].filter(Boolean).join(" · "))}</i>
         </div>`;
