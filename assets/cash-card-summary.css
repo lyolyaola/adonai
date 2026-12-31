@@ -1,0 +1,7 @@
+.cash-card-summary{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;padding:10px 12px;margin:0 0 10px;font-size:13px}
+.cash-card-summary-title,.cash-card-summary-col{display:flex;flex-direction:column;gap:3px;min-width:0}
+.cash-card-summary-title{flex:1 1 175px}
+.cash-card-summary-col{flex:1 1 150px}
+.cash-card-summary .muted{font-size:11.5px;overflow-wrap:anywhere}
+.cash-card-summary>a{min-height:32px;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+@media(max-width:640px){.cash-card-summary{gap:8px;padding:8px;margin-bottom:8px}.cash-card-summary-title{flex-basis:100%}.cash-card-summary-col{flex-basis:100%}.cash-card-summary>a{min-height:40px;width:100%}}

@@ -6117,6 +6117,7 @@
         <div class="r-flt fade-in" id="cFlt"></div>
         <div id="cGuard"></div>
         <div class="c-bal" id="cBal"></div>
+        ${!isBook() ? '<div id="cMkCard" hidden></div>' : ""}
         ${hasGrid ? `<div class="cash-tabs" id="cTabs" role="tablist">
           <button type="button" role="tab" class="cash-tab${cashTab === "journal" ? " on" : ""}" id="cTabJournal" data-ctab="journal" aria-selected="${cashTab === "journal"}">${esc(t("Журнал документов"))}</button>
           <button type="button" role="tab" class="cash-tab${cashTab === "grid" ? " on" : ""}" id="cTabGrid" data-ctab="grid" aria-selected="${cashTab === "grid"}">${esc(t("Таблица дня"))}</button>
@@ -6126,6 +6127,7 @@
           ${fast() ? fast().bar() : ""}
           <div id="cList"><div class="card"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>
         </div>`;
+      const cardRow = main.querySelector("#cMkCard"); if (cardRow && window.mountCardCashSummary && accView("cash.journal") && accView("bank.journal")) window.mountCardCashSummary(cardRow, Api, L.lang, money);
       const ai = $("#cAddIn"); if (ai) ai.onclick = () => openForm(null, "in");
       const ao = $("#cAddOut"); if (ao) ao.onclick = () => openForm(null, "out");
       const cc = $("#cCount"); if (cc) cc.onclick = () => openCount();

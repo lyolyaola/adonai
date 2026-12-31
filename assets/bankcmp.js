@@ -25,13 +25,20 @@ function mountOwnerBankComparison(main, Api, lang, isoToday, initialAccount) {
   let open=false,epoch=0,accounts=[],ready=false,snapshot=null,offset=0,busy=false,chunk=null,chunkDone=false;const totalsByPeriod=new Map(),quarantineByPeriod=new Map();
   const chunkFor=end=>({from:from.value>end.slice(0,7)+'-01'?from.value:end.slice(0,7)+'-01',to:end});
   const dayBefore=x=>new Date(Date.parse(x)-86400000).toISOString().slice(0,10);
-  const label={candidate:tr('Совпадает по реквизитам · проверить','Збіг за реквізитами · перевірити','Candidate · review'),difference_candidate:tr('Возможное расхождение суммы','Можлива розбіжність суми','Amount differs · review'),bank_unavailable:tr('Нет загруженной выписки','Немає завантаженої виписки','Statement not loaded'),onec_only:tr('Нет подтверждения банка','Немає підтвердження банку','Not bank-confirmed'),bank_only:tr('Нет соответствия 1С','Немає відповідності 1С','No 1C match'),unposted:tr('Не проведён','Не проведено','Not posted'),unpaid:tr('Не оплачен','Не оплачено','Unpaid'),removed:tr('Удалён / отменён в источнике','Видалено / скасовано у джерелі','Removed in source'),quarantine:tr('Нужна проверка реквизитов','Потрібна перевірка реквізитів','Check source fields')};
+  const label={statement_candidate:tr('Дата и сумма совпали · проверить получателя','Дата й сума збіглися · перевірити отримувача','Date and amount match · review payee'),bank_adonai_only:tr('Уже внесено в Адонай · нет документа 1С','Вже внесено в Адонай · немає документа 1С','Already recorded in Adonai · no 1C document'),confirmed_group:tr('Подтверждено владельцем: перевод и комиссия','Підтверджено власником: переказ і комісія','Owner confirmed: transfer and fee'),group_changed:tr('Связанные документы изменились · проверить','Пов’язані документи змінено · перевірити','Linked documents changed · review'),candidate:tr('Совпадает по реквизитам · проверить','Збіг за реквізитами · перевірити','Candidate · review'),difference_candidate:tr('Возможное расхождение суммы','Можлива розбіжність суми','Amount differs · review'),bank_unavailable:tr('Нет загруженной выписки','Немає завантаженої виписки','Statement not loaded'),onec_only:tr('Нет подтверждения банка','Немає підтвердження банку','Not bank-confirmed'),bank_only:tr('Нет соответствия 1С','Немає відповідності 1С','No 1C match'),unposted:tr('Не проведён','Не проведено','Not posted'),unpaid:tr('Не оплачен','Не оплачено','Unpaid'),removed:tr('Удалён / отменён в источнике','Видалено / скасовано у джерелі','Removed in source'),quarantine:tr('Нужна проверка реквизитов','Потрібна перевірка реквізитів','Check source fields')};
   const money=(v,cur)=>v===null||v===undefined?'—':Number(v).toLocaleString(lang==='en'?'en-GB':'uk-UA',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+(cur||'');
   const clear=msg=>{rows.replaceChildren();sums.replaceChildren();notice.textContent=msg;offset=0;snapshot=null;chunk=null;chunkDone=false;totalsByPeriod.clear();quarantineByPeriod.clear();more.hidden=true;busy=false};
   function details(cell,doc,currency,empty){
     if(!doc){el('span',cell,empty,'muted');return}
     el('b',cell,doc.doc_number||tr('Без номера','Без номера','Unnumbered'));
     if(doc.party)el('div',cell,doc.party,'bankcmp-party');
+    if(doc.manual){
+      if(doc.operation_at)el('div',cell,tr('Время: ','Час: ','Time: ')+String(doc.operation_at).replace('T',' '),'muted');
+      if(doc.category&&doc.category!==doc.party)el('div',cell,tr('Категория: ','Категорія: ','Category: ')+doc.category,'muted');
+      if(doc.txn_amount!=null)el('div',cell,tr('Сумма операции: ','Сума операції: ','Transaction amount: ')+money(doc.txn_amount,doc.txn_currency),'muted');
+      if(doc.balance_after!=null)el('div',cell,tr('Остаток после: ','Залишок після: ','Balance after: ')+money(doc.balance_after,doc.balance_currency),'muted');
+    }
+    if(Array.isArray(doc.documents))for(const d of doc.documents)el('div',cell,[d.doc_number,d.party,money(d.amount,currency)].filter(Boolean).join(' · '),'bankcmp-party');
     if(doc.amount!==null&&doc.amount!==undefined)el('strong',cell,money(doc.amount,currency),'bankcmp-money');
     else if(doc.doc_amount!==null&&doc.doc_amount!==undefined)el('div',cell,money(doc.doc_amount,currency)+' · '+tr('не входит в итоги','не входить до підсумків','excluded from totals'),'muted');
     else el('span',cell,'—','muted');
@@ -62,6 +69,7 @@ function mountOwnerBankComparison(main, Api, lang, isoToday, initialAccount) {
     notice.textContent=tr('Данные 1С и банка показаны отдельно. Совпадения предварительные; полнота выписки не подтверждена.','Дані 1С та банку показано окремо. Збіги попередні; повноту виписки не підтверджено.','Sources shown separately. Matches are candidates; statement completeness is unverified.')+(q?' '+tr('Документов с неподтверждёнными реквизитами: ','Документів з непідтвердженими реквізитами: ','Records requiring review: ')+q+'.':'');
     offset+=r.rows.length;snapshot=r.snapshot;chunkDone=offset>=r.count;const lastChunk=chunk.from<=from.value;
     // All amounts refer to loaded calendar slices, never an invented annual total.
+    if(accounts.find(x=>x.ref===sel.value)?.manual_statement)notice.textContent+=' '+tr('Выписка загружена из файла, не банковское API.','Виписку завантажено з файлу, не API банку.','Statement uploaded from file, not bank API.');
     notice.textContent+=' '+tr('Итоги загруженных периодов: ','Підсумки завантажених періодів: ','Loaded-period totals: ')+chunk.from+' — '+to.value+'.'+(lastChunk?'':(' '+tr('Для более ранних документов нажмите ниже.','Для попередніх документів натисніть нижче.','Show earlier records below.')));
     more.hidden=chunkDone&&lastChunk;more.textContent=chunkDone&&!lastChunk?tr('Предыдущий месяц','Попередній місяць','Previous month'):tr('Показать ещё','Показати ще','Show more');more.disabled=false;busy=false;
   }
@@ -89,10 +97,10 @@ function mountOwnerBankComparison(main, Api, lang, isoToday, initialAccount) {
       if(!d||!Array.isArray(d.accounts))throw Error('directory');
       accounts=d.accounts;sel.replaceChildren();
       if(!initialAccount){const o=el('option',sel,tr('Выберите счёт','Виберіть рахунок','Select account'));o.value='';o.disabled=true}
-      for(const a of accounts){const o=el('option',sel,a.company+' '+a.label+' · '+(a.provider==='abank'?'А-Банк':a.provider==='privat'?'ПриватБанк':a.provider==='1c'?'1С':a.provider)+(a.has_bank?'':' · '+tr('без подключения','без підключення','not connected')));o.value=a.ref}
+      for(const a of accounts){const o=el('option',sel,a.company+' '+a.label+' · '+(a.provider==='abank'?'А-Банк':a.provider==='privat'?'ПриватБанк':a.provider==='1c'?'1С':a.provider)+(a.manual_statement?' · '+tr('выписка из файла','виписка з файлу','uploaded statement'):'')+(a.has_bank?'':' · '+tr('без подключения','без підключення','not connected')));o.value=a.ref}
       // Existing per-account routes continue in old bank-only view until the user chooses the comparison from the all-journal.
       if(initialAccount){clear(tr('Откройте общий журнал для сверки всех счетов.','Відкрийте загальний журнал для звірки всіх рахунків.','Open the all-accounts journal to reconcile.'));return}
-      ready=true;sel.disabled=false;const first=accounts.find(x=>/Ковтун/i.test(x.company))||accounts.find(x=>x.provider==='abank')||accounts[0];if(first){sel.value=first.ref;load()}else clear(tr('Нет счетов','Немає рахунків','No accounts'));
+      ready=true;sel.disabled=false;let preferred='';try{preferred=sessionStorage.getItem('adonai.bankcmp.preselect')||'';sessionStorage.removeItem('adonai.bankcmp.preselect')}catch(_){}const first=accounts.find(x=>x.ref===preferred)||accounts.find(x=>/Ковтун/i.test(x.company))||accounts.find(x=>x.provider==='abank')||accounts[0];if(first){sel.value=first.ref;load()}else clear(tr('Нет счетов','Немає рахунків','No accounts'));
     }catch(e){if(open&&n===epoch)clear(tr('Список счетов не получен.','Перелік рахунків не отримано.','Could not load accounts.'));}
   }
   button.onclick=()=>{if(open){open=false;epoch++;ready=false;panel.hidden=true;old.forEach(n=>n.style.display='');bankActions.forEach(n=>n.style.display='');button.setAttribute('aria-pressed','false');button.textContent='1С + '+tr('Банк','Банк','Bank');clear('')}else show()};
