@@ -2194,9 +2194,10 @@
         c.bal += Number(b.balance || 0); c.i += Number(P(b).income || 0); c.e += Number(P(b).expense || 0);
       });
       const curs = Object.keys(byCur).sort((a, b) => (a === "UAH" ? -1 : b === "UAH" ? 1 : a.localeCompare(b)));
+      const accN = (n) => `${n} ${pl("счёт|счёта|счетов", n)}`;
       $("#curTotals").innerHTML = `<div class="tb-label">${I.wallet} ${t(partial ? "Остатки загруженных счетов" : "Всего на счетах")}</div>
         <div class="tb-sums">${curs.map((c) => `<div class="tb-sum num">${money(byCur[c].bal)}<span class="cur">${esc(cur(c))}</span></div>`).join("") || (partial ? '<div class="tb-sum num">—</div>' : `<div class="tb-sum num">${money(0)}<span class="cur">₴</span></div>`)}</div>
-        <div class="tb-meta">${all.length} ${pl("счёт|счёта|счетов", all.length)}${listCo ? "" : ((n) => ` · ${n} ${pl("организация|организации|организаций", n)}`)(new Set(all.concat(pending).map((b) => b.company_code)).size)}
+        <div class="tb-meta">${accN(all.length + pending.length)}${listCo ? "" : ((n) => ` · ${n} ${pl("организация|организации|организаций", n)}`)(new Set(all.concat(pending).map((b) => b.company_code)).size)}
           ${pending.length ? ` · <span class="flag wait">${esc(t("Без остатка: {n}", { n: pending.length }))}</span>` : ""}
           ${pendingError ? ` <span class="flag wait">${esc(t("Не удалось проверить список подключённых счетов"))}</span>` : ""}
           ${hasP ? curs.map((c) => `<div class="tb-flow num">+${money(byCur[c].i)} · −${money(byCur[c].e)} ${esc(cur(c))} ${esc(periodName())}</div>`).join("") : ""}</div>`;
@@ -2221,7 +2222,6 @@
           <div class="al-num al-close" data-l="${esc(t("На конец"))}">${col((x) => amt(x.close) + `<span class="cur">${esc(cur(x.c))}</span>`).replace(dash, none || dash)}</div>
           ${hasP && S.length ? `<div class="al-flow">${S.map((x) => `<span>${esc(t("На начало"))} ${amt(x.open)}</span>${x.inc ? `<span>${amt(x.inc, "+", "in-text")}</span>` : ""}${x.exp ? `<span>${amt(x.exp, "−", "out-text")}</span>` : ""}`).join("")}</div>` : ""}`;
       };
-      const accN = (n) => `${n} ${pl("счёт|счёта|счетов", n)}`;
       const totalRow = (rows, sub) => curs.map((c) => {
         const r = rows.filter((b) => b.currency === c);
         return r.length < 2 ? "" : `<div class="al-row al-total"><div class="al-acc"><div class="al-name"><b>${t("Итого")} · ${esc(c)}</b></div><div class="al-sub">${sub(r)}</div></div>${cells(r)}<div class="al-last"></div><span></span></div>`;
