@@ -1954,7 +1954,7 @@ span.rc-c { color: var(--text-3); } .rc-t { font-weight: 700; }
 .dl-tags { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .dl-bal { font-weight: 600; white-space: nowrap; }
 .dl-bal .cur { margin-left: 3px; color: var(--text-3); font-weight: 400; }
-@media (max-width: 600px) { .dl-row { grid-template-columns: 1fr auto; } .dl-tags { grid-column: 1 / -1; justify-content: flex-start; } }
+@media (max-width: 600px) { .dl-row { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; } .dl-bal { grid-column: 2; grid-row: 1; } .dl-tags { grid-column: 1 / -1; justify-content: flex-start; } .dl-tags:empty { display: none; } }
 
 /* v63: «Оборотно-сальдовая ведомость» */
 .gl-n { display: flex; align-items: center; gap: 4px; } .gl-n a { color: inherit; overflow: hidden; text-overflow: ellipsis; } .gl-n a b { margin-right: 4px; }
