@@ -26,7 +26,12 @@ window.mountCardCashSummary = async function(root, Api, lang, money) {
     el('span',bank,x.bank_statement_loaded&&Number(x.bank_count)>0?tr('Приход ','Надходження ','In ')+amt(x.bank_incoming,x.currency)+' · '+tr('Расход ','Витрата ','Out ')+amt(x.bank_outgoing,x.currency):tr('Нет загруженных движений','Немає завантажених рухів','No loaded movements'));
     if (Number(x.quarantine)>0) el('span',bank,tr('Есть реквизиты для проверки','Є реквізити для перевірки','Source fields need review'),'muted');
     const a=el('a',row,tr('Открыть сверку','Відкрити звірку','Open comparison'),'btn');
-    a.href='#/bank/all';a.onclick=()=>{try{sessionStorage.setItem('adonai.bankcmp.preselect',x.account_ref)}catch(_){}};
+    a.href='#/bank/all';a.onclick=()=>{try{
+      sessionStorage.setItem('adonai.bankcmp.preselect',x.account_ref);
+      sessionStorage.removeItem('adonai.bankcmp.preselectPeriod');
+      const last=String(x.balance_as_of||'').slice(0,10), begin=String(x.from||'').slice(0,10);
+      if(Number(x.bank_count)===0 && /^\d{4}-\d{2}-\d{2}$/.test(last) && last<begin) sessionStorage.setItem('adonai.bankcmp.preselectPeriod',JSON.stringify({account:x.account_ref,last}));
+    }catch(_){}};
     root.hidden=false;
   } catch (_) { /* denied/unavailable: never expose a private card or affect cash rendering */ }
 };
