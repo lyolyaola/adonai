@@ -26,3 +26,6 @@ declare d text := pg_get_functiondef('public.abank_save_accounts(text,jsonb)'::r
   if (length(d) - length(replace(d, mark, ''))) / length(mark) <> 1 then raise exception 'abank_save_accounts: место вставки не найдено'; end if;
   execute replace(d, mark, mark || E'    perform bank_private.abank_balance_note(p_tax_id, v_conn, a);\n');
 end $m$;
+
+-- В рабочей базе миграция шла вместе с пробой на выдуманных значениях (null, строка с пробелом и запятой, нет поля, число):
+-- проба записала четыре ожидаемых вида и отменилась сама (31.12.2026).
