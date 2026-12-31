@@ -172,7 +172,7 @@
     const nameOf = (list, id) => (list.find((x) => String(x.id) === String(id)) || {}).name || "";
     const load = (from, to) => Api.rpc("pcard_open", { p: { from, to } });
 
-    main.innerHTML = `<div class="page-head pc-head fade-in"><div><a class="back-link" href="#/bank">‹ Банк</a><h1 class="page-title">Личная карта</h1><div class="page-sub">Рабочие расходы с личной карты. Раздел видишь только ты.</div></div>
+    main.innerHTML = `<div class="page-head pc-head fade-in"><div><a class="back-link" href="#/desks">‹ Кассы</a><h1 class="page-title">Личная карта</h1><div class="page-sub">Рабочие расходы с личной карты. Раздел видишь только ты.</div></div>
       <div class="pc-acts"><button type="button" class="btn" id="pcFile">Загрузить выписку</button><input type="file" id="pcInp" accept=".xlsx,.csv,.txt" hidden></div></div><div id="pcBody"></div>`;
     $("#pcFile").onclick = () => $("#pcInp").click();
     $("#pcInp").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) open(f); };

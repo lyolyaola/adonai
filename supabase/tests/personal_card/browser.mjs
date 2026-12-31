@@ -9,13 +9,13 @@ const pick = async (pg, r, k, v) => { await r.locator(`select[data-f="${k}"]`).e
 
 // права
 for (const [u, n] of [['b2', 'сотрудник с правом «Банк»'], ['c3', 'сотрудник без прав']]) {
-  const p = await login(u, '#/bank', big); await wait(p, 2000); T(`${n}: кнопки «Личная карта» нет`, await p.locator('#bCard').count(), 0);
-  await p.evaluate(() => { location.hash = '#/bank/card'; }); await wait(p, 1500); T(`${n}: по прямой ссылке раздел не открывается`, [await p.locator('#pcBody').count(), /Личная карта/.test(await text(p))], [0, false]); await p.context().close();
+  const p = await login(u, '#/desks', big); await wait(p, 2000); T(`${n}: кнопки «Личная карта» нет`, await p.locator('#dCard').count(), 0);
+  await p.evaluate(() => { location.hash = '#/desks/card'; }); await wait(p, 1500); T(`${n}: по прямой ссылке раздел не открывается`, [await p.locator('#pcBody').count(), /Личная карта/.test(await text(p))], [0, false]); await p.context().close();
 }
 
 // владелец
 const pg = await login('a1', '#/bank', big); await sha(pg); const sent = []; pg.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.url().split('/').pop() + ' ' + (r.postData() || '')); });
-await pg.waitForSelector('#bCard', { timeout: 20000 }); await shot(pg, 'bank'); await pg.click('#bCard'); await pg.waitForSelector('#pcSeg'); T('владелец: раздел открывается за сегодня, выбрана «Основная», видны обороты года из один-эс', [/За эти дни по карте ничего нет/.test(await text(pg)), /С начала года в один-эс: расход 1 500,50 · возвраты 150,00 · переводы 5 000,00/.test(await text(pg)), await pg.$eval('#pcJCard', (s) => s.selectedOptions[0].textContent)], [true, true, 'Карта ОСНОВНАЯ ТЕСТ**11']); await shot(pg, 'year-hint');
+await pg.waitForSelector('#dCard', { timeout: 20000 }); await shot(pg, 'bank'); await pg.click('#dCard'); await pg.waitForSelector('#pcSeg'); T('владелец: раздел открывается за сегодня, выбрана «Основная», видны обороты года из один-эс', [/За эти дни по карте ничего нет/.test(await text(pg)), /С начала года в один-эс: расход 1 500,50 · возвраты 150,00 · переводы 5 000,00/.test(await text(pg)), await pg.$eval('#pcJCard', (s) => s.selectedOptions[0].textContent)], [true, true, 'Карта ОСНОВНАЯ ТЕСТ**11']); await shot(pg, 'year-hint');
 await pg.click('#pcYear'); await pg.waitForSelector('.pc-j[data-doc]'); await shot(pg, 'year');
 T('без выписки видны платёжки один-эс по карте: оплаты, перевод, возврат', [await pg.locator('.pc-j[data-doc]').count(), /перевод/.test(await text(pg)), /возврат/.test(await text(pg)), /Есть в один-эс 1 500,50/.test(await text(pg)), /Только с карты 0,00/.test(await text(pg))], [4, true, true, true, true]);
 await pg.click('#pcSeg [data-k=dept]'); await wait(pg, 200); T('свод по подразделениям из один-эс', /Гараж Тест 0,00 1 500,50 1 500,50/.test(await text(pg)), true); await pg.click('#pcSeg [data-k=ops]');
@@ -61,7 +61,7 @@ await pg.click('#pcX'); await pg.waitForSelector('.pc-j[data-id]'); await pg.loc
 await pg.click('#pcDel'); await wait(pg); T('«Это личное» удаляет операцию', await pg.locator('.pc-j[data-id]').count(), 7);
 T('ошибок страницы и сервера нет', pg.errs, []); await pg.context().close();
 // телефон
-const ph = await login('a1', '#/bank/card', devices['iPhone 13']); await sha(ph); await ph.waitForSelector('#pcSeg', { timeout: 20000 }); await put(ph, file('v.xlsx', xlsx(ROWS))); await row(ph, 'АПТЕКА').locator('input[type=checkbox]').check(); await wait(ph, 300); await shot(ph, 'phone');
+const ph = await login('a1', '#/desks/card', devices['iPhone 13']); await sha(ph); await ph.waitForSelector('#pcSeg', { timeout: 20000 }); await put(ph, file('v.xlsx', xlsx(ROWS))); await row(ph, 'АПТЕКА').locator('input[type=checkbox]').check(); await wait(ph, 300); await shot(ph, 'phone');
 T('телефон: страница не ездит вбок', await ph.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1, true); T('телефон: ошибок нет', ph.errs, []);
 T('браузер обращался только к стенду', [...hosts.keys()].filter((h) => h && !h.startsWith('gateway:')), []);
 await done();

@@ -1119,6 +1119,69 @@ button.me:hover { background: var(--bg-hover); }
   .al-last { font-size: 11.5px; }
   .totals-bar { padding: 10px 12px; }
 }
+/* «Банк»: одна узкая полоса на владельца и на счёт (Оля, 31.12.2026) */
+.al-s { display: none; }
+.al-own .al-head { font-size: 10.5px; padding-top: 5px; padding-bottom: 5px; }
+.al-own .al-row { row-gap: 2px; padding-top: 5px; padding-bottom: 5px; }
+.al-own .al-name { flex-wrap: nowrap; align-items: center; gap: 6px; }
+.al-own .al-name .al-co { flex: 0 1 auto; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.al-own .al-tail { font-size: 13.5px; }
+.al-own .al-num { font-size: 13px; }
+.al-own .al-close { font-size: 13.5px; }
+.al-own .al-last { display: flex; gap: 8px; }
+.al-bk { font-size: 12px; color: var(--text-2); text-align: right; white-space: nowrap; }
+.al-bk .wait, .al-none { color: var(--warn); }
+.al-none { font-size: 11.5px; font-weight: 600; }
+.al-grp .al-name span { font-size: 12px; font-weight: 600; color: var(--text-3); }
+.al-fl { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.al-fl .flag, .al-own .al-sub .flag { padding: 0 7px; font-size: 10.5px; }
+.al-in .al-acc { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+@media (min-width: 1101px) {
+  .al-out .al-head, .al-out .al-row { grid-template-columns: minmax(0, 1fr) 118px repeat(4, 94px) 108px 16px; gap: 2px 12px; }
+  .al-in .al-head, .al-in .al-row { grid-template-columns: minmax(0, 1fr) repeat(4, 96px) 178px 16px; gap: 2px 12px; }
+  .al-out .al-head span:nth-child(6) { text-align: right; }
+}
+@media (min-width: 1101px) and (max-width: 1360px) { .al-out .al-x { display: none; } }
+@media (max-width: 1100px) {
+  .al-out .al-head { display: grid; }
+  .al-out .al-head, .al-out .al-row { grid-template-columns: minmax(0, 1fr) auto minmax(94px, auto); gap: 2px 8px; }
+  .al-out .al-head span:nth-child(n+3):not(:nth-child(6)), .al-out .al-flow, .al-out .al-last, .al-out .acc2-go { display: none; }
+  .al-out .al-head span:nth-child(2), .al-out .al-head span:nth-child(6) { text-align: right; }
+  .al-out .al-close { grid-column: 3; align-self: center; }
+  .al-out .al-row > span:empty { display: none; }
+  .al-own .acc2-go, .al-in .al-close { align-self: center; }
+  .al-in .al-acc { min-height: 0; }
+  .al-in .al-flow { grid-column: 1; font-size: 11.5px; }
+  .al-in .al-last { grid-column: 2 / -1; grid-row: 2; font-size: 11.5px; justify-content: flex-end; flex-wrap: nowrap; }
+  .al-in .al-flow > span:first-child, .al-in .al-last .faint, .al-in .still .al-flow, .al-in .still .al-last { display: none; }
+}
+@media (max-width: 640px) {
+  .al-x { display: none; }
+  .al-s { display: inline; }
+  .al-own .al-head, .al-own .al-row { padding: 6px 10px; }
+  .al-out .al-name .al-co { font-size: 13px; letter-spacing: -.01em; }
+  .al-out .al-name .copy { display: none; }
+  .al-out .al-bk { font-size: 11.5px; }
+  .al-out .al-close { font-size: 13px; }
+  .al-out .al-close .cur { font-size: 10px; margin-left: 2px; }
+  .bank-head { flex-wrap: nowrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .bank-head > div:first-child { flex: 1; }
+  .bank-head .page-title { font-size: 20px; }
+  .bank-head .page-sub { margin-top: 3px; font-size: 12px; gap: 6px; }
+  .bank-head .pc-acts { flex: none; }
+  .bank-head .pc-acts .btn { width: auto; height: 34px; padding: 0 11px; font-size: 13px; }
+  #curTotals { padding: 7px 12px; gap: 1px 10px; margin-bottom: 16px; }
+  #curTotals .tb-label { font-size: 12.5px; }
+  #curTotals .tb-label .i { display: none; }
+  #curTotals .tb-sums { margin-left: auto; }
+  #curTotals .tb-sum { font-size: 19px; }
+  #curTotals .tb-meta { font-size: 11.5px; text-align: left; display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
+  #curTotals .tb-meta .flag { padding: 0 7px; font-size: 10.5px; }
+  #curTotals .tb-flow { margin: 0 0 0 auto; }
+  .al-own { margin-bottom: 10px; }
+  .acc-filter { gap: 2px 14px; margin: -4px 0 8px; }
+  .acc-filter .tgl { font-size: 12.5px; gap: 6px; }
+}
 /* audit journal: tighter rows, the full time */
 .ar { grid-template-columns: 96px 150px 110px 110px 1fr; padding: 5px 12px; font-size: 12.5px; }
 .ar-at { font-variant-numeric: tabular-nums; }
