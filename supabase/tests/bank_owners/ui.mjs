@@ -13,7 +13,7 @@ const A = [['1111111111', ib('305299', 1001), 'Поточний', 'UAH', 100, to
   ['11111111', ib('305299', 3001), 'Поточний', 'UAH', 2000.5, today, 0, 500], ['11111111', ib('305299', 3002), 'Поточний', 'UAH', 0, old, 0, 0]];
 const PEND = [['c2', ib('307770', 3009)], ['c3', ib('307770', 4001)]];
 const nameOf = (c) => CO.find((x) => x.code === c).name;
-async function site({ lang = 'ru', role = 'owner', hash = '#/bank', connFail = false, ls = {} } = {}) {
+async function site({ lang = 'ru', role = 'owner', hash = '#/bank', connFail = false, ls = {}, co = {}, ab = {}, errAcc = '' } = {}) {
   const errs = [], vc = new VirtualConsole(); vc.on('jsdomError', (e) => { if (!/Not implemented|Could not parse CSS/.test(e.message)) errs.push(e.message); });
   const html = rd('index.html').replace(/<script[^>]*><\/script>/g, '').replace(/<link[^>]*>/g, '').replace(/<meta http-equiv[^>]*>/g, '');
   const dom = new JSDOM(html, { url: 'https://stand.invalid/' + hash, runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: vc }), w = dom.window;
@@ -25,14 +25,15 @@ async function site({ lang = 'ru', role = 'owner', hash = '#/bank', connFail = f
   const log = [];
   const J = (b, s = 200) => ({ ok: s < 400, status: s, headers: { get: () => (Array.isArray(b) ? '0-0/' + b.length : null) }, text: async () => JSON.stringify(b), json: async () => b, blob: async () => ({}) });
   w.fetch = async (u, o = {}) => { u = String(u); const f = u.replace(/^.*\/rest\/v1\//, '').split('?')[0], p = o.body ? JSON.parse(o.body) : {}; log.push(f);
-    if (f === 'rpc/app_my_access') return J({ role, admin: false, accountant: role !== 'owner', sections: ['bank'], edit_sections: [], areas: { 'bank.journal': 'v', 'bank.balances': 'v', 'bank.accounts': 'v' }, journal: false, director: role === 'director' });
+    if (f === 'rpc/app_my_access') return J({ role, admin: false, accountant: role !== 'owner', sections: ['bank', 'companies'], edit_sections: [], areas: { 'bank.journal': 'v', 'bank.balances': 'v', 'bank.accounts': 'v', 'ref.companies': 'v' }, journal: false, director: role === 'director' });
     if (f === 'site_balances') return J(A.map(([c, account, account_name, currency, balance]) => ({ account, account_name, company_code: c, company: nameOf(c), currency, balance, balance_date: today, state: account === ib('305299', 3001) ? 't' : account === ib('305299', 2002) ? 'c' : 'a' })));
     if (f === 'site_account_stats') return J(A.map((a) => ({ account: a[1], last_op_date: a[5], last_op_at: a[5] + 'T08:15:00Z' })).concat({ account: PEND[0][1], last_op_date: today, last_op_at: today + 'T09:00:00Z' }));
-    if (f === 'bank_connections') return connFail ? J({ message: 'x' }, 500) : J(A.map((a) => ({ account: a[1], name: a[2], provider: 'p', company_id: CO.find((x) => x.code === a[0]).id })).concat(PEND.map(([company_id, account]) => ({ account, name: 'Поточний', provider: 'a', company_id }))));
+    if (f === 'bank_connections') return connFail ? J({ message: 'x' }, 500) : J(A.map((a) => ({ account: a[1], name: a[2], provider: 'p', company_id: CO.find((x) => x.code === a[0]).id, last_ok_at: old + 'T01:00:00Z', ...(a[1] === errAcc ? { last_error: 'HTTP 500', last_error_at: today + 'T01:00:00Z' } : {}) })).concat(PEND.map(([company_id, account]) => ({ account, name: 'Поточний', provider: 'a', company_id }))));
     if (f === 'rpc/site_account_period') return J(A.map((a) => ({ account: a[1], income: a[6], expense: a[7], ops: a[6] || a[7] ? 2 : 0, opening: p.p_from ? a[4] - a[6] + a[7] : null, closing: a[4] })));
+    if (f === 'rpc/abank_status') return J({ stage: 3, companies: ['11111111', '22222222'].map((tax_id) => ({ tax_id, status: 'работает', enabled: true, last_ok_at: today + 'T05:00:00Z', last_payments_at: today + 'T01:00:00Z', ...ab[tax_id] })) });
     if (f === 'rpc/app_tax_limits') return J({ year: 2026, rows: [{ code: '1111111111', lim: 1000, v: 500, pct: 50 }] });
     if (f === 'rpc/bank_journal') return J({ rows: [], count: 0 });
-    if (/compan/.test(f) && !/modules/.test(f)) return J(CO);
+    if (/compan/.test(f) && !/modules/.test(f)) return J(CO.map((c) => ({ ...c, ...(c.code === '22222222' ? { token_status: 'нет токена', active: false, last_success_at: null } : {}), ...co[c.code] })));
     return J(/^rpc\//.test(f) ? null : []); };
   for (const m of rd('index.html').matchAll(/<script src="(assets\/[^"?]+)/g)) try { w.eval(rd(m[1])); } catch (e) { errs.push(m[1] + ': ' + e.message); }
   const until = async (fn, ms = 9000) => { const t0 = Date.now(); for (;;) { let v; try { v = fn(); } catch {} if (v || Date.now() - t0 > ms) return v; await new Promise((r) => setTimeout(r, 25)); } };
@@ -56,8 +57,8 @@ async function site({ lang = 'ru', role = 'owner', hash = '#/bank', connFail = f
   T('строка ведёт к счетам владельца', R.map((r) => r.h), ['#/bank/co/22222222', '#/bank/co/11111111', '#/bank/co/2222222222', '#/bank/co/1111111111']);
   await S.go('#/bank/co/1111111111', '#accGroups [data-hide]'); let I = S.$$('#accGroups a.al-row').map(S.row);
   T('внутри заголовок — владелец, назад — «Банк»', [S.tx(S.$('#listTitle')), S.$('.back-link').getAttribute('href')], ['ФОП Яблунева Вигадана', '#/bank']);
-  T('внутри счета, нулевой и неактивный скрыты', I.map((r) => r.n), ['Текущий счёт1001', 'Текущий счёт1004']);
-  T('один банк: без строки банка, банк назван у счёта', [S.$$('.al-bank').length, I.map((r) => r.s)], [0, ['ПриватБанк', 'ПриватБанк · USD']]);
+  T('внутри счета, нулевой и неактивный скрыты', I.map((r) => r.n), ['Приват1001', 'Приват1004']);
+  T('один банк: строка банка с токеном, числом счетов и суммой', S.$$('.al-bank').map(S.row).map((r) => [r.n, r.s, r.v[3]]), [['ПриватБанк', 'токен работает4 счёта · скрыто 2', '107,00₴5,00$']]); T('у счёта банк, цифры, название', I.map((r) => r.s), ['Текущий счёт', 'Текущий счёт · USD']);
   T('«Скрыто 2 · показать»', S.tx(S.$('#showAllAcc')), 'Скрыто 2 · показать');
   T('итого внутри: все счета владельца, скрытые названы', S.$$('.al-total').map((r) => S.tx(r.querySelector('.al-sub')) + ' = ' + S.tx(r.querySelector('.al-close'))), ['3 счёта · скрыто 2 = 107,00₴']);
   T('справка о лимите под счетами', !!(S.$('#accGroups').compareDocumentPosition(S.$('#coReport')) & 4) && /Годовой лимит/.test(S.tx(S.$('#coReport'))), true);
@@ -68,17 +69,26 @@ async function site({ lang = 'ru', role = 'owner', hash = '#/bank', connFail = f
   T('со счёта назад — к счетам владельца', [S.$('#accBack').getAttribute('href'), S.tx(S.$('#accBack'))], ['#/bank/co/1111111111', 'Все счета организации']);
   T('ошибок нет', S.errs, []); S.w.close(); }
 { const S = await site({ hash: '#/bank/co/11111111' }), B = S.$$('.al-bank').map(S.row), I = S.$$('#accGroups a.al-row').map(S.row);
-  T('два банка: у каждого своя строка с суммой', B.map((r) => [r.n, r.s, r.v[3]]), [['ПриватБанк', '2 счёта · скрыто 1', '2 000,50₴'], ['А-Банк', '1 счёт', '—']]);
-  T('счета под своими банками, без остатка — с пометкой', I.map((r) => [r.n, r.s, r.v[3]]), [['Текущий счёт3001', '', '2 000,50₴'], ['Текущий счёт3009', 'Остаток не получен', '—']]);
+  T('два банка: у каждого своя строка с суммой', B.map((r) => [r.n, r.s, r.v[3]]), [['ПриватБанк', 'токен работает2 счёта · скрыто 1', '2 000,50₴'], ['А-Банк', 'токен работает1 счётостаток банк пока не передаёт', '—']]);
+  T('счета под своими банками, без остатка — с пометкой', I.map((r) => [r.n, r.s, r.v[3]]), [['Приват3001', 'Текущий счёт', '2 000,50₴'], ['А-Банк3009', 'Текущий счёт', 'нет остатка']]);
   T('рабочий счёт с другой пометкой банка не «закрыт» и не спрятан', /Счёт закрыт/.test(S.tx(S.$('#accGroups'))), false);
   T('ошибок нет (два банка)', S.errs, []); S.w.close(); }
 { const S = await site({ hash: '#/bank/co/2222222222' });
-  T('счёт с движением за период виден и с нулём', S.$$('#accGroups a.al-row').map(S.row).map((r) => r.n), ['Текущий счёт2001']); S.$('#showAllAcc').click(); T('пустой закрытый счёт назван закрытым', /Депозит2002.*Счёт закрыт/.test(S.tx(S.$('#accGroups')))); S.w.close(); }
+  T('счёт с движением за период виден и с нулём', S.$$('#accGroups a.al-row').map(S.row).map((r) => r.n), ['Приват2001']); S.$('#showAllAcc').click(); T('пустой закрытый счёт назван закрытым', /Приват2002.*Депозит.*Счёт закрыт/.test(S.tx(S.$('#accGroups')))); S.w.close(); }
 { const S = await site({ hash: '#/bank/co/22222222' }); T('только счета без остатка: видны, фильтра нет', [S.$$('#accGroups a.al-row').length, S.$$('[data-hide]').length, S.tx(S.$('#curTotals .tb-sum'))], [1, 0, '—']); S.w.close(); }
 { const S = await site(); S.$('[data-p="all"]').click(); await S.until(() => /все время|всё время/i.test(S.tx(S.$('#curTotals')))); T('«Всё время»: на начало прочерк', S.$$('#accGroups a.al-row').map(S.row)[1].v[0], '—'); S.w.close(); }
 { const S = await site({ hash: '#/bank/card' }); await S.until(() => S.$('#pcBody')); T('старая ссылка на «Личную карту» ведёт в «Кассы»', [S.w.location.hash, !!S.$('#pcBody'), S.$('.back-link').getAttribute('href')], ['#/desks/card', true, '#/desks']);
   S.w.location.hash = '#/desks'; await S.until(() => S.$('#dCard')); T('в «Кассах» строка «Личная карта»', [S.$('#dCard').getAttribute('href'), /Личная карта/.test(S.tx(S.$('#dCard')))], ['#/desks/card', true]); T('ошибок нет (карта)', S.errs, []); S.w.close(); }
+{ const S = await site({ hash: '#/bank/co/22222222' }); T('Приват не подключён: его строки нет, «нет токена» не пишется', [S.$$('.al-bank').map(S.row).map((r) => r.n), /нет токена/i.test(S.tx(S.$('#main')))], [['А-Банк'], false]); S.w.close(); }
+{ const S = await site({ ab: { 22222222: { status: 'нет токена' } }, co: { 1111111111: { token_status: 'нужен новый токен' } }, errAcc: ib('305299', 3001) }), F = (n) => S.tx(S.$$('#accGroups a.al-row')[n]);
+  T('снаружи беда названа вместе с банком', [/А-Банк: нет токена/.test(F(0)), /Приват: нужен новый токен/.test(F(3)), /токен/.test(F(1) + F(2))], [true, true, false]);
+  T('снаружи беда одного счёта', /Счёт не загружается/.test(F(1)), true);
+  await S.go('#/bank/co/22222222', '.al-bank'); T('внутри токен в строке банка', S.row(S.$('.al-bank')).s, 'нет токена1 счётостаток банк пока не передаёт');
+  await S.go('#/bank/co/11111111', '.al-bank'); await S.until(() => S.$$('.al-bank').length === 2); T('ошибка одного счёта — у этого счёта, токен банка в порядке', [S.row(S.$('.al-bank')).s, S.$$('#accGroups a.al-row').map(S.row).map((r) => r.s)], ['токен работает2 счёта · скрыто 1', ['Текущий счётСчёт не загружается', 'Текущий счёт']]); T('ошибок нет (токены)', S.errs, []); S.w.close(); }
+{ const S = await site({ hash: '#/companies' }); await S.until(() => S.$$('.co-st').length === 4); T('«Организации»: у каждой её банки со своим состоянием', S.$$('.co-st').map(S.tx), ['Приваттокен работает', 'Приваттокен работает', 'Приваттокен работаетА-Банктокен работает', 'А-Банктокен работает']);
+  T('«Организации»: красной точки в меню нет', S.$$('[data-token-dot]').every((d) => d.classList.contains('hidden')), true);
+  S.$$('[data-co]')[3].click(); await S.until(() => S.$('.co-card')); T('карточка без Привата: раздела Привата нет, счёт А-Банка виден', [/ПриватБанк|Счетов пока нет|Нет токена/.test(S.tx(S.$('.co-card'))), /нет остатка/.test(S.tx(S.$('.co-accs')))], [false, true]); await S.until(() => /каждый день/.test(S.tx(S.$('.co-ab')))); T('А-Банк в карточке: загрузка каждый день', /каждый день, сама/.test(S.tx(S.$('.co-ab'))), true); T('ошибок нет (организации)', S.errs, []); S.w.close(); }
 for (const role of ['director', 'accountant']) { const S = await site({ role }); T(role + ': владельцы видны, ошибок нет', [S.$$('#accGroups a.al-row').length, S.errs], [4, []]); S.w.location.hash = '#/desks/card'; await new Promise((r) => setTimeout(r, 400)); T(role + ': «Личная карта» не открывается', [!!S.$('#pcBody'), !!S.$('#dCard')], [false, false]); S.w.close(); }
 { const S = await site({ connFail: true }); T('список подключений не ответил: владельцы с остатками на месте, сказано об этом', [S.$$('#accGroups a.al-row').length, /Не удалось проверить/.test(S.tx(S.$('#curTotals')))], [3, true]); S.w.close(); }
-for (const [lang, a, b] of [['uk', 'Приховати нульові', 'приховано 1'], ['en', 'Hide zero balances', '1 hidden']]) { const S = await site({ lang, hash: '#/bank/co/11111111' }); T('язык ' + lang, [S.tx(S.$('#accGroups')).includes(a), S.tx(S.$('.al-bank')).includes(b)], [true, true]); S.w.close(); }
+for (const [lang, a, b] of [['uk', 'Приховати нульові', 'приховано 1'], ['en', 'Hide zero balances', '1 hidden']]) { const S = await site({ lang, hash: '#/bank/co/11111111' }); T('язык ' + lang, [S.tx(S.$('#accGroups')).includes(a), S.tx(S.$('#accGroups')).includes(b)], [true, true]); S.w.close(); }
 console.log(bad ? 'Ошибок: ' + bad : 'Всё прошло'); process.exit(bad ? 1 : 0);
