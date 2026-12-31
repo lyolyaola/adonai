@@ -4,5 +4,5 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd); db=${1:?имя}; out=${2:?папка}
 pg() { su postgres -c "psql -X -q -v ON_ERROR_STOP=1 $*"; }
 pg "-d postgres -c 'create database $db template ${TPL:-tpl}'"
-pg "-d $db -f $root/supabase/migrations/20261229090000_expense_safe.sql -f $here/../cash_to_1c/seed.sql" >/dev/null 2>&1
+pg "-d $db -f $here/../cash_to_1c/seed.sql" >/dev/null 2>&1
 timeout 200 node "$here/browser.mjs" "$root" "$db" "$out"
