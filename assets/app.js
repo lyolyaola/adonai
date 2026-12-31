@@ -2026,12 +2026,14 @@
     const accHref = (a) => "#/bank/" + encodeURIComponent(a);
     const companyOf = (code) => state.companies.find((c) => c.code === code) || {};
     const subPath = () => { const m = location.hash.match(/^#\/bank\/([^?#]+)/); return m ? decodeURIComponent(m[1]) : ""; };
+    // «Закрыт» — только если банк так пометил и счётом правда не пользуются: у рабочего счёта с деньгами бывает другая пометка (31.12.2026).
+    const isClosed = (b) => !!b.state && b.state !== "a" && Number(b.balance || 0) === 0 && !(String((accStats[b.account] || {}).last_op_date || "") >= addDays(isoToday(), -180));
     // What a card should warn about: closed, idle, or a statement that stopped loading.
     function accFlags(b) {
       const out = [];
       const st = accStats[b.account] || {};
       const co = companyOf(b.company_code);
-      if (b.state && b.state !== "a") out.push(["bad", t("Счёт закрыт")]);
+      if (isClosed(b)) out.push(["bad", t("Счёт закрыт")]);
       if (co.token_status && co.token_status !== "работает" && co.token_status !== "не проверен") out.push(["bad", t("Выписка не загружается")]);
       else if (b.balance_date && b.balance_date < addDays(isoToday(), -2)) out.push(["wait", t("Остаток на {date}", { date: longDate(b.balance_date) })]);
       if (!st.last_op_date) out.push(["idle", t("Операций не было")]);
@@ -2154,7 +2156,7 @@
     const hide = (() => { try { return Object.assign({ zero: true, idle: true }, JSON.parse(localStorage.getItem(HIDE_KEY) || "{}")); } catch (_) { return { zero: true, idle: true }; } })();
     const saveHide = () => { try { localStorage.setItem(HIDE_KEY, JSON.stringify(hide)); } catch (_) { /* private mode */ } };
     const isZero = (b) => Number(b.balance || 0) === 0;
-    const isIdle = (b) => { const st = accStats[b.account] || {}; return (b.state && b.state !== "a") || !st.last_op_date || st.last_op_date < addDays(isoToday(), -180); };
+    const isIdle = (b) => { const st = accStats[b.account] || {}; return isClosed(b) || !st.last_op_date || st.last_op_date < addDays(isoToday(), -180); };
     const hidden = (b) => (hide.zero && isZero(b)) || (hide.idle && isIdle(b));
 
     function drawList() {
@@ -2181,7 +2183,7 @@
       const amt = (v, sign, cls) => v == null ? `<span class="faint">—</span>` : `<span class="num ${cls || ""}">${sign || ""}${money(v)}</span>`;
       const zeroAmt = `<span class="faint">0</span>`, dots = `<span class="faint">…</span>`, dash = `<span class="faint">—</span>`;
       const lastTxt = (st) => !st.last_op_date ? t("Операций ещё не было")
-        : (st.last_op_date === isoToday() ? t("сегодня") : st.last_op_date === addDays(isoToday(), -1) ? t("вчера") : longDate(st.last_op_date)) + (st.last_op_at ? ", " + timeOf(st.last_op_at) : "");
+        : (st.last_op_date === isoToday() ? t("сегодня") : st.last_op_date === addDays(isoToday(), -1) ? t("вчера") : fmtD(st.last_op_date)) + (st.last_op_at ? ", " + timeOf(st.last_op_at) : "");
       const opsTxt = (n) => hasP ? esc(nf0.format(n) + " " + pl("операция|операции|операций", n) + " " + periodName()) : "";
       const copyBtn = (b) => `<b class="al-tail num" title="${esc(ibanFull(b.account))}">${esc(String(b.account || "").slice(-4))}</b><button type="button" class="copy" data-copy="${esc(b.account)}" title="${t("Скопировать номер счёта")}">${I.copy}</button>`;
       // Суммы набора счетов по валютам: валюты не складываются, у каждой своя строка в ячейке.
@@ -2197,7 +2199,7 @@
           <div class="al-num" data-l="${esc(t("Пришло"))}">${hasP || !S.length ? col(inc) : dots}</div>
           <div class="al-num" data-l="${esc(t("Ушло"))}">${hasP || !S.length ? col(exp) : dots}</div>
           <div class="al-num al-close" data-l="${esc(t("На конец"))}">${col((x) => amt(x.close) + `<span class="cur">${esc(cur(x.c))}</span>`)}</div>
-          ${hasP && S.length ? `<div class="al-flow">${S.map((x) => `<span>${esc(t("На начало"))} ${amt(x.open)}</span><span>${amt(x.inc, "+", "in-text")}</span><span>${amt(x.exp, "−", "out-text")}</span>`).join("")}</div>` : ""}`;
+          ${hasP && S.length ? `<div class="al-flow">${S.map((x) => `<span>${esc(t("На начало"))} ${amt(x.open)}</span>${x.inc ? `<span>${amt(x.inc, "+", "in-text")}</span>` : ""}${x.exp ? `<span>${amt(x.exp, "−", "out-text")}</span>` : ""}`).join("")}</div>` : ""}`;
       };
       const accN = (n) => `${n} ${pl("счёт|счёта|счетов", n)}`;
       const totalRow = (rows, sub) => curs.map((c) => {
@@ -2235,7 +2237,7 @@
             <span class="acc2-go">${I.chevron}</span>
           </a>`;
         };
-        box.innerHTML = list.length ? `<div class="card al-table">${headRow(t("Организация"))}${list.map(ownerRow).join("")}${list.length > 1 ? totalRow(all, (r) => accN(r.length)) : ""}</div>` : pendingError ? listErr : noAcc;
+        box.innerHTML = list.length ? `<div class="card al-table al-own">${headRow(t("Организация"))}${list.map(ownerRow).join("")}${list.length > 1 ? totalRow(all, (r) => accN(r.length)) : ""}</div>` : pendingError ? listErr : noAcc;
         wire();
         return;
       }
@@ -2273,7 +2275,7 @@
       // «Итого» — по всем счетам владельца, как наверху и в его строке снаружи; скрытые названы числом
       const foot = all.filter((b) => shown.includes(b) || !isZero(b)).length > 1 ? totalRow(all, (r) => { const h = r.filter((b) => !shown.includes(b)).length; return accN(r.length) + (h ? " · " + esc(t("скрыто {n}", { n: h })) : ""); }) : "";
       const allHid = `<div class="card empty"><div class="big">${I.eye}</div><h3>${t("Все счета скрыты")}</h3><p>${t("Нажмите «показать», чтобы увидеть нулевые и неактивные счета.")}</p></div>`;
-      box.innerHTML = (all.length ? bar : "") + (shown.length || pending.length ? `<div class="card al-table">${headRow(t("Счёт"))}${banks.map(bankRows).join("")}${foot}</div>`
+      box.innerHTML = (all.length ? bar : "") + (shown.length || pending.length ? `<div class="card al-table al-own">${headRow(t("Счёт"))}${banks.map(bankRows).join("")}${foot}</div>`
         : all.length ? allHid : pendingError ? listErr : noAcc);
       wire();
       $$("[data-hide]", box).forEach((b) => b.onclick = () => { hide[b.dataset.hide] = !hide[b.dataset.hide]; saveHide(); drawList(); });

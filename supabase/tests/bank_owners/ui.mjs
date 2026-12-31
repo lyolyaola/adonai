@@ -26,7 +26,7 @@ async function site({ lang = 'ru', role = 'owner', hash = '#/bank', connFail = f
   const J = (b, s = 200) => ({ ok: s < 400, status: s, headers: { get: () => (Array.isArray(b) ? '0-0/' + b.length : null) }, text: async () => JSON.stringify(b), json: async () => b, blob: async () => ({}) });
   w.fetch = async (u, o = {}) => { u = String(u); const f = u.replace(/^.*\/rest\/v1\//, '').split('?')[0], p = o.body ? JSON.parse(o.body) : {}; log.push(f);
     if (f === 'rpc/app_my_access') return J({ role, admin: false, accountant: role !== 'owner', sections: ['bank'], edit_sections: [], areas: { 'bank.journal': 'v', 'bank.balances': 'v', 'bank.accounts': 'v' }, journal: false, director: role === 'director' });
-    if (f === 'site_balances') return J(A.map(([c, account, account_name, currency, balance]) => ({ account, account_name, company_code: c, company: nameOf(c), currency, balance, balance_date: today, state: 'a' })));
+    if (f === 'site_balances') return J(A.map(([c, account, account_name, currency, balance]) => ({ account, account_name, company_code: c, company: nameOf(c), currency, balance, balance_date: today, state: account === ib('305299', 3001) ? 't' : account === ib('305299', 2002) ? 'c' : 'a' })));
     if (f === 'site_account_stats') return J(A.map((a) => ({ account: a[1], last_op_date: a[5], last_op_at: a[5] + 'T08:15:00Z' })).concat({ account: PEND[0][1], last_op_date: today, last_op_at: today + 'T09:00:00Z' }));
     if (f === 'bank_connections') return connFail ? J({ message: 'x' }, 500) : J(A.map((a) => ({ account: a[1], name: a[2], provider: 'p', company_id: CO.find((x) => x.code === a[0]).id })).concat(PEND.map(([company_id, account]) => ({ account, name: 'Поточний', provider: 'a', company_id }))));
     if (f === 'rpc/site_account_period') return J(A.map((a) => ({ account: a[1], income: a[6], expense: a[7], ops: a[6] || a[7] ? 2 : 0, opening: p.p_from ? a[4] - a[6] + a[7] : null, closing: a[4] })));
@@ -68,9 +68,10 @@ async function site({ lang = 'ru', role = 'owner', hash = '#/bank', connFail = f
 { const S = await site({ hash: '#/bank/co/11111111' }), B = S.$$('.al-bank').map(S.row), I = S.$$('#accGroups a.al-row').map(S.row);
   T('два банка: у каждого своя строка с суммой', B.map((r) => [r.n, r.s, r.v[3]]), [['ПриватБанк', '2 счёта · скрыто 1', '2 000,50₴'], ['А-Банк', '1 счёт', '—']]);
   T('счета под своими банками, без остатка — с пометкой', I.map((r) => [r.n, r.s, r.v[3]]), [['Текущий счёт3001', '', '2 000,50₴'], ['Текущий счёт3009', 'Остаток не получен', '—']]);
+  T('рабочий счёт с другой пометкой банка не «закрыт» и не спрятан', /Счёт закрыт/.test(S.tx(S.$('#accGroups'))), false);
   T('ошибок нет (два банка)', S.errs, []); S.w.close(); }
 { const S = await site({ hash: '#/bank/co/2222222222' });
-  T('счёт с движением за период виден и с нулём', S.$$('#accGroups a.al-row').map(S.row).map((r) => r.n), ['Текущий счёт2001']); S.w.close(); }
+  T('счёт с движением за период виден и с нулём', S.$$('#accGroups a.al-row').map(S.row).map((r) => r.n), ['Текущий счёт2001']); S.$('#showAllAcc').click(); T('пустой закрытый счёт назван закрытым', /Депозит2002.*Счёт закрыт/.test(S.tx(S.$('#accGroups')))); S.w.close(); }
 { const S = await site({ hash: '#/bank/co/22222222' }); T('только счета без остатка: видны, фильтра нет', [S.$$('#accGroups a.al-row').length, S.$$('[data-hide]').length, S.tx(S.$('#curTotals .tb-sum'))], [1, 0, '—']); S.w.close(); }
 { const S = await site(); S.$('[data-p="all"]').click(); await S.until(() => /все время|всё время/i.test(S.tx(S.$('#curTotals')))); T('«Всё время»: на начало прочерк', S.$$('#accGroups a.al-row').map(S.row)[1].v[0], '—'); S.w.close(); }
 for (const role of ['director', 'accountant']) { const S = await site({ role }); T(role + ': владельцы видны, ошибок нет', [S.$$('#accGroups a.al-row').length, S.errs], [4, []]); S.w.close(); }
