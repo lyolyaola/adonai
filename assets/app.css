@@ -3066,3 +3066,23 @@ body.jg-max .main.main-full { padding-top: 14px; }
   .bills-locked .bills-grid { grid-template-columns: 1fr; }
 }
 
+/* Сторож закрытой кассы: предупреждение о правках задним числом */
+#cGuard:empty { display: none; }
+.cguard-card { margin: 0 0 8px; padding: 9px 12px; border-radius: 11px; border: 1px solid #fca5a5; background: #fef2f2; color: #7f1d1d; }
+.cguard-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-bottom: 6px; }
+.cguard-title { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.cguard-title b { font-weight: 750; color: #991b1b; }
+.cguard-list { display: flex; flex-direction: column; gap: 5px; }
+.cguard-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 6px 9px; border-radius: 8px; background: #fff; border: 1px solid #fecaca; font-size: 12.5px; color: var(--text); }
+.cguard-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; min-width: 0; flex: 1 1 240px; }
+.cguard-desk { padding: 1px 6px; border-radius: 6px; background: #fee2e2; color: #991b1b; font-size: 11px; font-weight: 700; }
+.cg-doc-link { font-weight: 700; font-size: 12.5px; padding: 0; }
+.cguard-ev { color: var(--text-2); font-size: 12px; }
+.cguard-cp { font-weight: 600; }
+.cguard-who { padding: 1px 6px; border-radius: 6px; background: var(--bg-soft); color: var(--text-2); font-size: 11.5px; font-weight: 600; }
+.cguard-meta { color: var(--text-3); font-size: 11px; }
+.cguard-ok, .cguard-ok-all { height: 26px; padding: 0 9px; border-radius: 7px; border: 1px solid #fca5a5; background: #fff; color: #991b1b; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; white-space: nowrap; }
+.cguard-ok:hover, .cguard-ok-all:hover { background: #fee2e2; }
+.cguard-more { margin-top: 5px; font-size: 11.5px; color: #991b1b; font-weight: 600; }
+
+

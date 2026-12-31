@@ -5293,16 +5293,81 @@
       $$("#cList tr[data-op]").forEach((tr) => { const o = M.get(tr.dataset.op), td = $('td[data-k="comment"]', tr); if (!o || !td || $("input, textarea", td) || !notes().of(o)) return; const [h, x] = jgCell(o, "comment"); td.innerHTML = h; td.title = x; n++; });
       if (n) jgWidths();
     }
+    let guardAlerts = { open_count: 0, can_resolve: false, rows: [] };
+    async function loadGuard() {
+      try {
+        const r = await Api.rpc("cash_closed_alerts_list", { p_desk: desk || null, p_include_resolved: false });
+        guardAlerts = (r && Array.isArray(r.rows)) ? r : { open_count: 0, can_resolve: false, rows: [] };
+      } catch (_) {
+        guardAlerts = { open_count: 0, can_resolve: false, rows: [] };
+      }
+    }
+    function drawGuard() {
+      const box = $("#cGuard"); if (!box) return;
+      const rows = (guardAlerts && guardAlerts.rows) || [];
+      if (!rows.length) { box.innerHTML = ""; return; }
+      const evLbl = (k) => k === "insert" ? t("проведён задним числом") : k === "cancel" ? t("отменён в закрытом периоде") : t("изменён в закрытом периоде");
+      const canRes = !!(guardAlerts && guardAlerts.can_resolve);
+      const listHtml = rows.slice(0, 8).map((a) => {
+        const c = esc(cur(a.currency || "UAH"));
+        const dNum = Number(a.delta) || 0;
+        const dStr = `${dNum > 0 ? "+" : "−"}${money(Math.abs(dNum))} ${c}`;
+        const docTitle = `${a.direction === "in" ? t("ПКО") : t("РКО")} ${a.doc_no || t("б/н")}`;
+        const docBtn = a.op_id ? `<button type="button" class="link-btn cg-doc-link" data-guard-op="${a.op_id}">${esc(docTitle)}</button>` : `<b>${esc(docTitle)}</b>`;
+        return `<div class="cguard-row">
+          <div class="cguard-main">
+            ${!desk ? `<span class="cguard-desk">${esc(a.desk_name)}</span>` : ""}
+            ${docBtn}
+            <span class="cguard-ev">${esc(t("от"))} ${esc(stamp(a.doc_at))} · ${esc(evLbl(a.event_kind))}</span>
+            <b class="num ${dNum < 0 ? "out-text" : "in-text"}">${esc(dStr)}</b>
+            ${a.counterparty ? `<span class="cguard-cp">${esc(a.counterparty)}</span>` : ""}
+            ${a.responsible ? `<span class="cguard-who">${esc(t("отв."))} ${esc(a.responsible)}</span>` : ""}
+            <span class="cguard-meta">${esc(t("после закрытия"))} ${esc(stamp(a.closed_at))}</span>
+          </div>
+          ${canRes ? `<button type="button" class="btn-sm cguard-ok" data-guard-res="${a.id}">${esc(t("✓ Разобрались"))}</button>` : ""}
+        </div>`;
+      }).join("");
+      box.innerHTML = `<div class="cguard-card fade-in">
+        <div class="cguard-head">
+          <div class="cguard-title"><span>🛡️</span><b>${esc(t("Сторож закрытой кассы"))}:</b><span>${esc(t("правок задним числом"))} — ${guardAlerts.open_count || rows.length}</span></div>
+          ${canRes && rows.length > 1 ? `<button type="button" class="btn-sm cguard-ok-all" id="cGuardAll">${esc(t("✓ Разобрались со всеми"))}</button>` : ""}
+        </div>
+        <div class="cguard-list">${listHtml}</div>
+        ${rows.length > 8 ? `<div class="cguard-more">${esc(t("И ещё"))} ${rows.length - 8}</div>` : ""}
+      </div>`;
+      box.onclick = async (e) => {
+        const opBtn = e.target.closest("[data-guard-op]");
+        if (opBtn) { openOp(Number(opBtn.dataset.guardOp)); return; }
+        const oneBtn = e.target.closest("[data-guard-res]");
+        if (oneBtn) {
+          oneBtn.disabled = true;
+          try {
+            await Api.rpc("cash_closed_alert_resolve", { p: { id: Number(oneBtn.dataset.guardRes) } });
+            toast(t("Отмечено как проверенное"));
+            await loadGuard(); drawGuard(); jgFit();
+          } catch (ex) { oneBtn.disabled = false; toast(errText(ex)); }
+          return;
+        }
+        if (e.target.closest("#cGuardAll")) {
+          const b = $("#cGuardAll"); if (b) b.disabled = true;
+          try {
+            await Api.rpc("cash_closed_alert_resolve", { p: { desk_id: desk || null, all: true } });
+            toast(t("Все предупреждения отмечены как проверенные"));
+            await loadGuard(); drawGuard(); jgFit();
+          } catch (ex) { if (b) b.disabled = false; toast(errText(ex)); }
+        }
+      };
+    }
     async function loadBank() { try { const r = await Api.rpc("cash_bank_info"); bank = { accounts: (r && r.accounts) || [], pending: (r && r.pending) || [] }; } catch (_) { bank = { accounts: bank.accounts, pending: [] }; } }
     async function reload() {
       if (isBook()) return loadBook();
       // пока грузятся новые даты, старые строки бледнеют: не спутать вчерашние строки с новым периодом
       const lb = $("#cList"); if (lb) lb.classList.add("jg-busy");
-      try { const [ok] = await Promise.all([load(), loadBank(), Date.now() - desksAt > 3000 ? loadDesks().catch(() => {}) : null]); if (!ok) return; } catch (e) { data = null; toast(errText(e)); }
+      try { const [ok] = await Promise.all([load(), loadBank(), loadGuard(), Date.now() - desksAt > 3000 ? loadDesks().catch(() => {}) : null]); if (!ok) return; } catch (e) { data = null; toast(errText(e)); }
       if (!$("#cList")) return;  // ушли со страницы, пока ждали ответ
       if (lb) lb.classList.remove("jg-busy");
       fltRemember();
-      drawHead(); drawBal(); drawBank(); drawList();
+      drawHead(); drawGuard(); drawBal(); drawBank(); drawList();
       if (grid() && grid().syncJournal) grid().syncJournal();
       if (openAfter) { const id = openAfter; openAfter = null; openOp(id); }
     }
@@ -6040,6 +6105,7 @@
         <div id="cPend"></div>
         <div id="cBank"></div>
         <div class="r-flt fade-in" id="cFlt"></div>
+        <div id="cGuard"></div>
         <div class="c-bal" id="cBal"></div>
         ${hasGrid ? `<div class="cash-tabs" id="cTabs" role="tablist">
           <button type="button" role="tab" class="cash-tab${cashTab === "journal" ? " on" : ""}" id="cTabJournal" data-ctab="journal" aria-selected="${cashTab === "journal"}">${esc(t("Журнал документов"))}</button>

@@ -112,5 +112,7 @@
 .ck-fact-short { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
 .ck-fact-over { background: #fff7ed; border-color: #fed7aa; color: #b45309; }
 .ck-fact-none { background: var(--bg); border-color: var(--line); color: var(--text-3); font-weight: 500; }
+.ck-fact-guard { background: #fee2e2; border-color: #f87171; color: #991b1b; }
+
 
 
