@@ -2594,6 +2594,7 @@
       jFilters();
       loadTop();
       jReload();
+      if (!jAcc && (isOwnerRole() || state.accountant || state.director) && accView('bank.journal') && window.mountOwnerBankComparison) window.mountOwnerBankComparison(main, Api, L.lang, isoToday, jAcc);
       pageTimer = setInterval(() => { if (document.visibilityState === "visible") { loadTop(true); jReload(true); } }, 5 * 60 * 1000);
     }
     async function jReload(silent) {
