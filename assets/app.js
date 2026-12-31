@@ -2195,10 +2195,16 @@
       });
       const curs = Object.keys(byCur).sort((a, b) => (a === "UAH" ? -1 : b === "UAH" ? 1 : a.localeCompare(b)));
       const accN = (n) => `${n} ${pl("счёт|счёта|счетов", n)}`;
-      $("#curTotals").innerHTML = `<div class="tb-label">${I.wallet} ${t(partial ? "Остатки загруженных счетов" : "Всего на счетах")}</div>
+      // Остаток прислали не все банки: рядом с каждой суммой сказано, кого в ней нет (Оля, 31.12.2026: «Это общий остаток?»)
+      const bankIs = (n) => (b) => bankOf(b.account) === n, shortBank = (n) => n.replace(/^ПриватБанк$/, "Приват");
+      const missBanks = (rows) => [...new Set(rows.filter((b) => b.missing_balance).map((b) => bankOf(b.account)))];
+      const notIn = (rows) => [...new Set(missBanks(rows).map((n) => rows.some((b) => bankIs(n)(b) && !b.missing_balance) ? t("не все счета") : n === "А-Банк" ? t("без А-Банка") : n === "ПриватБанк" ? t("без Привата") : t("не все счета")))].join(", ");
+      const noBal = `<span class="al-none">${esc(t("банк не прислал"))}</span>`;
+      const allMiss = all.length ? notIn(pending.concat(all)) : "";
+      $("#curTotals").innerHTML = `<div class="tb-label">${I.wallet} ${esc(t(pendingError ? "Остатки загруженных счетов" : "Всего на счетах") + (allMiss ? " · " + allMiss : ""))}</div>
         <div class="tb-sums">${curs.map((c) => `<div class="tb-sum num">${money(byCur[c].bal)}<span class="cur">${esc(cur(c))}</span></div>`).join("") || (partial ? '<div class="tb-sum num">—</div>' : `<div class="tb-sum num">${money(0)}<span class="cur">₴</span></div>`)}</div>
         <div class="tb-meta">${accN(all.length + pending.length)}${listCo ? "" : ((n) => ` · ${n} ${pl("организация|организации|организаций", n)}`)(new Set(all.concat(pending).map((b) => b.company_code)).size)}
-          ${pending.length ? ` · <span class="flag wait">${esc(t("Без остатка: {n}", { n: pending.length }))}</span>` : ""}
+          ${missBanks(pending).map((n) => ` · <span class="flag wait">${esc(t("{b} не прислал остаток: {n}", { b: shortBank(n), n: accN(pending.filter(bankIs(n)).length) }))}</span>`).join("")}
           ${pendingError ? ` <span class="flag wait">${esc(t("Не удалось проверить список подключённых счетов"))}</span>` : ""}
           ${hasP ? curs.map((c) => `<div class="tb-flow num">+${money(byCur[c].i)} · −${money(byCur[c].e)} ${esc(cur(c))} ${esc(periodName())}</div>`).join("") : ""}</div>`;
       const amt = (v, sign, cls) => v == null ? `<span class="faint">—</span>` : `<span class="num ${cls || ""}">${sign || ""}${money(v)}</span>`;
@@ -2213,18 +2219,18 @@
         return { c, open: r.some((b) => P(b).opening == null) ? null : s("opening"), inc: s("income"), exp: s("expense"),
           close: hasP ? s("closing") : r.reduce((n, b) => n + Number(b.balance || 0), 0) };
       });
-      const cells = (rows, none) => {
+      const cells = (rows, none, note) => {
         const S = sums(rows), col = (f) => S.map((x) => `<div>${f(x)}</div>`).join("") || dash;
         const inc = (x) => x.inc ? amt(x.inc, "+", "in-text") : zeroAmt, exp = (x) => x.exp ? amt(x.exp, "−", "out-text") : zeroAmt;
         return `<div class="al-num al-open" data-l="${esc(t("На начало"))}">${hasP || !S.length ? col((x) => amt(x.open)) : dots}</div>
           <div class="al-num" data-l="${esc(t("Пришло"))}">${hasP || !S.length ? col(inc) : dots}</div>
           <div class="al-num" data-l="${esc(t("Ушло"))}">${hasP || !S.length ? col(exp) : dots}</div>
-          <div class="al-num al-close" data-l="${esc(t("На конец"))}">${col((x) => amt(x.close) + `<span class="cur">${esc(cur(x.c))}</span>`).replace(dash, none || dash)}</div>
+          <div class="al-num al-close" data-l="${esc(t("На конец"))}">${col((x) => amt(x.close) + `<span class="cur">${esc(cur(x.c))}</span>`).replace(dash, none || dash)}${note && S.length ? `<div class="al-only">${esc(note)}</div>` : ""}</div>
           ${hasP && S.length ? `<div class="al-flow">${S.map((x) => `<span>${esc(t("На начало"))} ${amt(x.open)}</span>${x.inc ? `<span>${amt(x.inc, "+", "in-text")}</span>` : ""}${x.exp ? `<span>${amt(x.exp, "−", "out-text")}</span>` : ""}`).join("")}</div>` : ""}`;
       };
-      const totalRow = (rows, sub) => curs.map((c) => {
+      const totalRow = (rows, sub, note) => curs.map((c) => {
         const r = rows.filter((b) => b.currency === c);
-        return r.length < 2 ? "" : `<div class="al-row al-total"><div class="al-acc"><div class="al-name"><b>${t("Итого")} · ${esc(c)}</b></div><div class="al-sub">${sub(r)}</div></div>${cells(r)}<div class="al-last"></div><span></span></div>`;
+        return !r.length || r.length < 2 && !note ? "" : `<div class="al-row al-total"><div class="al-acc"><div class="al-name"><b>${t("Итого")} · ${esc(c)}</b></div><div class="al-sub">${sub(r)}</div></div>${cells(r, "", note)}<div class="al-last"></div><span></span></div>`;
       }).join("");
       const headRow = (name) => `<div class="al-head"><span>${name}</span><span>${t("На начало")}</span><span>${t("Пришло")}</span><span>${t("Ушло")}</span><span>${t("На конец")}</span><span>${t("Последняя операция")}</span><span></span></div>`;
       const listErr = `<div class="card empty"><h3>${esc(t("Не удалось проверить список подключённых счетов"))}</h3></div>`;
@@ -2251,25 +2257,31 @@
           const flags = [...new Map(got.filter((b) => !isZero(b) || !isIdle(b)).flatMap((b) => accFlags(b, true)).filter(([y]) => y !== "idle").map((y) => [y[1], y])).values()];
           const bk = banksOf(co), bad = bk.filter((y) => y.cls === "bad");
           flags.unshift(...bad.map((y) => ["bad", y.short + ": " + y.text]));
-          const last = r.map((b) => accStats[b.account] || {}).filter((y) => y.last_op_date).sort((y, z) => String(y.last_op_at || y.last_op_date).localeCompare(String(z.last_op_at || z.last_op_date))).pop() || {};
-          const banks = [...new Set(r.map((b) => bankOf(b.account)))].map((n) => {
-            const m = r.filter((b) => bankOf(b.account) === n), w = m.filter((b) => b.missing_balance).length;
-            return `<span class="${bad.some((y) => y.name === n) ? "bad" : w ? "wait" : ""}" title="${esc(n + ": " + accN(m.length) + (w ? ". " + t("Без остатка: {n}", { n: w }) : ""))}">${esc(n.replace(/^ПриватБанк$/, "Приват"))} <b>${m.length}</b></span>`;
-          }).join(" · ");
-          return `<a class="al-row al-owner ${got.every(isZero) ? "zero" : ""}" href="${esc(k ? "#/bank/co/" + encodeURIComponent(k) : accHref(r[0].account))}">
+          const banks = [...new Set(r.map((b) => bankOf(b.account)))], href = esc(k ? "#/bank/co/" + encodeURIComponent(k) : accHref(r[0].account));
+          const isBad = (n) => bad.some((y) => y.name === n) ? "bad" : "";
+          const lastCell = (rows) => {
+            const l = rows.map((b) => accStats[b.account] || {}).filter((y) => y.last_op_date).sort((y, z) => String(y.last_op_at || y.last_op_date).localeCompare(String(z.last_op_at || z.last_op_date))).pop() || {}, g = rows.filter((b) => !b.missing_balance);
+            return `<div class="al-last"${g.length ? ` title="${opsTxt(g.reduce((n, b) => n + Number(P(b).ops || 0), 0))}"` : ""}><span>${l.last_op_date ? esc(lastTxt(l)) : dash}</span></div>`;
+          };
+          // Банков больше одного: под организацией строка на каждый банк, у каждого свой остаток
+          const byBank = banks.length < 2 ? "" : banks.map((n) => {
+            const m = r.filter(bankIs(n)), g = m.filter((b) => !b.missing_balance);
+            return `<a class="al-row al-sb" href="${href}"><div class="al-name"><b class="al-co ${isBad(n)}">${esc(shortBank(n))}</b></div><div class="al-bk">${accN(m.length)}</div>${cells(g, noBal, notIn(m))}${lastCell(m)}<span class="acc2-go">${I.chevron}</span></a>`;
+          }).join("");
+          return `<a class="al-row al-owner ${got.every(isZero) ? "zero" : ""}" href="${href}">
             <div class="al-name" title="${esc(nameOf(k, r))}"><b class="al-co">${x(pre)}${esc(short)}${same[short] > 1 ? esc(rest) : x(rest)}</b>${co.id ? `<button type="button" class="copy" data-open-co="${esc(co.id)}" title="${t("Открыть карточку организации")}">${I.open}</button>` : ""}</div>
-            <div class="al-bk">${banks}</div>
-            ${cells(got, `<span class="al-none">${esc(t("нет остатка"))}</span>`)}
-            <div class="al-last"${got.length ? ` title="${opsTxt(got.reduce((n, b) => n + Number(P(b).ops || 0), 0))}"` : ""}><span>${last.last_op_date ? esc(lastTxt(last)) : dash}</span></div>
+            <div class="al-bk">${banks.length < 2 ? `<span class="${isBad(banks[0])}">${esc(shortBank(banks[0]))} <b>${r.length}</b></span>` : accN(r.length)}</div>
+            ${cells(got, noBal, notIn(r))}
+            ${lastCell(r)}
             <span class="acc2-go">${I.chevron}</span>
             ${flags.length ? `<div class="al-fl">${flags.map(([y, z]) => `<span class="flag ${y}">${esc(z)}</span>`).join("")}</div>` : ""}
-          </a>`;
+          </a>${byBank}`;
         };
         // Сверху ТОВ, ниже ФОП; у каждой группы своя строка с суммой (Оля, 31.12.2026)
         const group = (name, l) => {
           if (!l.length) return "";
           const r = l.flatMap(([, y]) => y);
-          return `<div class="al-row al-bank al-grp"><div class="al-name"><b>${name}</b><span>${l.length}</span></div><div class="al-bk">${accN(r.length)}</div>${cells(r.filter((b) => !b.missing_balance))}<div class="al-last"></div><span></span></div>${l.map(ownerRow).join("")}`;
+          return `<div class="al-row al-bank al-grp"><div class="al-name"><b>${name}</b><span>${l.length}</span></div><div class="al-bk">${accN(r.length)}</div>${cells(r.filter((b) => !b.missing_balance), "", notIn(r))}<div class="al-last"></div><span></span></div>${l.map(ownerRow).join("")}`;
         };
         const head = `<div class="al-head"><span>${t("Организация")}</span><span>${t("Банк, счетов")}</span><span>${t("На начало")}</span><span>${t("Пришло")}</span><span>${t("Ушло")}</span><span>${t("Остаток")}</span><span title="${esc(t("Последняя операция"))}">${t("Последняя")}</span><span></span></div>`;
         box.innerHTML = list.length ? `<div class="card al-table al-own al-out">${head}${group(t("ТОВ"), list.filter(([k, r]) => !isFop(k, r)))}${group(t("ФОП"), list.filter(([k, r]) => isFop(k, r)))}</div>` : pendingError ? listErr : noAcc;
@@ -2287,8 +2299,6 @@
       // предприятие → банк → счета: строка банка есть всегда, в ней его токен, число счетов и сумма
       const bst = banksOf(companyOf(listCo));
       const banks = [...new Set(bst.map((b) => b.name).concat(all.concat(pending).map((b) => bankOf(b.account))))];
-      const shortBank = (n) => n.replace(/^ПриватБанк$/, "Приват");
-      const noBal = (n) => n === "А-Банк" ? t("остаток банк пока не передаёт") : t("остаток не получен");
       const row = (b) => {
         const st = accStats[b.account] || {}, miss = !!b.missing_balance;
         const flags = accFlags(b, true).filter(([k]) => !miss || k === "bad");
@@ -2298,7 +2308,7 @@
             <div class="al-name"><b class="al-co">${esc(shortBank(bankOf(b.account)))}</b>${copyBtn(b)}</div>
             ${sub || flags.length ? `<div class="al-sub">${sub ? `<span>${esc(sub)}</span>` : ""}${flags.map(([k, x, h]) => `<span class="flag ${k}"${h ? ` title="${esc(h)}"` : ""}>${esc(x)}</span>`).join("")}</div>` : ""}
           </div>
-          ${cells(miss ? [] : [b], `<span class="al-none">${esc(t("нет остатка"))}</span>`)}
+          ${cells(miss ? [] : [b], noBal)}
           <div class="al-last"><span>${esc(lastTxt(st))}</span><span class="faint">${miss ? "" : opsTxt(Number(P(b).ops || 0))}</span></div>
           <span class="acc2-go">${I.chevron}</span>
         </a>`;
@@ -2309,11 +2319,11 @@
         const at = (x) => bankOf(x.account) === n, mine = all.filter(at), wait = pending.filter(at), vis = shown.filter(at).sort(order).concat(wait.slice().sort(order));
         const hid = mine.length + wait.length - vis.length;
         const st = bst.find((b) => b.name === n), cnt = mine.length + wait.length;
-        const sub = [st ? `<span class="al-tok ${st.cls}">${esc(st.text)}</span>` : "", `<span>${accN(cnt)}${hid ? " · " + esc(t("скрыто {n}", { n: hid })) : ""}</span>`, wait.length ? `<span class="al-tok wait">${esc(noBal(n))}</span>` : ""].filter(Boolean).join("");
-        return `<div class="al-row al-bank"><div class="al-acc"><div class="al-name"><b>${esc(n)}</b></div><div class="al-sub">${sub}</div></div>${cells(mine)}<div class="al-last"></div><span></span></div>` + vis.map(row).join("");
+        const sub = [st ? `<span class="al-tok ${st.cls}">${esc(st.text)}</span>` : "", `<span>${accN(cnt)}${hid ? " · " + esc(t("скрыто {n}", { n: hid })) : ""}</span>`].filter(Boolean).join("");
+        return `<div class="al-row al-bank"><div class="al-acc"><div class="al-name"><b>${esc(n)}</b></div><div class="al-sub">${sub}</div></div>${cells(mine, wait.length ? noBal : "", notIn(mine.concat(wait)))}<div class="al-last"></div><span></span></div>` + vis.map(row).join("");
       };
       // «Итого» — по всем счетам владельца, как наверху и в его строке снаружи; скрытые названы числом
-      const foot = all.filter((b) => shown.includes(b) || !isZero(b)).length > 1 ? totalRow(all, (r) => { const h = r.filter((b) => !shown.includes(b)).length; return accN(r.length) + (h ? " · " + esc(t("скрыто {n}", { n: h })) : ""); }) : "";
+      const foot = banks.length > 1 || all.filter((b) => shown.includes(b) || !isZero(b)).length > 1 ? totalRow(all, (r) => { const h = r.filter((b) => !shown.includes(b)).length; return accN(r.length) + (h ? " · " + esc(t("скрыто {n}", { n: h })) : ""); }, notIn(all.concat(pending))) : "";
       const allHid = `<div class="card empty"><div class="big">${I.eye}</div><h3>${t("Все счета скрыты")}</h3><p>${t("Нажмите «показать», чтобы увидеть нулевые и неактивные счета.")}</p></div>`;
       box.innerHTML = (all.length ? bar : "") + (shown.length || pending.length || bst.some((b) => b.cls !== "ok") ? `<div class="card al-table al-own al-in">${headRow(t("Счёт"))}${banks.map(bankRows).join("")}${foot}</div>`
         : all.length ? allHid : pendingError ? listErr : noAcc);
@@ -2337,7 +2347,7 @@
       const bk = $("#accBack"); if (bk && b.company_code) { bk.href = "#/bank/co/" + encodeURIComponent(b.company_code); $("span", bk).textContent = t("Все счета организации"); }
       $("#accSub").innerHTML = `${co.id ? `<button type="button" class="copy" id="accCoOpen" title="${t("Открыть карточку организации")}">${I.open}</button><span class="dot-sep"></span>` : ""}<span>${esc(accFull(b.account_name))}</span><span class="dot-sep"></span><span>${esc(bankOf(b.account))}</span><span class="dot-sep"></span>
         <span class="num">${esc(ibanFull(b.account))}</span><button type="button" class="copy" id="copyIban" title="${t("Скопировать номер счёта")}">${I.copy}</button>
-        ${b.missing_balance ? `<span class="flag wait">${esc(bankOf(b.account) === "А-Банк" ? t("остаток банк пока не передаёт") : t("Остаток не получен"))}</span>` : ""}
+        ${b.missing_balance ? `<span class="flag wait">${esc(t("Банк не прислал остаток"))}</span>` : ""}
         ${accFlags(b).map(([k, x, h]) => `<span class="flag ${k}"${h ? ` title="${esc(h)}"` : ""}>${esc(x)}</span>`).join("")}`;
       $("#copyIban").onclick = () => copyText(b.account);
       const o = $("#accCoOpen"); if (o) o.onclick = () => Cps.peekCompany(co.id);
@@ -2954,8 +2964,8 @@
       const pv = banksOf(c).find((b) => b.id === "privat"), ab = banksOf(c).find((b) => b.id === "abank");
       const stOne = (b) => `<span class="status ${b.cls}">${esc(b.text)}</span>`;
       const wait = conns.filter((x) => String(x.company_id) === String(c.id) && !accs.some((b) => b.account === x.account)); // счёт есть, остаток банк не прислал
-      const accRows = accs.map((b) => `<a class="co-acc" href="#/bank/${encodeURIComponent(b.account)}"><span><b>${esc(b.account_name || "")}</b><i class="num">${esc(b.account)}</i></span><b class="num">${b.balance == null ? esc(t("нет остатка")) : `${esc(money(b.balance))} ${esc(cur(b.currency))}`}</b></a>`).join("")
-        + wait.map((x) => `<a class="co-acc" href="#/bank/${encodeURIComponent(x.account)}"><span><b>${esc(bankOf(x.account))}</b><i class="num">${esc(x.account)}</i></span><b class="muted">${esc(t("нет остатка"))}</b></a>`).join("");
+      const accRows = accs.map((b) => `<a class="co-acc" href="#/bank/${encodeURIComponent(b.account)}"><span><b>${esc(b.account_name || "")}</b><i class="num">${esc(b.account)}</i></span><b class="num">${b.balance == null ? esc(t("банк не прислал")) : `${esc(money(b.balance))} ${esc(cur(b.currency))}`}</b></a>`).join("")
+        + wait.map((x) => `<a class="co-acc" href="#/bank/${encodeURIComponent(x.account)}"><span><b>${esc(bankOf(x.account))}</b><i class="num">${esc(x.account)}</i></span><b class="muted">${esc(t("банк не прислал"))}</b></a>`).join("");
       return `<div class="co-card" data-cid="${esc(c.id)}">
         <div class="co-card-h ${k}"><div class="acc-ico">${I.building}</div><div><div class="co-name">${esc(c.name)}</div><div class="co-tags">${tags(c)}</div></div></div>
         ${kv(k === "fop" ? t("РНОКПП") : t("Код ЄДРПОУ"), `<span class="num">${esc(c.code)}</span>`, c.code)}
