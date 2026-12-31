@@ -812,7 +812,7 @@ a.al-row:hover { background: var(--bg-hover); }
 .al-bank .al-acc { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
 .al-row.al-owner .al-name { flex-wrap: nowrap; }
 .al-row.al-owner .al-co { flex: 0 1 auto; }
-@media (min-width: 1101px) { .al-own .al-head, .al-own .al-row { grid-template-columns: minmax(0, 3fr) repeat(4, minmax(96px, 1fr)) minmax(118px, 1fr) 20px; padding-top: 8px; padding-bottom: 8px; } .al-own .al-bank { padding-top: 5px; padding-bottom: 5px; } }
+@media (min-width: 1101px) { .al-own .al-head, .al-own .al-row { grid-template-columns: minmax(0, 2.7fr) repeat(4, minmax(96px, 1fr)) minmax(134px, 1.1fr) 20px; padding-top: 8px; padding-bottom: 8px; } .al-own .al-bank { padding-top: 5px; padding-bottom: 5px; } }
 #coReport { margin-top: 14px; }
 .totals-bar .flag.wait { background: rgba(255,255,255,.2); color: inherit; }
 .al-flow { display: none; }

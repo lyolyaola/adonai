@@ -2184,7 +2184,7 @@
       const zeroAmt = `<span class="faint">0</span>`, dots = `<span class="faint">…</span>`, dash = `<span class="faint">—</span>`;
       const lastTxt = (st) => !st.last_op_date ? t("Операций ещё не было")
         : (st.last_op_date === isoToday() ? t("сегодня") : st.last_op_date === addDays(isoToday(), -1) ? t("вчера") : fmtD(st.last_op_date)) + (st.last_op_at ? ", " + timeOf(st.last_op_at) : "");
-      const opsTxt = (n) => hasP ? esc(nf0.format(n) + " " + pl("операция|операции|операций", n) + " " + periodName()) : "";
+      const opsTxt = (n) => hasP ? esc(nf0.format(n) + " " + pl("операция|операции|операций", n)) : ""; // период назван наверху
       const copyBtn = (b) => `<b class="al-tail num" title="${esc(ibanFull(b.account))}">${esc(String(b.account || "").slice(-4))}</b><button type="button" class="copy" data-copy="${esc(b.account)}" title="${t("Скопировать номер счёта")}">${I.copy}</button>`;
       // Суммы набора счетов по валютам: валюты не складываются, у каждой своя строка в ячейке.
       const sums = (rows) => curs.filter((c) => rows.some((b) => b.currency === c)).map((c) => {
