@@ -1138,6 +1138,7 @@ button.me:hover { background: var(--bg-hover); }
 .co-st { display: flex; flex-wrap: wrap; gap: 4px 6px; }
 .co-st .st-b { font-weight: 800; }
 .al-none { font-size: 11px; font-weight: 600; letter-spacing: -.01em; }
+.al-at { font-size: 11px; font-weight: 500; line-height: 1.2; color: var(--text-3); }
 .al-only { font-size: 11px; font-weight: 600; line-height: 1.2; }
 .al-own .al-sb { padding-top: 3px; padding-bottom: 3px; background: var(--bg-soft); }
 .al-own .al-sb .al-name { padding-left: 16px; }

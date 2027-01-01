@@ -2200,13 +2200,22 @@
       const missBanks = (rows) => [...new Set(rows.filter((b) => b.missing_balance).map((b) => bankOf(b.account)))];
       const notIn = (rows) => [...new Set(missBanks(rows).map((n) => rows.some((b) => bankIs(n)(b) && !b.missing_balance) ? t("не все счета") : n === "А-Банк" ? t("без А-Банка") : n === "ПриватБанк" ? t("без Привата") : t("не все счета")))].join(", ");
       const noBal = `<span class="al-none">${esc(t("банк не прислал"))}</span>`;
+      // Операции А-Банка загружены не с начала времён: приход и расход раньше этого дня неполные. Его остаток приходит дважды в сутки — рядом час, на который он верен.
+      const dm = (d) => d.slice(8, 10) + "." + d.slice(5, 7);
+      const since = (rows) => { const r = rows.find((b) => b.history_from && (!f.from || f.from < b.history_from)); return r ? t("А-Банк с {date}", { date: dm(r.history_from) }) : ""; };
+      const atNote = (rows) => {
+        const r = rows.filter((b) => b.history_from); if (!r.length || r.length !== rows.length || (f.to && f.to < isoToday())) return "";
+        const b = r.slice().sort((x, y) => String(x.fetched_at).localeCompare(String(y.fetched_at)))[0], d = new Date(b.fetched_at).toLocaleDateString("en-CA", { timeZone: KYIV });
+        const av = r.every((x) => x.available != null && x.currency === b.currency) ? r.reduce((n, x) => n + Number(x.available), 0) : null, bal = r.reduce((n, x) => n + Number(x.balance || 0), 0);
+        return `<div class="al-at">${esc(t("на {date}", { date: dm(d) + ", " + timeOf(b.fetched_at) }))}</div>${av != null && Math.abs(av - bal) > 0.005 ? `<div class="al-at">${esc(t("доступно {n}", { n: money(av) }))}</div>` : ""}`;
+      };
       const allMiss = all.length ? notIn(pending.concat(all)) : "";
       $("#curTotals").innerHTML = `<div class="tb-label">${I.wallet} ${esc(t(pendingError ? "Остатки загруженных счетов" : "Всего на счетах") + (allMiss ? " · " + allMiss : ""))}</div>
         <div class="tb-sums">${curs.map((c) => `<div class="tb-sum num">${money(byCur[c].bal)}<span class="cur">${esc(cur(c))}</span></div>`).join("") || (partial ? '<div class="tb-sum num">—</div>' : `<div class="tb-sum num">${money(0)}<span class="cur">₴</span></div>`)}</div>
         <div class="tb-meta">${accN(all.length + pending.length)}${listCo ? "" : ((n) => ` · ${n} ${pl("организация|организации|организаций", n)}`)(new Set(all.concat(pending).map((b) => b.company_code)).size)}
           ${missBanks(pending).map((n) => ` · <span class="flag wait">${esc(t("{b} не прислал остаток: {n}", { b: shortBank(n), n: accN(pending.filter(bankIs(n)).length) }))}</span>`).join("")}
           ${pendingError ? ` <span class="flag wait">${esc(t("Не удалось проверить список подключённых счетов"))}</span>` : ""}
-          ${hasP ? curs.map((c) => `<div class="tb-flow num">+${money(byCur[c].i)} · −${money(byCur[c].e)} ${esc(cur(c))} ${esc(periodName())}</div>`).join("") : ""}</div>`;
+          ${hasP ? curs.map((c) => `<div class="tb-flow num">+${money(byCur[c].i)} · −${money(byCur[c].e)} ${esc(cur(c))} ${esc(periodName())}${since(all) ? " · " + esc(since(all)) : ""}</div>`).join("") : ""}</div>`;
       const amt = (v, sign, cls) => v == null ? `<span class="faint">—</span>` : `<span class="num ${cls || ""}">${sign || ""}${money(v)}</span>`;
       const zeroAmt = `<span class="faint">0</span>`, dots = `<span class="faint">…</span>`, dash = `<span class="faint">—</span>`;
       const lastTxt = (st) => !st.last_op_date ? t("Операций ещё не было")
@@ -2217,15 +2226,15 @@
       const sums = (rows) => curs.filter((c) => rows.some((b) => b.currency === c)).map((c) => {
         const r = rows.filter((b) => b.currency === c), s = (k) => r.reduce((n, b) => n + Number(P(b)[k] || 0), 0);
         return { c, open: r.some((b) => P(b).opening == null) ? null : s("opening"), inc: s("income"), exp: s("expense"),
-          close: hasP ? s("closing") : r.reduce((n, b) => n + Number(b.balance || 0), 0) };
+          close: hasP ? (r.some((b) => P(b).account && P(b).closing == null) ? null : s("closing")) : r.reduce((n, b) => n + Number(b.balance || 0), 0) };
       });
       const cells = (rows, none, note) => {
         const S = sums(rows), col = (f) => S.map((x) => `<div>${f(x)}</div>`).join("") || dash;
         const inc = (x) => x.inc ? amt(x.inc, "+", "in-text") : zeroAmt, exp = (x) => x.exp ? amt(x.exp, "−", "out-text") : zeroAmt;
         return `<div class="al-num al-open" data-l="${esc(t("На начало"))}">${hasP || !S.length ? col((x) => amt(x.open)) : dots}</div>
-          <div class="al-num" data-l="${esc(t("Пришло"))}">${hasP || !S.length ? col(inc) : dots}</div>
+          <div class="al-num" data-l="${esc(t("Пришло"))}">${hasP || !S.length ? col(inc) : dots}${hasP && since(rows) ? `<div class="al-at">${esc(since(rows))}</div>` : ""}</div>
           <div class="al-num" data-l="${esc(t("Ушло"))}">${hasP || !S.length ? col(exp) : dots}</div>
-          <div class="al-num al-close" data-l="${esc(t("На конец"))}">${col((x) => amt(x.close) + `<span class="cur">${esc(cur(x.c))}</span>`).replace(dash, none || dash)}${note && S.length ? `<div class="al-only">${esc(note)}</div>` : ""}</div>
+          <div class="al-num al-close" data-l="${esc(t("На конец"))}">${col((x) => amt(x.close) + `<span class="cur">${esc(cur(x.c))}</span>`).replace(dash, none || dash)}${note && S.length ? `<div class="al-only">${esc(note)}</div>` : ""}${atNote(rows)}</div>
           ${hasP && S.length ? `<div class="al-flow">${S.map((x) => `<span>${esc(t("На начало"))} ${amt(x.open)}</span>${x.inc ? `<span>${amt(x.inc, "+", "in-text")}</span>` : ""}${x.exp ? `<span>${amt(x.exp, "−", "out-text")}</span>` : ""}`).join("")}</div>` : ""}`;
       };
       const totalRow = (rows, sub, note) => curs.map((c) => {
@@ -2723,7 +2732,7 @@
       const unresolved = !!(jAcc && !ab && !missing && pendingError);
       const missingNote = missing ? `<span class="flag wait">${esc(t("Остаток не получен"))}</span> <span class="faint">${esc(t("По загруженным операциям"))}</span>` : unresolved ? `<span class="flag wait">${esc(t("Не удалось проверить список подключённых счетов"))}</span>` : "";
       tot.innerHTML = missingNote + (s ? `${ab && jPer && jPer.opening != null ? `<span>${esc(t("На начало"))} <b class="num">${money(jPer.opening)}${esc(ac)}</b></span>` : ""}<span><b class="num">${nf0.format(Number(s.count))}</b> ${esc(pl("документ|документа|документов", Number(s.count)))}</span>
-        <span class="in-text num">+${money(s.income)}</span><span class="out-text num">−${money(s.expense)}</span>${ab ? `<span>${esc(t("На конец"))} <b class="num">${money(jPer && jPer.closing != null ? jPer.closing : ab.balance)}${esc(ac)}</b></span>` : ""}
+        <span class="in-text num">+${money(s.income)}</span><span class="out-text num">−${money(s.expense)}</span>${ab && !(jPer && jPer.closing == null) ? `<span>${esc(t("На конец"))} <b class="num">${money(jPer && jPer.closing != null ? jPer.closing : ab.balance)}${esc(ac)}</b></span>` : ""}
         ${Number(s.curs) > 1 ? `<span class="faint">${esc(t("суммы в разных валютах"))}</span>` : ""}` : "");
       if (!ops.length) {
         box.innerHTML = `<div class="card empty"><div class="big">${I.search}</div><h3>${jAny() ? t("Нет платежей по этим отборам.") : t("За этот период платежей нет")}</h3>${jAny() ? `<p><button type="button" class="btn" data-reset>${t("Сбросить")}</button></p>` : ""}</div>`;
