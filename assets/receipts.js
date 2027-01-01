@@ -200,7 +200,7 @@
     const lastAgreed = (c) => acts.find((a) => a.agreed && (a.contract === c.contract || (!a.contract && a.org === c.org)));
     const actRow = (a) => {
       const old = a.ours == null, ok = !old && same(a.end, a.ours);
-      return `<div class="od-act${ok || old ? "" : " bad"}"><span><b>Акт ${esc(a.no || "")}</b> на ${esc(dateOnly(a.to))}
+      return `<div class="od-act${ok || old ? "" : " bad"}" data-act="${esc(a.id)}"><span><b>Акт ${esc(a.no || "")}</b> на ${esc(dateOnly(a.to))}
           <small>${esc(a.contract_name || "все договоры") + (a.org ? " · " + esc(a.org) : "") + (a.upr ? "" : " · по бух. учёту")}</small></span>
         <span class="od-tag ${a.agreed ? "ok" : "warn"}">${a.agreed ? "Сверен с контрагентом" : "Не сверен"}</span>
         <span class="od-actsum">По акту: ${esc(debtText(a.end).t)}<small>${old ? "Акт за 2025 год: документов до 2026 года на сайте нет, сравнить не с чем" : ok ? "У нас столько же" : "У нас: " + esc(debtText(a.ours).t) + " · разница " + m2(Math.abs(Number(a.end) - Number(a.ours)))}</small></span></div>`;
