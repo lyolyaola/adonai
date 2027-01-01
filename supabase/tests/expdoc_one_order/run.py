@@ -83,7 +83,7 @@ d = doc([rko(1, 0.3)], [sup(S, 0.1, 'Д1'), sup(Y, 0.2)]); T('копейки д�
 
 # ---- повтор, правка, отмена
 k = str(uuid.uuid4()); a = doc([rko(1, 77)], [sup(S, 77, 'Д1')], key=k); b = doc([rko(1, 77)], [sup(S, 77, 'Д1')], key=k); T('нажали дважды: один документ и один ордер', (a.get('id') == b.get('id'), len(ops(a)), RKO(a)) if isinstance(b, dict) else b, (True, 1, 1))
-d = doc([rko(1, 120, 'через Олега', note='аванс'), rko(3, 40)], [sup(S, 50, 'Д1'), sup(Y, 60)], [per('Перевіркін Іван', 30, 'Роздріб')], [cost(20)]); w = sorted(ops(d), key=str); v = d['doc'] if isinstance(d, dict) else {}
+d = doc([rko(1, 130, 'через Олега', note='аванс'), rko(3, 30, 'Перевіркін Іван')], [sup(S, 50, 'Д1'), sup(Y, 60)], [per('Перевіркін Іван', 30, 'Роздріб')], [cost(20)]); w = sorted(ops(d), key=str); v = d['doc'] if isinstance(d, dict) else {}
 for i in range(3):
     x = rpc('expense_doc_save', 'a1', **{**{q: v[q] for q in ('id', 'doc_day', 'default_dept', 'comment', 'rko_lines', 'supplier_lines', 'person_lines', 'cost_lines')}, 'status': 'posted'}) if v else {}; v = x.get('doc', {}) if isinstance(x, dict) else {}
 T('перепровели трижды: те же ордера, лишних нет', (sorted(ops(d), key=str), round(sum(z[1] for z in w), 2)), (w, 160.0)); T('что вписал человек, не потерялось', one(f"select count(*) from public.cash_ops where purpose like '{no(d)} %через Олега%аванс%' and cancelled_at is null") != '0', True)

@@ -47,6 +47,7 @@
     let editAssetId = null;
     let searchTimers = {};
 
+    const unclearText = () => tr("Касс несколько: впишите в каждой строке кассы, кому выданы деньги, или сделайте отдельный документ на каждую кассу.", "Кас кілька: впишіть у кожному рядку каси, кому видано гроші, або зробіть окремий документ на кожну касу.", "Several cash desks: enter the receiver in every cash line, or use a separate document per desk.");
     function errText(e) {
       const m = String(e && e.message || e || "");
       if (m.includes("bad_desk")) return tr("Выберите кассу в каждой строке РКО.", "Оберіть касу в кожному рядку РКО.", "Select a cash desk for every cash line.");
@@ -56,6 +57,7 @@
       if (m.includes("cancelled")) return tr("Документ отменён. Создайте новый.", "Документ скасовано. Створіть новий.", "The document is cancelled. Create a new one.");
       if (m.includes("need_key")) return tr("Обновите страницу и внесите документ ещё раз.", "Оновіть сторінку і внесіть документ ще раз.", "Reload the page and enter the document again.");
       if (/\bdiff\b/.test(m)) return diffText();
+      if (m.includes("unclear_receiver")) return unclearText();
       if (m.includes("need_receiver")) return tr("Впишите, кому выданы деньги: поставщика и человека в каждой строке.", "Впишіть, кому видано гроші: постачальника й людину в кожному рядку.", "Enter who received the money in every supplier and people line.");
       if (m.includes("bad_name")) return tr("Укажите название оборудования.", "Вкажіть назву обладнання.", "Enter equipment name.");
       if (m.includes("not_allowed")) return tr("Недостаточно прав для изменения.", "Недостатньо прав для змін.", "Not allowed.");
@@ -127,7 +129,7 @@
       (d.rko_lines || []).forEach((x) => {
         const a = c(x.amount); if (!a) return;
         const auto = !!x.auto;
-        L.push({ ...x, note: t(x.note), auto, own: t(x.receiver), own2: auto ? t(x.contract) || t(x.dept) : null, receiver: t(auto ? x.via : x.receiver), op_kind: auto ? "other_out" : (x.op_kind || "other_out"), left: a });
+        L.push({ ...x, note: t(x.note), auto, own: t(x.receiver), own2: auto ? (x.op_kind || "") + "|" + t(x.op_kind === "salary" ? x.dept : x.contract) : null, receiver: t(auto ? x.via : x.receiver), op_kind: auto ? "other_out" : (x.op_kind || "other_out"), left: a });
       });
       const add = (kind, name, key2, contract, amount) => {
         const a = c(amount); if (!a) return;
@@ -137,8 +139,8 @@
       (d.supplier_lines || []).forEach((x) => add("supplier", x.supplier, x.contract, x.contract, x.amount));
       (d.person_lines || []).forEach((x) => add("salary", x.person_name, x.dept || d.default_dept, "", x.amount));
       const fit = [
-        (l, g) => l.own && lo(l.own) === lo(g.name) && (l.own2 === null || lo(l.own2) === lo(g.key2)), (l) => l.auto, (l, g) => !l.receiver && l.op_kind === g.kind,
-        (l, g) => !l.receiver && l.left === g.left, (l) => !l.receiver, () => true];
+        (l, g) => l.own && lo(l.own) === lo(g.name) && l.own2 !== null && lo(l.own2) === lo(g.kind + "|" + g.key2), (l, g) => l.own && lo(l.own) === lo(g.name),
+        (l, g) => !l.receiver && l.op_kind === g.kind, (l) => !l.receiver && l.auto, (l, g) => !l.receiver && l.left === g.left, (l) => !l.receiver, () => true];
       fit.forEach((ok) => L.forEach((l, i) => G.forEach((g, j) => {
         if (!l.left || !g.left || !ok(l, g)) return;
         const a = Math.min(l.left, g.left); l.left -= a; g.left -= a;
@@ -153,11 +155,40 @@
       return R.sort((a, b) => a.i - b.i || a.g - b.g).map((x) => ({ ...x, amount: x.cents / 100 }));
     }
 
+    // касс несколько, и по вписанному нельзя понять, из какой кому выдали; те же пять шагов, что app_private.expdoc_cash_unclear на сервере
+    function cashUnclear(d) {
+      const c = (v) => Math.round(Math.max(0, num(v)) * 100), lo = (v) => String(v || "").trim().toLowerCase(), key = (...a) => JSON.stringify(a);
+      const L = (d.rko_lines || []).map((x) => {
+        const nm = lo(x.receiver), free = !lo(x.auto ? x.via : x.receiver), kind = x.op_kind || "other_out";
+        return { desk: x.desk_id, left: c(x.amount), k: [x.auto && nm ? key(nm, kind, lo(kind === "salary" ? x.dept : x.contract)) : null, nm || null, free && !x.auto ? kind : null, free ? "*" : null, "*"] };
+      }), G = [];
+      const add = (kind, name, key2, amount) => {
+        const k = key(lo(name), kind, lo(key2)), g = G.find((o) => o.k[0] === k);
+        if (g) g.left += c(amount); else G.push({ left: c(amount), k: [k, lo(name), kind, "*", "*"] });
+      };
+      (d.supplier_lines || []).forEach((x) => add("supplier", x.supplier, x.contract, x.amount));
+      (d.person_lines || []).forEach((x) => add("salary", x.person_name, x.dept || d.default_dept, x.amount));
+      const sum = (a) => a.reduce((t, o) => t + o.left, 0), desks = (a) => new Set(a.map((o) => o.desk)).size;
+      for (let s = 0; s < 5; s++) {
+        const l = L.filter((o) => o.left), g = G.filter((o) => o.left);
+        if (desks(l) <= 1 || !g.length) return false;
+        for (const k of new Set(l.map((o) => o.k[s]))) {
+          const ll = l.filter((o) => o.k[s] === k), gg = k === null ? [] : g.filter((o) => o.k[s] === k); if (!gg.length) continue;
+          const have = sum(ll), need = sum(gg);
+          if (!(desks(ll) === 1 && (gg.length === 1 || have >= need)) && !(gg.length === 1 && have <= need)) return true;
+          ll.forEach((x) => gg.forEach((y) => { const a = Math.min(x.left, y.left); x.left -= a; y.left -= a; }));
+        }
+      }
+      return false;
+    }
+
     function buildClientPacket(d, desks) {
       const s = calcSums(d);
       const out = [];
       const deskBy = (id) => (desks || []).find((k) => k.id === id);
-      cashPlan(d).forEach((ln) => {
+      const unclear = cashUnclear(d);
+      if (unclear) out.push({ title: tr("РКО: непонятно, из какой кассы кому выдали", "РКО: незрозуміло, з якої каси кому видали", "Cash RKO: unclear which desk paid whom"), summary: unclearText(), amount: s.rko });
+      (unclear ? [] : cashPlan(d)).forEach((ln) => {
         const amt = ln.amount;
         const dk = deskBy(ln.desk_id), was = (d.rko_lines || []).find((x) => x.desk_id === ln.desk_id && x.receiver === ln.receiver && num(x.amount) === amt) || {};
         const mode = was.cash_mode || (dk && dk.ledger_mode === "1c" ? "wait_1c" : "adonai");
@@ -931,7 +962,7 @@
           renderTop();
           renderEditor();
         } catch (e) {
-          ctx.toast(errText(e));
+          ctx.toast(errText(e), 6000);
           if (b1) b1.disabled = false; if (b2) b2.disabled = false;
         }
       }
