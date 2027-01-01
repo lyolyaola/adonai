@@ -25,3 +25,4 @@ begin
 end $m$;
 drop function if exists bank_private.abank_balance_note(text, uuid, jsonb);
 drop table if exists bank_private.abank_balance_look;
+-- В рабочей базе с 01.01.2027 17:31 Киев (Оля: «Да, приведи А банк в порядок»); две строки drop там ещё не выполнены, наблюдение уже не пишет.
