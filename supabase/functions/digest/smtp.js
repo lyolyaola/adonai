@@ -9,9 +9,17 @@ const mk = (C, code) => Object.assign(new C(code), { code });
 const b64 = (s) => Buffer.from(s, "utf8").toString("base64"), lines = (s) => b64(s).replace(/.{76}(?=.)/g, "$&\r\n");
 const word = (s) => { const a = []; let x = ""; for (const c of String(s).replace(/[\r\n]+/g, " ")) { if (Buffer.byteLength(x + c) > 42) { a.push(x); x = ""; } x += c; } if (x) a.push(x); return a.map((w) => `=?UTF-8?B?${b64(w)}?=`).join("\r\n "); };
 
+// вложение: имя кириллицей — по RFC 2231, запасное латиницей для старых почт; байты — base64
+const pct = (s) => [...Buffer.from(String(s), "utf8")].map((c) => /[A-Za-z0-9._-]/.test(String.fromCharCode(c)) ? String.fromCharCode(c) : "%" + c.toString(16).toUpperCase().padStart(2, "0")).join("");
+const long = (k, s) => { const a = pct(s).match(/(?:%[0-9A-F]{2}|[^%]){1,18}/g) || []; return a.map((x, i) => `;\r\n ${k}*${i}*=${i ? "" : "UTF-8''"}${x}`).join(""); };
+const attach = (f, br) => `--${br}\r\nContent-Type: ${f.type}${long("name", f.name)}\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment${long("filename", f.name)}\r\n\r\n${Buffer.from(f.data).toString("base64").replace(/.{76}(?=.)/g, "$&\r\n")}\r\n`;
+
+// m.files — вложения [{ name, type, data }]; m.person — письмо отправил человек кнопкой, без пометки «автоматическое»
 export function message(m, { user, name, host }, now = new Date()) {   // один получатель, без Cc и Bcc
   const id = `<${m.key}@${host}>`, br = `=_${m.key}`, part = (t, s) => `--${br}\r\nContent-Type: text/${t}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${lines(s)}\r\n`;
-  return { id, raw: `From: ${word(name)} <${user}>\r\nTo: <${m.to}>\r\nSubject: ${word(m.subject)}\r\nDate: ${now.toUTCString().replace("GMT", "+0000")}\r\nMessage-ID: ${id}\r\nAuto-Submitted: auto-generated\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary="${br}"\r\n\r\n${part("plain", m.text)}${part("html", m.html)}--${br}--\r\n` };
+  const alt = `Content-Type: multipart/alternative; boundary="${br}"\r\n\r\n${part("plain", m.text)}${part("html", m.html)}--${br}--\r\n`, mx = `=_m${m.key}`;
+  const all = m.files && m.files.length ? `Content-Type: multipart/mixed; boundary="${mx}"\r\n\r\n--${mx}\r\n${alt}${m.files.map((f) => attach(f, mx)).join("")}--${mx}--\r\n` : alt;
+  return { id, raw: `From: ${word(name)} <${user}>\r\nTo: <${m.to}>\r\nSubject: ${word(m.subject)}\r\nDate: ${now.toUTCString().replace("GMT", "+0000")}\r\nMessage-ID: ${id}\r\n${m.person ? "" : "Auto-Submitted: auto-generated\r\n"}MIME-Version: 1.0\r\n${all}` };
 }
 
 export function smtp({ host = "smtp.gmail.com", port = 465, user, pass, name = "Адонай", site, timeout = 20000, ca }) {

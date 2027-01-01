@@ -36,6 +36,7 @@
     if (st.stop) return ["warn", tr("Почта сейчас не отвечает, пробую снова каждые 10 минут", "Пошта зараз не відповідає, пробую знову кожні 10 хвилин", "The mail does not answer; trying every 10 minutes") + (at ? ". " + tr("Последняя проверка: ", "Остання перевірка: ", "Last check: ") + at : "")];
     return ["", at ? tr("Проверено в ", "Перевірено о ", "Checked at ") + at + tr(", дальше каждые 10 минут", ", далі кожні 10 хвилин", ", every 10 minutes") : tr("Первая проверка скоро", "Перша перевірка скоро", "First check soon")];
   }
+  const SITE = () => `<span class="ml-st done">${esc(tr("с сайта", "з сайту", "from the site"))}</span>`;   // акт ушёл кнопкой из Адоная
   const stPill = (m) => {
     const ords = m.orders || [], lbl = ST();
     if (ords.length) return `<span class="ml-st ordered" title="${esc(ords.map((o) => o.no + " · " + (o.org || "")).join("\n"))}">✓ ${esc(ords.length === 1 ? ords[0].no : tr("Заказов: ", "Замовлень: ", "Orders: ") + ords.length)}</span>`;
@@ -45,7 +46,7 @@
   const row = (m) => { const k = m.out ? ["vio", tr("Отправлено", "Надіслано", "Sent")] : KIND(m.kind), w = when(m.at); return `<button type="button" class="ml-row${m.new ? " new" : ""}" data-ml="${m.id}">
       <span class="ml-t num">${w.time}</span><span class="ml-k ${k[0]}">${esc(k[1])}</span><span class="ml-w" title="${esc((m.cp ? m.cp.name + ", " : "") + (m.out ? (m.to || []).join(", ") : m.from))}">${esc(who(m))}</span>
       <span class="ml-s"><b>${esc(short(m.subject) || tr("Без темы", "Без теми", "No subject"))}</b>${m.text ? ` <i>${esc(m.text)}</i>` : ""}</span>
-      <span class="ml-f">${stPill(m)}${m.notes_cnt ? `<span class="ml-nc" title="${esc(tr("Заметок: ", "Нотаток: ", "Notes: ") + m.notes_cnt)}">💬 ${m.notes_cnt}</span>` : ""}${(m.warn || []).length ? `<em class="ml-warn">${WARN}${esc(WSHORT(m.warn[0]))}</em>` : ""}${m.files.length ? `<em title="${esc(m.files.map((f) => f.n).join("\n"))}">${CLIP}<span>${esc(m.files[0].n)}</span>${m.files.length > 1 ? " +" + (m.files.length - 1) : ""}</em>` : ""}</span></button>`; };
+      <span class="ml-f">${m.site ? SITE() : ""}${stPill(m)}${m.notes_cnt ? `<span class="ml-nc" title="${esc(tr("Заметок: ", "Нотаток: ", "Notes: ") + m.notes_cnt)}">💬 ${m.notes_cnt}</span>` : ""}${(m.warn || []).length ? `<em class="ml-warn">${WARN}${esc(WSHORT(m.warn[0]))}</em>` : ""}${m.files.length ? `<em title="${esc(m.files.map((f) => f.n).join("\n"))}">${CLIP}<span>${esc(m.files[0].n)}</span>${m.files.length > 1 ? " +" + (m.files.length - 1) : ""}</em>` : ""}</span></button>`; };
   function draw() {
     const s = state(), box = $(".ml-list"); if (!box) return;
     $(".ml-state").className = "ml-state " + s[0]; $(".ml-state").textContent = s[1];
@@ -139,12 +140,13 @@
   }
   function card(m) {
     const k = m.out ? ["vio", tr("Отправлено", "Надіслано", "Sent")] : KIND(m.kind), w = when(m.at), ads = m.kind === "news";
-    return `<div class="ml-doc"><div class="ml-top"><span class="ml-k ${k[0]}">${esc(k[1])}</span><span class="ml-dt num">${w.day} ${w.time}</span></div>
+    return `<div class="ml-doc"><div class="ml-top"><span class="ml-k ${k[0]}">${esc(k[1])}</span><span class="ml-dt num">${w.day} ${w.time}</span>${m.site ? SITE() : ""}</div>
       <h2 class="ml-h">${esc(m.subject || tr("Без темы", "Без теми", "No subject"))}</h2>
       ${(m.warn || []).map((x) => `<div class="ml-alert">${WARN}<span>${esc(WHY(x))}</span></div>`).join("")}
       <div class="ml-from">${m.out ? `<span>${esc(tr("Кому:", "Кому:", "To:"))}</span> ` : ""}${m.cp ? `<button type="button" class="link" data-ml-cp="${m.cp.id}" title="${esc(m.cp.name)}">${esc(short(m.cp.name))}</button>` : `<b>${esc(m.out ? ((m.to || [])[0] || "") : (m.name || m.from))}</b>`} <span>${esc(m.out ? (m.to || []).join(", ") : ((m.cp && m.name ? m.name + ", " : "") + m.from))}</span>
         ${m.out ? "" : `<button type="button" class="link ml-bind" data-ml-bind>${esc(m.cp ? tr("другой контрагент", "інший контрагент", "another counterparty") : tr("привязать контрагента", "прив'язати контрагента", "link a counterparty"))}</button>`}</div>
       ${m.reply ? `<div class="field-note">${esc(tr("Ответ просят слать на другой адрес: ", "Відповідь просять слати на іншу адресу: ", "Replies are asked to go to another address: ") + m.reply)}</div>` : ""}
+      ${m.cp && m.kind !== "news" ? `<div data-ml-act></div>` : ""}
       ${ordersBox(m)}
       ${m.files.map((f, i) => `<div class="ml-file">${CLIP}<button type="button" class="link" data-ml-open="${i}">${esc(f.n)}</button><i>${size(f.s)}</i>${isTab(f) || isImg(f) || isTxt(f) ? `<button type="button" class="btn btn-sm" data-ml-save="${i}">${esc(tr("Скачать", "Завантажити", "Download"))}</button>` : ""}</div><div data-ml-view="${i}"></div>`).join("")}
       ${m.body ? `<div class="ml-body">${esc(m.body.replace(/\[(?:image|cid):[^\]]*\]|!\[[^\]]*\]\([^)]*\)/g, "").replace(/\n\s*\n\s*\n+/g, "\n\n").trim())}</div>` : m.files.length ? "" : `<div class="field-note">${esc(tr("В письме нет текста.", "У листі немає тексту.", "The letter has no text."))}</div>`}
@@ -158,6 +160,7 @@
     const redraw = (x) => { if (opened === m.id && d.querySelector(".ml-doc")) { d.innerHTML = card(x); wire(x); } load(); };
     const set = async (p, text) => { try { const x = await ctx.Api.rpc("mail_rule_set", { p: { id: m.id, ...p } }); if (!x) throw 0; ctx.toast(text); redraw(x); } catch (_) { ctx.toast(tr("Не получилось. Попробуйте ещё раз.", "Не вийшло. Спробуйте ще раз.", "Did not work. Try again.")); } };
     on("[data-ml-cp]", (b) => ctx.cpPeek(Number(b.dataset.mlCp)));
+    if (window.adonaiActMail && ctx.pushDrawer && d.querySelector("[data-ml-act]")) window.adonaiActMail.letter(d.querySelector("[data-ml-act]"), m.cp, m.out ? (m.to || [])[0] || "" : m.from, ctx);   // акт сверки ответом на письмо
     on("[data-ml-bind]", () => ctx.pickCp(m.cp && m.cp.id, (c) => set({ cp: c.id }, tr("Контрагент привязан", "Контрагента прив'язано", "Counterparty linked"))));
     on("[data-ml-force]", (b) => set({ force: b.dataset.mlForce }, b.dataset.mlForce === "news" ? tr("Письма с этого адреса уйдут в «Рассылки»", "Листи з цієї адреси підуть у «Розсилки»", "Letters from this address go to Newsletters") : tr("Письма с этого адреса будут среди важных", "Листи з цієї адреси будуть серед важливих", "Letters from this address stay important")));
     on("[data-ml-save]", (b) => save(m.id, Number(b.dataset.mlSave), m.files[b.dataset.mlSave], b));

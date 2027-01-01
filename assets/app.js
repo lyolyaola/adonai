@@ -1879,6 +1879,7 @@
 
   // «Поступление товаров и услуг» (assets/receipts.js): что ему нужно от сайта
   const rcCtx = () => ({ Api, esc, isoToday, toast, openDrawer, pushDrawer, closeDrawer, cpPeek: (id) => Cps.peek(id), coPeek: (id) => Cps.peekCompany(id), askRec });
+  const amCtx = () => ({ Api, esc, toast, pushDrawer, lang: L.lang });
   // общий журнал документов (assets/docs-journal.js): что ему нужно от сайта
   function docsCtx(id) {
     const ord = () => window.adonaiOrders(document.createElement("div"), { Api, esc, money, isoToday, lang: L.lang, openDrawer, closeDrawer, toast, askRec, view: "hooks" });
@@ -1953,7 +1954,7 @@
     if (id === "handover") return Handover.render(main);
     if (id === "feedback") return Fb.render(main);
     if (id === "chat") return window.adonaiChat(main, { Api, esc, toast, lang: L.lang, takePhoto, pickFile, attachPick, pastedImage, pasteKeys, shrink: Ai.shrink, ai: Ai.on, aiErr, aiExt, openDrawer, closeDrawer, me: () => Api.user && Api.user.id, myName: () => myFullName, ava: Photos.ava, square: Photos.square, icons: I, route: () => state.route, count: chatCount });
-    if (id === "mail") return window.adonaiMail(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, cpPeek: (cid) => Cps.peek(cid), pickCp: (cur, done) => refPick("cp", REF.cp.rows, cur, (row) => done(row.raw)) });
+    if (id === "mail") return window.adonaiMail(main, { Api, esc, toast, openDrawer, pushDrawer, closeDrawer, lang: L.lang, cpPeek: (cid) => Cps.peek(cid), pickCp: (cur, done) => refPick("cp", REF.cp.rows, cur, (row) => done(row.raw)) });
     if (id === "contacts") return window.adonaiWorkContacts(main, { Api, lang:L.lang, route:()=>state.route });
     if (id === "tasks") return Tasks.render(main);
     if (id === "security") return window.adonaiSecurity(main, { Api, esc, toast, openDrawer, closeDrawer, lang: L.lang, route: () => state.route });
@@ -9054,6 +9055,7 @@
         ${c.note ? row(t("Заметка"), c.note) : ""}
         ${c.kind === "shop" && c.point_id ? `<div id="cpPoint"></div><div id="cpTerms"></div>` : ""}
         ${/^\d{10}$/.test(String(c.code || "")) ? `<div id="cpPerson"></div>` : ""}
+        ${state.role === "owner" && window.adonaiActMail && c.kind !== "own" && c.kind !== "bank" && c.kind !== "shop" ? `<div id="cpMail"></div>` : ""}
         <div id="cpSettle"></div>
         <div class="d-section">${t("Счета")} · ${accs.length}</div>
         <div class="cp-accs" id="cpAccs">${accRows(accs)}</div>
@@ -9079,7 +9081,9 @@
       drawOps(ops, total, id);
       if (c.kind === "shop" && c.point_id) { drawPoint(c); drawTerms(c); }
       if ($("#cpPerson")) drawPerson(c);
-      if (window.adonaiReceipts) window.adonaiReceipts.settleBox($("#cpSettle"), c.id, rcCtx());
+      const settled = window.adonaiReceipts && window.adonaiReceipts.settleBox($("#cpSettle"), c.id, rcCtx());
+      // контакты контрагента и отправка акта сверки (assets/act-mail.js): видит тот же, кто «Почту фирмы»
+      if ($("#cpMail")) { const box = $("#cpMail"), cx = amCtx(); window.adonaiActMail.card(box, c, cx); Promise.resolve(settled).then(() => window.adonaiActMail.mark($("#cpSettle"), box, c, cx)); }
       $$("[data-copy]", $("#drawerBody")).forEach((b) => b.onclick = () => copyText(b.dataset.copy));
       $$("[data-open-cp]", $("#drawerBody")).forEach((b) => b.onclick = () => openCard(Number(b.dataset.openCp), over ? "push" : undefined));
       // Main account: owner, admin or accountant marks it; the mark wins over «last paid».
