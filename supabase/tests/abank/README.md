@@ -99,4 +99,4 @@
 Ночные загрузки 01.01.2027 показали: в ответе списка счетов нет поля `balance` из описания, вместо него `balance_ledger` и `balance_available`.
 Миграция `20270101100000_abank_balance_fields.sql`: остаток = `balance_ledger`, доступный хранится рядом; новых запросов в банк нет.
 Какое поле сходится с операциями, показывает `ops/abank_balance_fields/check.sql` после двух загрузок (суммы не печатает). До этого на сайт остаток не выводить.
-Проверка: `sh tests/abank/52_balance_fields_test.sh` (19). Откат: `ops/abank_balance_fields/rollback.sql`.
+Проверка: `sh tests/abank/52_balance_fields_test.sh` (20). Откат: `ops/abank_balance_fields/rollback.sql`.

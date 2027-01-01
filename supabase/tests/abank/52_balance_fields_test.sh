@@ -35,6 +35,11 @@ sv '{"balance": 77}' >/dev/null; is "B12 прежнее поле balance тож�
 n=$(q "$N"); sv '{"balance_available": 5}' >/dev/null; sv '{"balance_ledger": null, "balance_available": 5}' >/dev/null; sv '{"balance_ledger": "1 234,56"}' >/dev/null
 is "B13 только доступный, пусто или не число: остаток не выдумывается" "$N" "$n"
 is "B14 права функции прежние: сайту закрыта" "select has_function_privilege('authenticated','public.abank_save_accounts(text,jsonb)','execute')" f
+C=$(q "select id from public.bank_connections where provider = 'abank'")
+q "delete from bank_private.abank_balances; insert into bank_private.abank_balances(connection_id, at, currency, balance, available) values
+   ('$C', now() - interval '3 hours', 'UAH', 100, 900), ('$C', now() - interval '2 hours', 'UAH', 100, 700), ('$C', now() - interval '1 hour', 'UAH', 50, 700)" >/dev/null
+got=$($PS -F / -v ON_ERROR_STOP=1 -f "$ROOT/supabase/ops/abank_balance_fields/check.sql" 2>&1 | cut -d/ -f4-6 | tr '\n' ' ')
+[ "$got" = "t/f/f f/t/f " ] && ok "B20 сверка отличает поле, которое сходится с операциями" || bad "B20" "$got"
 app "B15 откат" "$ROOT/supabase/ops/abank_balance_fields/rollback.sql"; is "B16 после отката функция прежняя" "$MD" e0be862518dd972ef655f541e7702aa7
 app "B17 правка без наблюдения тоже ложится" "$FIX"; is "B18 итог тот же" "$MD" "$MD1"
 q "create or replace function public.abank_save_accounts(p_tax_id text, p_accounts jsonb) returns jsonb language sql as \$\$ select null::jsonb \$\$" >/dev/null
