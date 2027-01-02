@@ -116,11 +116,11 @@ export const SITE_TOOLS: SiteTool[] = [
     areas: ["cash.journal"],
     tool: {
       name: "cash_operations",
-      description: "Cash desk entries (касса: ПКО and РКО), newest first: when, which desk, how much, from or to whom, what for; plus totals for the period and per desk with opening and closing balance. " +
-        "Moves between desks and to or from the bank are given apart (moves), they are not income or expense. For groupings by month, item or person use query_data with dataset cash if you have it.",
+      description: "Cash desk entries (касса: ПКО and РКО), newest first or, with sort: amount, the largest first: when, which desk, how much, from or to whom, what for; plus totals for the period and per desk with opening and closing balance. " +
+        "Moves between desks and to or from the bank are given apart (moves), they are not income or expense; where they went is in moves_list. For groupings by month, item or person use query_data with dataset cash if you have it.",
       input_schema: { type: "object", properties: { ...dates, desk: { type: "string", description: "Part of the cash desk's name" }, direction: { type: "string", enum: ["in", "out"] },
         counterparty: { type: "string", description: "Part of the name" }, q: { type: "string", description: "Text in the name, purpose or document number" },
-        min_amount: { type: "number" }, max_amount: { type: "number" }, limit: { type: "integer", description: "Entries to list, default 15, max 40; 0 = totals only" } } },
+        min_amount: { type: "number" }, max_amount: { type: "number" }, sort: { type: "string", enum: ["newest", "amount"], description: "amount = the largest first, without moves" }, limit: { type: "integer", description: "Entries to list, default 15, max 40; 0 = totals only" } } },
     },
     run: async (c, i) => {
       const p = period(c, i, 92); if ("error" in p) return p;
@@ -128,16 +128,33 @@ export const SITE_TOOLS: SiteTool[] = [
       const a: Row = { ...p, desk: d.id, dir: i.direction === "in" || i.direction === "out" ? i.direction : undefined, cp: clean(i.counterparty) || undefined, q: clean(i.q) || undefined };
       if (Number.isFinite(Number(i.min_amount)) && i.min_amount != null) a.amin = Number(i.min_amount);
       if (Number.isFinite(Number(i.max_amount)) && i.max_amount != null) a.amax = Number(i.max_amount);
-      const j = await rpc<{ totals: Row; by_desk: Row[]; rows: Row[]; filtered: boolean; pending?: { n: number; sum: number } }>(c, "cash_journal", { p: a });
-      const n = i.limit === 0 ? 0 : lim(i.limit, 15, 40), rows = (j.rows || []).filter((r) => !r.cancelled_at);
+      type CJ = { totals: Row; by_desk: Row[]; rows: Row[]; filtered: boolean; pending?: { n: number; sum: number } };
+      const j = await rpc<CJ>(c, "cash_journal", { p: a }), live = (x: CJ) => (x.rows || []).filter((r) => !r.cancelled_at), big = i.sort === "amount";
+      const part = [a.dir && `direction ${a.dir}`, a.cp && `name «${a.cp}»`, a.q && `text «${a.q}»`, a.amin != null && `from ${a.amin}`, a.amax != null && `up to ${a.amax}`].filter(Boolean).join(", "); // с отбором остальное не «0», а не спрошено
+      const n = i.limit === 0 ? 0 : lim(i.limit, 15, 40), all = live(j), full = all.length >= num(j.totals?.count), moves = all.filter((r) => r.internal);
+      let rows = all;
+      if (big) { // журнал отдаёт не больше 500 строк: если их больше, ищем крупные по порогу суммы, пока не наберётся сколько просили
+        rows = all.filter((r) => !r.internal);
+        if (!full) for (const amin of [1_000_000, 300_000, 100_000, 30_000, 10_000, 3_000, 1_000]) {
+          if (amin <= num(a.amin)) break;
+          const x = await rpc<CJ>(c, "cash_journal", { p: { ...a, amin } }), got = live(x);
+          if (got.length < num(x.totals?.count)) break; // порог слишком низкий, прежний набор полный
+          rows = got.filter((r) => !r.internal); if (rows.length >= n) break;
+        }
+        rows = [...rows].sort((x, y) => num(y.amount) - num(x.amount));
+      }
       return {
-        period: p, totals: { income: r2(j.totals?.income), expense: r2(j.totals?.expense), moves_in: r2(j.totals?.moves_in), moves_out: r2(j.totals?.moves_out), entries: num(j.totals?.count) },
+        period: p,
+        ...(part ? { counted: `totals, sums per desk and entries cover only what was asked for (${part}). The rest of the desk's income, expenses and moves is not here: that is not zero, ask again without the filter to see it` } : {}),
+        totals: { ...(a.dir === "out" ? {} : { income: r2(j.totals?.income), moves_in: r2(j.totals?.moves_in) }), ...(a.dir === "in" ? {} : { expense: r2(j.totals?.expense), moves_out: r2(j.totals?.moves_out) }), entries: num(j.totals?.count) },
         desks: (j.by_desk || []).map((k) => ({ desk: k.name, currency: k.currency, ...(j.filtered && !d.id ? {} : { opening: r2(k.opening), closing: r2(k.closing) }),
-          income: r2(k.income), expense: r2(k.expense), last_entry: ktime(k.last_op_at) })),
+          ...(a.dir === "out" ? {} : { income: r2(k.income) }), ...(a.dir === "in" ? {} : { expense: r2(k.expense) }), last_entry: ktime(k.last_op_at) })),
         handed_not_received: j.pending?.n ? { n: j.pending.n, sum: r2(j.pending.sum) } : undefined,
+        moves_list: moves.length ? moves.slice(0, 10).map((r) => ({ at: ktime(r.op_at), desk: r.desk_name, type: r.direction === "in" ? "in" : "out", amount: r2(r.amount), what: cut(r.purpose, 120) || cut(r.peer_desk) || "not written" })) : undefined,
+        order: big ? "largest first" : "newest first, not by size",
         entries: rows.slice(0, n).map((r) => ({ no: r.onec_no || r.doc_no, at: ktime(r.op_at), desk: r.desk_name, type: r.direction === "in" ? "ПКО" : "РКО", amount: r2(r.amount), internal: r.internal || undefined,
           who: cut(r.counterparty) || cut(r.onec_who) || cut(r.peer_desk), item: cut(r.item_name, 60), purpose: cut(r.purpose, 120), org: cut(r.company, 60), dept: cut(r.onec_dept, 40), by: cut(r.entered_by_name, 40) })),
-        more: Math.max(0, num(j.totals?.count) - Math.min(n, rows.length)), page: "Финансы → Касса",
+        more: Math.max(0, num(j.totals?.count) - (big ? moves.length : 0) - Math.min(n, rows.length)), page: "Финансы → Касса",
       };
     },
   },
@@ -274,7 +291,7 @@ export const SITE_TOOLS: SiteTool[] = [
         "Raw milk receipts are among kind receipt. There are no stock balances here and no totals by product: only documents with their sums. Longest period 93 days, 31 for sale.",
       input_schema: { type: "object", properties: { kind: KIND_PROP, ...dates, q: { type: "string", description: "Counterparty's name, 1C code or tax code, document number, or text of the comment" },
         organization: { type: "string", description: "Part of the own organization's name" }, unpaid: { type: "boolean", description: "Only documents not fully paid" },
-        group_by: { type: "string", enum: Object.keys(GROUP) }, limit: { type: "integer", description: "Documents or groups to list, default 10, max 40" } }, required: ["kind"] },
+        group_by: { type: "string", enum: Object.keys(GROUP) }, sort: { type: "string", enum: ["newest", "amount"], description: "Order of the documents: amount = the largest first" }, limit: { type: "integer", description: "Documents or groups to list, default 10, max 40" } }, required: ["kind"] },
     },
     run: async (c, i) => {
       const k = KINDS[String(i.kind)]; if (!k) return { error: "unknown kind" };
@@ -287,20 +304,20 @@ export const SITE_TOOLS: SiteTool[] = [
         if (!one) return { error: list.length ? `several organizations match, ask which: ${list.slice(0, 10).map((o) => o.name).join("; ")}` : "no such organization among those open to this person" };
         org = one.id;
       }
-      const group = GROUP[String(i.group_by)], n = lim(i.limit, 10, 40), step = group && k.k === "sale" ? 3 : k.step;
+      const group = GROUP[String(i.group_by)], n = lim(i.limit, 10, 40), big = !group && i.sort === "amount", step = (group || big) && k.k === "sale" ? 3 : k.step;
       const parts: { from: string; to: string }[] = [];
       for (let b = p.to; b >= p.from; b = addDays(b, -step)) { const a = addDays(b, 1 - step); parts.push({ from: a < p.from ? p.from : a, to: b }); }
       const got: J[] = [];
       let incomplete = false;
       const one = async (x: { from: string; to: string }) => {
-        const j = await rpc<J>(c, "receipt_journal", { p: { kind: k.k, ...x, q: clean(i.q) || undefined, org, unpaid: i.unpaid === true, off: 0, lim: group ? 1000 : n } });
-        if (group && j.has_more) incomplete = true;
+        const j = await rpc<J>(c, "receipt_journal", { p: { kind: k.k, ...x, q: clean(i.q) || undefined, org, unpaid: i.unpaid === true, off: 0, lim: group || big ? 1000 : n } });
+        if ((group || big) && j.has_more) incomplete = true;
         return j;
       };
       for (let s = 0; s < parts.length; s += 3) got.push(...(await Promise.all(parts.slice(s, s + 3).map(one)))); // новые части первыми
       const rows = got.flatMap((j) => j.rows || []);
       const out: Row = { kind: k.ru, period: p, documents: got.reduce((s, j) => s + num(j.total?.n), 0), sum: r2(got.reduce((s, j) => s + num(j.total?.sum), 0)),
-        unpaid: r2(Math.abs(got.reduce((s, j) => s + num(j.total?.open), 0))), newest_document: ktime(rows[0]?.at), page: k.k === "main" || k.k === "ntt" || k.k === "proc" ? "Склад → Поступление товаров и услуг" : undefined };
+        unpaid: r2(Math.abs(got.reduce((s, j) => s + num(j.total?.open), 0))), newest_document: ktime(big ? rows.map((r) => r.at).sort().pop() : rows[0]?.at), page: k.k === "main" || k.k === "ntt" || k.k === "proc" ? "Склад → Поступление товаров и услуг" : undefined };
       if (group) {
         const by = new Map<string, { n: number; sum: number }>();
         for (const r of rows) { const g = group(r), x = by.get(g) || { n: 0, sum: 0 }; x.n++; x.sum += num(r.sum); by.set(g, x); }
@@ -309,7 +326,8 @@ export const SITE_TOOLS: SiteTool[] = [
         const show = i.group_by === "day" ? l : l.slice(0, n);
         return { ...out, groups: show, more_groups: l.length - show.length, ...(incomplete ? { warning: "the groups do not cover all documents; ask for a shorter period" } : {}) };
       }
-      return { ...out, rows: rows.slice(0, n).map((r) => ({ no: r.no, at: ktime(r.at), counterparty: cut(r.cp), code: r.cp_code, sum: r2(r.sum), currency: r.cur && r.cur !== "грн" ? r.cur : undefined, unpaid: r.settle ? r2(Math.abs(num(r.open))) : undefined,
+      if (big) rows.sort((a, b) => num(b.sum) - num(a.sum));
+      return { ...out, order: big ? "largest first" : "newest first, not by size", ...(big && incomplete ? { warning: "not all documents were compared; ask for a shorter period" } : {}), rows: rows.slice(0, n).map((r) => ({ no: r.no, at: ktime(r.at), counterparty: cut(r.cp), code: r.cp_code, sum: r2(r.sum), currency: r.cur && r.cur !== "грн" ? r.cur : undefined, unpaid: r.settle ? r2(Math.abs(num(r.open))) : undefined,
         warehouse: cut(r.wh, 60), org: cut(r.org, 60), dept: cut(r.dept, 40), op: cut(r.op, 40), comment: cut(r.comment, 80) })) };
     },
   },

@@ -50,11 +50,16 @@ export function siteNews(s: Site, i: Row) {
   const W = words(i.q), n = Math.max(1, Math.min(8, Math.floor(Number(i.limit)) || (W.length ? 4 : 5))), from = String(i.from || ""), v = Number(i.version) || 0;
   const text = (r: Rel) => [...r.added, ...r.changed, ...r.removed, r.how].join(" ").toLowerCase().replace(/ё/g, "е");
   let L = s.rel.filter((r) => (!v || r.v === v) && (!/^\d{4}-\d{2}-\d{2}$/.test(from) || kday(r.at) >= from));
-  if (W.length) L = L.map((r) => { const t = text(r); return { r, k: W.filter((w) => t.includes(w)).length }; }).filter((x) => x.k === W.length).map((x) => x.r);
+  const hit = L.map((r) => { const t = text(r); return { r, k: W.filter((w) => t.includes(w)).length }; });
+  // В журнале могло быть другое слово («прошлым», а не «задним числом»): показываем и те, где совпала только часть слов
+  const near = W.length > 1 ? hit.filter((x) => x.k < W.length && x.k * 2 >= W.length).sort((a, b) => b.k - a.k).map((x) => x.r) : [];
+  if (W.length) L = hit.filter((x) => x.k === W.length).map((x) => x.r);
   const head = { site_release: s.site, site_release_date: kday(s.rel[0].at), map_checked_at_release: s.nav.release };
-  if (!L.length) return { ...head, state: "empty", note: "no release mentions this. It may still be on the site from the start: look in the list of sections" };
+  const brief = near.slice(0, 8).map((r) => ({ v: r.v, date: kday(r.at), says: [...r.added, ...r.changed].filter((x) => W.some((w) => x.toLowerCase().replace(/ё/g, "е").includes(w))).slice(0, 1).map((x) => x.slice(0, 200)) }));
+  const close = brief.length ? { only_part_of_the_words: brief } : {};
+  if (!L.length) return { ...head, ...close, state: "empty", note: "no release has all these words. The log is in Russian and may say it in another way: look at only_part_of_the_words if given, and try one or two other Russian words before you say it isn't there. It may still be on the site from the start: look in the list of sections" };
   // По словам выпусков больше, чем влезло: последние и самый первый, иначе «когда появилось» ответит не тем
-  return { ...head, found: L.length, releases: (W.length && L.length > n ? [...L.slice(0, n - 1), L[L.length - 1]] : L.slice(0, n)).map((r) => ({ v: r.v, date: kday(r.at), ...(r.added.length ? { added: r.added } : {}), ...(r.changed.length ? { changed: r.changed } : {}), ...(r.removed.length ? { removed: r.removed } : {}), ...(r.how ? { how: r.how } : {}) })) };
+  return { ...head, found: L.length, ...(L.length < 3 ? close : {}), releases: (W.length && L.length > n ? [...L.slice(0, n - 1), L[L.length - 1]] : L.slice(0, n)).map((r) => ({ v: r.v, date: kday(r.at), ...(r.added.length ? { added: r.added } : {}), ...(r.changed.length ? { changed: r.changed } : {}), ...(r.removed.length ? { removed: r.removed } : {}), ...(r.how ? { how: r.how } : {}) })) };
 }
 export const NEWS_TOOL = {
   name: "site_news",

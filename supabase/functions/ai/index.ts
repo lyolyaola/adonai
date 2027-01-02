@@ -13,12 +13,14 @@
 // with only the data that every reader of that room may see; own companies go to the model by name, without tax codes.
 // v8: limits dataset, charts checked for speed and emptiness. v7: chat on a stronger model, streamed to the browser; a generic read-only query tool (public.app_chart_query, run with the caller's login).
 import Anthropic from "npm:@anthropic-ai/sdk";
+import { meter, noPrice, priceLine, type Who } from "./cost.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { freshNote, loadSite, mapPrompt, type Nav, NEWS_TOOL, screenNote, type Site, siteNews, versionNote } from "./site_map.ts";
 import { keep, loadMem, MEM_TOOLS, type Mem, memNote, turns } from "./memory.ts";
 import { can, closedNote, SITE_PROMPT, SITE_TOOLS, type SiteCtx } from "./site_tools.ts";
 import { REPORT_PROMPT, REPORT_TOOLS } from "./reports.ts";
 import { STAFF_AREAS, STAFF_TOOLS } from "./staff_people.ts";
+import { TG_NOTE, TG_OFF, tgDb, tgText } from "./tg_db.ts";
 import { type DayForm, dayForm, WORKDAY_MANAGER_TOOLS, WORKDAY_PROMPT, WORKDAY_TOOLS } from "./workday.ts";
 import { loadSkills, pickEffort, pickSkills, roleBandOf, roleNote, type SkillsPack, skillsNote } from "./skills.ts";
 import { OPS_PROMPT, OPS_TOOLS } from "./ops_tools.ts";
@@ -242,11 +244,11 @@ const TOOLS: { section: string[]; areas?: string[]; ownerOnly?: boolean; tool: A
     tool: {
       name: "accounts",
       description:
-        "Bank accounts with balance at start and end of a period, income and expense in the period. Without dates: current balances. Amounts are in the account currency.",
+        "Bank accounts with balance at start and end of a period, income and expense in the period. Without dates: current balances. Amounts are in the account currency. If a row has partial_history, its past balances and turnovers are not confirmed: say so and never add them up as complete.",
       input_schema: { type: "object", properties: { ...dateProps } },
     },
     run: async (c, i) => {
-      const meta = await c.db.from("site_balances").select("account,account_name,company,company_code,currency,balance,balance_date");
+      const meta = await c.db.from("site_balances").select("account,account_name,company,company_code,currency,balance,balance_date,history_from");
       if (meta.error) throw meta.error;
       const per = await c.db.rpc("site_account_period", {
         p_from: isDate(i.from) ? i.from : null,
@@ -259,7 +261,10 @@ const TOOLS: { section: string[]; areas?: string[]; ownerOnly?: boolean; tool: A
         return {
           company: m.company, account: m.account, name: m.account_name, currency: m.currency,
           balance_now: m.balance, balance_date: m.balance_date,
-          ...(p ? { opening: p.opening, income: p.income, expense: p.expense, closing: p.closing, ops: p.ops } : {}),
+          ...(p && !m.history_from ? { opening: p.opening, income: p.income, expense: p.expense, closing: p.closing, ops: p.ops } : {}),
+          // А-Банк: операции загружены не с начала и только за закончившиеся дни, поэтому прошлый остаток обратным счётом не точен — не называем его
+          ...(p && m.history_from ? { opening: null, income: p.income, expense: p.expense, closing: null, ops: p.ops,
+            partial_history: `A-Bank: operations are loaded only from ${m.history_from} and only for finished days; balance_now is exact as of balance_date, balances for other days are unknown` } : {}),
         };
       });
     },
@@ -297,7 +302,7 @@ const TOOLS: { section: string[]; areas?: string[]; ownerOnly?: boolean; tool: A
     section: ["bank"],
     tool: {
       name: "operations",
-      description: "List single bank operations, newest first (max 50): who, when, how much, what for. direction C = income, D = expense. internal_kind own/cash marks an internal move (not turnover). q searches counterparty name, code and purpose. For sums and rankings use query_data.",
+      description: "List single bank operations, newest first or, with sort: amount, the largest first (max 50): who, when, how much, what for. direction C = income, D = expense. internal_kind own/cash marks an internal move (not turnover). q searches counterparty name, code and purpose. For sums and rankings use query_data.",
       input_schema: {
         type: "object",
         properties: {
@@ -307,6 +312,7 @@ const TOOLS: { section: string[]; areas?: string[]; ownerOnly?: boolean; tool: A
           direction: { type: "string", enum: ["in", "out"] },
           q: { type: "string" },
           min_amount: { type: "number" },
+          sort: { type: "string", enum: ["newest", "amount"], description: "amount = the largest first" },
           limit: { type: "integer" },
         },
       },
@@ -314,7 +320,7 @@ const TOOLS: { section: string[]; areas?: string[]; ownerOnly?: boolean; tool: A
     run: async (c, i) => {
       let qb = c.db.from("site_operations_x")
         .select("doc_no,op_at,company,account_name,account,currency,direction,amount,counterparty,counterparty_code,purpose,internal_kind")
-        .order("op_at", { ascending: false })
+        .order(i.sort === "amount" ? "amount" : "op_at", { ascending: false })
         .limit(lim(i.limit, 20, 50));
       if (isDate(i.from)) qb = qb.gte("op_date", i.from as string);
       if (isDate(i.to)) qb = qb.lte("op_date", i.to as string);
@@ -574,6 +580,7 @@ for (const t of SITE_TOOLS) {
   TOOLS.push({ section: [], areas: t.areas, tool: t.tool as unknown as Anthropic.Tool, run: (c, i) => t.run({ db: c.db, areas: c.areas, today: c.today } as unknown as SiteCtx, i) });
 }
 
+// v42 (02.01.2027, Оля «Сразу всем»): mode "tg" — вопрос из Telegram-бота, только чтение, права человека проверяет public.tg_ask (tg_db.ts).
 // v36: отчёты остальных страниц (reports.ts). «*» — страницы без своей «области»: пускает или отказывает сама база.
 for (const t of REPORT_TOOLS) {
   const run: Tool["run"] = (c, i) => t.run({ db: c.db, areas: c.areas, today: c.today } as unknown as SiteCtx, i);
@@ -634,6 +641,10 @@ How to answer
 - A list only when it helps: one short line per item, at most 10 items. Plain text, **bold** at most, no tables, no headings, no emoji.
 - Amounts with spaces between thousands and ₴, rounded to whole hryvnias unless kopecks matter: 1 234 567 ₴. Dates as 12.12.2026. Name people and companies the way the data writes them, shortened if long.
 - When you compare periods, give both figures and the difference.
+- Write the whole answer in the reply language given below for this person, also when the tools, the section names or older messages are in another language. Only names stay as they are.
+- Lists from the tools come newest first, not by size. For «самый большой», «самая крупная», «топ» rank with query_data by groups or ask the tool for sort: amount, and before you write compare your pick with every amount in the result.
+- Say only what the result itself says. Where the money went, who got it and what for stands in the entry (who, purpose, moves); if it isn't there, leave it out or look it up, never guess.
+- A value that is missing or not recorded is not zero: say that it isn't recorded and give no figure for it.
 
 The data
 - Bank operations (dataset ops): statements from the connected banks (PrivatBank and A-Bank) for the own ФОП and ТОВ accounts, loaded regularly during the day. Each operation has a date, the own company, the account, the counterparty (name and ЄДРПОУ or ІПН code), the payment purpose and an amount of income or expense in UAH.
@@ -716,13 +727,28 @@ Deno.serve(async (req) => {
   const url = Deno.env.get("SUPABASE_URL")!;
   const anon = Deno.env.get("SUPABASE_ANON_KEY") || req.headers.get("apikey") || "";
   const jwt = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  if (!jwt) return reply(req, { error: "auth" }, 401);
-  const db = createClient(url, anon, {
-    global: { headers: { Authorization: `Bearer ${jwt}` } },
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const who = await db.auth.getUser(jwt);
-  if (who.error || !who.data.user) return reply(req, { error: "auth" }, 401);
+  let db: SupabaseClient, me = "", asker: Who;
+  const tg = body.mode === "tg";
+  if (tg) {
+    // из функции tg, служебным ключом. Чей вопрос и какой, говорит база по чату и номеру сообщения; из запроса ничего больше не берём
+    const sk = (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "").trim(), chat = Number(body.chat), mid = Number(body.mid);
+    if (!sk || req.headers.get("apikey") !== sk || !Number.isSafeInteger(chat) || !Number.isSafeInteger(mid)) return reply(req, { error: "auth" }, 401);
+    const admin = createClient(url, sk, { auth: { persistSession: false, autoRefreshToken: false } });
+    const open = await admin.rpc("tg_srv", { p_do: "ask_open", p: { chat, mid } });
+    if (open.error || !open.data?.text) return reply(req, { error: "no_question" }, 409);
+    db = tgDb((fn, p) => admin.rpc("tg_ask", { p_chat: chat, p_mid: mid, p_fn: fn, p })) as unknown as SupabaseClient;
+    asker = { chat, mid };
+    body = { mode: "tg", messages: [{ role: "user", text: open.data.text }], ask: { text: open.data.text, lead: open.data.lang === "uk" ? "(з Telegram)" : "(из Telegram)" }, lang: open.data.lang };
+  } else {
+    if (!jwt) return reply(req, { error: "auth" }, 401);
+    db = createClient(url, anon, {
+      global: { headers: { Authorization: `Bearer ${jwt}` } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const who = await db.auth.getUser(jwt);
+    if (who.error || !who.data.user) return reply(req, { error: "auth" }, 401);
+    me = who.data.user.id; asker = { who: me };
+  }
   const acc = await db.rpc("app_my_access");
   const access = acc.data as { sections?: string[]; areas?: Record<string, string>; role?: string; director?: boolean; accountant?: boolean; title?: string } | null;
   if (acc.error || !access) return reply(req, { error: "not_allowed" }, 403);
@@ -732,6 +758,7 @@ Deno.serve(async (req) => {
 
   if (!key) return reply(req, { error: "no_key" });
   const client = new Anthropic({ apiKey: key, maxRetries: 1 });
+  const cost = meter(tg ? "tg" : body.mode === "photo" ? "photo" : body.mode === "chat" ? "chat" : "site", asker);
   const siteP = ["photo", "chat"].includes(String(body.mode)) ? Promise.resolve(null as unknown as Site) : loadSite(SITE);
   const skillsP: Promise<SkillsPack | null> = ["photo", "chat"].includes(String(body.mode)) ? Promise.resolve(null) : loadSkills(SITE);
   const lang = LANG_NAME[String(body.lang)] ? String(body.lang) : "ru";
@@ -761,6 +788,7 @@ Deno.serve(async (req) => {
         tool_choice: { type: "tool", name: "fill_request" },
         messages: [{ role: "user", content: [part, { type: "text", text: "Read the payment details from this document." }] }],
       });
+      cost.add(msg);
       if (msg.stop_reason === "refusal") return reply(req, { error: "refused" });
       const use = msg.content.find((b) => b.type === "tool_use") as Anthropic.ToolUseBlock | undefined;
       if (!use) return reply(req, { error: "unreadable" });
@@ -790,7 +818,6 @@ Deno.serve(async (req) => {
       const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
       if (!service) return reply(req, { error: "failed" });
       const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
-      const me = who.data.user.id;
       const sc = await admin.rpc("chat_ai_scope", { p_room: room, p_caller: me });
       const scope = sc.data as { ok?: boolean; kind?: string; readers?: number; all_sections?: boolean; sections?: string[] } | null;
       if (sc.error || !scope || !scope.ok) return reply(req, { error: "not_allowed" }, 403);
@@ -810,7 +837,7 @@ Deno.serve(async (req) => {
         if (l && l.role === role) (l as { content: string }).content += "\n" + text; else cm.push({ role, content: text });
       };
       for (const m of list) {
-        if (m.ai) push("assistant", String(m.text || "").slice(0, 4000) || "…");
+        if (m.ai) push("assistant", noPrice(String(m.text || "")).slice(0, 4000) || "…");
         else push("user", `[${stamp(m.created_at)}] ${txt(m.author_name, 60)}: ${what(m)}${String(m.text || "").slice(0, 4000)}`);
       }
       while (cm.length && cm[0].role !== "user") cm.shift();
@@ -835,6 +862,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
           model: CHAT_MODEL, max_tokens: 2000, output_config: { effort: "low" },
           system: [{ type: "text", text: sys }], ...(toolsC.length ? { tools: toolsC } : {}), messages: cm,
         } as Anthropic.MessageCreateParamsNonStreaming);
+        cost.add(msg);
         if (msg.stop_reason === "refusal") return reply(req, { error: "refused" });
         const said = msg.content.filter((b) => b.type === "text").map((b) => (b as Anthropic.TextBlock).text).join("\n").trim();
         if (said) parts.push(said);
@@ -857,7 +885,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
       }
       const text = parts.join("\n\n").trim();
       if (!text) return reply(req, { error: "no_answer" });
-      const saved = await admin.rpc("chat_ai_msg", { p: { room, caller: me, text } });
+      const saved = await admin.rpc("chat_ai_msg", { p: { room, caller: me, text: text + priceLine(await cost.save(), lang) } });
       if (saved.error) throw saved.error;
       return reply(req, { msg: saved.data });
     }
@@ -897,7 +925,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
     }
 
     const roleBand = roleBandOf(access);
-    const allowed = TOOLS.filter((t) => (!t.ownerOnly || roleBand === "owner") && (mem || !MEM_TOOLS.some((x) => x.tool.name === t.tool.name)) && (t.areas ? can(ctx, ...t.areas) : has(ctx, ...t.section)));
+    const allowed = TOOLS.filter((t) => !(tg && TG_OFF.includes(t.tool.name)) && (!t.ownerOnly || roleBand === "owner") && (mem || !MEM_TOOLS.some((x) => x.tool.name === t.tool.name)) && (t.areas ? can(ctx, ...t.areas) : has(ctx, ...t.section)));
     const tools = allowed.map((t, n) => (n === allowed.length - 1 ? { ...t.tool, cache_control: { type: "ephemeral" } } : t.tool)) as Anthropic.Tool[];
 
     // Own companies: payments between them are internal moves, not turnover.
@@ -923,7 +951,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
           `The person is on the page: ${ctx.section || "—"}. ${ctx.form ? `Their «Мой день» form is open for ${ctx.form.day}. ` : ""}${sectionsNote}` +
           roleNote(roleBand, access.title) +
           (own ? `\nOwn companies (ФОП/ТОВ), money between them is an internal move: ${own}.` : "") +
-          versionNote(site) + freshNote(body.menu, site.nav) + screenNote(body.screen, site.nav) + skillsNote(pickedSkills) + (mem ? memNote(mem) : ""),
+          versionNote(site) + freshNote(body.menu, site.nav) + screenNote(body.screen, site.nav) + skillsNote(pickedSkills) + (mem ? memNote(mem) : "") + (tg ? TG_NOTE : ""),
       },
     ];
 
@@ -942,7 +970,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
           messages,
         } as Anthropic.MessageStreamParams);
         stream.on("text", (d: string) => send({ t: "delta", d }));
-        const msg = await stream.finalMessage();
+        const msg = cost.add(await stream.finalMessage());
         if (msg.stop_reason === "refusal") return { error: "refused" };
         const said = msg.content.filter((b) => b.type === "text").map((b) => (b as Anthropic.TextBlock).text).join("\n").trim();
         if (said) parts.push(said);
@@ -965,14 +993,18 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
         }
         if (ctx.charts) send({ t: "charts", charts: ctx.charts });
         if (ctx.workday && names.includes("workday_fill")) send({ t: "workday", fill: ctx.workday });
-        messages.push({ role: "user", content: results });
+        // после длинных данных на чужом языке модель сбивается на него: язык ответа напоминаем в конце
+        messages.push({ role: "user", content: [...results, { type: "text", text: `(Site note: write the answer in ${LANG_NAME[lang]}.)` }] });
       }
       let text = parts.join("\n\n");
+      if (tg) text = tgText(text);
+      const price = await cost.save();
       if (!text && ctx.saved) text = lang === "en" ? "Saved." : "Записано.";
       if (!text && ctx.workday) text = lang === "en" ? "The text is in the fields. Check it and submit it yourself." : lang === "uk" ? "Текст у комірках. Перевірте й здайте самі." : "Текст в ячейках. Проверьте и сдайте сами.";
       if (!text && ctx.charts) text = lang === "en" ? "Done, see the home page." : lang === "uk" ? "Готово, дивіться на головній." : "Готово, смотрите на главной.";
-      const kept = mem && text ? await keep(db, mem.conv, { ...ask!, pics: pictures(hist[hist.length - 1]?.images)?.length || null }, question, text, ctx.workday ? String(ctx.workday.day) : undefined) : null;
-      return { text: text || null, ...(kept ? { mem: kept } : {}), ...(pics ? { pics } : {}), ...(ctx.saved ? { saved_feedback: true } : {}), ...(ctx.charts ? { charts: ctx.charts } : {}), ...(ctx.workday ? { workday: ctx.workday } : {}), ...(ctx.slink ? { slink: ctx.slink } : {}), ...(text ? {} : { error: "no_answer" }) };
+      const kept = mem && text ? await keep(db, mem.conv, { ...ask!, pics: pictures(hist[hist.length - 1]?.images)?.length || null, price }, question, text, ctx.workday ? String(ctx.workday.day) : undefined) : null;
+      if (tg && text) text += priceLine(price, lang);
+      return { text: text || null, ...(price === null ? {} : price), ...(kept ? { mem: kept } : {}), ...(pics ? { pics } : {}), ...(ctx.saved ? { saved_feedback: true } : {}), ...(ctx.charts ? { charts: ctx.charts } : {}), ...(ctx.workday ? { workday: ctx.workday } : {}), ...(ctx.slink ? { slink: ctx.slink } : {}), ...(text ? {} : { error: "no_answer" }) };
     };
 
     if (body.stream) {
@@ -986,6 +1018,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
             console.error("ai error", e instanceof Anthropic.APIError ? e.status : "", (e as Error)?.name, String((e as Error)?.message || "").slice(0, 200));
             send({ t: "done", error: apiError(e) });
           }
+          cost.save();
           try { ctrl.close(); } catch { /* closed */ }
         },
       });
@@ -995,5 +1028,5 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
   } catch (e) {
     console.error("ai error", e instanceof Anthropic.APIError ? e.status : "", (e as Error)?.name);
     return reply(req, { error: apiError(e) });
-  }
+  } finally { cost.save(); }
 });

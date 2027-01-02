@@ -27,7 +27,7 @@ const box = stub(), S = 'https://site.invalid/adonai/', next = async () => JSON.
 sql(`insert into app_private.digest_outbox(user_id, day) select user_id, (now() at time zone 'Europe/Kyiv')::date - 1 from public.app_users where status = 'active' order by user_id;
   select app_private.donai_team_post(id) from app_private.donai_talk; select app_private.donai_team_post(app_private.donai_team_draft('${X}', 'free', 'Запитання?'))`);
 T('отправлено всё: 2 письма Donai и 4 сводки', (await run({ next, result, send: box.send, site: S })).sent, 6);
-const by = (to, s) => box.box.find((m) => m.to === to && m.subject.includes(s)), TIP = 'Повідомлення можна отримувати в Telegram: підключіть його у «Профілі»';
+const by = (to, s) => box.box.find((m) => m.to === to && m.subject.includes(s)), TIP = 'Фото службових і чеків можна прикріпити на сайті або надіслати боту в Telegram. Підключити Telegram: «Профіль»';
 const dk = by('kasa@test.invalid', 'Donai'), sk = by('kasa@test.invalid', 'Адонай'), so = by('oper@test.invalid', 'Адонай'), sw = by('own@test.invalid', 'Адонай'), dx = by('nocard@test.invalid', 'Donai');
 T('письмо Donai: справа внизу мелко сайт и Telegram, один раз', [dk.html.split(TIP).length, /text-align:right;font-size:11px[^]*Сайт Адонай[^]*Telegram/.test(dk.html), dk.text.endsWith(`Сайт Адонай: ${S}\n${TIP}: ${S}#/profile`), dk.text.split('Сайт Адонай').length], [2, true, true, 2]);
 T('письмо Donai подписано как программа, по-украински', [dk.text.includes('Donai, ШІ-помічник фірми «Адонай»\nЛист підготувала програма, не людина.'), /[ыэъё]/i.test(dk.text.replace('Надежда', '')), dx.subject], [true, false, 'Donai: запитання про роботу']);

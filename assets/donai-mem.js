@@ -20,8 +20,8 @@ window.adonaiDonaiMem = ({ Api, esc, I, lang, toast }) => {
   const next = (f) => { const p = queue.then(f, f); queue = p.catch(() => {}); return p; };
   const ready = () => Promise.race([queue, new Promise((ok) => setTimeout(ok, 3000))]);
   const mine = () => user === ((Api.user && Api.user.id) || null);
-  const row = (m) => ({ role: m.role, text: m.hid ? x("hid") : m.text, ...(m.hid ? { hid: true } : {}), ...(m.go ? { go: m.go } : {}), ...(m.about ? { about: m.about } : {}), ...(m.lead ? { lead: m.lead } : {}), ...(m.wd ? { wd: m.wd } : {}), ...(m.pics ? { pics: m.pics } : {}) });
-  const slim = (m) => ({ role: m.role, text: m.text, go: m.go || null, about: m.about || null, lead: m.lead || null, wd: m.wd || null, pics: m.pics || null });
+  const row = (m) => ({ role: m.role, text: m.hid ? x("hid") : m.text, ...(m.hid ? { hid: true } : {}), ...(m.go ? { go: m.go } : {}), ...(m.about ? { about: m.about } : {}), ...(m.lead ? { lead: m.lead } : {}), ...(m.wd ? { wd: m.wd } : {}), ...(m.pics ? { pics: m.pics } : {}), ...(typeof m.usd === "number" ? { usd: m.usd } : {}), ...(typeof m.uah === "number" ? { uah: m.uah } : {}) });
+  const slim = (m) => ({ role: m.role, text: m.text, go: m.go || null, about: m.about || null, lead: m.lead || null, wd: m.wd || null, pics: m.pics || null, usd: typeof m.usd === "number" ? m.usd.toFixed(6) : null, uah: typeof m.uah === "number" ? m.uah.toFixed(4) : null });
   // Разговор с сервера. local — то, что лежит в этом браузере: ложится на сервер отдельным разговором и остаётся открытым, из браузера уходит только после этого.
   const pull = (local) => next(() => get(local));
   async function get(local) {

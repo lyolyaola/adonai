@@ -29,6 +29,7 @@ export const memNote = (m: Mem) => "\nMemory: this conversation is kept on the s
   (m.old.length ? `\nFrom older talks, found by the words of this question (may be out of date, may be beside the point): ${m.old.map((x) => `[${stamp(x.at)}] ${x.role === "assistant" ? "you" : "they"}: «${one(x.text, 300)}»`).join("; ")}.` : "") +
   (m.more ? ` There are ${m.more} older messages: tool recall finds them.` : "");
 
+const fix = (p: unknown, k: string, n: number) => { const v = (p as Record<string, unknown> | null)?.[k]; return typeof v === "number" ? v.toFixed(n) : null; };   // цена ответа (cost.ts)
 // Записать вопрос и ответ. Не вышло — ответ человеку всё равно уходит, сайт покажет разговор из браузера.
 export async function keep(db: Db, conv: number, ask: Row, q: string, answer: string, wd?: string): Promise<{ conv: number; ids: number[] } | null> {
   const go = [...answer.matchAll(/\[\[([a-z.]{2,24})\]\]/g)].slice(0, 3).map((x) => ({ id: x[1] }));
@@ -36,7 +37,7 @@ export async function keep(db: Db, conv: number, ask: Row, q: string, answer: st
   try {
     const { data, error } = await db.rpc("donai_mem", { p: { op: "say", conv, msgs: [
       { role: "user", text: q, about: one(ask.about, 200) || null, lead: one(ask.lead, 600) || null, pics: ask.pics ?? null },
-      { role: "assistant", text, go: go.length ? go : null, wd: wd || null }] } });
+      { role: "assistant", text, go: go.length ? go : null, wd: wd || null, usd: fix(ask.price, "usd", 6), uah: fix(ask.price, "uah", 4) }] } });
     return error || !data ? null : { conv: Number(data.conv), ids: data.ids || [] };
   } catch { return null; }
 }
