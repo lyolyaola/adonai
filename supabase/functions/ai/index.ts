@@ -19,6 +19,7 @@ import { keep, loadMem, MEM_TOOLS, type Mem, memNote, turns } from "./memory.ts"
 import { can, closedNote, SITE_PROMPT, SITE_TOOLS, type SiteCtx } from "./site_tools.ts";
 import { REPORT_PROMPT, REPORT_TOOLS } from "./reports.ts";
 import { STAFF_AREAS, STAFF_TOOLS } from "./staff_people.ts";
+import { TG_NOTE, TG_OFF, tgDb, tgText } from "./tg_db.ts";
 import { type DayForm, dayForm, WORKDAY_MANAGER_TOOLS, WORKDAY_PROMPT, WORKDAY_TOOLS } from "./workday.ts";
 
 const MODEL = "claude-haiku-5-5"; // invoice photos: forced tool choice needs this model
@@ -575,6 +576,7 @@ for (const t of SITE_TOOLS) {
   TOOLS.push({ section: [], areas: t.areas, tool: t.tool as unknown as Anthropic.Tool, run: (c, i) => t.run({ db: c.db, areas: c.areas, today: c.today } as unknown as SiteCtx, i) });
 }
 
+// v42 (02.01.2027, Оля «Сразу всем»): mode "tg" — вопрос из Telegram-бота, только чтение, права человека проверяет public.tg_ask (tg_db.ts).
 // v36: отчёты остальных страниц (reports.ts). «*» — страницы без своей «области»: пускает или отказывает сама база.
 for (const t of REPORT_TOOLS) {
   const run: Tool["run"] = (c, i) => t.run({ db: c.db, areas: c.areas, today: c.today } as unknown as SiteCtx, i);
@@ -704,13 +706,27 @@ Deno.serve(async (req) => {
   const url = Deno.env.get("SUPABASE_URL")!;
   const anon = Deno.env.get("SUPABASE_ANON_KEY") || req.headers.get("apikey") || "";
   const jwt = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  if (!jwt) return reply(req, { error: "auth" }, 401);
-  const db = createClient(url, anon, {
-    global: { headers: { Authorization: `Bearer ${jwt}` } },
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const who = await db.auth.getUser(jwt);
-  if (who.error || !who.data.user) return reply(req, { error: "auth" }, 401);
+  let db: SupabaseClient, me = "";
+  const tg = body.mode === "tg";
+  if (tg) {
+    // из функции tg, служебным ключом. Чей вопрос и какой, говорит база по чату и номеру сообщения; из запроса ничего больше не берём
+    const sk = (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "").trim(), chat = Number(body.chat), mid = Number(body.mid);
+    if (!sk || req.headers.get("apikey") !== sk || !Number.isSafeInteger(chat) || !Number.isSafeInteger(mid)) return reply(req, { error: "auth" }, 401);
+    const admin = createClient(url, sk, { auth: { persistSession: false, autoRefreshToken: false } });
+    const open = await admin.rpc("tg_srv", { p_do: "ask_open", p: { chat, mid } });
+    if (open.error || !open.data?.text) return reply(req, { error: "no_question" }, 409);
+    db = tgDb((fn, p) => admin.rpc("tg_ask", { p_chat: chat, p_mid: mid, p_fn: fn, p })) as unknown as SupabaseClient;
+    body = { mode: "tg", messages: [{ role: "user", text: open.data.text }], ask: { text: open.data.text, lead: open.data.lang === "uk" ? "(з Telegram)" : "(из Telegram)" }, lang: open.data.lang };
+  } else {
+    if (!jwt) return reply(req, { error: "auth" }, 401);
+    db = createClient(url, anon, {
+      global: { headers: { Authorization: `Bearer ${jwt}` } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const who = await db.auth.getUser(jwt);
+    if (who.error || !who.data.user) return reply(req, { error: "auth" }, 401);
+    me = who.data.user.id;
+  }
   const acc = await db.rpc("app_my_access");
   const access = acc.data as { sections?: string[]; areas?: Record<string, string> } | null;
   if (acc.error || !access) return reply(req, { error: "not_allowed" }, 403);
@@ -777,7 +793,6 @@ Deno.serve(async (req) => {
       const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
       if (!service) return reply(req, { error: "failed" });
       const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
-      const me = who.data.user.id;
       const sc = await admin.rpc("chat_ai_scope", { p_room: room, p_caller: me });
       const scope = sc.data as { ok?: boolean; kind?: string; readers?: number; all_sections?: boolean; sections?: string[] } | null;
       if (sc.error || !scope || !scope.ok) return reply(req, { error: "not_allowed" }, 403);
@@ -883,7 +898,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
       messages.splice(0, messages.length, ...past, { role: "user", content });
     }
 
-    const allowed = TOOLS.filter((t) => (mem || !MEM_TOOLS.some((x) => x.tool.name === t.tool.name)) && (t.areas ? can(ctx, ...t.areas) : has(ctx, ...t.section)));
+    const allowed = TOOLS.filter((t) => !(tg && TG_OFF.includes(t.tool.name)) && (mem || !MEM_TOOLS.some((x) => x.tool.name === t.tool.name)) && (t.areas ? can(ctx, ...t.areas) : has(ctx, ...t.section)));
     const tools = allowed.map((t, n) => (n === allowed.length - 1 ? { ...t.tool, cache_control: { type: "ephemeral" } } : t.tool)) as Anthropic.Tool[];
 
     // Own companies: payments between them are internal moves, not turnover.
@@ -903,7 +918,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
         text: `Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME[lang]}. ` +
           `The person is on the page: ${ctx.section || "—"}. ${ctx.form ? `Their «Мой день» form is open for ${ctx.form.day}. ` : ""}${sectionsNote}` +
           (own ? `\nOwn companies (ФОП/ТОВ), money between them is an internal move: ${own}.` : "") +
-          versionNote(site) + freshNote(body.menu, site.nav) + screenNote(body.screen, site.nav) + (mem ? memNote(mem) : ""),
+          versionNote(site) + freshNote(body.menu, site.nav) + screenNote(body.screen, site.nav) + (mem ? memNote(mem) : "") + (tg ? TG_NOTE : ""),
       },
     ];
 
@@ -948,6 +963,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
         messages.push({ role: "user", content: results });
       }
       let text = parts.join("\n\n");
+      if (tg) text = tgText(text);
       if (!text && ctx.saved) text = lang === "en" ? "Saved." : "Записано.";
       if (!text && ctx.workday) text = lang === "en" ? "The text is in the fields. Check it and submit it yourself." : lang === "uk" ? "Текст у комірках. Перевірте й здайте самі." : "Текст в ячейках. Проверьте и сдайте сами.";
       if (!text && ctx.charts) text = lang === "en" ? "Done, see the home page." : lang === "uk" ? "Готово, дивіться на головній." : "Готово, смотрите на главной.";

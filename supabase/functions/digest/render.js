@@ -37,7 +37,7 @@ const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k]);
 const line1 = (s) => String(s).replace(/[\u0000-\u001f\u2028\u2029]+/g, " ").trim();
 
 // Мелко справа внизу: ссылка на сайт и, у кого Telegram не подключён (решает база, только сотрудники), напоминание о нём
-const SIDE = { ru: ["Сайт Адонай", "Фото служебных и чеков прикрепляйте на сайте, в Telegram пока только текстовые сообщения. Подключить Telegram: «Профиль»"], uk: ["Сайт Адонай", "Фото службових і чеків прикріплюйте на сайті, у Telegram поки лише текстові повідомлення. Підключити Telegram: «Профіль»"], en: ["Adonai site", "Attach photos of notes and receipts on the site, Telegram takes only text for now. Connect Telegram: Profile"] };
+const SIDE = { ru: ["Сайт Адонай", "Фото служебных и чеков можно прикрепить на сайте или прислать боту в Telegram. Подключить Telegram: «Профиль»"], uk: ["Сайт Адонай", "Фото службових і чеків можна прикріпити на сайті або надіслати боту в Telegram. Підключити Telegram: «Профіль»"], en: ["Adonai site", "Attach photos of notes and receipts on the site or send them to the Telegram bot. Connect Telegram: Profile"] };
 export function side(lang, site, tip, link = true) {
   const w = SIDE[lang] || SIDE.ru, base = String(site).replace(/\/+$/, "") + "/", a = [...(link ? [[w[0], base]] : []), ...(tip ? [[w[1], base + "#/profile"]] : [])];
   return a.length ? { html: `<p style="margin:14px 0 0;text-align:right;font-size:11px;line-height:1.5;color:#5b6675">${a.map(([t, u]) => `<a href="${esc(u)}" style="color:#5b6675">${esc(t)}</a>`).join("<br>")}</p>`, text: "\n\n" + a.map(([t, u]) => `${t}: ${u}`).join("\n") } : { html: "", text: "" };
