@@ -499,6 +499,10 @@
     stopForgot();
     await Api.ready;
     if (Api.recovery) { renderNewPassword(); hideSplash(); return; }
+    if (Api.googleError) {
+      Api.clearGoogleError();
+      if (!Api.signedIn) { renderLogin(t("Не получилось войти через Google. Повторите вход или используйте почту и пароль.")); hideSplash(); return; }
+    }
     if (Api.linkError) {
       Api.doneRecovery();
       if (!Api.signedIn) { renderLogin(t("Ссылка для смены пароля устарела или уже использована. Нажмите «Забыли пароль?» ещё раз.")); hideSplash(); return; }
@@ -662,11 +666,25 @@
         <div class="pw-wrap">${pwField("password", "current-password")}${eyeBtn("password")}</div>
         <button type="button" class="link-btn forgot-link" id="toForgot">${t("Забыли пароль?")}</button></div>
       <button class="btn btn-primary" id="loginBtn" type="submit">${t("Войти")}</button>
+      ${Api.googleEnabled ? `<button class="btn btn-google" id="googleLoginBtn" type="button"><img src="assets/vendor/google-g-logo.png" alt="" aria-hidden="true">${t("Войти через Google")}</button>` : ""}
       <div class="login-foot">${I.users}<span>${t("Нет доступа? Откройте «Регистрация» и отправьте заявку.")}</span></div>
     </${FORM}>`;
   }
   function wireLogin() {
     $("#toForgot").onclick = () => renderForgot();
+    const googleBtn = $("#googleLoginBtn");
+    if (googleBtn) {
+      googleBtn.onclick = async () => {
+        const err = $("#loginError");
+        googleBtn.disabled = true; err.classList.add("hidden");
+        try { await Api.googleSignIn(); }
+        catch (_) {
+          err.textContent = t("Не получилось войти через Google. Повторите вход или используйте почту и пароль.");
+          err.classList.remove("hidden"); googleBtn.disabled = false;
+        }
+      };
+      window.addEventListener("pageshow", () => { if (googleBtn.isConnected) googleBtn.disabled = false; }, { once: true });
+    }
     onSend($("#loginForm"), $("#loginBtn"), async () => {
       const pw = $("#password"), email = $("#email").value.trim(), password = pw.value;
       const err = $("#loginError"), btn = $("#loginBtn");
