@@ -300,7 +300,7 @@ const TOOLS: { section: string[]; areas?: string[]; tool: Anthropic.Tool; run: (
     section: ["bank"],
     tool: {
       name: "operations",
-      description: "List single bank operations, newest first (max 50): who, when, how much, what for. direction C = income, D = expense. internal_kind own/cash marks an internal move (not turnover). q searches counterparty name, code and purpose. For sums and rankings use query_data.",
+      description: "List single bank operations, newest first or, with sort: amount, the largest first (max 50): who, when, how much, what for. direction C = income, D = expense. internal_kind own/cash marks an internal move (not turnover). q searches counterparty name, code and purpose. For sums and rankings use query_data.",
       input_schema: {
         type: "object",
         properties: {
@@ -310,6 +310,7 @@ const TOOLS: { section: string[]; areas?: string[]; tool: Anthropic.Tool; run: (
           direction: { type: "string", enum: ["in", "out"] },
           q: { type: "string" },
           min_amount: { type: "number" },
+          sort: { type: "string", enum: ["newest", "amount"], description: "amount = the largest first" },
           limit: { type: "integer" },
         },
       },
@@ -317,7 +318,7 @@ const TOOLS: { section: string[]; areas?: string[]; tool: Anthropic.Tool; run: (
     run: async (c, i) => {
       let qb = c.db.from("site_operations_x")
         .select("doc_no,op_at,company,account_name,account,currency,direction,amount,counterparty,counterparty_code,purpose,internal_kind")
-        .order("op_at", { ascending: false })
+        .order(i.sort === "amount" ? "amount" : "op_at", { ascending: false })
         .limit(lim(i.limit, 20, 50));
       if (isDate(i.from)) qb = qb.gte("op_date", i.from as string);
       if (isDate(i.to)) qb = qb.lte("op_date", i.to as string);
@@ -626,6 +627,10 @@ How to answer
 - A list only when it helps: one short line per item, at most 10 items. Plain text, **bold** at most, no tables, no headings, no emoji.
 - Amounts with spaces between thousands and ₴, rounded to whole hryvnias unless kopecks matter: 1 234 567 ₴. Dates as 12.12.2026. Name people and companies the way the data writes them, shortened if long.
 - When you compare periods, give both figures and the difference.
+- Write the whole answer in the reply language given below for this person, also when the tools, the section names or older messages are in another language. Only names stay as they are.
+- Lists from the tools come newest first, not by size. For «самый большой», «самая крупная», «топ» rank with query_data by groups or ask the tool for sort: amount, and before you write compare your pick with every amount in the result.
+- Say only what the result itself says. Where the money went, who got it and what for stands in the entry (who, purpose, moves); if it isn't there, leave it out or look it up, never guess.
+- A value that is missing or not recorded is not zero: say that it isn't recorded and give no figure for it.
 
 The data
 - Bank operations (dataset ops): statements from PrivatBank for every account of the own ФОП and ТОВ, loaded during the day every 15 minutes. Each operation has a date, the own company, the account, the counterparty (name and ЄДРПОУ or ІПН code), the payment purpose and an amount of income or expense in UAH.
