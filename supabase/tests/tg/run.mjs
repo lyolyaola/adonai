@@ -9,7 +9,7 @@ const sql = (q) => { const r = raw(q); if (r.status) throw new Error((/ERROR:\s*
 const J = (o) => `$j$${JSON.stringify(o)}$j$::jsonb`, err = (f) => { try { f(); return 'прошло'; } catch (e) { return e.message; } };
 const fp = () => sql(`select string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid::regprocedure::text) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'app_private')`);
 sql(fs.readFileSync(H + '/base.sql', 'utf8')); const before = fp(), load = (f) => sql(fs.readFileSync(R + f, 'utf8'));
-load('/migrations/20270102090000_tg.sql'); load('/migrations/20270102090000_tg.sql');
+load('/migrations/20270102090000_tg.sql'); load('/migrations/20270102090000_tg.sql'); const mid = fp(); load('/migrations/20270102120000_tg_chat.sql'); load('/migrations/20270102120000_tg_chat.sql');
 const U = (x) => '00000000-0000-0000-0000-0000000000' + x, OWN = U('a1'), K = U('b1'), O = U('b2'), X = U('b3'), Z = U('b4');
 const my = (u, p = {}) => JSON.parse(sql(`set t.uid = '${u || ''}'; set role authenticated; select public.tg_my(${J(p)})`));
 const team = (p) => JSON.parse(sql(`set t.uid = '${OWN}'; set role authenticated; select public.donai_team(${J(p)})`));
@@ -23,7 +23,7 @@ const tgs = http.createServer((q, s) => { let b = ''; q.on('data', (d) => b += d
   const e = next.shift(); if (e === 'drop') return s.destroy(); if (e === 'hang') return; if (e) return say(e.error_code, { ok: false, ...e }); box.push(a); say(200, { ok: true, result: { message_id: box.length } }); }); });
 await new Promise((r) => tgs.listen(0, '127.0.0.1', r)); const base = 'http://127.0.0.1:' + tgs.address().port, tg = bot(TOKEN, base, 700);
 const go = (q, t = tg) => handle({ method: 'POST', hook: null, key: null, jwt: '', body: null, ...q }, { srv, asUser, tg: t, self: 'https://self.invalid/functions/v1/tg' });
-const CRON = 'a'.repeat(64), send = (t) => go({ key: CRON }, t), press = (code, id, x = {}) => go({ hook: hook.secret_token, body: { message: { chat: { id, type: 'private' }, from: { id, first_name: 'Ім’я', username: 'nick' }, text: '/start ' + code, ...x } } });
+let MID = 1000; const CRON = 'a'.repeat(64), send = (t) => go({ key: CRON }, t), press = (code, id, x = {}) => go({ hook: hook.secret_token, body: { message: { message_id: ++MID, chat: { id, type: 'private' }, from: { id, first_name: 'Ім’я', username: 'nick' }, text: '/start ' + code, ...x } } });
 const code = (u) => my(u, { action: 'link' }).url.split('start=')[1], day = (d = '12:00') => `2030-01-02 ${d}+02`;
 const row = (u) => sql(`select topic || ':' || coalesce(tg_status, '-') || ':' || coalesce(mail_status, '-') from app_private.donai_talk where user_id = '${u}' and dir = 'out' order by id desc limit 1`);
 
@@ -33,7 +33,7 @@ T('без бота кода нет', err(() => my(OWN, { action: 'link' })), 'no
 T('служебные функции и таблицы человеку закрыты', sql(`select has_function_privilege('authenticated','public.tg_srv(text,jsonb)','execute') or has_function_privilege('anon','public.tg_my(jsonb)','execute') or has_function_privilege('authenticated','app_private.tg_next(timestamptz)','execute') or has_table_privilege('authenticated','app_private.tg_links','select') or has_table_privilege('service_role','app_private.tg_codes','select')`), 'f');
 T('подключить бота: сотрудник', await go({ jwt: K, body: { action: 'setup' } }), [403, { error: 'owner_only' }]); T('подключить бота: чужой', await go({ jwt: 'zz', body: { action: 'setup' } }), [403, { error: 'owner_only' }]);
 T('ключа ещё нет', await go({ jwt: OWN, body: { action: 'setup' } }, null), [200, { error: 'no_token' }]); T('ключ неверный, сам ключ не показан', await go({ jwt: OWN, body: { action: 'setup' } }, bot('bad', base)), [200, { error: 'bad_token' }]); T('бот не включён', sql('select enabled from app_private.tg_cfg'), 'f');
-T('бот подключён', await go({ jwt: OWN, body: { action: 'setup' } }), [200, { bot: 'firma_test_bot' }]); T('Telegram знает адрес и пропуск, берём только сообщения', [hook.url, /^[a-f0-9]{64}$/.test(hook.secret_token), hook.allowed_updates, hook.drop_pending_updates], ['https://self.invalid/functions/v1/tg', true, ['message'], true]);
+T('бот подключён', await go({ jwt: OWN, body: { action: 'setup' } }), [200, { bot: 'firma_test_bot' }]); T('Telegram знает адрес и пропуск, берём сообщения и нажатия', [hook.url, /^[a-f0-9]{64}$/.test(hook.secret_token), hook.allowed_updates, hook.drop_pending_updates], ['https://self.invalid/functions/v1/tg', true, ['message', 'callback_query'], true]);
 
 // 2. Привязка
 T('чужой без пропуска', [(await go({ hook: 'x', body: {} }))[0], (await go({ hook: '', body: {} }))[0], (await go({ key: 'b'.repeat(64) }))[0], (await go({}))[0], (await handle({ method: 'GET' }, {}))[0]], [401, 401, 401, 401, 405]);
@@ -44,11 +44,11 @@ const c0 = c; c = code(OWN); await press(c0, 501); T('новый код отме
 sql(`update app_private.tg_codes set expires_at = now() - interval '1 second'`); await press(c, 501); T('через 10 минут код не действует', /уже не действует/.test(box.pop().text), true);
 c = code(OWN); await press(c, 501); T('подключён', [/^Готово/.test(box[0].text), box[0].chat_id, my(OWN).link.name], [true, 501, 'Ім’я (@nick)']); await press(c, 501); T('повтор того же нажатия не ошибка', /^Готово/.test(box.at(-1).text), true);
 await press(c, 666); T('чужой с тем же кодом не подключится', [/уже не действует/.test(box.at(-1).text), sql('select string_agg(chat_id::text, \',\') from app_private.tg_links')], [true, '501']);
-box = []; await go({ hook: hook.secret_token, body: { message: { chat: { id: 501, type: 'private' }, from: { id: 501 }, text: 'личный текст' } } }); await press('', 501, { text: '/start' }); await go({ hook: hook.secret_token, body: { edited_message: {} } }); await go({ hook: hook.secret_token, body: null });
-T('обычные сообщения: нет ответа и нигде не записаны', [box.length, sql(`select count(*) from public.chat_msgs where text ~ 'личный'`), sql(`select count(*) from app_private.donai_talk where body ~ 'личный'`)], [0, '0', '0']);
+box = []; await go({ hook: hook.secret_token, body: { message: { message_id: ++MID, chat: { id: 501, type: 'private' }, from: { id: 501 }, text: 'личный текст' } } }); await press('', 501, { text: '/start' }); await go({ hook: hook.secret_token, body: { edited_message: {} } }); await go({ hook: hook.secret_token, body: null });
+T('переписок нет: сказано прямо, на «/start» подсказка, текст нигде не записан', [box.map((x) => /^Не передано: у вас ещё нет/.test(x.text)).join(),  sql(`select count(*) from public.chat_msgs where text ~ 'личный'`), sql(`select count(*) from app_private.donai_talk where body ~ 'личный'`)], ['true,false', '0', '0']);
 
 // 3. Пробное владельцу
-T('пробное сотруднику не даётся', my(K, { action: 'test' }), { show: false }); T('пробное в очереди', my(OWN, { action: 'test' }).test, 'queued'); T('второе сразу нельзя', err(() => my(OWN, { action: 'test' })), 'too_often');
+box = []; T('пробное сотруднику не даётся', my(K, { action: 'test' }), { show: false }); T('пробное в очереди', my(OWN, { action: 'test' }).test, 'queued'); T('второе сразу нельзя', err(() => my(OWN, { action: 'test' })), 'too_often');
 T('задание будит отправителя', [sql('select app_private.tg_tick()'), sql('select url from net.calls order by ctid desc limit 1')], ['sent', 'http://127.0.0.1:1/tg']); T('ушло одно', await send(), [200, { sent: 1, failed: 0, later: 0, stop: null }]);
 T('текст пробного, только владельцу', [/^Пробное/.test(box[0].text), box[0].chat_id, box.length, my(OWN).test], [true, 501, 1, 'sent']); T('очередь пуста', [await send(), sql('select app_private.tg_tick()')], [[200, { sent: 0, failed: 0, later: 0, stop: null }], 'empty']);
 
@@ -76,5 +76,5 @@ await press(code(K), 601); ask(K, 'Бот выключен'); sql('update app_pr
 sql(`update public.app_users set status = 'blocked' where user_id = '${K}'`); T('уволенному не пишем', sql(`select app_private.tg_chat('${K}') is null`), 't'); sql(`update public.app_users set status = 'active' where user_id = '${K}'`);
 T('журнал: кто подключил и отключил, без имени Telegram', sql(`select bool_and(note not like '%nick%') and count(*) filter (where action = 'tg_link') >= 3 and count(*) filter (where action = 'tg_unlink') = 1 from public.audit_log where tbl = 'tg_links'`), 't');
 // 6. Откат
-load('/ops/tg/rollback.sql'); T('откат: функции как были', fp() === before, true); T('таблиц нет', sql(`select to_regclass('app_private.tg_links') is null`), 't');
+load('/ops/tg_chat/rollback.sql'); load('/migrations/20270102090000_tg.sql'); T('откат связи с чатом: функции как в v324', fp() === mid, true); load('/ops/tg/rollback.sql'); T('откат: функции как были', fp() === before, true); T('таблиц нет', sql(`select to_regclass('app_private.tg_links') is null`), 't');
 console.log(`${n - bad} из ${n}`); tgs.close(); tgs.closeAllConnections(); process.exit(bad ? 1 : 0);

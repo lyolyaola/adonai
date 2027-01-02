@@ -32,11 +32,13 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "method" }, 405);
   const jwt = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  const { data: who } = await db.auth.getUser(jwt);
-  const uid = who && who.user && who.user.id;
+  let body: { msg?: number; key?: boolean; author?: string } = {};
+  try { body = (await req.json()) || {}; } catch { /* empty */ }
+  // функция tg со служебным ключом говорит, кто автор: ответ из Telegram, своего входа на сайт у запроса нет
+  const own = jwt !== "" && jwt === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const { data: who } = own ? { data: null } : await db.auth.getUser(jwt);
+  const uid = own ? body.author : who && who.user && who.user.id;
   if (!uid) return json({ error: "no_access" }, 401);
-  let body: { msg?: number; key?: boolean } = {};
-  try { body = await req.json(); } catch { /* empty */ }
   const k = await keys();
   if (!k) return json({ error: "no_keys" }, 500);
   if (body.key) return json({ key: k.public });
