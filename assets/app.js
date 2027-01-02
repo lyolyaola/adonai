@@ -1277,7 +1277,7 @@
       busy = false; live = null; if (costs) costs.after();
       if (sentPics && r && !r.error && r.pics !== sentPics) r = { error: "no_pics" }; // ответ без снимка хуже, чем честная ошибка
       if (shots.length && r && r.error) pics.back(shots);
-      if (r && typeof r.text === "string" && r.text.trim()) { setDay(r.workday); if (memo) memo.seen(r.mem); msgs.push({ ...marks(r.text.trim()), ...(wd ? { wd: wd.day } : {}), ...(r.slink ? { sl: r.slink } : {}), ...(typeof r.usd === "number" ? { usd: r.usd } : {}) }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
+      if (r && typeof r.text === "string" && r.text.trim()) { setDay(r.workday); if (memo) memo.seen(r.mem); msgs.push({ ...marks(r.text.trim()), ...(wd ? { wd: wd.day } : {}), ...(r.slink ? { sl: r.slink } : {}), ...(typeof r.usd === "number" ? { usd: r.usd, ...(typeof r.uah === "number" ? { uah: r.uah } : {}) } : {}) }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
       else msgs.push({ role: "assistant", text: aiErr(r && r.error), err: true });
       store(); draw();
     }

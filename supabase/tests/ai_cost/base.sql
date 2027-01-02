@@ -12,3 +12,6 @@ create function public.donai_mem(p jsonb) returns jsonb language plpgsql securit
         jsonb_strip_nulls(jsonb_build_object(
           'wd', case when x ->> 'wd' ~ '^\d{4}-\d\d-\d\d$' then x ->> 'wd' end, 'pics', case when x ->> 'pics' ~ '^[1-4]$' then (x ->> 'pics')::int end)); end $$;
 create function app_private.is_owner() returns boolean language sql stable security definer set search_path to '' as $$ select exists (select 1 from public.app_users u where u.user_id = auth.uid() and u.status = 'active' and u.role = 'owner') $$;
+-- курс НБУ, который сайт уже хранит (кнопка в бухгалтерии), и сохранённые ответы
+create table public.audit_nbu_rates(cc text primary key, txt text, rate numeric, rate_date date, synced_at timestamptz default now()); insert into public.audit_nbu_rates values ('USD', 'Долар США', 40, '2026-12-28'), ('EUR', 'Євро', 50, '2026-12-28');
+create table app_private.donai_msgs(id bigserial primary key, at timestamptz not null default now(), extra jsonb not null default '{}');

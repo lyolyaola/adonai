@@ -969,13 +969,13 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
       }
       let text = parts.join("\n\n");
       if (tg) text = tgText(text);
-      const usd = await cost.save();
+      const price = await cost.save();
       if (!text && ctx.saved) text = lang === "en" ? "Saved." : "Записано.";
       if (!text && ctx.workday) text = lang === "en" ? "The text is in the fields. Check it and submit it yourself." : lang === "uk" ? "Текст у комірках. Перевірте й здайте самі." : "Текст в ячейках. Проверьте и сдайте сами.";
       if (!text && ctx.charts) text = lang === "en" ? "Done, see the home page." : lang === "uk" ? "Готово, дивіться на головній." : "Готово, смотрите на главной.";
-      const kept = mem && text ? await keep(db, mem.conv, { ...ask!, pics: pictures(hist[hist.length - 1]?.images)?.length || null, usd }, question, text, ctx.workday ? String(ctx.workday.day) : undefined) : null;
-      if (tg && text) text += priceLine(usd, lang);
-      return { text: text || null, ...(usd === null ? {} : { usd }), ...(kept ? { mem: kept } : {}), ...(pics ? { pics } : {}), ...(ctx.saved ? { saved_feedback: true } : {}), ...(ctx.charts ? { charts: ctx.charts } : {}), ...(ctx.workday ? { workday: ctx.workday } : {}), ...(ctx.slink ? { slink: ctx.slink } : {}), ...(text ? {} : { error: "no_answer" }) };
+      const kept = mem && text ? await keep(db, mem.conv, { ...ask!, pics: pictures(hist[hist.length - 1]?.images)?.length || null, price }, question, text, ctx.workday ? String(ctx.workday.day) : undefined) : null;
+      if (tg && text) text += priceLine(price, lang);
+      return { text: text || null, ...(price === null ? {} : price), ...(kept ? { mem: kept } : {}), ...(pics ? { pics } : {}), ...(ctx.saved ? { saved_feedback: true } : {}), ...(ctx.charts ? { charts: ctx.charts } : {}), ...(ctx.workday ? { workday: ctx.workday } : {}), ...(ctx.slink ? { slink: ctx.slink } : {}), ...(text ? {} : { error: "no_answer" }) };
     };
 
     if (body.stream) {

@@ -104,13 +104,13 @@ Deno.serve(async (req) => {
       system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }, { type: "text", text: `Reply in ${LANG_NAME[lang]}.` }],
       messages,
     } as Anthropic.MessageCreateParamsNonStreaming);
-    const cost = meter("fb", { who: who.data.user.id }); cost.add(msg); const usd = await cost.save();
+    const cost = meter("fb", { who: who.data.user.id }); cost.add(msg); const price = await cost.save();
     if (msg.stop_reason === "refusal") return reply(req, { error: "refused" });
     const text = msg.content.filter((b) => b.type === "text").map((b) => (b as Anthropic.TextBlock).text).join("\n").trim();
     if (!text) return reply(req, { error: "failed" });
 
     const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
-    const saved = await admin.rpc("feedback_ai_msg", { p: { fb: fbId, text: text + priceLine(usd, lang) } });
+    const saved = await admin.rpc("feedback_ai_msg", { p: { fb: fbId, text: text + priceLine(price, lang) } });
     if (saved.error) throw saved.error;
     return reply(req, { msg: saved.data });
   } catch (e) {
