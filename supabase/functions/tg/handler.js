@@ -1,7 +1,7 @@
 // Telegram-бот Адоная: три входа, каждый со своим пропуском.
 // 1) Telegram (пропуск adonai_tg_hook): «Старт» с одноразовым кодом из профиля и сообщения подключённых людей. Куда поставить ответ, решает база (tg_take, tg_pick);
 //    текст человека — только данные: его не выполняем и не разбираем. Передано — бот ставит 👍.
-//    Фото: к расходному ордеру (бот спрашивает, к какому) или ответом человеку. Голосовые бот не принимает (Оля 02.01.2027: «с бота вообще убрать голосовой набор»). Просто текст: вопрос Помощнику (функция ai), ответ приходит сюда же.
+//    Фото: к расходному ордеру (бот спрашивает, к какому) или ответом человеку. Голосовые и кружочки бот не принимает и сразу удаляет из переписки с собой (Оля 02.01.2027: «с бота вообще убрать голосовой набор»). Просто текст: вопрос Помощнику (функция ai), ответ приходит сюда же.
 //    Кому можно и куда — решает база от имени этого человека (tg_take, tg_pick, tg_put); файлы лежат там же, где у сайта: фото ордера в базе, чат в закрытом хранилище.
 // 2) база (ключ adonai_digest_key): разослать очередь, { action: "hook" } — заново назвать Telegram адрес. 3) владелец своим входом: подключить бота.
 // Ключ бота есть только внутри tg(); ошибки наружу идут короткими кодами: в адресе запроса к Telegram стоит ключ.
@@ -9,10 +9,10 @@ const SAY = {
   ru: { ok: "Готово, Telegram подключён к вашему входу на сайте Адонай.\n\nСюда будут приходить личные сообщения из чата сайта и сообщения Donai, ИИ-помощника фирмы.\n\nЧтобы ответить, нажмите на сообщение и выберите «Ответить». Ответ появится в той же переписке на сайте, а я поставлю 👍. Что ещё я умею: /help. Отключить можно в «Профиле».",
     bad: "Эта ссылка уже не действует. Откройте «Профиль» на сайте Адонай и нажмите «Подключить Telegram» ещё раз.", taken: "Этот Telegram уже подключён к другому человеку на сайте. Сначала отключите его там, в «Профиле».",
     ask: "Кому передать это сообщение?", none: "Никому", old: "Это сообщение уже нельзя передать. Напишите его ещё раз.", no: "Не передано.", to: "Передано: ",
-    help: "Ответить коллеге: нажмите на его сообщение и выберите «Ответить». Можно текстом или фото. Голосовые не принимаю.\n\nНаписать первым: /write\n\nФото служебной или чека: пришлите фото, и я спрошу, к какому расходному ордеру его прикрепить.\n\n👍 значит, что сообщение появилось в чате сайта.",
+    help: "Ответить коллеге: нажмите на его сообщение и выберите «Ответить». Можно текстом или фото. Голосовые и видеосообщения не принимаю и сразу удаляю.\n\nНаписать первым: /write\n\nФото служебной или чека: пришлите фото, и я спрошу, к какому расходному ордеру его прикрепить.\n\n👍 значит, что сообщение появилось в чате сайта.",
     helpAsk: "Спросить Помощника: просто напишите вопрос, например «сколько в кассе?». Он видит только то, что открыто вам на сайте, и ничего не меняет.\n\n",
     media: "Не передано: принимаю текст и фото. Файлы и видео отправьте в чате сайта Адонай. Если это фото, пришлите его как фото, а не файлом.",
-    big: "Не принято: фото слишком большое. Пришлите его как обычное фото, не файлом.", voice: "Голосовые не принимаю, напишите, пожалуйста, текстом.",
+    big: "Не принято: фото слишком большое. Пришлите его как обычное фото, не файлом.", voice: "Голосовые и видеосообщения не принимаю, напишите, пожалуйста, текстом.",
     where: "К какому расходному ордеру прикрепить фото?", found: "К какому из этих прикрепить?", nofound: "Такого расходного ордера за последние три месяца не вижу. Вот последние:", noorders: "Расходных ордеров, открытых вам, не вижу.", many: "уже 5 фото", other: "Другой ордер", mate: "Коллеге в чат", nowhere: "Никуда", find: "Ответьте на это сообщение: номер ордера, сумма или имя.", num: "Номер, сумма или имя",
     put: "Фото прикреплено к ордеру ", puts: "Прикреплено фото: {n}. Ордер ", undo: "Убрать", undone: "Фото убрано из ордера.", closed: "Не прикреплено: этот ордер или касса вам не открыты.", full: "Не прикреплено: в ордере уже 5 фото.", cancelled: "Не прикреплено: этот ордер отменён.", fail: "Не получилось забрать файл из Telegram. Пришлите его ещё раз.",
     write: "Кому написать?", say: "Ответьте на это сообщение, и ваш текст получит: ", msg: "Сообщение",
@@ -23,10 +23,10 @@ const SAY = {
   uk: { ok: "Готово, Telegram підключено до вашого входу на сайті Адонай.\n\nСюди приходитимуть особисті повідомлення з чату сайту та повідомлення Donai, ШІ-помічника фірми.\n\nЩоб відповісти, натисніть на повідомлення і виберіть «Відповісти». Відповідь з’явиться в тій самій переписці на сайті, а я поставлю 👍. Що ще я вмію: /help. Вимкнути можна в «Профілі».",
     bad: "Це посилання вже не діє. Відкрийте «Профіль» на сайті Адонай і натисніть «Підключити Telegram» ще раз.", taken: "Цей Telegram уже підключено до іншої людини на сайті. Спочатку вимкніть його там, у «Профілі».",
     ask: "Кому передати це повідомлення?", none: "Нікому", old: "Це повідомлення вже не можна передати. Напишіть його ще раз.", no: "Не передано.", to: "Передано: ",
-    help: "Відповісти колезі: натисніть на його повідомлення і виберіть «Відповісти». Можна текстом або фото. Голосові не приймаю.\n\nНаписати першим: /write\n\nФото службової чи чека: надішліть фото, і я запитаю, до якого видаткового ордера його прикріпити.\n\n👍 означає, що повідомлення з’явилося в чаті сайту.",
+    help: "Відповісти колезі: натисніть на його повідомлення і виберіть «Відповісти». Можна текстом або фото. Голосові та відеоповідомлення не приймаю й одразу видаляю.\n\nНаписати першим: /write\n\nФото службової чи чека: надішліть фото, і я запитаю, до якого видаткового ордера його прикріпити.\n\n👍 означає, що повідомлення з’явилося в чаті сайту.",
     helpAsk: "Запитати Помічника: просто напишіть запитання, наприклад «скільки в касі?». Він бачить лише те, що відкрито вам на сайті, і нічого не змінює.\n\n",
     media: "Не передано: приймаю текст і фото. Файли й відео надішліть у чаті сайту Адонай. Якщо це фото, надішліть його як фото, а не файлом.",
-    big: "Не прийнято: фото завелике. Надішліть його як звичайне фото, не файлом.", voice: "Голосові не приймаю, напишіть, будь ласка, текстом.",
+    big: "Не прийнято: фото завелике. Надішліть його як звичайне фото, не файлом.", voice: "Голосові та відеоповідомлення не приймаю, напишіть, будь ласка, текстом.",
     where: "До якого видаткового ордера прикріпити фото?", found: "До якого з цих прикріпити?", nofound: "Такого видаткового ордера за останні три місяці не бачу. Ось останні:", noorders: "Видаткових ордерів, відкритих вам, не бачу.", many: "уже 5 фото", other: "Інший ордер", mate: "Колезі в чат", nowhere: "Нікуди", find: "Дайте відповідь на це повідомлення: номер ордера, сума або ім’я.", num: "Номер, сума або ім’я",
     put: "Фото прикріплено до ордера ", puts: "Прикріплено фото: {n}. Ордер ", undo: "Прибрати", undone: "Фото прибрано з ордера.", closed: "Не прикріплено: цей ордер або каса вам не відкриті.", full: "Не прикріплено: в ордері вже 5 фото.", cancelled: "Не прикріплено: цей ордер скасовано.", fail: "Не вдалося забрати файл із Telegram. Надішліть його ще раз.",
     write: "Кому написати?", say: "Дайте відповідь на це повідомлення, і ваш текст отримає: ", msg: "Повідомлення",
@@ -36,6 +36,7 @@ const SAY = {
     alien: "Не передано: цей Telegram не підключено до сайту Адонай. Підключити його можна на сайті, у «Профілі»." }
 };
 const MEDIA = ["document", "audio", "video", "video_note", "animation", "sticker", "contact", "location", "venue", "poll", "story", "dice"], LIMIT = 4000;
+export const told = new Map();   // кому и когда сказано «напишите текстом»: на несколько записей подряд (минута) одна строчка. Память этой копии функции: после её перезапуска строчка может прийти ещё раз
 const fit = (j) => { const s = String(j.text || ""); if (s.length <= LIMIT) return s; const end = j.more || "…", c = s.slice(0, LIMIT - end.length); return c.replace(/[\uD800-\uDBFF]$/, "") + end; };   // длинное режем, хвост ведёт на сайт
 // «12761 · 31.12 · 1 250 ₴ · Имя»
 const money = (v) => { const [a, b] = Number(v || 0).toFixed(2).split("."); return a.replace(/\B(?=(\d{3})+$)/g, " ") + (b === "00" ? "" : "," + b) + " ₴"; };
@@ -79,7 +80,7 @@ async function menu(srv, tg) {
 }
 
 export async function handle({ method, hook, key, jwt, body }, { srv, asUser, tg, self, push, file, store, drop, ask, later, max = 20 }) {
-  const told = async (a) => { try { if (push) await push(a.msg, a.user); } catch (_) { /* сообщение уже в чате, уведомление сайта не обязательно */ } };
+  const notify = async (a) => { try { if (push) await push(a.msg, a.user); } catch (_) { /* сообщение уже в чате, уведомление сайта не обязательно */ } };
   const react = async (chat, mid) => { if (!(await tg("setMessageReaction", { chat_id: chat, message_id: mid, reaction: [{ type: "emoji", emoji: "👍" }] })).ok) await tg("sendMessage", { chat_id: chat, text: "👍", reply_parameters: { message_id: mid, allow_sending_without_reply: true } }); };
   // забрать файлы из Telegram и поставить на место; что не встало, не остаётся нигде
   const place = async (chat, jobs) => {
@@ -91,7 +92,7 @@ export async function handle({ method, hook, key, jwt, body }, { srv, asUser, tg
       try { a = await srv("put", { chat, mid: j.mid, ...(u ? j.path ? { path: j.path } : { image: "data:image/jpeg;base64," + b64(u) } : { fail: true }) }); }
       catch (e) { if (u && j.path) await drop(j.path).catch(() => {}); throw e; }
       if (u && j.path && a.r !== "ok") await drop(j.path).catch(() => {});
-      if (a.msg) await told(a);
+      if (a.msg) await notify(a);
       out.push({ ...a, mid: j.mid });
     }
     return out;
@@ -125,7 +126,7 @@ export async function handle({ method, hook, key, jwt, body }, { srv, asUser, tg
         return [200, {}];
       }
       await edit({ text: a.r === "ok" ? t.to + (a.name || "") : t[a.r] || t.old });
-      if (a.msg) await told(a);
+      if (a.msg) await notify(a);
       return [200, {}];
     }
     const m = body && body.message, c = m && m.chat;
@@ -138,17 +139,20 @@ export async function handle({ method, hook, key, jwt, body }, { srv, asUser, tg
       return [200, {}];
     }
     const big = Array.isArray(m.photo) ? m.photo.filter((x) => x && typeof x.file_id === "string" && !(x.file_size > 510_000)).sort((x, y) => x.width * x.height - y.width * y.height).pop() : null, str = (x) => typeof x === "string" ? x : "";
-    const a = await srv("take", { chat: c.id, mid: m.message_id, reply: (m.reply_to_message && m.reply_to_message.message_id) || null, text: str(m.text) || str(m.caption), media: !!m.voice || MEDIA.some((k) => m[k]), ...(m.media_group_id ? { grp: String(m.media_group_id) } : {}),
+    const speech = !!(m.voice || m.video_note), a = await srv("take", { chat: c.id, mid: m.message_id, reply: (m.reply_to_message && m.reply_to_message.message_id) || null, text: str(m.text) || str(m.caption), media: speech || MEDIA.some((k) => m[k]), ...(m.media_group_id ? { grp: String(m.media_group_id) } : {}),
       ...(Array.isArray(m.photo) ? { photo: big ? { id: big.file_id, size: big.file_size || 0 } : {} } : {}) }), t = SAY[a.lang] || SAY.ru;
     const re = { chat_id: c.id, reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } }, must = async (x) => { const z = await tg("sendMessage", { ...re, ...x }); if (!z.ok && how(z) === "temp") throw new Error("ask"); };   // Telegram повторит сообщение, и вопрос уйдёт снова
-    if (a.r === "ok") { await react(c.id, m.message_id); if (a.msg) await told(a); }
+    if (a.r === "ok") { await react(c.id, m.message_id); if (a.msg) await notify(a); }
     else if (a.r === "put") { const r = await place(c.id, a.jobs); if (r.every((x) => x.r === "ok")) await react(c.id, m.message_id); else if (r.some((x) => x.r !== "none")) await tg("sendMessage", { ...re, ...putSay(r, t) }); }
     else if (a.r === "where") await must(whereTo(a, t));
     else if (a.r === "ask") await must(whom(a, m.message_id, t));
     else if (a.r === "write") await must({ text: t.write, reply_markup: { inline_keyboard: a.rooms.map((x) => [btn(x.name, `w:${x.id}`)]) } });
     else if (a.r === "ai") { const w = answer(c.id, m.message_id, t).catch(() => {}); if (later) later(w); else await w; }              // Telegram ждать не заставляем, иначе он пришлёт вопрос ещё раз
     else if (a.r === "help") await tg("sendMessage", { ...re, text: (a.ask ? t.helpAsk : "") + t.help });
-    else if (a.r === "media" && m.voice) await tg("sendMessage", { ...re, text: t.voice });
+    else if (a.r === "media" && speech) {                                                     // «media» база отвечает только подключённому человеку; удаляем одно это сообщение
+      const gone = (await tg("deleteMessage", { chat_id: c.id, message_id: m.message_id })).ok, now = Date.now();
+      if (now - (told.get(c.id) || 0) > 60_000) { told.set(c.id, now); if (!(await tg("sendMessage", gone ? { chat_id: c.id, text: t.voice } : { ...re, text: t.voice })).ok) told.delete(c.id); }
+    }
     else if (a.r !== "none" && typeof t[a.r] === "string") await tg("sendMessage", { ...re, text: t[a.r] });
     return [200, {}];
   }
