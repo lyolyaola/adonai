@@ -1,0 +1,9 @@
+-- Проверка: что показывает отчёт «Затраты» по каждому ордеру. Запуск от имени владельца.
+\set ON_ERROR_STOP 1
+set search_path = '';
+create temp table exp(id bigint, item smallint, note text);
+insert into exp values (1,3,'зарплата, пояснения нет'),(2,3,'помощница'),(3,null,'лаборатория под зарплатой: непонятно'),(4,null,'генератор под транспортом'),(5,9,'только даты'),(6,9,'машина'),(7,null,'охрана под транспортом'),(8,2,'товар'),(9,null,'услуги под товаром'),(10,null,'хозтовары под товаром'),(11,null,'общая статья один-эс'),(12,null,'кредит'),(13,null,'служебка'),(14,null,'договор Л'),(15,null,'приход ещё не пришёл'),(16,2,'без прихода'),(17,1,'пробелы и буквы'),(18,14,'правило контрагента главнее'),(19,7,'статья человека главнее'),(20,null,'27 декабря не трогаем'),(21,3,'28 декабря берём'),(22,null,'две разные статьи'),(23,3,'две строки, одна наша статья'),(24,null,'вторая строка непонятна'),(25,null,'технолог'),(26,(select f.item_id from app_private.fop_item f),'плата за ФОП главнее'),(27,null,'такси под зарплатой'),(28,8,'договор на букву Л, но другой');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000c1","session_id":"00000000-0000-0000-0000-0000000000c1","role":"authenticated","aal":"aal1"}', false) \g /dev/null
+create temp table got as select (x->>'op_id')::bigint id, (x->>'item_id')::smallint item from json_array_elements((select app_private.report_costs('{"from":"2026-12-01","to":"2026-12-31","item":"all"}'::jsonb))) x
+ union select (x->>'op_id')::bigint, (x->>'item_id')::smallint from json_array_elements((select app_private.report_costs('{"from":"2026-12-01","to":"2026-12-31","item":"noncost"}'::jsonb))) x;
+select case when e.item is not distinct from g.item and g.id is not null then 'ok   ' else 'FAIL ' end || e.id || ' ' || e.note || ' -> ' || coalesce(g.item::text, '-') from exp e left join got g using (id) order by e.id;
