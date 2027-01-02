@@ -21,7 +21,7 @@
         : ok ? [l.name || t("подключён", "підключено", "connected"), t("с ", "з ", "since ") + day(l.at), d.test ? testText() : ""].filter(Boolean).join(" · ")
         : l ? t("бот заблокирован в Telegram, сообщения идут на почту", "бота заблоковано в Telegram, повідомлення йдуть на пошту", "the bot is blocked in Telegram; messages go by email")
         : url ? t("откройте ссылку и нажмите «Старт», она действует 10 минут", "відкрийте посилання і натисніть «Старт», воно діє 10 хвилин", "open the link and press Start; it works for 10 minutes")
-        : t("личный чат и сообщения Donai, отвечать можно прямо там", "особистий чат і повідомлення Donai, відповідати можна прямо там", "personal chat and Donai messages, you can reply right there");
+        : t("личный чат и сообщения Donai", "особистий чат і повідомлення Donai", "personal chat and Donai messages");
       const acts = !d.bot ? b("setup", t("Подключить бота", "Підключити бота", "Connect the bot")) : ok ? (d.owner ? b("test", t("Пробное", "Пробне", "Test")) : "") + b("unlink", t("Отключить", "Вимкнути", "Disconnect"), "link-btn")
         : url ? `<a class="btn btn-sm btn-primary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(t("Открыть Telegram", "Відкрити Telegram", "Open Telegram"))}</a>` : b("link", t("Подключить Telegram", "Підключити Telegram", "Connect Telegram"));
       host.innerHTML = `<div class="prof-row tg-row"><span>Telegram<br><small class="muted">${esc(note)}</small></span><span class="tg-acts">${acts}</span></div>`;
