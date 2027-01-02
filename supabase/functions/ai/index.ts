@@ -21,6 +21,7 @@ import { REPORT_PROMPT, REPORT_TOOLS } from "./reports.ts";
 import { STAFF_AREAS, STAFF_TOOLS } from "./staff_people.ts";
 import { type DayForm, dayForm, WORKDAY_MANAGER_TOOLS, WORKDAY_PROMPT, WORKDAY_TOOLS } from "./workday.ts";
 import { loadSkills, pickEffort, pickSkills, roleBandOf, roleNote, type SkillsPack, skillsNote } from "./skills.ts";
+import { OPS_PROMPT, OPS_TOOLS } from "./ops_tools.ts";
 
 const MODEL = "claude-haiku-5-5"; // invoice photos: forced tool choice needs this model
 const CHAT_MODEL = "claude-sonnet-5-5";
@@ -222,7 +223,7 @@ async function makeChart(c: Ctx, i: Record<string, unknown>, id: string | null):
 }
 
 // areas: the journals (права «смотрит») that open the tool in the personal chat; without areas the older section check applies.
-const TOOLS: { section: string[]; areas?: string[]; tool: Anthropic.Tool; run: (c: Ctx, i: Record<string, unknown>) => Promise<unknown> }[] = [
+const TOOLS: { section: string[]; areas?: string[]; ownerOnly?: boolean; tool: Anthropic.Tool; run: (c: Ctx, i: Record<string, unknown>) => Promise<unknown> }[] = [
   {
     section: ["bank"],
     tool: {
@@ -592,6 +593,17 @@ for (const t of WORKDAY_MANAGER_TOOLS) TOOLS.push({ section: t.section, tool: t.
 // Подбор человека из один-эс: только личный разговор. Связь ставит сам человек в окне сайта.
 for (const t of STAFF_TOOLS) TOOLS.push({ section: [], areas: STAFF_AREAS, tool: t.tool as unknown as Anthropic.Tool, run: (c, i) => t.run(c as never, i) });
 
+// Этап 3 «Воспитание Даная»: задания, рабочие контакты, почта фирмы (только владелец), заказы покупателей, сотрудники (без ставок). Только личный чат.
+for (const t of OPS_TOOLS) {
+  TOOLS.push({
+    section: t.section || [],
+    areas: t.areas,
+    ownerOnly: t.ownerOnly,
+    tool: t.tool as unknown as Anthropic.Tool,
+    run: (c, i) => t.run({ db: c.db, areas: c.areas, today: c.today } as unknown as SiteCtx, i),
+  });
+}
+
 const FILL_TOOL: Anthropic.Tool = {
   name: "fill_request",
   description: "Return the payment details read from the invoice or receipt. Use null for anything not shown.",
@@ -663,6 +675,7 @@ Tools
 ${SITE_PROMPT}
 ${REPORT_PROMPT}
 ${WORKDAY_PROMPT}
+${OPS_PROMPT}
 
 ${mapPrompt(nav)}
 
@@ -883,7 +896,8 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
       messages.splice(0, messages.length, ...past, { role: "user", content });
     }
 
-    const allowed = TOOLS.filter((t) => (mem || !MEM_TOOLS.some((x) => x.tool.name === t.tool.name)) && (t.areas ? can(ctx, ...t.areas) : has(ctx, ...t.section)));
+    const roleBand = roleBandOf(access);
+    const allowed = TOOLS.filter((t) => (!t.ownerOnly || roleBand === "owner") && (mem || !MEM_TOOLS.some((x) => x.tool.name === t.tool.name)) && (t.areas ? can(ctx, ...t.areas) : has(ctx, ...t.section)));
     const tools = allowed.map((t, n) => (n === allowed.length - 1 ? { ...t.tool, cache_control: { type: "ephemeral" } } : t.tool)) as Anthropic.Tool[];
 
     // Own companies: payments between them are internal moves, not turnover.
@@ -896,7 +910,6 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
     ctx.site = site;
     const lastUserText = question || [...hist].reverse().find((m) => m.role !== "assistant" && m.text)?.text || "";
     const screenAt = body.screen && typeof body.screen === "object" ? String((body.screen as Record<string, unknown>).at || "") : "";
-    const roleBand = roleBandOf(access);
     const pickedSkills = pickSkills(skillsPack, { roleBand, section: ctx.section, screenAt, text: lastUserText, shared: false });
     const effort = pickEffort(lastUserText);
     const sectionsNote = allowed.some((t) => !t.section.includes("*"))

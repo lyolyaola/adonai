@@ -4,7 +4,7 @@
    в браузере и сверяет меню и вкладки со справочником; затем node supabase/tests/donai/build.mjs обновляет список для ИИ (functions/ai/nav.ts и assets/donai-nav.json),
    а gate.mjs без браузера проверяет, что меню, справочник и последний выпуск совпадают. */
 (() => {
-  const V = "2027-01-02.1";
+  const V = "2027-01-02.2";
   // [id, раздел меню, права на вкладку, {tab, hash, d: понимает даты}, [ru, uk, en] вкладки, [ru, uk, en] что делать, слова]
   // слова: начало слова; фраза через пробел — нужны все слова; варианты через «|»
   const I = [
@@ -99,12 +99,12 @@
   const B = "банк", C = "один-эс", A = "Адонай", F = "факт", P = "план";
   const SRC = {
     home: [`${B}, ${C}, ${A}`, `${F} и ${P}`, "query_data home_charts"], "home.team": [`${C}, ${A}`, F, "workday_team_analysis"], "home.costs": [`${B}, ${A}`, F, "cost_report"],
-    cabinet: [A, F, ""], "cabinet.myday": [`${A}, ${C}`, F, "workday_facts"], tasks: [A, F, ""], chat: [A, F, ""], mail: ["почта фирмы", F, ""], contacts: [A, F, ""],
+    cabinet: [A, F, ""], "cabinet.myday": [`${A}, ${C}`, F, "workday_facts"], tasks: [A, F, "tasks_list"], chat: [A, F, ""], mail: ["почта фирмы", F, "firm_mail"], contacts: [A, F, "work_contacts"],
     bank: [B, F, "accounts query_data"], "bank.all": [B, F, "operations operations_totals"], "bank.card": [`${B}, ${A}`, F, ""], reconcile: [`акты поставщиков, ${C}`, F, "reconciliation_acts"],
     cash: [A, F, "cash_operations cash_expected cash_closing_status cash_closed_alerts"], cashbook: [A, F, "cash_desks cash_operations cash_closing_status cash_closed_alerts"], advdoc: [A, F, ""], expdoc: [A, F, "expense_docs"],
     spend: [A, P, "spend_requests"], "spend.calendar": [`${A}, ${C}, ${B}`, P, "payment_calendar"], "spend.docs": [C, F, "stock_docs"],
-    payroll: [`${A}, таблица табеля`, F, "payroll_sheet"], privpay: [B, F, "bank_payroll"], workday: [`${A}, ${C}`, F, "workday_team_analysis"], staff: [A, F, ""], handover: [A, F, "cash_handovers"],
-    sales: [A, P, ""], "sales.sale": [C, F, "goods_docs goods_doc"], "sales.ret": [C, F, "goods_docs goods_doc"], "sales.invoice": [C, P, "stock_docs"], prices: [C, F, "goods"], saleskpi: [C, "предварительно", "sales_motivation"],
+    payroll: [`${A}, таблица табеля`, F, "payroll_sheet"], privpay: [B, F, "bank_payroll"], workday: [`${A}, ${C}`, F, "workday_team_analysis"], staff: [A, F, "staff_directory"], handover: [A, F, "cash_handovers"],
+    sales: [A, P, "sales_orders"], "sales.sale": [C, F, "goods_docs goods_doc"], "sales.ret": [C, F, "goods_docs goods_doc"], "sales.invoice": [C, P, "stock_docs"], prices: [C, F, "goods"], saleskpi: [C, "предварительно", "sales_motivation"],
     receipts: [C, F, "goods_docs goods_doc"], transfers: [C, F, "stock_docs"], stock: [C, F, "goods"], fleet: [`${A}, ${C}`, F, ""], trips: [A, F, "trips"], crews: [A, F, "crews"],
     lab: [A, F, "milk_lab"], milk: [`${A}, таблица «Молоко»`, F, "milk_intake milk_journal"], "milk.day": [`${A}, таблица «Молоко»`, F, "milk_day"], "milk.check": [`${A}, ${C}`, F, "milk_check"], "milk.years": [`${A}, таблица «Молоко»`, F, "milk_report"],
     ledger: [`${B}, ${A}`, F, "ledger"], "ledger.contracts": [C, F, ""], buhaudit: [`${B}, ${C}, ${A}`, F, "accounting_audit"], taxnews: ["официальные источники", F, ""],
