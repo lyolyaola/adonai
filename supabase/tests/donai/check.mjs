@@ -25,12 +25,13 @@ T('каждый раздел меню есть в справочнике', menu.
 // где искать выбранную вкладку на каждой странице
 const ON = { receipts: '.dj-kinds .on', transfers: '.dj-kinds .on', spend: '#rView .on', reports: '#rTab .on', ledger: '.ldtabs .ldon', fleet: '.fl-tabs .on', milk: '#mk-tab', sales: '.dj-kinds .on, .so-mode .on', cabinet: '.cab-tab.active', crews: '#crTabs .on', expdoc: '#edTopTabs .on', workday: '.wd-tabs .on' }, bare = (s) => String(s || '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
 const items = await pg.evaluate(() => Donai.items.map((x) => ({ id: x.id, s: x.s, no: x.no, tab: x.tab, d: x.d, hash: x.hash, name: x.name && x.name[0] }))), wrong = [];
+// home.depts: название блока и само подразделение записаны в базе, на стенде Donai их нет; сам блок проверяет tests/dept_home
 for (const x of items.filter((y) => !y.no)) {
   await pg.evaluate((g) => Donai.go(g), { id: x.id, from: '2026-12-01', to: '2026-12-02' }); await wait(450);
   let r; for (let i = 0; i < 25; i++) { r = await pg.evaluate((s, sel) => { const e = sel && document.querySelector(sel); return { hash: location.hash, on: document.querySelector('.nav-item.active')?.dataset.nav, title: document.querySelector('#main h1')?.innerText || '', tab: e ? (e.tagName === 'SELECT' ? e.selectedOptions[0]?.innerText : e.textContent.replace(/\s*\d+$/, '')) : null, dates: [...document.querySelectorAll(document.querySelector('#main .dr input[type=date]') ? '#main .dr input[type=date]' : '#main input[type=date]:not(#hDay)')].slice(0, 2).map((d) => d.value), text: document.querySelector('#main')?.innerText.slice(0, 9000) || '' }; }, x.s, ON[x.s]); if (r.title && (!(x.tab || x.id === 'sales.agents') || bare(r.tab) === x.name) && (x.s !== 'home' || !x.name || r.text.includes(x.name))) break; await wait(200); }
   if (r.on !== x.s) wrong.push(`${x.id}: открылся «${r.on}»`); else if (!r.title) wrong.push(x.id + ': нет заголовка');
   else if ((x.tab || x.id === 'sales.agents') && bare(r.tab) !== x.name) wrong.push(`${x.id}: вкладка «${r.tab}», ждали «${x.name}»`);
-  else if (x.name && !x.tab && !(r.text + r.title).includes(x.name) && !['cash'].includes(x.id)) wrong.push(`${x.id}: на странице нет слов «${x.name}»`);
+  else if (x.name && !x.tab && !(r.text + r.title).includes(x.name) && !['cash', 'home.depts'].includes(x.id)) wrong.push(`${x.id}: на странице нет слов «${x.name}»`);
   if (x.d && r.dates.length && r.dates.join() !== '2026-12-01,2026-12-02') wrong.push(`${x.id}: период ${r.dates}`);
 }
 T(`каждая ссылка открывает своё место (${items.filter((y) => !y.no).length})`, wrong, []);
