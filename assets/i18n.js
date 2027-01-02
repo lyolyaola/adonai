@@ -1413,6 +1413,8 @@
     "Выписка не загружается": ["Виписка не завантажується", "Statement isn't loading"],
     "Остаток на {date}": ["Залишок на {date}", "Balance as of {date}"],
     "Операций не было": ["Операцій не було", "No transactions"],
+    "Нет загруженных операций": ["Немає завантажених операцій", "No loaded transactions"],
+    "За этот период нет загруженных операций": ["За цей період немає завантажених операцій", "No loaded transactions for this period"],
     "Без движений полгода": ["Без руху пів року", "No activity for six months"],
 
     // bank: account list
