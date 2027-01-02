@@ -80,7 +80,7 @@ t("кассир (cash.book): Сторож закрытой кассы доход
 r = await ask({ sections: ["fleet"], areas: { fleet: "v" }, use: ["cash_closing_status", {}] }, q);
 t("водитель: cash_closing_status закрыт и не вызывается", !r.names.includes("cash_closing_status") && !r.names.includes("cash_closed_alerts") && r.last.content[0].is_error === true && !S.rpc.includes("cash_closing_status"), r.last);
 r = await ask({ sections: SEC, areas: A }, q);
-t("промпт: мультибанк (PrivatBank + A-Bank) и стандарт фин-самопроверки есть", /PrivatBank and A-Bank/.test(r.sys) && /reconciliation\/freshness status/.test(r.sys) && !/Ожидается на день/.test(r.sys), r.sys.slice(0, 1200));
+t("промпт: мультибанк (PrivatBank + A-Bank), краткость и запрет тех-жаргона есть", /PrivatBank and A-Bank/.test(r.sys) && /1 to 3 short sentences/.test(r.sys) && /NEVER use technical/.test(r.sys) && !/Ожидается на день/.test(r.sys), r.sys.slice(0, 1200));
 // Этап 2 «Воспитание Даная»: роль собеседника, модульный маршрутизатор навыков на сайте и адаптивная глубина рассуждений.
 r = await ask({ sections: SEC, areas: A, role: "owner" }, q);
 t("Этап 2: владелец получает роль executive assistant и навык role-executive-assistant", /Speaking with: owner/.test(r.sys) && /\[role-executive-assistant\]/.test(r.sys) && !/\[role-staff-mentor\]/.test(r.sys) && r.effort === "low", [r.effort, r.sys.slice(-700)]);
