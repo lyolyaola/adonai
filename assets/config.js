@@ -5,7 +5,7 @@ window.ADONAI_CONFIG = {
   supabaseKey: "sb_publishable_GXkMwojryAjfuWcLAeVbzg_sRmLbALh",
   // Включить только после проверки и согласования рабочего Google OAuth клиента.
   googleAuth: true,
-  googlePilot: true,
+  googlePilot: false,
   googleRedirect: "https://lyolyaola.github.io/adonai/",
   // Подключённые модули компании (конструктор для будущей продажи: выключенный модуль скрыт из меню и прав)
   modules: ["finance", "hr", "wholesale", "retail", "warehouse", "fleet", "production", "accounting"]
