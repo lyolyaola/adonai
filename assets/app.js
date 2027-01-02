@@ -7452,7 +7452,7 @@
       const val = {}; const add = (k, m, v) => { val[k] = val[k] || {}; val[k][m] = (val[k][m] || 0) + v; val[k].t = (val[k].t || 0) + v; };
       cells.forEach((c) => {
         const i = byItem.get(c.item), v = Number(c.sum);
-        if (i && !i.in_costs) { add("noncost", c.mon, v); return; }
+        if (i && !i.in_costs) { add("noncost", c.mon, v); add(String(i.id), c.mon, v); return; }
         add(c.item == null ? "none" : String(c.item), c.mon, v);
         if (i) add("g:" + i.grp, c.mon, v);
         add("all", c.mon, v);
@@ -7476,7 +7476,7 @@
           ${html || `<div class="rc-row"><span class="rc-n muted">${esc(t("За этот период затрат нет."))}</span></div>`}
           ${row("all", t("Всего затрат"), "rc-tot")}
           ${val["f:all"] ? row("f:all", t("Из них ФОП"), "rc-nc") : ""}
-          ${val.noncost ? row("noncost", t("Не затраты: товары, сырьё, возвраты"), "rc-nc") : ""}
+          ${val.noncost ? row("noncost", t("Не затраты"), "rc-nc") + items.filter((i) => !i.in_costs && val[String(i.id)]).map((i) => row(String(i.id), t(i.name), "rc-nc rc-i")).join("") : ""}
         </div></div>
         <p class="muted rc-note">${esc(t("Банк: исходящие платежи, без переводов между своими счетами и снятия наличных. Касса: РКО поставщику, зарплата, прочий расход. Подотчёт: строки авансовых отчётов. Комиссия за оплату картой: банк удерживает её сам, сумма взята из его зачислений. Товары попадут в затраты как себестоимость, когда появится склад."))}</p></div>`;
       box.querySelector(".rc-tab").style.gridTemplateColumns = grid; // правила сайта не пускают style="" в разметке
@@ -7488,7 +7488,7 @@
     async function openCell(k, m, ext) {
       const src = ext ? ext.cost : cost, base = ext ? { from: ext.from, to: ext.to } : args();
       const items = (src && src.items) || [], byItem = new Map(items.map((i) => [String(i.id), i]));
-      const title = k === "all" ? t("Всего затрат") : k === "none" ? t("Без статьи") : k === "noncost" ? t("Не затраты: товары, сырьё, возвраты") : k.startsWith("g:") ? t(k.slice(2)) : k.startsWith("f:") ? FOPS[k.slice(2)] || "" : iName(byItem.get(k));
+      const title = k === "all" ? t("Всего затрат") : k === "none" ? t("Без статьи") : k === "noncost" ? t("Не затраты") : k.startsWith("g:") ? t(k.slice(2)) : k.startsWith("f:") ? FOPS[k.slice(2)] || "" : iName(byItem.get(k));
       const sheet = k === "f:all" ? ((src && src.fop_sheet) || []).filter((x) => !m || x.mon === m) : [];
       openDrawer(`<h2 class="d-title">${esc(title)}</h2><div class="d-sub">${esc(m ? monName(m) : fmtD(base.from) + " – " + fmtD(base.to))}</div><div id="rcDocs"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`);
       let rows;
