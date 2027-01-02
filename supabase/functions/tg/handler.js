@@ -61,7 +61,7 @@ export function bot(token, base = "https://api.telegram.org", timeout = 15000) {
     try { d = await r.json(); } catch (_) { return { ok: false, n: r.ok ? 0 : r.status, lost: r.ok }; }   // принято, но ответ не дочитан: могло уйти
     if (d && d.ok) return { ok: true, result: d.result };
     const s = String((d && d.description) || "");
-    return { ok: false, n: (d && d.error_code) || r.status, wait: d && d.parameters && d.parameters.retry_after, gone: /chat not found|user is deactivated|bot was blocked/i.test(s) };
+    return { ok: false, why: s.slice(0, 120), n: (d && d.error_code) || r.status, wait: d && d.parameters && d.parameters.retry_after, gone: /chat not found|user is deactivated|bot was blocked/i.test(s) };
   };
 }
 // файл человека из Telegram: байты или null. В адресе стоит ключ бота, поэтому адрес и ошибка наружу не выходят
@@ -160,6 +160,9 @@ export async function handle({ method, hook, key, jwt, body }, { srv, asUser, tg
     if (!/^[a-f0-9]{64}$/.test(key) || !(await srv("send_ok", { key }))) return [401, { error: "no_access" }];
     const out = { sent: 0, failed: 0, later: 0, stop: null };
     if (!tg) return [200, { ...out, stop: "no_token" }];
+    // временно, для разбора: что Telegram думает об адресе бота и об отдельном сообщении. Зовёт только база своим ключом
+    if (body && body.action === "check") { const w = await tg("getWebhookInfo"), i = w.result || {}; return [200, { ok: w.ok, pending: i.pending_update_count, err_at: i.last_error_date, err: i.last_error_message, sync: i.last_synchronization_error_date, kinds: i.allowed_updates, max: i.max_connections }]; }
+    if (body && body.action === "gone") { const r = []; for (const mid of body.mids || []) { const z = await tg("deleteMessage", { chat_id: body.chat, message_id: mid }); r.push([mid, z.ok, z.n, z.why]); } return [200, { r }]; }
     if (body && body.action === "hook") await menu(srv, tg);
     if (body && body.action === "hook") return [200, { hook: (await tg("setWebhook", await hookArgs(srv, self, false))).ok, push: push ? ((await push(0, "check").catch(() => null)) || {}).status || null : null }];   // push 400 — уведомления сайта слышат нас, 401 — ключ не принят
     for (const x of (await srv("lost", {}).catch(() => null)) || []) await tg("sendMessage", { chat_id: x.chat, text: (SAY[x.lang] || SAY.ru)[x.kind === "ai" ? "aiFail" : "fail"], reply_parameters: { message_id: x.mid, allow_sending_without_reply: true } });
