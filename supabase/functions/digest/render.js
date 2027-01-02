@@ -36,7 +36,14 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k]);
 const line1 = (s) => String(s).replace(/[\u0000-\u001f\u2028\u2029]+/g, " ").trim();
 
-export function render(data, lang, site) {
+// Мелко справа внизу: ссылка на сайт и, у кого Telegram не подключён (решает база, только сотрудники), напоминание о нём
+const SIDE = { ru: ["Сайт Адонай", "Сообщения можно получать в Telegram: подключите его в «Профиле»"], uk: ["Сайт Адонай", "Повідомлення можна отримувати в Telegram: підключіть його у «Профілі»"], en: ["Adonai site", "Messages can come to Telegram: connect it in your Profile"] };
+export function side(lang, site, tip, link = true) {
+  const w = SIDE[lang] || SIDE.ru, base = String(site).replace(/\/+$/, "") + "/", a = [...(link ? [[w[0], base]] : []), ...(tip ? [[w[1], base + "#/profile"]] : [])];
+  return a.length ? { html: `<p style="margin:14px 0 0;text-align:right;font-size:11px;line-height:1.5;color:#5b6675">${a.map(([t, u]) => `<a href="${esc(u)}" style="color:#5b6675">${esc(t)}</a>`).join("<br>")}</p>`, text: "\n\n" + a.map(([t, u]) => `${t}: ${u}`).join("\n") } : { html: "", text: "" };
+}
+
+export function render(data, lang, site, tip = false) {
   const l = L[lang] ? lang : "ru", w = L[l], at = { ru: 2, uk: 3, en: 4 }[l];
   const day = new Date(data.day + "T12:00:00Z").toLocaleDateString(w.loc, { day: "numeric", month: "long", timeZone: "UTC" });
   const base = String(site).replace(/\/+$/, "") + "/";
@@ -62,9 +69,9 @@ export function render(data, lang, site) {
     `<body style="margin:0;background:#f4f6f9;font-family:Arial,Helvetica,sans-serif"><div style="max-width:560px;margin:0 auto;padding:14px 16px;background:#ffffff">` +
     `<h1 style="margin:0;font-size:17px;color:#17202e">${esc(fill(w.hi, { d: day }))}</h1>` + (stale ? p(w.warn, "#9a5b00") : "") + (empty ? p(w.none) : "") +
     (as.length ? box(w.a, tbl(as)) : empty ? "" : box(w.a, p(w.calm))) + (ys.length ? box(w.y, tbl(ys)) : "") + (ns.length ? box(w.n, ns.map((x) => p(x, "#17202e")).join("")) : "") +
-    `<p style="margin:16px 0 0;font-size:12px;color:#5b6675">${esc(w.foot)} <a href="${esc(base)}" style="color:#1f4fd8">${esc(w.open)}</a> · <a href="${esc(base)}#/profile" style="color:#1f4fd8">${esc(w.off)}</a></p></div></body></html>`;
+    `<p style="margin:16px 0 0;font-size:12px;color:#5b6675">${esc(w.foot)} <a href="${esc(base)}" style="color:#1f4fd8">${esc(w.open)}</a> · <a href="${esc(base)}#/profile" style="color:#1f4fd8">${esc(w.off)}</a></p>${side(l, site, tip, false).html}</div></body></html>`;
   const tl = (x) => `- ${K[x.k][at]}: ${val(x)[0]}`;
   const text = [fill(w.hi, { d: day }), stale ? w.warn : "", empty ? w.none : "", as.length ? `\n${w.a}\n${as.map(tl).join("\n")}` : empty ? "" : `\n${w.a}\n${w.calm}`, ys.length ? `\n${w.y}\n${ys.map(tl).join("\n")}` : "",
-    ns.length ? `\n${w.n}\n${ns.map((x) => "- " + x).join("\n")}` : "", `\n${w.foot}\n${w.open}: ${base}\n${w.off}: ${base}#/profile`].filter(Boolean).join("\n");
+    ns.length ? `\n${w.n}\n${ns.map((x) => "- " + x).join("\n")}` : "", `\n${w.foot}\n${w.open}: ${base}\n${w.off}: ${base}#/profile`].filter(Boolean).join("\n") + side(l, site, tip, false).text;
   return { subject: fill(w.subj, { d: day }), html, text };
 }
