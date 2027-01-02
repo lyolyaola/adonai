@@ -26,6 +26,7 @@ const c = { lang: 'ru', today: '2026-12-29', sections: [...ready.map((id) => ({ 
 T('новый раздел из меню находится сам', D.answer('где гаражный кооператив', c)?.go, [{ id: 'garage' }]); T('закрытый новый раздел не называется', [D.answer('где скрытый раздел', c)?.go || [], D.fresh(c).map((x) => x.id)], [[], ['garage']]);
 T('опечатки', ['где экипожи', 'где амортезация', 'где кассвая книга', 'где ведомсть приват'].map((q) => D.answer(q, c)?.go[0]?.id), ['crews', 'expdoc.assets', 'cashbook', 'privpay']);
 T('слово есть на странице — отвечает ИИ', [D.answer('где привязать', { ...c, onPage: () => true }), D.answer('где привязать', c).go], [null, []]);
+T('затраты подразделения: находит, без прав не показывает', [D.answer('где затраты подразделения', c).go.map((g) => g.id).includes('home.depts'), D.answer('где затраты подразделения', { ...c, area: (a) => a !== 'home.costs' }).go.some((g) => g.id === 'home.depts'), D.answer('где затраты фирмы', c).go.map((g) => g.id).includes('home.costs')], [true, false, true]);
 T('блоки «Главной»: по правам', [D.answer('где затраты фирмы', c).go, D.answer('где затраты фирмы', { ...c, area: (a) => a !== 'home.costs' }).go.some((g) => g.id === 'home.costs'), D.answer('кто сколько работает', c).go], [[{ id: 'home.costs' }], false, [{ id: 'home.team' }]]);
 // 5. функция: чтение с сайта и запас
 const S = await import(new URL('supabase/functions/ai/site_map.ts', root)), N = await import(new URL('supabase/functions/ai/nav.ts', root)), J = JSON.parse(rd('assets/donai-nav.json')), R = JSON.parse(rd('releases.json'));
