@@ -240,11 +240,11 @@ const TOOLS: { section: string[]; areas?: string[]; tool: Anthropic.Tool; run: (
     tool: {
       name: "accounts",
       description:
-        "Bank accounts with balance at start and end of a period, income and expense in the period. Without dates: current balances. Amounts are in the account currency.",
+        "Bank accounts with balance at start and end of a period, income and expense in the period. Without dates: current balances. Amounts are in the account currency. If a row has partial_history, its past balances and turnovers are not confirmed: say so and never add them up as complete.",
       input_schema: { type: "object", properties: { ...dateProps } },
     },
     run: async (c, i) => {
-      const meta = await c.db.from("site_balances").select("account,account_name,company,company_code,currency,balance,balance_date");
+      const meta = await c.db.from("site_balances").select("account,account_name,company,company_code,currency,balance,balance_date,history_from");
       if (meta.error) throw meta.error;
       const per = await c.db.rpc("site_account_period", {
         p_from: isDate(i.from) ? i.from : null,
@@ -257,7 +257,10 @@ const TOOLS: { section: string[]; areas?: string[]; tool: Anthropic.Tool; run: (
         return {
           company: m.company, account: m.account, name: m.account_name, currency: m.currency,
           balance_now: m.balance, balance_date: m.balance_date,
-          ...(p ? { opening: p.opening, income: p.income, expense: p.expense, closing: p.closing, ops: p.ops } : {}),
+          ...(p && !m.history_from ? { opening: p.opening, income: p.income, expense: p.expense, closing: p.closing, ops: p.ops } : {}),
+          // А-Банк: операции загружены не с начала и только за закончившиеся дни, поэтому прошлый остаток обратным счётом не точен — не называем его
+          ...(p && m.history_from ? { opening: null, income: p.income, expense: p.expense, closing: null, ops: p.ops,
+            partial_history: `A-Bank: operations are loaded only from ${m.history_from} and only for finished days; balance_now is exact as of balance_date, balances for other days are unknown` } : {}),
         };
       });
     },

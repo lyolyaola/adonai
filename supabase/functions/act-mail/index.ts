@@ -5,7 +5,7 @@ const env = (k: string) => Deno.env.get(k) || "";
 const ORIGINS = ["https://lyolyaola.github.io"];
 const call = async (fn: string, args: unknown, apikey: string, auth: string) => {
   const r = await fetch(`${env("SUPABASE_URL")}/rest/v1/rpc/${fn}`, { method: "POST", headers: { "Content-Type": "application/json", apikey, Authorization: "Bearer " + auth }, body: JSON.stringify(args) });
-  const t = await r.text(); if (!r.ok) { let m = ""; try { m = JSON.parse(t).message; } catch (_) { /* не JSON */ } throw new Error(/^(bad_email|bad_text|no_act|not_allowed)$/.test(m) ? m : `rpc ${r.status}`); }
+  const t = await r.text(); if (!r.ok) { let m = ""; try { m = JSON.parse(t).message; } catch (_) { /* не JSON */ } throw new Error(/^(bad_email|bad_text|no_act|act_changed|not_allowed)$/.test(m) ? m : `rpc ${r.status}`); }
   return t ? JSON.parse(t) : null;
 };
 const rpc = (fn: string, args: unknown) => call(fn, args, env("SUPABASE_SERVICE_ROLE_KEY"), env("SUPABASE_SERVICE_ROLE_KEY"));

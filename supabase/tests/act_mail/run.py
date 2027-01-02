@@ -45,7 +45,7 @@ T('строки по порядку один-эс, стороны полные, 
 T('комментария нет; чужой акт и чужая карточка не отдаются', ['ВНУТР' in json.dumps(d, ensure_ascii=False), A('cp_act_doc', {'cp': 9402, 'act': 'ACT1'}), A('cp_act_doc', {'cp': 9401, 'act': 'нет'})], [False, None, None])
 
 # 5. Отправка
-K = '11111111-1111-4111-8111-1111111111'; P = {'key': K + '01', 'cp': 9401, 'act': 'ACT1', 'to': 'Dir@Zrazok.invalid', 'subject': 'Акт звірки', 'body': 'Добрий день', 'file': 'Акт.xlsx'}
+K = '11111111-1111-4111-8111-1111111111'; P = {'key': K + '01', 'cp': 9401, 'act': 'ACT1', 'to': 'Dir@Zrazok.invalid', 'subject': 'Акт звірки', 'body': 'Добрий день', 'file': 'Акт.xlsx', 'ver': d.get('ver')}   # метка показанного акта (act_mail_same)
 t = keep('cp_act_take', P); T('строка «отправляется» до письма, снимок акта внутри', [t['to'], t['doc']['no'], q('select status, act_end, by_user is not null from app_private.cp_act_sends')], ['dir@zrazok.invalid', 'ТЕСТ0001', 'sending|4999.5|t'])
 t2 = keep('cp_act_take', P); T('тот же ключ: второй строки нет, письма не будет', [t2.get('again'), 'doc' in t2, q('select count(*) from app_private.cp_act_sends')], [True, False, '1'])
 T('плохой адрес, пустой текст, чужой акт: строки нет', [str(A('cp_act_take', {**P, 'key': K + '02', **x})).split('ERROR:')[-1].strip() for x in ({'to': 'a@b.invalid, c@d.invalid'}, {'to': ''}, {'body': ' '}, {'subject': ''}, {'act': 'ACT9'}, {'cp': 9402})], ['bad_email', 'bad_email', 'bad_text', 'bad_text', 'no_act', 'no_act'])
