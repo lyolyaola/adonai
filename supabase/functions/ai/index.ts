@@ -970,7 +970,8 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
         }
         if (ctx.charts) send({ t: "charts", charts: ctx.charts });
         if (ctx.workday && names.includes("workday_fill")) send({ t: "workday", fill: ctx.workday });
-        messages.push({ role: "user", content: results });
+        // после длинных данных на чужом языке модель сбивается на него: язык ответа напоминаем в конце
+        messages.push({ role: "user", content: [...results, { type: "text", text: `(Site note: write the answer in ${LANG_NAME[lang]}.)` }] });
       }
       let text = parts.join("\n\n");
       if (tg) text = tgText(text);

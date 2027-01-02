@@ -130,6 +130,7 @@ export const SITE_TOOLS: SiteTool[] = [
       if (Number.isFinite(Number(i.max_amount)) && i.max_amount != null) a.amax = Number(i.max_amount);
       type CJ = { totals: Row; by_desk: Row[]; rows: Row[]; filtered: boolean; pending?: { n: number; sum: number } };
       const j = await rpc<CJ>(c, "cash_journal", { p: a }), live = (x: CJ) => (x.rows || []).filter((r) => !r.cancelled_at), big = i.sort === "amount";
+      const part = [a.dir && `direction ${a.dir}`, a.cp && `name «${a.cp}»`, a.q && `text «${a.q}»`, a.amin != null && `from ${a.amin}`, a.amax != null && `up to ${a.amax}`].filter(Boolean).join(", "); // с отбором остальное не «0», а не спрошено
       const n = i.limit === 0 ? 0 : lim(i.limit, 15, 40), all = live(j), full = all.length >= num(j.totals?.count), moves = all.filter((r) => r.internal);
       let rows = all;
       if (big) { // журнал отдаёт не больше 500 строк: если их больше, ищем крупные по порогу суммы, пока не наберётся сколько просили
@@ -143,9 +144,11 @@ export const SITE_TOOLS: SiteTool[] = [
         rows = [...rows].sort((x, y) => num(y.amount) - num(x.amount));
       }
       return {
-        period: p, totals: { income: r2(j.totals?.income), expense: r2(j.totals?.expense), moves_in: r2(j.totals?.moves_in), moves_out: r2(j.totals?.moves_out), entries: num(j.totals?.count) },
+        period: p,
+        ...(part ? { counted: `totals, sums per desk and entries cover only what was asked for (${part}). The rest of the desk's income, expenses and moves is not here: that is not zero, ask again without the filter to see it` } : {}),
+        totals: { ...(a.dir === "out" ? {} : { income: r2(j.totals?.income), moves_in: r2(j.totals?.moves_in) }), ...(a.dir === "in" ? {} : { expense: r2(j.totals?.expense), moves_out: r2(j.totals?.moves_out) }), entries: num(j.totals?.count) },
         desks: (j.by_desk || []).map((k) => ({ desk: k.name, currency: k.currency, ...(j.filtered && !d.id ? {} : { opening: r2(k.opening), closing: r2(k.closing) }),
-          income: r2(k.income), expense: r2(k.expense), last_entry: ktime(k.last_op_at) })),
+          ...(a.dir === "out" ? {} : { income: r2(k.income) }), ...(a.dir === "in" ? {} : { expense: r2(k.expense) }), last_entry: ktime(k.last_op_at) })),
         handed_not_received: j.pending?.n ? { n: j.pending.n, sum: r2(j.pending.sum) } : undefined,
         moves_list: moves.length ? moves.slice(0, 10).map((r) => ({ at: ktime(r.op_at), desk: r.desk_name, type: r.direction === "in" ? "in" : "out", amount: r2(r.amount), what: cut(r.purpose, 120) || cut(r.peer_desk) || "not written" })) : undefined,
         order: big ? "largest first" : "newest first, not by size",
