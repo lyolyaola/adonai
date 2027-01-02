@@ -74,7 +74,7 @@ export async function handle({ method, hook, key, jwt, body }, { srv, asUser, tg
     if (!/^[a-f0-9]{64}$/.test(key) || !(await srv("send_ok", { key }))) return [401, { error: "no_access" }];
     const out = { sent: 0, failed: 0, later: 0, stop: null };
     if (!tg) return [200, { ...out, stop: "no_token" }];
-    if (body && body.action === "hook") return [200, { hook: (await tg("setWebhook", await hookArgs(srv, self, false))).ok }];
+    if (body && body.action === "hook") return [200, { hook: (await tg("setWebhook", await hookArgs(srv, self, false))).ok, push: push ? ((await push(0, "check").catch(() => null)) || {}).status || null : null }];   // push 400 — уведомления сайта слышат нас, 401 — ключ не принят
     for (let i = 0; i < max; i++) {
       const j = await srv("next", {}); if (!j) break;
       const a = await tg("sendMessage", { chat_id: j.chat, text: fit(j), link_preview_options: { is_disabled: true }, ...(j.quiet ? { disable_notification: true } : {}) }), h = how(a);

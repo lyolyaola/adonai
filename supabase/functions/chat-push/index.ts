@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
   let body: { msg?: number; key?: boolean; author?: string } = {};
   try { body = (await req.json()) || {}; } catch { /* empty */ }
   // функция tg со служебным ключом говорит, кто автор: ответ из Telegram, своего входа на сайт у запроса нет
-  const own = jwt !== "" && jwt === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const sk = (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "").trim(), own = sk !== "" && (req.headers.get("apikey") === sk || jwt === sk);
   const { data: who } = own ? { data: null } : await db.auth.getUser(jwt);
   const uid = own ? body.author : who && who.user && who.user.id;
   if (!uid) return json({ error: "no_access" }, 401);
