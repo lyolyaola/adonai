@@ -45,6 +45,7 @@ Deno.serve(async (req) => {
   const day = await db.rpc("fleet_my_day");
   const d = day.data as { driver?: unknown; manage?: boolean } | null;
   if (day.error || !d || (!d.driver && !d.manage)) return reply(req, { error: "not_allowed" }, 403);
+  const who = await db.auth.getUser(jwt); if (who.error || !who.data.user) return reply(req, { error: "auth" }, 401);
   const key = Deno.env.get("ANTHROPIC_API_KEY");
   if (!key) return reply(req, { error: "no_key" });
 
@@ -64,7 +65,7 @@ Deno.serve(async (req) => {
       messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: mt as "image/jpeg", data } },
         { type: "text", text: what === "odometer" ? "Read the odometer." : "Read the receipt." }] }],
     });
-    const cost = meter("fleet"); cost.add(msg); cost.save();
+    const cost = meter("fleet", { who: who.data.user.id }); cost.add(msg); cost.save();
     const use = msg.content.find((b) => b.type === "tool_use") as Anthropic.ToolUseBlock | undefined;
     if (!use) return reply(req, { error: "unreadable" });
     const i = use.input as Record<string, unknown>;

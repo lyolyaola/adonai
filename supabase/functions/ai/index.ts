@@ -13,7 +13,7 @@
 // with only the data that every reader of that room may see; own companies go to the model by name, without tax codes.
 // v8: limits dataset, charts checked for speed and emptiness. v7: chat on a stronger model, streamed to the browser; a generic read-only query tool (public.app_chart_query, run with the caller's login).
 import Anthropic from "npm:@anthropic-ai/sdk";
-import { meter } from "./cost.ts";
+import { meter, noPrice, priceLine, type Who } from "./cost.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { freshNote, loadSite, mapPrompt, type Nav, NEWS_TOOL, screenNote, type Site, siteNews, versionNote } from "./site_map.ts";
 import { keep, loadMem, MEM_TOOLS, type Mem, memNote, turns } from "./memory.ts";
@@ -707,7 +707,7 @@ Deno.serve(async (req) => {
   const url = Deno.env.get("SUPABASE_URL")!;
   const anon = Deno.env.get("SUPABASE_ANON_KEY") || req.headers.get("apikey") || "";
   const jwt = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  let db: SupabaseClient, me = "";
+  let db: SupabaseClient, me = "", asker: Who;
   const tg = body.mode === "tg";
   if (tg) {
     // из функции tg, служебным ключом. Чей вопрос и какой, говорит база по чату и номеру сообщения; из запроса ничего больше не берём
@@ -717,6 +717,7 @@ Deno.serve(async (req) => {
     const open = await admin.rpc("tg_srv", { p_do: "ask_open", p: { chat, mid } });
     if (open.error || !open.data?.text) return reply(req, { error: "no_question" }, 409);
     db = tgDb((fn, p) => admin.rpc("tg_ask", { p_chat: chat, p_mid: mid, p_fn: fn, p })) as unknown as SupabaseClient;
+    asker = { chat, mid };
     body = { mode: "tg", messages: [{ role: "user", text: open.data.text }], ask: { text: open.data.text, lead: open.data.lang === "uk" ? "(з Telegram)" : "(из Telegram)" }, lang: open.data.lang };
   } else {
     if (!jwt) return reply(req, { error: "auth" }, 401);
@@ -726,7 +727,7 @@ Deno.serve(async (req) => {
     });
     const who = await db.auth.getUser(jwt);
     if (who.error || !who.data.user) return reply(req, { error: "auth" }, 401);
-    me = who.data.user.id;
+    me = who.data.user.id; asker = { who: me };
   }
   const acc = await db.rpc("app_my_access");
   const access = acc.data as { sections?: string[]; areas?: Record<string, string> } | null;
@@ -737,7 +738,7 @@ Deno.serve(async (req) => {
 
   if (!key) return reply(req, { error: "no_key" });
   const client = new Anthropic({ apiKey: key, maxRetries: 1 });
-  const cost = meter(tg ? "tg" : body.mode === "photo" ? "photo" : body.mode === "chat" ? "chat" : "site");
+  const cost = meter(tg ? "tg" : body.mode === "photo" ? "photo" : body.mode === "chat" ? "chat" : "site", asker);
   const siteP = ["photo", "chat"].includes(String(body.mode)) ? Promise.resolve(null as unknown as Site) : loadSite(SITE);
   const lang = LANG_NAME[String(body.lang)] ? String(body.lang) : "ru";
   const now = kyivNow();
@@ -815,7 +816,7 @@ Deno.serve(async (req) => {
         if (l && l.role === role) (l as { content: string }).content += "\n" + text; else cm.push({ role, content: text });
       };
       for (const m of list) {
-        if (m.ai) push("assistant", String(m.text || "").slice(0, 4000) || "…");
+        if (m.ai) push("assistant", noPrice(String(m.text || "")).slice(0, 4000) || "…");
         else push("user", `[${stamp(m.created_at)}] ${txt(m.author_name, 60)}: ${what(m)}${String(m.text || "").slice(0, 4000)}`);
       }
       while (cm.length && cm[0].role !== "user") cm.shift();
@@ -863,7 +864,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
       }
       const text = parts.join("\n\n").trim();
       if (!text) return reply(req, { error: "no_answer" });
-      const saved = await admin.rpc("chat_ai_msg", { p: { room, caller: me, text } });
+      const saved = await admin.rpc("chat_ai_msg", { p: { room, caller: me, text: text + priceLine(await cost.save(), lang) } });
       if (saved.error) throw saved.error;
       return reply(req, { msg: saved.data });
     }
@@ -968,11 +969,13 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
       }
       let text = parts.join("\n\n");
       if (tg) text = tgText(text);
+      const usd = await cost.save();
       if (!text && ctx.saved) text = lang === "en" ? "Saved." : "Записано.";
       if (!text && ctx.workday) text = lang === "en" ? "The text is in the fields. Check it and submit it yourself." : lang === "uk" ? "Текст у комірках. Перевірте й здайте самі." : "Текст в ячейках. Проверьте и сдайте сами.";
       if (!text && ctx.charts) text = lang === "en" ? "Done, see the home page." : lang === "uk" ? "Готово, дивіться на головній." : "Готово, смотрите на главной.";
-      const kept = mem && text ? await keep(db, mem.conv, { ...ask!, pics: pictures(hist[hist.length - 1]?.images)?.length || null }, question, text, ctx.workday ? String(ctx.workday.day) : undefined) : null;
-      return { text: text || null, ...(kept ? { mem: kept } : {}), ...(pics ? { pics } : {}), ...(ctx.saved ? { saved_feedback: true } : {}), ...(ctx.charts ? { charts: ctx.charts } : {}), ...(ctx.workday ? { workday: ctx.workday } : {}), ...(ctx.slink ? { slink: ctx.slink } : {}), ...(text ? {} : { error: "no_answer" }) };
+      const kept = mem && text ? await keep(db, mem.conv, { ...ask!, pics: pictures(hist[hist.length - 1]?.images)?.length || null, usd }, question, text, ctx.workday ? String(ctx.workday.day) : undefined) : null;
+      if (tg && text) text += priceLine(usd, lang);
+      return { text: text || null, ...(usd === null ? {} : { usd }), ...(kept ? { mem: kept } : {}), ...(pics ? { pics } : {}), ...(ctx.saved ? { saved_feedback: true } : {}), ...(ctx.charts ? { charts: ctx.charts } : {}), ...(ctx.workday ? { workday: ctx.workday } : {}), ...(ctx.slink ? { slink: ctx.slink } : {}), ...(text ? {} : { error: "no_answer" }) };
     };
 
     if (body.stream) {

@@ -36,7 +36,7 @@ export async function keep(db: Db, conv: number, ask: Row, q: string, answer: st
   try {
     const { data, error } = await db.rpc("donai_mem", { p: { op: "say", conv, msgs: [
       { role: "user", text: q, about: one(ask.about, 200) || null, lead: one(ask.lead, 600) || null, pics: ask.pics ?? null },
-      { role: "assistant", text, go: go.length ? go : null, wd: wd || null }] } });
+      { role: "assistant", text, go: go.length ? go : null, wd: wd || null, usd: typeof ask.usd === "number" ? ask.usd.toFixed(6) : null }] } });
     return error || !data ? null : { conv: Number(data.conv), ids: data.ids || [] };
   } catch { return null; }
 }

@@ -1018,7 +1018,7 @@
     let speak = false; // reading answers aloud was taken out (Dec 12): she found it confusing
     const fmt = (s) => esc(s).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
     const box = () => $("#aiBox");
-    // Расход на ИИ (assets/ai-cost.js): только владельцу
+    // Расход на ИИ (assets/ai-cost.js): цена под ответом и строка расхода. Каждому свои обращения, владельцу все
     const costs = window.adonaiAiCost ? window.adonaiAiCost({ Api, esc, lang: () => L.lang }) : null;
     // Donai (assets/donai.js): где что находится. Меню, готовность и права берутся с сайта в момент вопроса и ещё раз при показе кнопки
     const nav = () => ({ lang: L.lang, today: isoToday(), sections: allSections, see: (id) => canSee(state.role, id), area: (c) => c === "home.costs" ? (state.role === "owner" || !!state.director) && accView("acc.reports") : c.endsWith("!") ? accEdit(c.slice(0, -1)) || !!state.director : accView(c), onPage: (w) => !!pageAt && pageAt.has(w) });
@@ -1045,7 +1045,7 @@
       const think = (st) => `<span class="ai-think"><i></i><i></i><i></i>${st ? `<em>${esc(st)}</em>` : ""}</span>`;
       const typing = busy ? (live && live.text ? `<div class="ai-msg ai-live">${fmt(live.text)}${live.st ? `<div>${think(live.st)}</div>` : ""}</div>`
         : `<div class="ai-msg typing">${think(live && live.st ? live.st : t("Думаю…"))}</div>`) : "";
-      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())} ${esc(aiInp())}</div>` + (msgs.length || busy ? msgs.map((m, idx) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err || m.hid ? "err" : ""}">${m.about ? `<small class="ai-re">${esc(m.about)}</small>` : ""}${m.pics ? seen.get(m) ? `<span class="ai-pics-in">${seen.get(m).map((p) => `<img src="${p.url}" alt="">`).join("")}</span>` : `<small class="ai-re">${esc(t("Снимков: {n}", { n: m.pics }))}</small>` : ""}${fmt(m.text)}<button type="button" class="msg-actions-btn" data-ai="msg-actions" data-msg-index="${idx}" title="${esc(L.lang === "uk" ? "Дії з повідомленням" : L.lang === "en" ? "Message actions" : "Действия с сообщением")}" aria-label="${esc(L.lang === "uk" ? "Дії з повідомленням" : L.lang === "en" ? "Message actions" : "Действия с сообщением")}">···</button></div>${goBtns(m)}`).join("") + typing
+      log.innerHTML = `<div class="ai-intro ai-ext">${esc(aiExt())} ${esc(aiInp())}</div>` + (msgs.length || busy ? msgs.map((m, idx) => `<div class="ai-msg ${m.role === "user" ? "me" : m.err || m.hid ? "err" : ""}">${m.about ? `<small class="ai-re">${esc(m.about)}</small>` : ""}${m.pics ? seen.get(m) ? `<span class="ai-pics-in">${seen.get(m).map((p) => `<img src="${p.url}" alt="">`).join("")}</span>` : `<small class="ai-re">${esc(t("Снимков: {n}", { n: m.pics }))}</small>` : ""}${fmt(m.text)}${costs ? costs.price(m) : ""}<button type="button" class="msg-actions-btn" data-ai="msg-actions" data-msg-index="${idx}" title="${esc(L.lang === "uk" ? "Дії з повідомленням" : L.lang === "en" ? "Message actions" : "Действия с сообщением")}" aria-label="${esc(L.lang === "uk" ? "Дії з повідомленням" : L.lang === "en" ? "Message actions" : "Действия с сообщением")}">···</button></div>${goBtns(m)}`).join("") + typing
         : about ? "" : `<div class="ai-intro">${t("Спрашивайте про деньги, операции, заявки и кассы: отвечу цифрами. Попросите график, и я поставлю его на главную. Ничего не плачу и не отправляю.")}</div>
            <div class="ai-hints">${[t("Где акты сверки?"), t("Сколько денег на счетах?"), t("Топ-10 получателей платежей за месяц"), t("Приход по каждому ФОП по неделям за 3 месяца"), t("Расходы по контрагентам за прошлый месяц, круговая"), t("Заявки на согласовании")].map((h) => `<button type="button" class="chip" data-ai-hint>${esc(h)}</button>`).join("")}</div>
 `);
@@ -1080,7 +1080,7 @@
         <button type="button" class="icon-btn ai-grow" data-ai="grow" title="${t("Развернуть")}" aria-label="${t("Развернуть")}">${I.chevron || "↕"}</button>
         <button type="button" class="icon-btn" data-ai="close" aria-label="${t("Закрыть")}">${I.x}</button></div>
         <div class="ai-log" id="aiLog" aria-live="polite"></div>
-        <div class="ai-about hidden" id="aiAbout"></div>${costs && isOwnerRole() ? costs.html : ""}
+        <div class="ai-about hidden" id="aiAbout"></div>${costs ? costs.html : ""}
         <div class="ai-st hidden" id="aiSt" role="status"></div>
         <div class="ai-mic hidden" id="aiMic"></div>
         <div class="ai-pics hidden" id="aiPics"></div>
@@ -1106,7 +1106,7 @@
       $("#aiForm").onsubmit = (e) => { e.preventDefault(); send(); };
       $("#aiIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
       $("#aiIn").addEventListener("input", () => { voice.drop(); sizeIn(); }); // правит руками: микрофон выключаем
-      draw(); sizeIn(); if (costs && isOwnerRole()) costs.load();
+      draw(); sizeIn(); if (costs) costs.load();
       // The field is ready to type in at once, on a phone too (the panel keeps above the keyboard).
       const fi = $("#aiIn"); if (fi) { try { fi.focus({ preventScroll: true }); } catch (_) { fi.focus(); } }
     }
@@ -1246,6 +1246,7 @@
       const i = $("#aiIn"); if (!i || busy) return;
       if (pics.busy()) return status(t("Снимок ещё готовится…"));
       const q = i.value.trim() || (pics.count() ? t("Что на снимке?") : ""); if (!q) return;
+      if (costs) costs.shut();
       // простой вопрос «где это» — сразу из справочника: без ИИ, без сети и бесплатно; вопрос о записи или со снимком — всегда к ИИ
       const local = window.Donai && !about && !pics.count() ? Donai.answer(q, nav()) : null;
       if (local) { voice.drop(); status(""); i.value = ""; sizeIn(); msgs.push({ role: "user", text: q }, { role: "assistant", text: local.text, go: local.go }); store(); if (memo) memo.add(msgs.slice(-2)); draw(); return; }
@@ -1273,10 +1274,10 @@
           else if (ev.t === "workday") { wd = null; setDay(ev.fill); }
         });
       } catch (_) { r = { error: "net" }; }
-      busy = false; live = null; if (costs && isOwnerRole()) costs.after();
+      busy = false; live = null; if (costs) costs.after();
       if (sentPics && r && !r.error && r.pics !== sentPics) r = { error: "no_pics" }; // ответ без снимка хуже, чем честная ошибка
       if (shots.length && r && r.error) pics.back(shots);
-      if (r && typeof r.text === "string" && r.text.trim()) { setDay(r.workday); if (memo) memo.seen(r.mem); msgs.push({ ...marks(r.text.trim()), ...(wd ? { wd: wd.day } : {}), ...(r.slink ? { sl: r.slink } : {}) }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
+      if (r && typeof r.text === "string" && r.text.trim()) { setDay(r.workday); if (memo) memo.seen(r.mem); msgs.push({ ...marks(r.text.trim()), ...(wd ? { wd: wd.day } : {}), ...(r.slink ? { sl: r.slink } : {}), ...(typeof r.usd === "number" ? { usd: r.usd } : {}) }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }
       else msgs.push({ role: "assistant", text: aiErr(r && r.error), err: true });
       store(); draw();
     }
