@@ -1018,6 +1018,8 @@
     let speak = false; // reading answers aloud was taken out (Dec 12): she found it confusing
     const fmt = (s) => esc(s).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
     const box = () => $("#aiBox");
+    // Расход на ИИ (assets/ai-cost.js): только владельцу
+    const costs = window.adonaiAiCost ? window.adonaiAiCost({ Api, esc, lang: () => L.lang }) : null;
     // Donai (assets/donai.js): где что находится. Меню, готовность и права берутся с сайта в момент вопроса и ещё раз при показе кнопки
     const nav = () => ({ lang: L.lang, today: isoToday(), sections: allSections, see: (id) => canSee(state.role, id), area: (c) => c === "home.costs" ? (state.role === "owner" || !!state.director) && accView("acc.reports") : c.endsWith("!") ? accEdit(c.slice(0, -1)) || !!state.director : accView(c), onPage: (w) => !!pageAt && pageAt.has(w) });
     // где человек сейчас: раздел, вкладка, открытое окно, кнопки (assets/donai-page.js); уходит вместе с вопросом
@@ -1078,7 +1080,7 @@
         <button type="button" class="icon-btn ai-grow" data-ai="grow" title="${t("Развернуть")}" aria-label="${t("Развернуть")}">${I.chevron || "↕"}</button>
         <button type="button" class="icon-btn" data-ai="close" aria-label="${t("Закрыть")}">${I.x}</button></div>
         <div class="ai-log" id="aiLog" aria-live="polite"></div>
-        <div class="ai-about hidden" id="aiAbout"></div>
+        <div class="ai-about hidden" id="aiAbout"></div>${costs && isOwnerRole() ? costs.html : ""}
         <div class="ai-st hidden" id="aiSt" role="status"></div>
         <div class="ai-mic hidden" id="aiMic"></div>
         <div class="ai-pics hidden" id="aiPics"></div>
@@ -1104,7 +1106,7 @@
       $("#aiForm").onsubmit = (e) => { e.preventDefault(); send(); };
       $("#aiIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
       $("#aiIn").addEventListener("input", () => { voice.drop(); sizeIn(); }); // правит руками: микрофон выключаем
-      draw(); sizeIn();
+      draw(); sizeIn(); if (costs && isOwnerRole()) costs.load();
       // The field is ready to type in at once, on a phone too (the panel keeps above the keyboard).
       const fi = $("#aiIn"); if (fi) { try { fi.focus({ preventScroll: true }); } catch (_) { fi.focus(); } }
     }
@@ -1199,6 +1201,7 @@
       b.remove(); document.body.classList.remove("ai-open");
     }
     function onClick(e) {
+      if (costs && costs.click(e)) return;
       const wg = e.target.closest("[data-wdh-go]");
       if (wg) { if (phone()) close(); if (!wdH.go(wg.dataset.wdhGo)) Donai.go({ id: "cabinet.myday" }); return; }
       if (e.target.closest("[data-ai-sl]")) { const m = [...msgs].reverse().find((x) => x.sl); if (m) { if (phone()) close(); staffLink({ subject: m.sl.subject, to: m.sl.to }); } return; }
@@ -1270,7 +1273,7 @@
           else if (ev.t === "workday") { wd = null; setDay(ev.fill); }
         });
       } catch (_) { r = { error: "net" }; }
-      busy = false; live = null;
+      busy = false; live = null; if (costs && isOwnerRole()) costs.after();
       if (sentPics && r && !r.error && r.pics !== sentPics) r = { error: "no_pics" }; // ответ без снимка хуже, чем честная ошибка
       if (shots.length && r && r.error) pics.back(shots);
       if (r && typeof r.text === "string" && r.text.trim()) { setDay(r.workday); if (memo) memo.seen(r.mem); msgs.push({ ...marks(r.text.trim()), ...(wd ? { wd: wd.day } : {}), ...(r.slink ? { sl: r.slink } : {}) }); if (speak) say(r.text); if (r.saved_feedback) Fb.count(); setCharts(r.charts); }

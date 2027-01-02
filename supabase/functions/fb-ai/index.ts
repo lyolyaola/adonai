@@ -4,6 +4,7 @@
 // Everyone in the company reads these chats, so the assistant gets no data tools here and gives no figures.
 // v2 (20.12.2026, Оля «Да, включаем»): back on after the pause of 16.12, same code as v1.
 import Anthropic from "npm:@anthropic-ai/sdk";
+import { meter } from "../ai/cost.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const CHAT_MODEL = "claude-sonnet-5-5";
@@ -103,6 +104,7 @@ Deno.serve(async (req) => {
       system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }, { type: "text", text: `Reply in ${LANG_NAME[lang]}.` }],
       messages,
     } as Anthropic.MessageCreateParamsNonStreaming);
+    const cost = meter("fb"); cost.add(msg); cost.save();
     if (msg.stop_reason === "refusal") return reply(req, { error: "refused" });
     const text = msg.content.filter((b) => b.type === "text").map((b) => (b as Anthropic.TextBlock).text).join("\n").trim();
     if (!text) return reply(req, { error: "failed" });

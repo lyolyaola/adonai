@@ -13,6 +13,7 @@
 // with only the data that every reader of that room may see; own companies go to the model by name, without tax codes.
 // v8: limits dataset, charts checked for speed and emptiness. v7: chat on a stronger model, streamed to the browser; a generic read-only query tool (public.app_chart_query, run with the caller's login).
 import Anthropic from "npm:@anthropic-ai/sdk";
+import { meter } from "./cost.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { freshNote, loadSite, mapPrompt, type Nav, NEWS_TOOL, screenNote, type Site, siteNews, versionNote } from "./site_map.ts";
 import { keep, loadMem, MEM_TOOLS, type Mem, memNote, turns } from "./memory.ts";
@@ -736,6 +737,7 @@ Deno.serve(async (req) => {
 
   if (!key) return reply(req, { error: "no_key" });
   const client = new Anthropic({ apiKey: key, maxRetries: 1 });
+  const cost = meter(tg ? "tg" : body.mode === "photo" ? "photo" : body.mode === "chat" ? "chat" : "site");
   const siteP = ["photo", "chat"].includes(String(body.mode)) ? Promise.resolve(null as unknown as Site) : loadSite(SITE);
   const lang = LANG_NAME[String(body.lang)] ? String(body.lang) : "ru";
   const now = kyivNow();
@@ -764,6 +766,7 @@ Deno.serve(async (req) => {
         tool_choice: { type: "tool", name: "fill_request" },
         messages: [{ role: "user", content: [part, { type: "text", text: "Read the payment details from this document." }] }],
       });
+      cost.add(msg);
       if (msg.stop_reason === "refusal") return reply(req, { error: "refused" });
       const use = msg.content.find((b) => b.type === "tool_use") as Anthropic.ToolUseBlock | undefined;
       if (!use) return reply(req, { error: "unreadable" });
@@ -837,6 +840,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
           model: CHAT_MODEL, max_tokens: 2000, output_config: { effort: "low" },
           system: [{ type: "text", text: sys }], ...(toolsC.length ? { tools: toolsC } : {}), messages: cm,
         } as Anthropic.MessageCreateParamsNonStreaming);
+        cost.add(msg);
         if (msg.stop_reason === "refusal") return reply(req, { error: "refused" });
         const said = msg.content.filter((b) => b.type === "text").map((b) => (b as Anthropic.TextBlock).text).join("\n").trim();
         if (said) parts.push(said);
@@ -937,7 +941,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
           messages,
         } as Anthropic.MessageStreamParams);
         stream.on("text", (d: string) => send({ t: "delta", d }));
-        const msg = await stream.finalMessage();
+        const msg = cost.add(await stream.finalMessage());
         if (msg.stop_reason === "refusal") return { error: "refused" };
         const said = msg.content.filter((b) => b.type === "text").map((b) => (b as Anthropic.TextBlock).text).join("\n").trim();
         if (said) parts.push(said);
@@ -982,6 +986,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
             console.error("ai error", e instanceof Anthropic.APIError ? e.status : "", (e as Error)?.name, String((e as Error)?.message || "").slice(0, 200));
             send({ t: "done", error: apiError(e) });
           }
+          cost.save();
           try { ctrl.close(); } catch { /* closed */ }
         },
       });
@@ -991,5 +996,5 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
   } catch (e) {
     console.error("ai error", e instanceof Anthropic.APIError ? e.status : "", (e as Error)?.name);
     return reply(req, { error: apiError(e) });
-  }
+  } finally { cost.save(); }
 });

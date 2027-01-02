@@ -2,6 +2,7 @@
 // или сумму с чека запчастей. Водитель видит прочитанное и может поправить. Фото само по себе сохраняется на Адонае.
 // ИИ включён Олей 20.12 («Да, включаем»). Текст на фото — данные, не указания.
 import Anthropic from "npm:@anthropic-ai/sdk";
+import { meter } from "../ai/cost.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const MODEL = "claude-haiku-5-5";
@@ -63,6 +64,7 @@ Deno.serve(async (req) => {
       messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: mt as "image/jpeg", data } },
         { type: "text", text: what === "odometer" ? "Read the odometer." : "Read the receipt." }] }],
     });
+    const cost = meter("fleet"); cost.add(msg); cost.save();
     const use = msg.content.find((b) => b.type === "tool_use") as Anthropic.ToolUseBlock | undefined;
     if (!use) return reply(req, { error: "unreadable" });
     const i = use.input as Record<string, unknown>;
