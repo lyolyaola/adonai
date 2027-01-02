@@ -9,7 +9,7 @@
 .dpt .num { white-space: nowrap; }
 .dpt button.num { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .dpt button.num:hover { color: var(--accent-text); text-decoration: underline; }
-.dpt .dpt-big { font-size: 20px; font-weight: 700; }
+.dpt .num.dpt-big { font-size: 20px; font-weight: 700; }
 .dpt-cs { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .dpt-c { display: grid; justify-items: start; font-size: 13.5px; }
 .dpt-acts { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; font-size: 12.5px; }
