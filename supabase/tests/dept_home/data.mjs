@@ -20,9 +20,11 @@ export const DOCS = (cur, prev) => [
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 export const seed = ({ cur, prev, main = "total", title = "Затраты: Тест-цех" }) => `set session_replication_role = replica;
 delete from public.onec_raw where id ~ '^(r|a|x|c|d|f)-?[0-9]$'; delete from app_private.dept_home;
+delete from public.onec_orgs where code_1c = 'DHORG';
+insert into public.onec_orgs(code_1c, company_id, name, deleted) select 'DHORG', id, 'ТОВ Тест', false from public.bank_companies order by id limit 1;
 insert into app_private.dept_home(id, dept, title, since, main) values (1, ${q(DEPT)}, ${q(title)}, '2025-01-01', ${q(main)});
 ${[["Контрагенты", "c-1", "ТОВ Приклад"], ["Контрагенты", "c-2", "ФОП Зразок <b>"], ["ФизическиеЛица", "f-1", "Людина Тест"]].map(([k, i, n]) => `insert into public.onec_raw(meta, id, kind, data, removed) values (${q("Справочник." + k)}, ${q(i)}, 'ref', ${q(JSON.stringify({ Наименование: n }))}, false);`).join("\n")}
-${DOCS(cur, prev).map(([id, m, d, hd, cp, tabs, x = {}]) => { const { _rem, ...e } = x; return `insert into public.onec_raw(meta, id, kind, data, doc_at, removed) values (${q(m)}, ${q(id)}, 'doc', ${q(JSON.stringify({ Номер: "Т-" + id, Дата: d + "T10:00:00", Проведен: true, ПометкаУдаления: false, Подразделение: hd, Контрагент: cp && ref("Контрагенты", cp), СуммаВключаетНДС: "true", Комментарий: "", ...tabs, ...e }))}, timestamp '${d} 10:00' at time zone 'Europe/Kyiv', ${!!_rem});`; }).join("\n")}
+${DOCS(cur, prev).map(([id, m, d, hd, cp, tabs, x = {}]) => { const { _rem, ...e } = x; return `insert into public.onec_raw(meta, id, kind, data, doc_at, removed) values (${q(m)}, ${q(id)}, 'doc', ${q(JSON.stringify({ Номер: "Т-" + id, Дата: d + "T10:00:00", Проведен: true, ПометкаУдаления: false, Подразделение: hd, Контрагент: cp && ref("Контрагенты", cp), Организация: ref("Организации", "DHORG"), СуммаВключаетНДС: "true", Комментарий: "", ...tabs, ...e }))}, timestamp '${d} 10:00' at time zone 'Europe/Kyiv', ${!!_rem});`; }).join("\n")}
 set session_replication_role = origin;`;
 // прошлый месяц: 1500 + 200 + 50 + 30; текущий: 120 + 60
 export const WANT = { sum: 1960, n: 6, prev: 1780, cur: 180 };
