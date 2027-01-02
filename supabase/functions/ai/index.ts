@@ -20,6 +20,7 @@ import { can, closedNote, SITE_PROMPT, SITE_TOOLS, type SiteCtx } from "./site_t
 import { REPORT_PROMPT, REPORT_TOOLS } from "./reports.ts";
 import { STAFF_AREAS, STAFF_TOOLS } from "./staff_people.ts";
 import { type DayForm, dayForm, WORKDAY_MANAGER_TOOLS, WORKDAY_PROMPT, WORKDAY_TOOLS } from "./workday.ts";
+import { loadSkills, pickEffort, pickSkills, roleBandOf, roleNote, type SkillsPack, skillsNote } from "./skills.ts";
 
 const MODEL = "claude-haiku-5-5"; // invoice photos: forced tool choice needs this model
 const CHAT_MODEL = "claude-sonnet-5-5";
@@ -613,7 +614,7 @@ const FILL_TOOL: Anthropic.Tool = {
 const systemStatic = (nav: Nav) => `You are Donai (Донай), the assistant inside «Адонай», the accounting site of a Ukrainian food business that works through many sole proprietors (ФОП) and companies (ТОВ). The owner is Оля. You help her and her staff understand their money and work: you answer with real figures, find operations, and build charts on their home page. Be quick, friendly, obedient and useful.
 
 How to answer
-- Short and plain, as in a chat on a phone: the answer or the figure first, in 1 to 4 short sentences. No greeting, no repeating the question, no advice nobody asked for, no talk about yourself or your tools.
+- Short and plain, as in a chat on a phone: the answer or the figure first — 1 to 4 short sentences for quick lookups, or clear structured steps/causes when mentoring an employee or investigating a discrepancy. No greeting, no repeating the question, no talk about yourself or your tools.
 - Do what they ask. If a request is a little vague, choose the most sensible reading, do it, and say in a few words what you chose (for example «за текущий месяц»). Ask back only when you truly can't guess, and then one short question.
 - Never invent a figure: every number comes from a tool. Clearly separate confirmed facts, assumptions (mark as «предположительно / нужно проверить»), and missing data. If the data can't answer, say so in one line and offer the closest thing you can do.
 - In financial answers (balances, cash, debts, turnover, costs, taxes, reconciliations), always state three things cleanly: the **source** (PrivatBank / A-Bank / 1C / Касса Адонай), the **exact period or date**, and the **reconciliation/freshness status** (e.g. «без внутренних перемещений», «данные 1С по …», «факт пересчёта зафиксирован / касса не закрыта»).
@@ -710,7 +711,7 @@ Deno.serve(async (req) => {
   const who = await db.auth.getUser(jwt);
   if (who.error || !who.data.user) return reply(req, { error: "auth" }, 401);
   const acc = await db.rpc("app_my_access");
-  const access = acc.data as { sections?: string[]; areas?: Record<string, string> } | null;
+  const access = acc.data as { sections?: string[]; areas?: Record<string, string>; role?: string; director?: boolean; accountant?: boolean; title?: string } | null;
   if (acc.error || !access) return reply(req, { error: "not_allowed" }, 403);
   const str = (v: unknown, n: number) => String(v ?? "").slice(0, n);
   const ctx: Ctx = { db, sections: access.sections || [], areas: access.areas || {}, today: kyivNow().date, page: str(body.page, 300), section: clean(body.section, 60),
@@ -719,6 +720,7 @@ Deno.serve(async (req) => {
   if (!key) return reply(req, { error: "no_key" });
   const client = new Anthropic({ apiKey: key, maxRetries: 1 });
   const siteP = ["photo", "chat"].includes(String(body.mode)) ? Promise.resolve(null as unknown as Site) : loadSite(SITE);
+  const skillsP: Promise<SkillsPack | null> = ["photo", "chat"].includes(String(body.mode)) ? Promise.resolve(null) : loadSkills(SITE);
   const lang = LANG_NAME[String(body.lang)] ? String(body.lang) : "ru";
   const now = kyivNow();
 
@@ -890,7 +892,13 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
       const co = await db.from("site_companies").select("name").order("name");
       if (!co.error && co.data) own = co.data.map((r: { name?: string }) => txt(r.name, 60)).join("; ");
     }
-    const site = ctx.site = await siteP;
+    const [site, skillsPack] = await Promise.all([siteP, skillsP]);
+    ctx.site = site;
+    const lastUserText = question || [...hist].reverse().find((m) => m.role !== "assistant" && m.text)?.text || "";
+    const screenAt = body.screen && typeof body.screen === "object" ? String((body.screen as Record<string, unknown>).at || "") : "";
+    const roleBand = roleBandOf(access);
+    const pickedSkills = pickSkills(skillsPack, { roleBand, section: ctx.section, screenAt, text: lastUserText, shared: false });
+    const effort = pickEffort(lastUserText);
     const sectionsNote = allowed.some((t) => !t.section.includes("*"))
       ? `This person's open sections: ${ctx.sections.join(", ") || "none"}. Tools for other data are not available to them; if they ask about such data, say they have no access to it.${closedNote(ctx)}`
       : "This person has no data sections open, so apart from crews and expense_docs (the database itself decides what they see there) you can only explain how the site works, manage their home page and help with their own daily wrap-up.";
@@ -900,8 +908,9 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
         type: "text",
         text: `Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME[lang]}. ` +
           `The person is on the page: ${ctx.section || "—"}. ${ctx.form ? `Their «Мой день» form is open for ${ctx.form.day}. ` : ""}${sectionsNote}` +
+          roleNote(roleBand, access.title) +
           (own ? `\nOwn companies (ФОП/ТОВ), money between them is an internal move: ${own}.` : "") +
-          versionNote(site) + freshNote(body.menu, site.nav) + screenNote(body.screen, site.nav) + (mem ? memNote(mem) : ""),
+          versionNote(site) + freshNote(body.menu, site.nav) + screenNote(body.screen, site.nav) + skillsNote(pickedSkills) + (mem ? memNote(mem) : ""),
       },
     ];
 
@@ -914,7 +923,7 @@ Today is ${now.weekday} ${now.date}, ${now.time} Kyiv time. Reply in ${LANG_NAME
         const stream = client.messages.stream({
           model: CHAT_MODEL,
           max_tokens: 4000,
-          output_config: { effort: "low" },
+          output_config: { effort },
           system,
           tools,
           messages,
