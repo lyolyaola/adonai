@@ -4,7 +4,7 @@
    в браузере и сверяет меню и вкладки со справочником; затем node supabase/tests/donai/build.mjs обновляет список для ИИ (functions/ai/nav.ts и assets/donai-nav.json),
    а gate.mjs без браузера проверяет, что меню, справочник и последний выпуск совпадают. */
 (() => {
-  const V = "2026-12-31.2";
+  const V = "2027-01-02.1";
   // [id, раздел меню, права на вкладку, {tab, hash, d: понимает даты}, [ru, uk, en] вкладки, [ru, uk, en] что делать, слова]
   // слова: начало слова; фраза через пробел — нужны все слова; варианты через «|»
   const I = [
@@ -75,7 +75,7 @@
     ["ledger.docs", "ledger", "acc.ledger", { tab: "docs", d: 1 }, ["Журнал проводок", "Журнал проведень", "Journal entries"], ["Все проводки с документами.", "Усі проведення з документами.", "All postings with documents."], "проводк|проводок|проведень|журнал проводк|проведенн|posting|journal entr"],
     ["ledger.plan", "ledger", "acc.ledger", { tab: "plan" }, ["План счетов", "План рахунків", "Chart of accounts"], ["Счета учёта Украины.", "Рахунки обліку України.", "The Ukrainian chart of accounts."], "план счет|план рахунк|chart of account"],
     ["ledger.contracts", "ledger", "acc.ledger", { tab: "contracts" }, ["Договоры", "Договори", "Contracts"], ["Договоры контрагентов по организациям.", "Договори контрагентів за організаціями.", "Contracts by company."], "журнал договор|список договор|журнал договорів|contract list"],
-    ["reports.acc", "reports", "acc.reports", { tab: "acc", d: 1 }, ["Подотчётные лица", "Підзвітні особи", "Accountable persons"], ["Кому выданы деньги под отчёт и что ещё не закрыто.", "Кому видано гроші під звіт і що ще не закрито.", "Who has advances and what is open."], "авансов отчет|авансов отчёт|подотчет|подотчёт|аванс|авансов звіт|підзвіт|advance|accountable"],
+    ["reports.acc", "reports", "acc.reports", { tab: "acc", d: 1 }, ["Подотчётные лица", "Підзвітні особи", "Accountable persons"], ["Кому выданы деньги под отчёт и что ещё не закрыто.", "Кому видано гроші під звіт і що ще не закрито.", "Who has advances and what is open."], "подотчет|подотчёт|аванс|підзвіт|advance|accountable"],
     ["reports.cost", "reports", "acc.reports", { tab: "cost", d: 1 }, ["Затраты", "Витрати", "Costs"], ["Расходы по статьям, сверху отбор по организации и кассе. Отбора по подразделению (например ГП) здесь пока нет.", "Витрати за статтями, угорі відбір за організацією й касою. Відбору за підрозділом (наприклад ГП) тут поки немає.", "Costs by item, with company and desk filters. No department filter yet."], "затрат|расход|отчет расход|расход стат|гп расход|расход подразделен|витрат|звіт витрат|гп витрат|cost|expense"],
     ["reports.gl", "reports", "acc.reports", { tab: "gl", d: 1 }, ["Оборотно-сальдовая ведомость", "Оборотно-сальдова відомість", "Trial balance"], ["Проводки по счетам с раскрытием до документов, здесь же восстановление последовательности.", "Проведення за рахунками з розкриттям до документів, тут же відновлення послідовності.", "Accounts down to documents; restoring the posting order is here too."], "восстанов последовательност|последовательност провод|последовательност|віднов послідовност|послідовност|restore sequence|отчет осв|отчёт осв|последовательност|восстановлен последовательност|звіт осв|послідовніст"],
     ["reports.debts", "reports", "acc.reports", { hash: "reports/debts" }, ["Задолженность контрагентов", "Заборгованість контрагентів", "Counterparty debts"], ["Кто должен нам и кому должны мы, на выбранную дату.", "Хто винен нам і кому винні ми, на обрану дату.", "Who owes us and whom we owe on a date."], "задолженност|задолженност контрагент|заборгован контрагент|долг|дебиторк|кредиторк|взаиморасчет|взаиморасчёт|заборгован|борг|дебіторк|debt|receivable|payable"],
@@ -101,7 +101,7 @@
     home: [`${B}, ${C}, ${A}`, `${F} и ${P}`, "query_data home_charts"], "home.team": [`${C}, ${A}`, F, "workday_team_analysis"], "home.costs": [`${B}, ${A}`, F, "cost_report"],
     cabinet: [A, F, ""], "cabinet.myday": [`${A}, ${C}`, F, "workday_facts"], tasks: [A, F, ""], chat: [A, F, ""], mail: ["почта фирмы", F, ""], contacts: [A, F, ""],
     bank: [B, F, "accounts query_data"], "bank.all": [B, F, "operations operations_totals"], "bank.card": [`${B}, ${A}`, F, ""], reconcile: [`акты поставщиков, ${C}`, F, "reconciliation_acts"],
-    cash: [A, F, "cash_operations cash_expected"], cashbook: [A, F, "cash_desks cash_operations"], advdoc: [A, F, "advance_reports"], expdoc: [A, F, "expense_docs"],
+    cash: [A, F, "cash_operations cash_expected cash_closing_status cash_closed_alerts"], cashbook: [A, F, "cash_desks cash_operations cash_closing_status cash_closed_alerts"], advdoc: [A, F, ""], expdoc: [A, F, "expense_docs"],
     spend: [A, P, "spend_requests"], "spend.calendar": [`${A}, ${C}, ${B}`, P, "payment_calendar"], "spend.docs": [C, F, "stock_docs"],
     payroll: [`${A}, таблица табеля`, F, "payroll_sheet"], privpay: [B, F, "bank_payroll"], workday: [`${A}, ${C}`, F, "workday_team_analysis"], staff: [A, F, ""], handover: [A, F, "cash_handovers"],
     sales: [A, P, ""], "sales.sale": [C, F, "goods_docs goods_doc"], "sales.ret": [C, F, "goods_docs goods_doc"], "sales.invoice": [C, P, "stock_docs"], prices: [C, F, "goods"], saleskpi: [C, "предварительно", "sales_motivation"],
