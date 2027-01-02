@@ -1709,6 +1709,7 @@
       </div>
       <div class="prof-row"><span>${t("Язык")}</span>${langSwitch()}</div>
       <div id="dgProf"></div>
+      <div id="tgProf"></div>
       <div class="prof-row"><a class="btn btn-sm" href="#/cabinet" id="profCabLink">${I.user}${L.lang === "uk" ? "Мій кабінет" : L.lang === "en" ? "My cabinet" : "Мой кабинет"}</a></div>
       <${FORM} class="pw-form" id="pwForm" novalidate>
         <div class="d-section">${t("Сменить пароль")}</div>
@@ -1736,6 +1737,7 @@
       if (file && await Photos.save(file)) del.classList.remove("hidden");
     });
     if (window.AdonaiDigest) window.AdonaiDigest.profileRow($("#dgProf"), { Api, esc, lang: L.lang, toast });
+    if (window.AdonaiTg) window.AdonaiTg.profileRow($("#tgProf"), { Api, esc, lang: L.lang, toast });
     if (window.adonaiMySessions) window.adonaiMySessions($("#profSes"), { Api, esc, toast, lang: L.lang });
     const p1 = $("#pw1"), p2 = $("#pw2"), err = $("#pwError"), btn = $("#pwSave");
     $$("[data-eye]").forEach((b) => b.onclick = () => flipEye($("#" + b.dataset.eye)));

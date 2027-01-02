@@ -1,0 +1,4 @@
+/* Telegram в «Профиле» */
+.tg-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.tg-acts { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.tg-acts .link-btn { font-size: 13px; }
