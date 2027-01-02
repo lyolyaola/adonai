@@ -201,6 +201,89 @@ export const SITE_TOOLS: SiteTool[] = [
     },
   },
   {
+    areas: ["cash.journal", "cash.book"],
+    tool: {
+      name: "cash_closing_status",
+      description: "Cash desk closing & physical bill-by-bill count (закрытие кассы, факт пересчёта, недостача или излишек) for a day: book balance, whether the cashier closed the desk on that day, counted fact, difference at close, live difference if backdated edits happened later, who counted and when. Use when asked whether a cash desk was closed, what the actual cash count/shortage/surplus is, or why a cash balance does not match.",
+      input_schema: { type: "object", properties: { day: { type: "string", description: "Date YYYY-MM-DD (Kyiv); default today" }, desk: { type: "string", description: "Part of the cash desk's name" } } },
+    },
+    run: async (c, i) => {
+      const p_day = isDate(i.day) ? i.day : c.today;
+      if (p_day > c.today) return { error: `day ${p_day} has not come yet; today is ${c.today}` };
+      const res = await rpc<{ day?: string; today?: string; desks?: Row[] }>(c, "cash_closing_status", { p_day });
+      const q = clean(i.desk);
+      let desks = Array.isArray(res?.desks) ? res.desks : [];
+      if (q) {
+        const hit = desks.filter((x) => same(x.name, q));
+        if (!hit.length) return { error: `cash desk not found or not open to this person. Open desks: ${desks.map((x) => x.name).join(", ") || "none"}` };
+        desks = hit;
+      }
+      const fmt = (x: unknown) => {
+        if (!x || typeof x !== "object") return undefined;
+        const o = x as Row;
+        return {
+          day: o.day, at: ktime(o.at), counted_fact: r2(o.counted), book_at_close: r2(o.book),
+          diff_at_close: r2(o.diff), live_diff: r2(o.live_diff), by_bills: o.has_bills === true,
+          who: cut(o.who, 60), note: cut(o.note, 160),
+        };
+      };
+      return {
+        day: res?.day || p_day,
+        source: "Касса Адонай (фиксированный факт пересчёта и учётный остаток 1С/кассы)",
+        meaning: "diff < 0 = недостача (shortage), diff > 0 = излишек (surplus); live_diff !== diff_at_close means entries were added or changed backdated after closing",
+        desks: desks.map((d) => ({
+          desk: cut(d.name, 60), currency: d.currency, book_balance: r2(d.book), closed_on_day: d.closed === true,
+          day_count: fmt(d.day_count),
+          last_count: d.closed ? undefined : fmt(d.last_count),
+        })),
+        page: "Финансы → Касса",
+      };
+    },
+  },
+  {
+    areas: ["cash.journal", "cash.book"],
+    tool: {
+      name: "cash_closed_alerts",
+      description: "«Сторож закрытой кассы» alerts: documents added, edited, cancelled or moved backdated into an already closed cash period (from 1C or site). Use when asked why a cash balance changed after closing, who edited a closed day, or whether there are open cash guard alerts.",
+      input_schema: { type: "object", properties: { desk: { type: "string", description: "Part of the cash desk's name" }, include_resolved: { type: "boolean", description: "Include already resolved alerts; default false (open only)" }, limit: { type: "integer", description: "Alerts to list, default 20, max 40" } } },
+    },
+    run: async (c, i) => {
+      const d = await desk(c, i.desk); if ("error" in d) return d;
+      const res = await rpc<{ open_count?: number; rows?: Row[] }>(c, "cash_closed_alerts_list", {
+        p_desk: d.id || null,
+        p_include_resolved: i.include_resolved === true,
+      });
+      const rows = Array.isArray(res?.rows) ? res.rows : [];
+      const n = lim(i.limit, 20, 40);
+      const EV: Record<string, string> = {
+        backdated_insert: "добавлен задним числом",
+        amount_changed: "изменена сумма",
+        cancelled: "удалён или отменён",
+        date_moved: "перенесена дата",
+        direction_changed: "изменён вид (ПКО/РКО)",
+      };
+      return {
+        source: "Сторож закрытой кассы (контроль правок задним числом после закрытия кассы)",
+        open_count: num(res?.open_count),
+        include_resolved: i.include_resolved === true,
+        rows: rows.slice(0, n).map((a) => ({
+          id: a.id, desk: cut(a.desk_name, 60), currency: a.currency,
+          event: EV[String(a.event_kind)] || cut(a.event_kind, 40),
+          doc_no: cut(a.doc_no, 40), doc_at: ktime(a.doc_at), closed_at: ktime(a.closed_at),
+          type: a.direction === "in" ? "ПКО" : "РКО",
+          old_amount: a.old_amount == null ? undefined : r2(a.old_amount),
+          new_amount: a.new_amount == null ? undefined : r2(a.new_amount),
+          delta: a.delta == null ? undefined : r2(a.delta),
+          who: cut(a.counterparty, 70), responsible: cut(a.responsible, 60),
+          detected_at: ktime(a.detected_at),
+          resolved: !!a.resolved_at, resolved_by: cut(a.resolved_by_name, 60), resolve_note: cut(a.resolve_note, 140),
+        })),
+        more: Math.max(0, rows.length - n),
+        page: "Финансы → Касса",
+      };
+    },
+  },
+  {
     areas: DOC_AREAS,
     tool: {
       name: "goods_docs",
@@ -436,6 +519,7 @@ export const SITE_TOOLS: SiteTool[] = [
 export const SITE_PROMPT = `
 Cash, warehouses, milk, costs, counterparties (you have only the tools open to this person)
 - cash_operations: single cash entries (ПКО, РКО), balances of the desks at the start and end of a period. cash_handovers: takings handed over by the points. cash_expected: who is expected to pay on a day and how much («кого ждём сегодня в кассе», «кто ещё не заплатил»).
+- cash_closing_status: whether each cash desk was closed for the day by bill-by-bill count, the fixed physical fact, book balance, shortage or surplus, and live_diff if backdated edits happened later. cash_closed_alerts: «Сторож закрытой кассы» alerts for backdated inserts, edits or cancellations after closing. When asked why a cash desk does not match, what the shortage/surplus is, or whether a cashier closed the day, call cash_closing_status and cash_closed_alerts first instead of guessing.
 - goods_docs, goods_doc: receipts, sales and returns from 1C, by document. goods: the product catalogue and prices.
 - milk_intake: raw milk by day and supplier. milk_day: «Баланс дня», one day in whole: received, sold, used, made, left. milk_journal: skim milk (обрат), milk sold raw, production by product for days. milk_report: by month and year, products made. milk_check: differences with 1C.
   The staff's table «Молоко» is one source, entries on the site the other. If a result says the table is NOT connected, tell the person that this is why later days are missing.

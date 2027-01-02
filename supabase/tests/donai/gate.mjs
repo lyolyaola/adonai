@@ -16,7 +16,7 @@ T('вкладки по ссылкам есть на страницах', D.items
 // 2. файлы для ИИ собраны из этого справочника и последнего выпуска
 const b = spawnSync(process.execPath, [new URL('build.mjs', import.meta.url).pathname, '--check'], { encoding: 'utf8' }); T('файлы для ИИ свежие и того же выпуска', b.status, 0);
 // 3. источники и инструменты
-const code = ['index.ts', 'site_tools.ts', 'workday.ts', 'site_map.ts', 'reports.ts'].map((f) => rd('supabase/functions/ai/' + f)).join('\n'), tools = new Set([...code.matchAll(/\bname: "([a-z_]+)"|^  tool\([^\n]*?\], "([a-z_]+)"|^  tool\(.*?\], "([a-z_]+)", "/gm)].map((m) => m[1] || m[2] || m[3]));
+const code = ['index.ts', 'site_tools.ts', 'workday.ts', 'site_map.ts', 'reports.ts', 'ops_tools.ts'].map((f) => rd('supabase/functions/ai/' + f)).join('\n'), tools = new Set([...code.matchAll(/\bname: "([a-z_]+)"|^  tool\([^\n]*?\], "([a-z_]+)"|^  tool\(.*?\], "([a-z_]+)", "/gm)].map((m) => m[1] || m[2] || m[3]));
 T('у каждого пункта назван источник', D.items.filter((x) => !x.no && !(D.src(x) && D.src(x)[0] && D.src(x)[1])).map((x) => x.id), []);
 T('инструменты в справочнике настоящие', [...new Set(D.items.filter((x) => !x.no).flatMap((x) => D.src(x)[2].split(' ').filter(Boolean)))].filter((x) => !tools.has(x)), []);
 { const names = new Set(D.items.filter((x) => !x.no).flatMap((x) => { const m = rd('assets/donai-nav.json').includes(x.id) && JSON.parse(rd('assets/donai-nav.json')).list.match(new RegExp('\\[\\[' + x.id.replace('.', '\\.') + '\\]\\] ([^:\\n]+):')); return m ? [m[1]] : []; }));
@@ -51,4 +51,15 @@ T('новые разделы меню', [S.freshNote([{ id: 'garage', name: 'Г�
 T('сайт новее справочника — помощник предупреждён', [/Newer things/.test(S.versionNote({ ...live, site: live.nav.release + 2 })), /Newer things/.test(S.versionNote({ ...live, site: live.nav.release }))], [true, false]);
 const P = S.mapPrompt(live.nav); T('четыре разных ответа и список в указаниях', ['No access', 'Not connected', 'Not loaded', 'Empty', '[[crews]]', '[[expdoc]]'].filter((x) => !P.includes(x)), []);
 T('в справочнике нет цифр фирмы и чужих данных', J.list.match(/\d{6,}|UA\d{5,}|@|₴/g), null);
+const SK_RAW = fs.readFileSync(new URL('../../../assets/donai-skills.json', import.meta.url), 'utf8');
+const SK_JSON = JSON.parse(SK_RAW);
+const SK = await import('../../functions/ai/skills.ts');
+const { SKILLS_PACK } = await import('../../functions/ai/skills_pack.ts');
+T('навыки на сайте совпадают с вшитым skills_pack.ts', SK_JSON, SKILLS_PACK);
+T('в навыках нет личных данных и секретов', SK_RAW.match(/@gmail\.com|@ukr\.net|\bUA\d{5,}|Bearer |sk-ant|sbp_|\+380/gi), null);
+const badSk = SK.readSkills({ v: '2020-01-01.1', skills: [{ slug: 'x', status: 'approved', body: 'bad' }] });
+T('старые или испорченные навыки — берётся вшитый пакет', [badSk.v, SK.readSkills({ broken: 1 }).v], [SK_JSON.v, SK_JSON.v]);
+const withDraft = { v: SK_JSON.v, skills: [...SK_JSON.skills, { slug: 'draft-test', title: 'Draft', status: 'draft', priority: 200, always: true, scope_roles: ['*'], scope_routes: ['*'], triggers: [], sources: [], access_guard: '', body: 'secret draft' }] };
+const pickedAll = SK.pickSkills(withDraft, { roleBand: 'owner', section: 'cash', text: 'запомни, почему не сходится касса и какой итог по налогам?' });
+T('маршрутизатор навыков: черновики закрыты, лимит <= 3, в общем чате пусто', [pickedAll.some((x) => x.slug === 'draft-test'), pickedAll.length <= 3 && pickedAll.length >= 2, SK.pickSkills(SK_JSON, { roleBand: 'owner', section: 'cash', text: 'касса', shared: true }).length], [false, true, 0]);
 console.log(`ИТОГО: ${n - bad} из ${n}, справочник ${D.v}, выпуск сайта ${live.site}`); process.exit(bad ? 1 : 0);
