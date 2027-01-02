@@ -34,8 +34,23 @@
   });
 
   // Arriving from Supabase's own password-reset email: the address carries a one-time login.
-  let recovery = false, linkError = "";
+  let recovery = false, linkError = "", googleError = false;
   const ready = (async () => {
+    if (window.AdonaiGoogle?.callback()) {
+      try {
+        const result = await window.AdonaiGoogle.finish();
+        // Another tab may have signed in during the redirect. Never replace its session.
+        let existing = session; try { existing = existing || JSON.parse(localStorage.getItem(STORE) || "null"); } catch (_) {}
+        if (existing) {
+          session = existing;
+          // Close only the newly issued, unused OAuth session.
+          fetch(CFG.supabaseUrl + "/auth/v1/logout?scope=local", { method: "POST",
+            headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + result.access_token } }).catch(() => {});
+          if (existing.user?.id !== result.user.id) googleError = true;
+        } else save(fromToken(result));
+      } catch (_) { googleError = true; }
+      return;
+    }
     const h = location.hash || "";
     if (!/access_token=|error_code=|error=/.test(h)) return;
     const q = new URLSearchParams(h.replace(/^#/, ""));
@@ -209,6 +224,10 @@
     device,
     get recovery() { return recovery; },
     get linkError() { return linkError; },
+    get googleError() { return googleError; },
+    clearGoogleError() { googleError = false; },
+    get googleEnabled() { return !!window.AdonaiGoogle?.isEnabled() && (CFG.googlePilot !== true || new URLSearchParams(location.search).get("google-pilot") === "1"); },
+    async googleSignIn() { if (session || !this.googleEnabled) throw new Error("google_unavailable"); await window.AdonaiGoogle.start(); },
     doneRecovery() { recovery = false; linkError = ""; },
     // A server function anyone may call before signing in («Забыл пароль»).
     async publicFn(name, body) {

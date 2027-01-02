@@ -3093,3 +3093,10 @@ body.jg-max .main.main-full { padding-top: 14px; }
 .cguard-more { margin-top: 5px; font-size: 11.5px; color: #991b1b; font-weight: 600; }
 
 
+
+/* Google sign-in: official color mark, independent of Adonai theme. */
+.btn-google { width:100%; min-height:44px; margin-top:12px; background:#fff; color:#1f1f1f; border:1px solid #747775; border-radius:12px; font-family:"Google Sans",Arial,sans-serif; font-size:14px; gap:10px; padding:0 12px; }
+.btn-google img { width:18px; height:18px; object-fit:contain; flex:none; }
+.btn-google:hover { background:#f7f8f8; color:#1f1f1f; }
+.btn-google:focus-visible { outline:2px solid #1967d2; outline-offset:2px; }
+.btn-google:disabled { opacity:.6; }

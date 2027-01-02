@@ -499,6 +499,10 @@
     stopForgot();
     await Api.ready;
     if (Api.recovery) { renderNewPassword(); hideSplash(); return; }
+    if (Api.googleError) {
+      Api.clearGoogleError();
+      if (!Api.signedIn) { renderLogin(t("Не получилось войти через Google. Повторите вход или используйте почту и пароль.")); hideSplash(); return; }
+    }
     if (Api.linkError) {
       Api.doneRecovery();
       if (!Api.signedIn) { renderLogin(t("Ссылка для смены пароля устарела или уже использована. Нажмите «Забыли пароль?» ещё раз.")); hideSplash(); return; }
@@ -662,11 +666,25 @@
         <div class="pw-wrap">${pwField("password", "current-password")}${eyeBtn("password")}</div>
         <button type="button" class="link-btn forgot-link" id="toForgot">${t("Забыли пароль?")}</button></div>
       <button class="btn btn-primary" id="loginBtn" type="submit">${t("Войти")}</button>
+      ${Api.googleEnabled ? `<button class="btn btn-google" id="googleLoginBtn" type="button"><img src="assets/vendor/google-g-logo.png" alt="" aria-hidden="true">${t("Войти через Google")}</button>` : ""}
       <div class="login-foot">${I.users}<span>${t("Нет доступа? Откройте «Регистрация» и отправьте заявку.")}</span></div>
     </${FORM}>`;
   }
   function wireLogin() {
     $("#toForgot").onclick = () => renderForgot();
+    const googleBtn = $("#googleLoginBtn");
+    if (googleBtn) {
+      googleBtn.onclick = async () => {
+        const err = $("#loginError");
+        googleBtn.disabled = true; err.classList.add("hidden");
+        try { await Api.googleSignIn(); }
+        catch (_) {
+          err.textContent = t("Не получилось войти через Google. Повторите вход или используйте почту и пароль.");
+          err.classList.remove("hidden"); googleBtn.disabled = false;
+        }
+      };
+      window.addEventListener("pageshow", () => { if (googleBtn.isConnected) googleBtn.disabled = false; }, { once: true });
+    }
     onSend($("#loginForm"), $("#loginBtn"), async () => {
       const pw = $("#password"), email = $("#email").value.trim(), password = pw.value;
       const err = $("#loginError"), btn = $("#loginBtn");
@@ -1438,7 +1456,12 @@
   // «Обновить»: раздел открывается заново на том же месте. День из ссылки письма и номер карточки уже сработали при первом открытии:
   // второй раз они сбили бы отборы, которые человек выбрал потом.
   function reopen() {
-    const h = location.hash.replace(/\?.*$/, "").replace(/^(#\/companies)\/[^/]+$/, "$1").replace(/^(#\/spend)\/\d+$/, "$1");
+    let h = location.hash.replace(/\?.*$/, "").replace(/^(#\/companies)\/[^/]+$/, "$1").replace(/^(#\/spend)\/\d+$/, "$1");
+    // The organization of a bank journal is a navigation target, not a temporary date hint.
+    if (h === "#/bank/all") {
+      const co = new URLSearchParams(location.hash.split("?")[1] || "").get("co");
+      if (co) h += "?co=" + encodeURIComponent(co);
+    }
     if (h !== location.hash) history.replaceState(history.state, "", h);
     return route();
   }
@@ -2028,7 +2051,8 @@
       }
       return { pending, incomplete };
     }
-    let mode = "list", listCo = "", jAcc = ""; // list: account rows (all or one company); all: the journal of every account; acc: the journal of one account (jAcc)
+    let mode = "list", listCo = "", jAcc = "", seenBank = false, bankConnections = [], connectionListOK = false;
+    const cmpSelected = new Map(); // list: account rows (all or one company); all: the journal of every account; acc: the journal of one account (jAcc)
     const PAGE = 50;
 
     function periodRange(p) {
@@ -2049,6 +2073,9 @@
 
     const accHref = (a) => "#/bank/" + encodeURIComponent(a);
     const companyOf = (code) => state.companies.find((c) => c.code === code) || {};
+    const journalHref = (code) => "#/bank/all" + (code ? "?co=" + encodeURIComponent(code) : "");
+    const isAB = (b) => bankOf(b.account) === "А-Банк" || b.provider === "abank";
+    const inheritPeriod = (dst, src) => Object.assign(dst, { period: src.period, from: src.from, to: src.to });
     const subPath = () => { const m = location.hash.match(/^#\/bank\/([^?#]+)/); return m ? decodeURIComponent(m[1]) : ""; };
     // «Закрыт» — только если банк так пометил и счётом правда не пользуются: у рабочего счёта с деньгами бывает другая пометка (31.12.2026).
     const isClosed = (b) => !!b.state && b.state !== "a" && Number(b.balance || 0) === 0 && !(String((accStats[b.account] || {}).last_op_date || "") >= addDays(isoToday(), -180));
@@ -2063,21 +2090,29 @@
       if (accErr[b.account]) out.push(["bad", t("Счёт не загружается"), accErr[b.account]]);
       if (bk && bk.cls === "bad") { if (!noBank) out.push(["bad", bk.name + ": " + bk.text]); }
       else if (b.balance_date && b.balance_date < addDays(isoToday(), -2)) out.push(["wait", t("Остаток на {date}", { date: longDate(b.balance_date) })]);
-      if (!st.last_op_date) out.push(["idle", t("Операций не было")]);
+      if (!st.last_op_date) out.push(["idle", t(isAB(b) ? "Нет загруженных операций" : "Операций не было")]);
       else if (st.last_op_date < addDays(isoToday(), -180)) out.push(["idle", t("Без движений полгода")]);
       return out;
     }
 
     function render(main) {
       const sub = subPath(), go = window.donaiGo && donaiGo("bank");
-      if (go && go.from) Object.assign(jf, { period: "custom", from: go.from, to: go.to });
+      const priorMode = mode, hadView = seenBank;
+      seenBank = true;
       // «Личная карта» переехала в «Кассы» (Оля, 31.12.2026); старая ссылка ведёт туда
       if (sub === "card") { location.replace(isOwnerRole() ? "#/desks/card" : "#/bank"); return; }
       listCo = sub.startsWith("co/") ? sub.slice(3) : "";
       mode = !sub || listCo ? "list" : sub === "all" ? "all" : "acc";
-      if (mode === "list") return renderList(main);
+      if (mode === "list") {
+        if (hadView && priorMode !== "list") inheritPeriod(f, jf);
+        return renderList(main);
+      }
+      if (hadView && priorMode === "list") inheritPeriod(jf, f);
+      if (go && go.from) Object.assign(jf, { period: "custom", from: go.from, to: go.to });
       const ld = linkDay(); if (ld) { jf.period = "custom"; jf.from = jf.to = ld; }
-      return renderJournal(main, mode === "acc" ? sub : "");
+      const co = mode === "all" ? (new URLSearchParams(location.hash.split("?")[1] || "").get("co") || "") : "";
+      const seed = (hadView || ld || (go && go.from)) ? { from: jf.from, to: jf.to } : null;
+      return renderJournal(main, mode === "acc" ? sub : "", co, seed);
     }
 
     // «Банк» (Оля, 31.12.2026): снаружи владельцы — ТОВ и ФОП, одна строка на каждого; внутри (#/bank/co/<код>) его счета по банкам и «Скрыть нулевые».
@@ -2085,7 +2120,7 @@
       main.innerHTML = `
         <div class="page-head bank-head fade-in">
           <div>${listCo ? `<a class="back-link" href="#/bank">${I.back}${t("Банк")}</a>` : ""}<h1 class="page-title" id="listTitle">${listCo ? esc(companyOf(listCo).name || t("Организация")) : t("Банк")}</h1><div class="page-sub"><span class="live"></span><span id="updated">${t("Загружаем…")}</span><button type="button" class="sync-btn" data-sync title="${t("Загрузить выписки из банка прямо сейчас")}">${I.sync}<span>${t("Обновить")}</span></button></div></div>
-          <div class="pc-acts"><a class="btn" href="#/bank/all" id="bAllOps" aria-pressed="false" title="${esc(t("Все платёжки всех счетов по времени"))}">${I.layers}<span class="al-x">${listCo ? t("Выписка по организации") : t("Журнал банковских документов")}</span><span class="al-s">${listCo ? t("Выписка") : t("Журнал")}</span></a></div>
+          <div class="pc-acts"><a class="btn" href="${esc(journalHref(listCo))}" id="bAllOps" aria-pressed="false" title="${esc(t("Все платёжки всех счетов по времени"))}">${I.layers}<span class="al-x">${listCo ? t("Выписка по организации") : t("Журнал банковских документов")}</span><span class="al-s">${listCo ? t("Выписка") : t("Журнал")}</span></a></div>
         </div>
         <div class="card totals-bar fade-in" id="curTotals"><div class="sk sk-line"></div></div>
         <div class="card al-period fade-in" id="alPeriod"></div>
@@ -2093,7 +2128,7 @@
       drawPeriod();
       wireSync();
       if (topFor && topFor === (Api.user && Api.user.id)) drawList(); // уже загружено этим же человеком: показать сразу, свежее придёт следом
-      $("#bAllOps").onclick = () => { if (jAcc) { jAcc = ""; jClear(); } if (listCo) { jf.cos = [listCo]; jf.accs = []; } };
+      $("#bAllOps").onclick = () => { jAcc = ""; jClear(); if (listCo) jf.cos = [listCo]; };
       if (listCo) loadCoReport(listCo);
       loadTop();
       pageTimer = setInterval(() => { if (document.visibilityState === "visible") loadTop(true); }, 5 * 60 * 1000);
@@ -2144,7 +2179,7 @@
               ${stBad.map((b) => `<span class="flag bad">${esc(b.name + ": " + b.text)}</span>`).join("")}
             </div>
             <div class="co-rep-acts">
-              <a class="btn btn-sm" href="#/bank/all" id="coRepOps">${I.layers}${t("Выписка (все операции)")}</a>
+              <a class="btn btn-sm" href="${esc(journalHref(code))}" id="coRepOps">${I.layers}${t("Выписка (все операции)")}</a>
               ${co.id ? `<button type="button" class="btn btn-sm" id="coRepCard">${I.building}${t("Карточка и реквизиты")}</button>` : ""}
               ${canSee(state.role, "reports") ? `<a class="btn btn-sm" href="#/reports">${I.chart}${t("Отчёты и ОСВ")}</a>` : ""}
             </div>
@@ -2152,7 +2187,7 @@
           ${limHtml}
         </div>`;
         const opsBtn = $("#coRepOps", box);
-        if (opsBtn) opsBtn.onclick = () => { if (jAcc) { jAcc = ""; jClear(); } jf.cos = [code]; jf.accs = []; };
+        if (opsBtn) opsBtn.onclick = () => { jAcc = ""; jClear(); jf.cos = [code]; };
         const fcBtn = $("[data-fopcash]", box);
         if (fcBtn) fcBtn.onclick = () => openFopCash(fcBtn.dataset.fopcash, () => { if (box.isConnected) loadCoReport(code); });
         const cardBtn = $("#coRepCard", box);
@@ -2184,7 +2219,8 @@
     const saveHide = () => { try { localStorage.setItem(HIDE_KEY, JSON.stringify(hide)); } catch (_) { /* private mode */ } };
     const isZero = (b) => Number(b.balance || 0) === 0;
     const isIdle = (b) => { const st = accStats[b.account] || {}; return isClosed(b) || !st.last_op_date || st.last_op_date < addDays(isoToday(), -180); };
-    const hidden = (b) => (hide.zero && isZero(b)) || (hide.idle && isIdle(b));
+    // Для подключённого А-Банка отсутствие загруженных движений не означает, что счёт неактивен.
+    const hidden = (b) => !(isAB(b) && !isClosed(b)) && ((hide.zero && isZero(b)) || (hide.idle && isIdle(b)));
 
     function drawList() {
       const box = $("#accGroups"); if (!box) return;
@@ -2233,7 +2269,7 @@
           ${hasP ? curs.map((c) => `<div class="tb-flow num">+${money(byCur[c].i)} · −${money(byCur[c].e)} ${esc(cur(c))} ${esc(periodName())}${since(all) ? " · " + esc(since(all)) : ""}</div>`).join("") : ""}</div>`;
       const amt = (v, sign, cls) => v == null ? `<span class="faint">—</span>` : `<span class="num ${cls || ""}">${sign || ""}${money(v)}</span>`;
       const zeroAmt = `<span class="faint">0</span>`, dots = `<span class="faint">…</span>`, dash = `<span class="faint">—</span>`;
-      const lastTxt = (st) => !st.last_op_date ? t("Операций ещё не было")
+      const lastTxt = (st, b) => !st.last_op_date ? t(b && isAB(b) ? "Нет загруженных операций" : "Операций ещё не было")
         : (st.last_op_date === isoToday() ? t("сегодня") : st.last_op_date === addDays(isoToday(), -1) ? t("вчера") : fmtD(st.last_op_date)) + (st.last_op_at ? ", " + timeOf(st.last_op_at) : "");
       const opsTxt = (n) => hasP ? esc(nf0.format(n) + " " + pl("операция|операции|операций", n)) : ""; // период назван наверху
       const copyBtn = (b) => `<b class="al-tail num" title="${esc(ibanFull(b.account))}">${esc(String(b.account || "").slice(-4))}</b><button type="button" class="copy" data-copy="${esc(b.account)}" title="${t("Скопировать номер счёта")}">${I.copy}</button>`;
@@ -2334,7 +2370,7 @@
             ${sub || cr || flags.length ? `<div class="al-sub">${sub ? `<span>${esc(sub)}</span>` : ""}${cr}${flags.map(([k, x, h]) => `<span class="flag ${k}"${h ? ` title="${esc(h)}"` : ""}>${esc(x)}</span>`).join("")}</div>` : ""}
           </div>
           ${cells(miss ? [] : [b], noBal)}
-          <div class="al-last"><span>${esc(lastTxt(st))}</span><span class="faint">${miss ? "" : opsTxt(Number(P(b).ops || 0))}</span></div>
+          <div class="al-last"><span>${esc(lastTxt(st, b))}</span><span class="faint">${miss ? "" : opsTxt(Number(P(b).ops || 0))}</span></div>
           <span class="acc2-go">${I.chevron}</span>
         </a>`;
       };
@@ -2411,11 +2447,14 @@
         const [bal, stats, connected] = await Promise.all([
           Api.select("site_balances", [["select", "*"], ["order", "balance.desc.nullslast"]]),
           Api.select("site_account_stats", [["select", "*"]]),
-          Api.select("bank_connections", [["select", "account,name,provider,company_id,last_error,last_error_at,last_ok_at"]]).catch(() => null)
+          Api.select("bank_connections", [["select", "id,account,name,provider,company_id,last_error,last_error_at,last_ok_at"]]).catch(() => null)
         ]);
         await state.companiesReady;
         if (rid !== topReqId || state.route !== "bank") return;
         const rows = Array.isArray(bal.data) ? bal.data : [];
+        // Keep only the connection identifiers and display mapping already allowed by the server.
+        connectionListOK = !!connected && Array.isArray(connected.data);
+        bankConnections = connectionListOK ? connected.data.filter(c => c.id && c.account) : [];
         balances = rows.filter(b => b.balance != null);
         accErr = Object.fromEntries(((connected && Array.isArray(connected.data) && connected.data) || []).filter((c) => c.last_error && !(c.last_ok_at && c.last_ok_at > (c.last_error_at || ""))).map((c) => [c.account, String(c.last_error)]));
         const model = pendingAccounts(connected && Array.isArray(connected.data) ? connected.data : [], balances, state.companies);
@@ -2433,7 +2472,7 @@
         const up = $("#updated"); if (up) up.textContent = t("Обновлено {ago}", { ago: ago(last) });
       } catch (e) {
         if (rid !== topReqId || state.route !== "bank") return;
-        balances = []; pendingBalances = []; pendingError = true; topFor = "";
+        balances = []; pendingBalances = []; bankConnections = []; connectionListOK = false; pendingError = true; topFor = "";
         if (mode !== "list") { if (mode === "acc") { drawAccHead(); jDraw(); } return; }
         if ($("#curTotals")) $("#curTotals").innerHTML = `<div class="tb-label">${esc(t("Не удалось загрузить счета"))}</div>`;
         { const g = $("#accGroups"); if (g) g.innerHTML = `<div class="card empty"><div class="big">${I.x}</div><h3>${t("Не удалось загрузить счета")}</h3><p>${t("Проверьте интернет и обновите страницу.")}</p></div>`; return; }
@@ -2669,7 +2708,7 @@
     /* ---------- «Журнал банковских документов»: every payment of every account, one line each, newest first ---------- */
     const jf = { q: "", dir: "", acc: "", period: "today", from: "", to: "", cos: [], accs: [], items: [], cp: null, amin: "", amax: "" };
     [jf.from, jf.to] = periodRange(jf.period);
-    let jSum = null, jBusy = false, jPickOff = null;
+    let jSum = null, jBusy = false, jPickOff = null, journalScope = "";
     const jNum = (v) => { const s = String(v || "").replace(/\s/g, "").replace(",", "."); return s === "" ? null : Number(s); };
     const jAny = () => !!(jf.dir || jf.acc || jf.q || jf.cos.length || jf.accs.length || jf.items.length || jf.cp || jf.amin || jf.amax);
     function jArgs(off, lim) {
@@ -2692,8 +2731,10 @@
         jPer = (res || []).find((r) => r.account === jAcc) || null;
       } catch (_) { jPer = null; }
     }
-    function renderJournal(main, acc) {
-      if ((acc || "") !== jAcc) { jAcc = acc || ""; jClear(); }
+    function renderJournal(main, acc, cmpCompany = "", cmpPeriod = null) {
+      const scope = JSON.stringify([acc || "", cmpCompany || ""]);
+      if (scope !== journalScope || (acc || "") !== jAcc) { jAcc = acc || ""; journalScope = scope; jClear(); }
+      if (!jAcc && cmpCompany) jf.cos = [cmpCompany];
       main.innerHTML = jAcc ? `
         <div class="page-head fade-in acc-head">
           <div><a class="back-link" id="accBack" href="#/bank">${I.back}<span>${t("Банк")}</span></a>
@@ -2714,9 +2755,37 @@
       wireSync();
       jFilters();
       if (jAcc && topFor && topFor === (Api.user && Api.user.id)) drawAccHead();
-      loadTop();
+      const marker = $("#bjFlt"), hash = location.hash, account = jAcc;
+      const top = loadTop();
       jReload();
-      if (!jAcc && (isOwnerRole() || state.accountant || state.director) && accView('bank.journal') && window.mountOwnerBankComparison) window.mountOwnerBankComparison(main, Api, L.lang, isoToday, jAcc);
+      if ((isOwnerRole() || state.accountant || state.director) && accView('bank.journal') && window.mountOwnerBankComparison) top.then(() => {
+        if (!marker.isConnected || location.hash !== hash || state.route !== "bank") return;
+        const con = topFor && topFor === (Api.user && Api.user.id) ? bankConnections : [];
+        const co = cmpCompany && companyOf(cmpCompany);
+        const level = account ? "account" : cmpCompany ? "company" : "all";
+        const candidates = con.filter(c => account ? c.account === account : cmpCompany ? co && co.id && String(c.company_id) === String(co.id) : true);
+        const refs = (account && candidates.length !== 1 ? [] : candidates).map(c => "bank:" + c.id);
+        const meta = Object.fromEntries(con.map(c => {
+          const b = bankAccountList().find(x => x.account === c.account) || {};
+          return ["bank:" + c.id, {provider: c.provider, history_from: b.history_from, last_op_date: (accStats[c.account] || {}).last_op_date}];
+        }));
+        const companyName = connectionListOK && co && co.name && state.companies.filter(c => c.name === co.name).length === 1 ? co.name : "";
+        const cmpKey = JSON.stringify([Api.user?.id, level, account || cmpCompany]);
+        const nav = { level, refs, companyName, meta, period: cmpPeriod, preferred:cmpSelected.get(cmpKey),
+          getPeriod: () => ({from:jf.from,to:jf.to}),
+          autoOpen: !account || isAB({account, provider: candidates[0]?.provider}),
+          onPeriod: (from, to) => { if (marker.isConnected && from && to && from <= to) { Object.assign(jf, {period: "custom", from, to}); inheritPeriod(f, jf); } },
+          onAccount: (ref) => {
+            if (!marker.isConnected) return;
+            cmpSelected.set(cmpKey, ref);
+            if (account) return;
+            const c = con.find(x => "bank:" + x.id === ref);
+            if (c) jf.accs = [c.account]; else jf.accs = [];
+          },
+          onBankOnly: () => { if (marker.isConnected) {jFilters(); jReload();} }
+        };
+        window.mountOwnerBankComparison(main, Api, L.lang, isoToday, account, nav);
+      });
       pageTimer = setInterval(() => { if (document.visibilityState === "visible") { loadTop(true); jReload(true); } }, 5 * 60 * 1000);
     }
     async function jReload(silent) {
@@ -2751,7 +2820,7 @@
         <span class="in-text num">+${money(s.income)}</span><span class="out-text num">−${money(s.expense)}</span>${ab && !(jPer && jPer.closing == null) ? `<span>${esc(t("На конец"))} <b class="num">${money(jPer && jPer.closing != null ? jPer.closing : ab.balance)}${esc(ac)}</b></span>` : ""}
         ${Number(s.curs) > 1 ? `<span class="faint">${esc(t("суммы в разных валютах"))}</span>` : ""}` : "");
       if (!ops.length) {
-        box.innerHTML = `<div class="card empty"><div class="big">${I.search}</div><h3>${jAny() ? t("Нет платежей по этим отборам.") : t("За этот период платежей нет")}</h3>${jAny() ? `<p><button type="button" class="btn" data-reset>${t("Сбросить")}</button></p>` : ""}</div>`;
+        box.innerHTML = `<div class="card empty"><div class="big">${I.search}</div><h3>${jAny() ? t("Нет платежей по этим отборам.") : t(jAcc && isAB({account:jAcc}) ? "За этот период нет загруженных операций" : "За этот период платежей нет")}</h3>${jAny() ? `<p><button type="button" class="btn" data-reset>${t("Сбросить")}</button></p>` : ""}</div>`;
         const r = $("[data-reset]", box); if (r) r.onclick = jReset;
         return;
       }
@@ -7383,7 +7452,7 @@
       const val = {}; const add = (k, m, v) => { val[k] = val[k] || {}; val[k][m] = (val[k][m] || 0) + v; val[k].t = (val[k].t || 0) + v; };
       cells.forEach((c) => {
         const i = byItem.get(c.item), v = Number(c.sum);
-        if (i && !i.in_costs) { add("noncost", c.mon, v); return; }
+        if (i && !i.in_costs) { add("noncost", c.mon, v); add(String(i.id), c.mon, v); return; }
         add(c.item == null ? "none" : String(c.item), c.mon, v);
         if (i) add("g:" + i.grp, c.mon, v);
         add("all", c.mon, v);
@@ -7407,7 +7476,7 @@
           ${html || `<div class="rc-row"><span class="rc-n muted">${esc(t("За этот период затрат нет."))}</span></div>`}
           ${row("all", t("Всего затрат"), "rc-tot")}
           ${val["f:all"] ? row("f:all", t("Из них ФОП"), "rc-nc") : ""}
-          ${val.noncost ? row("noncost", t("Не затраты: товары, сырьё, возвраты"), "rc-nc") : ""}
+          ${val.noncost ? row("noncost", t("Не затраты"), "rc-nc") + items.filter((i) => !i.in_costs && val[String(i.id)]).map((i) => row(String(i.id), t(i.name), "rc-nc rc-i")).join("") : ""}
         </div></div>
         <p class="muted rc-note">${esc(t("Банк: исходящие платежи, без переводов между своими счетами и снятия наличных. Касса: РКО поставщику, зарплата, прочий расход. Подотчёт: строки авансовых отчётов. Комиссия за оплату картой: банк удерживает её сам, сумма взята из его зачислений. Товары попадут в затраты как себестоимость, когда появится склад."))}</p></div>`;
       box.querySelector(".rc-tab").style.gridTemplateColumns = grid; // правила сайта не пускают style="" в разметке
@@ -7419,7 +7488,7 @@
     async function openCell(k, m, ext) {
       const src = ext ? ext.cost : cost, base = ext ? { from: ext.from, to: ext.to } : args();
       const items = (src && src.items) || [], byItem = new Map(items.map((i) => [String(i.id), i]));
-      const title = k === "all" ? t("Всего затрат") : k === "none" ? t("Без статьи") : k === "noncost" ? t("Не затраты: товары, сырьё, возвраты") : k.startsWith("g:") ? t(k.slice(2)) : k.startsWith("f:") ? FOPS[k.slice(2)] || "" : iName(byItem.get(k));
+      const title = k === "all" ? t("Всего затрат") : k === "none" ? t("Без статьи") : k === "noncost" ? t("Не затраты") : k.startsWith("g:") ? t(k.slice(2)) : k.startsWith("f:") ? FOPS[k.slice(2)] || "" : iName(byItem.get(k));
       const sheet = k === "f:all" ? ((src && src.fop_sheet) || []).filter((x) => !m || x.mon === m) : [];
       openDrawer(`<h2 class="d-title">${esc(title)}</h2><div class="d-sub">${esc(m ? monName(m) : fmtD(base.from) + " – " + fmtD(base.to))}</div><div id="rcDocs"><div class="sk sk-line"></div><div class="sk sk-line"></div></div>`);
       let rows;
