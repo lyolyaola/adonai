@@ -4,7 +4,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root="$here/../.."; db=${1:?имя новой базы}; export PGOPTIONS='-c client_min_messages=warning'
 pg() { su postgres -c "psql -X -q -v ON_ERROR_STOP=1 $*"; }
-mig="$root/migrations/20270102090000_act_mail_same.sql"; back="$root/ops/act_mail_same/rollback.sql"
+mig="$root/migrations/20270102100000_act_mail_same.sql"; back="$root/ops/act_mail_same/rollback.sql"
 sig="select md5(string_agg(x, '|' order by x)) from (select n.nspname||p.proname||pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private') and p.prokind='f' union all select c.relname||coalesce(c.relacl::text,'') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private')) z"
 pg "-d postgres -c 'create database $db template ${TPL:-tpl}'"
 pg "-d $db -f $back -f $back"; before=$(echo "$sig" | pg "-At -d $db")
