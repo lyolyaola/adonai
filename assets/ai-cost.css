@@ -7,3 +7,4 @@
 .aic-more { flex: 1; min-height: 0; overflow-y: auto; padding: 0 14px 8px; } .aic-more table { width: 100%; border-collapse: collapse; }
 .aic-more td { padding: 2px 0; white-space: nowrap; vertical-align: top; } .aic-more td:nth-child(2) { padding: 2px 8px; color: var(--text-3); white-space: normal; } .aic-more td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .aic-more th { padding: 6px 0 1px; text-align: left; font-weight: 600; color: var(--text); } .aic-more p { margin: 6px 0 0; font-size: 11px; line-height: 1.35; color: var(--text-3); }
+.aic-more th::first-letter { text-transform: uppercase; }
