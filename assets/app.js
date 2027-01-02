@@ -4361,6 +4361,8 @@
           cash: (state.role === "owner" || state.director) && Cash.homeOk() ? { render: Cash.renderHome, refresh: Cash.refreshHome } : null,
           // «Затраты фирмы»: тот же отчёт «Затраты», видят владелец и директор, если отчёты им открыты; сервер проверяет сам
           costs: window.adonaiCostHome && (state.role === "owner" || state.director) && accView("acc.reports") ? { render: (el, force) => window.adonaiCostHome(el, { Api, esc, t, lang: L.lang, force, isoToday, openDrawer, me: () => Api.user && Api.user.id, docs: (k, x) => Reports.openCell(k, "", x), report: Reports.openCost }) } : null,
+          // затраты подразделений из один-эс: тот же круг, что у «Затрат фирмы»; сервер проверяет сам
+          depts: window.adonaiDeptHome && (state.role === "owner" || state.director) && accView("acc.reports") ? { render: (el, force) => window.adonaiDeptHome(el, { Api, esc, lang: L.lang, force, isoToday, openDrawer, me: () => Api.user && Api.user.id, openDoc: (kind, id) => window.adonaiReceipts.openDoc(rcCtx(), kind, id, { push: true }) }) } : null,
           limitsChart: accView("bank.journal") ? { render: renderLimitsInto } : null,
           // «Кто сколько работает»: тот же круг людей, что у раздела «Фотография дня»; сервер проверяет сам
           team: window.adonaiTeamBoard && canSee(state.role, "workday") ? { render: (el, force) => window.adonaiTeamBoard(el, { Api, esc, lang: L.lang, force, me: () => Api.user && Api.user.id, openEmpCard: (eid) => Pay.openCard(eid) }) } : null,

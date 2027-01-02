@@ -81,6 +81,8 @@
 
         ${ctx.costs ? `<div id="hiCosts"></div>` : ""}
 
+        ${ctx.depts ? `<div id="hiDepts"></div>` : ""}
+
         ${mTabs.length ? `<section class="hi-metrics-panel" id="hiMetricsPanel" hidden>
           <div class="hi-mp-top">
             <div class="hi-mp-tabs" id="hiMpTabs">
@@ -101,7 +103,7 @@
       </div>`;
 
       const refBtn = document.getElementById("hiRefresh");
-      if (refBtn) refBtn.onclick = () => { if (ctx.cash) ctx.cash.refresh(); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); loadWhatsNew(); load().then(() => { drawCosts(true); drawTeam(true); }); };
+      if (refBtn) refBtn.onclick = () => { if (ctx.cash) ctx.cash.refresh(); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); loadWhatsNew(); load().then(() => { drawCosts(true); drawDepts(true); drawTeam(true); }); };
 
       const mBtn = document.getElementById("hiMetricsToggle");
       const mClose = document.getElementById("hiMetricsClose");
@@ -138,6 +140,12 @@
     function drawCosts(force) {
       const el = document.getElementById("hiCosts");
       if (ctx.costs && el && main.isConnected) ctx.costs.render(el, force);
+    }
+
+    // Затраты подразделений (assets/dept-home.js): какие показывать, решает база
+    function drawDepts(force) {
+      const el = document.getElementById("hiDepts");
+      if (ctx.depts && el && main.isConnected) ctx.depts.render(el, force);
     }
 
     // Люди и их работа считаются последними, после вопросов: Главная от этого не ждёт
@@ -567,11 +575,11 @@
       } catch (_) { /* silent: optional banner */ }
     }
 
-    main.adFresh = { run: () => { mountedTabs.clear(); if (metricsOpen) mountMetricsTab(metricsTab); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); return Promise.all([ctx.cash ? ctx.cash.refresh() : null, loadWhatsNew(), load().then(() => { drawCosts(true); drawTeam(true); })]); } };
+    main.adFresh = { run: () => { mountedTabs.clear(); if (metricsOpen) mountMetricsTab(metricsTab); if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits")); return Promise.all([ctx.cash ? ctx.cash.refresh() : null, loadWhatsNew(), load().then(() => { drawCosts(true); drawDepts(true); drawTeam(true); })]); } };
     renderShell();
     if (ctx.cash) ctx.cash.render(document.getElementById("hiCash"));
     if (ctx.limitsChart) ctx.limitsChart.render(document.getElementById("hiLimits"));
     loadWhatsNew();
-    load().then(() => { drawCosts(false); drawTeam(false); });
+    load().then(() => { drawCosts(false); drawDepts(false); drawTeam(false); });
   };
 })();

@@ -1,0 +1,24 @@
+/* Затраты подразделения на Главной: одна узкая строка, «Кому» раскрывается под ней */
+#hiDepts:empty { display: none; }
+.dpt { margin: 0; padding: 8px 14px; }
+.dpt + .dpt { margin-top: 8px; }
+.dpt-top { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 18px; }
+.dpt-m { display: grid; }
+.dpt-tt { font-size: 16px; }
+.dpt i { font-style: normal; font-size: 12px; color: var(--text-2); }
+.dpt .num { white-space: nowrap; }
+.dpt button.num { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.dpt button.num:hover { color: var(--accent-text); text-decoration: underline; }
+.dpt .dpt-big { font-size: 20px; font-weight: 700; }
+.dpt-cs { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.dpt-c { display: grid; justify-items: start; font-size: 13.5px; }
+.dpt-acts { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; font-size: 12.5px; }
+.dpt-q { width: 20px; height: 20px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--bg); color: var(--text-2); font: inherit; font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer; }
+.dpt-q:hover { color: var(--accent-text); border-color: var(--accent); }
+.dpt-w { margin-top: 6px; max-width: 640px; }
+.dpt-r { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 27px; border-top: 1px solid var(--line); font-size: 13.5px; }
+.dpt-r > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dpt :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dpt-e { margin: 0; font-size: 13px; color: var(--text-2); }
+.dpt-p { margin: 0 0 10px; font-size: 14px; line-height: 1.45; }
+@media (max-width: 520px) { .dpt { padding: 8px 10px; } .dpt-top, .dpt-cs { gap: 4px 14px; } }
