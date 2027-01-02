@@ -654,6 +654,27 @@
     if (reg) wireRegister(); else wireLogin();
   }
 
+  function googleAuthForm(reg) {
+    if (!Api.googleEnabled) return "";
+    return `<button class="btn btn-google" id="${reg ? "googleRegisterBtn" : "googleLoginBtn"}" type="button"><img src="assets/vendor/google-g-logo.png" alt="" aria-hidden="true">${t(reg ? "Зарегистрироваться через Google" : "Войти через Google")}</button>
+      <p class="google-auth-notice">${esc(t("Google передаёт данные профиля только для входа и заявки. Gmail и Google Диск недоступны Адонаю."))} <a href="privacy.html" target="_blank" rel="noopener noreferrer">${esc(t("Как используются данные"))}</a>.</p>${reg ? `<p class="lead">${esc(t("После регистрации владелец проверит заявку. Доступ не открывается автоматически."))}</p>` : ""}`;
+  }
+  function wireGoogleAuth(buttonId, errorId) {
+    const googleBtn = $(buttonId);
+    if (!googleBtn) return;
+    googleBtn.onclick = async () => {
+      const err = $(errorId);
+      googleBtn.disabled = true; err.classList.add("hidden");
+      try { await Api.googleSignIn(); }
+      catch (_) {
+        if (!googleBtn.isConnected) return;
+        err.textContent = t("Не получилось войти через Google. Повторите вход или используйте почту и пароль.");
+        err.classList.remove("hidden"); googleBtn.disabled = false;
+      }
+    };
+    window.addEventListener("pageshow", () => { if (googleBtn.isConnected) googleBtn.disabled = false; }, { once: true });
+  }
+
   function loginForm(message) {
     return `<${FORM} id="loginForm" class="login-box" novalidate>
       <h2>${t("Вход")}</h2>
@@ -666,25 +687,13 @@
         <div class="pw-wrap">${pwField("password", "current-password")}${eyeBtn("password")}</div>
         <button type="button" class="link-btn forgot-link" id="toForgot">${t("Забыли пароль?")}</button></div>
       <button class="btn btn-primary" id="loginBtn" type="submit">${t("Войти")}</button>
-      ${Api.googleEnabled ? `<button class="btn btn-google" id="googleLoginBtn" type="button"><img src="assets/vendor/google-g-logo.png" alt="" aria-hidden="true">${t("Войти через Google")}</button>` : ""}
+      ${googleAuthForm(false)}
       <div class="login-foot">${I.users}<span>${t("Нет доступа? Откройте «Регистрация» и отправьте заявку.")}</span></div>
     </${FORM}>`;
   }
   function wireLogin() {
     $("#toForgot").onclick = () => renderForgot();
-    const googleBtn = $("#googleLoginBtn");
-    if (googleBtn) {
-      googleBtn.onclick = async () => {
-        const err = $("#loginError");
-        googleBtn.disabled = true; err.classList.add("hidden");
-        try { await Api.googleSignIn(); }
-        catch (_) {
-          err.textContent = t("Не получилось войти через Google. Повторите вход или используйте почту и пароль.");
-          err.classList.remove("hidden"); googleBtn.disabled = false;
-        }
-      };
-      window.addEventListener("pageshow", () => { if (googleBtn.isConnected) googleBtn.disabled = false; }, { once: true });
-    }
+    wireGoogleAuth("#googleLoginBtn", "#loginError");
     onSend($("#loginForm"), $("#loginBtn"), async () => {
       const pw = $("#password"), email = $("#email").value.trim(), password = pw.value;
       const err = $("#loginError"), btn = $("#loginBtn");
@@ -763,6 +772,7 @@
       <h2>${t("Заявка на доступ")}</h2>
       <p class="lead">${t("Владелец проверит заявку и откроет нужные разделы.")}</p>
       <div class="form-error hidden" id="regError"></div>
+      ${googleAuthForm(true)}
       <div class="field"><label for="rName">${t("Имя и фамилия")}</label>
         <input class="input" id="rName" type="text" autocomplete="name" maxlength="120" required></div>
       <div class="field"><label for="rEmail">${t("Почта")}</label>
@@ -777,6 +787,7 @@
     </${FORM}>`;
   }
   function wireRegister() {
+    wireGoogleAuth("#googleRegisterBtn", "#regError");
     const p1 = $("#rPw1"), err = $("#regError"), btn = $("#regBtn");
     const check = () => {
       const ok = pwState(p1.value, p1.value);
