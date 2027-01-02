@@ -32,5 +32,7 @@ T("отказ: не директор, без отчётов, одна орган
 T("отказ и на документы", ["b1", "c1"].map((w) => get(w, { id: 1 }).error), Array(2).fill("42501 not_allowed"));
 T("без входа закрыто", as("a1", "select public.dept_costs('{}')", "anon").error?.slice(0, 5), "42501");
 T("таблицу и строки сайт напрямую не прочтёт", [as("a1", "select to_json(count(*)) from app_private.dept_home").error?.slice(0, 5), as("a1", "select to_json(count(*)) from app_private.dept_lines('x', '2025-01-01')").error?.slice(0, 5)], ["42501", "42501"]);
+psql("update app_private.dept_home set skip = array['Справочник.Контрагенты:c-2']"); { const x = get("a1").data[0]; T("контрагент убран: нет в сумме, в «Кому» и в документах", [x.sum, x.n, x.who.map((w) => w.who), docs({}).some((d) => /Т-r[23]/.test(d[0]))], [1710, 4, ["ТОВ Приклад", "Людина Тест"], false]); }
+psql("update app_private.dept_home set skip = '{}'"); T("вернули: сумма прежняя", get("a1").data[0].sum, WANT.sum);
 psql(BACK); T("откат чистый", sig(), s0);
 console.log(`ИТОГО: ${n - bad} из ${n}`); process.exit(bad ? 1 : 0);

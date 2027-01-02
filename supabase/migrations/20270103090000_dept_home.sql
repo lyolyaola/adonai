@@ -2,12 +2,12 @@
 -- Каждый расход один раз: заявка и оплата к нему не прибавляются. Только чтение; видят те же, кто видит «Затраты фирмы».
 -- Какие подразделения показывать, записано только в базе: app_private.dept_home.
 create table if not exists app_private.dept_home (id smallint primary key, dept text not null unique, title text not null,
-  since date not null, main text not null default 'total' check (main in ('total', 'month')), sort smallint not null default 0);
+  since date not null, main text not null default 'total' check (main in ('total', 'month')), sort smallint not null default 0, skip text[] not null default '{}');   -- skip: контрагенты, у которых это подразделение стоит по ошибке
 alter table app_private.dept_home enable row level security;
 revoke all on app_private.dept_home from public, anon, authenticated;
 
 -- Строки затрат подразделения. Подразделение строки главнее подразделения шапки; налог прибавляется, если он не внутри суммы.
-create or replace function app_private.dept_lines(p_dept text, p_from date) returns table (src text, id text, no text, at timestamptz, d date, who text, what text, note text, amount numeric)
+create or replace function app_private.dept_lines(p_dept text, p_from date, p_skip text[] default '{}') returns table (src text, id text, no text, at timestamptz, d date, who text, what text, note text, amount numeric)
 language sql stable security definer set search_path to '' as $f$
   select case when r.meta = 'Документ.АвансовыйОтчет' then 'advance' else 'receipt' end, r.id, r.data->>'Номер', r.doc_at, (r.doc_at at time zone 'Europe/Kyiv')::date,
     app_private.onec_ref_name(case when r.meta = 'Документ.АвансовыйОтчет' then coalesce(nullif(l.e->>'Контрагент', ''), r.data->>'ФизЛицо') else r.data->>'Контрагент' end),
@@ -21,8 +21,9 @@ language sql stable security definer set search_path to '' as $f$
     and r.doc_at >= p_from::timestamp at time zone 'Europe/Kyiv' and r.data::text like '%' || p_dept || '%'
     and r.data->>'Проведен' = 'true' and coalesce(r.data->>'ПометкаУдаления', 'false') <> 'true'
     and coalesce(nullif(l.e->>'Подразделение', ''), r.data->>'Подразделение') = p_dept
+    and coalesce(case when r.meta = 'Документ.АвансовыйОтчет' then nullif(l.e->>'Контрагент', '') else r.data->>'Контрагент' end, '') <> all (p_skip)
 $f$;
-revoke all on function app_private.dept_lines(text, date) from public, anon, authenticated;
+revoke all on function app_private.dept_lines(text, date, text[]) from public, anon, authenticated;
 
 -- {} — итоги всех выбранных подразделений; {id, month|day|who} — документы одного.
 create or replace function app_private.dept_costs(p jsonb) returns json
@@ -35,12 +36,12 @@ begin
     select * into h from app_private.dept_home where id = (p->>'id')::smallint;
     if not found then return '[]'::json; end if;
     return coalesce((select json_agg(row_to_json(z) order by z.at desc, z.no) from (
-      select l.src, l.id, l.no, l.at, l.d, l.who, string_agg(distinct l.what, '; ') what, max(l.note) note, sum(l.amount) amount from app_private.dept_lines(h.dept, h.since) l
+      select l.src, l.id, l.no, l.at, l.d, l.who, string_agg(distinct l.what, '; ') what, max(l.note) note, sum(l.amount) amount from app_private.dept_lines(h.dept, h.since, h.skip) l
       where (nullif(p->>'month', '') is null or to_char(l.d, 'YYYY-MM') = p->>'month') and (nullif(p->>'day', '') is null or l.d = (p->>'day')::date) and (not p ? 'who' or l.who is not distinct from p->>'who')
       group by 1, 2, 3, 4, 5, 6 order by l.at desc limit 500) z), '[]'::json);
   end if;
   for h in select * from app_private.dept_home order by sort, id loop
-    with l as materialized (select * from app_private.dept_lines(h.dept, h.since)), last as (select max(d) d from l)
+    with l as materialized (select * from app_private.dept_lines(h.dept, h.since, h.skip)), last as (select max(d) d from l)
     select jsonb_build_object('id', h.id, 'title', h.title, 'since', h.since, 'main', h.main, 'month', cur,
       'sum', coalesce((select sum(amount) from l), 0), 'n', (select count(distinct id) from l),
       'last', (select jsonb_build_object('d', max(l.d), 'sum', sum(l.amount), 'n', count(distinct l.id)) from l join last on last.d = l.d having count(*) > 0),
